@@ -245,7 +245,10 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     // Widening, merging and FilterSelections can all change the byte
     // selection before the first edit. Avoid copying ordinary carets.
     const bool filtered = FiltersStreamRanges(mode) && sel.Count() > 1;
-    if (adjusted.ranges.empty() && !filtered && !adjusted.hasVirtualSelection) {
+    // ReplaceSel, ReplaceRectangular and Swap thin the column before
+    // inserting when there are no physical bytes to delete.
+    const bool column = mode == StreamEdit::InsertMain && sel.IsRectangular() && !pdoc->IsReadOnly() && !sel.Length();
+    if (adjusted.ranges.empty() && !filtered && !adjusted.hasVirtualSelection && !column) {
         edit();
         return;
     }
@@ -253,7 +256,7 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
         std::optional<CommandUndoGroup> group;
         // Preserve the original selection before filtering, without
         // splitting a run of typing or Backspace into separate undo steps.
-        const bool groupEdits = !adjusted.ranges.empty();
+        const bool groupEdits = column || !adjusted.ranges.empty();
         if (groupEdits || adjusted.hasVirtualSelection || (filtered && !sel.IsRectangular()))
             group.emplace(*this, groupEdits);
         ApplyStreamRanges(adjusted);
@@ -1052,8 +1055,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
             return;
         // PasteRectangular discards the column before inserting the first byte.
         std::optional<CommandUndoGroup> column;
-        if (sel.Empty() && (sel.IsRectangular() || (additionalSelectionTyping && sel.Count() > 1)))
-            column.emplace(*this);
+        if (!sel.IsRectangular() && additionalSelectionTyping && sel.Count() > 1 && sel.Empty()) column.emplace(*this);
         if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular()) {
             EditorClipboard::ReadResult text{std::string(rows), true};
             PasteText(text, std::nullopt, PastePlacement::Selection);
@@ -2291,7 +2293,8 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // Before the first write Paste can thin a column, discard secondary
     // selections, or replace all carets with a single rectangle origin.
     const bool filters = sel.Count() > 1 && !additionalSelectionTyping && multiPasteMode == Scintilla::MultiPaste::Once;
-    const bool collapses = text && sel.Empty() && (sel.IsRectangular() || (text->rectangular && sel.Count() > 1));
+    const bool collapses =
+        text && (sel.IsRectangular() ? !sel.Length() : text->rectangular && sel.Count() > 1 && sel.Empty());
     if (!adjusted.ranges.empty() || adjusted.hasVirtualSelection ||
         (text && !target.readOnly && (filters || collapses)))
         aligned.emplace(*this);

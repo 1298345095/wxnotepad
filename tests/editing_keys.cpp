@@ -185,6 +185,49 @@ void ApplicationAccelerators(EditorFrame* frame) {
     }
     std::puts("PASS: application precedence, exact modifiers and original editing accelerators");
 }
+void ColumnReplacementHistory(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto pasteMode = editor->Send(GetMultiPaste);
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::RectangularSelection));
+    for (const bool reverse : {false, true}) {
+        const auto anchor = reverse ? 3 : 1;
+        const auto caret = reverse ? 1 : 3;
+        const auto check = [&](bool virtualRange, const char* expected, const auto& replace) {
+            Reset(editor, "a\nb", 0);
+            const auto anchorSpace = virtualRange ? (reverse ? 5 : 2) : 0;
+            const auto caretSpace = virtualRange ? (reverse ? 2 : 5) : 0;
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, caret);
+            editor->Send(SetRectangularSelectionAnchorVirtualSpace, anchorSpace);
+            editor->Send(SetRectangularSelectionCaretVirtualSpace, caretSpace);
+            const auto mode = editor->Send(GetSelectionMode);
+            Require(editor->Send(SelectionIsRectangle) && bool(editor->Send(GetSelectionEmpty)) != virtualRange,
+                    "start with a zero-width or fully virtual rectangle");
+            replace();
+            Require(Text(editor) == expected && editor->Send(CanUndo), "the column receives the replacement");
+            editor->Send(Undo);
+            Require(Text(editor) == "a\nb" && !editor->Send(CanUndo) && editor->Send(GetSelectionMode) == mode &&
+                        editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                        editor->Send(GetRectangularSelectionCaret) == caret &&
+                        editor->Send(GetRectangularSelectionAnchorVirtualSpace) == anchorSpace &&
+                        editor->Send(GetRectangularSelectionCaretVirtualSpace) == caretSpace,
+                    "Undo restores the column mode, direction and virtual endpoints");
+            editor->Send(Redo);
+            Require(Text(editor) == expected && !editor->Send(CanRedo), "Redo repeats the column replacement");
+        };
+        const auto mainRow = reverse ? "aX\nb" : "a\nbX";
+        for (const bool virtualRange : {false, true})
+            check(virtualRange, mainRow, [&] { editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X")); });
+        check(true, "a  X\nb", [&] { editor->Send(ReplaceRectangular, 1, reinterpret_cast<intptr_t>("X")); });
+        editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+        check(true, "a  X\nb", [&] { editor->Send(Paste); });
+        check(true, mainRow, [&] { editor->SwapClipboard(); });
+    }
+    editor->Send(SetVirtualSpaceOptions, options);
+    editor->Send(SetMultiPaste, pasteMode);
+}
 void PasteAtColumnCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto pasteMode = editor->Send(GetMultiPaste);
@@ -688,6 +731,7 @@ void NativeClipboardKeys(EditorFrame* frame) {
     }
     const auto mode = editor->Send(Message::GetEOLMode);
     editor->Send(Message::SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    ColumnReplacementHistory(editor);
     PasteAtColumnCarets(editor);
     ColumnInputAcrossTabs(editor);
     PasteLineAtColumnStart(editor);
