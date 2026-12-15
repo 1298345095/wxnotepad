@@ -110,6 +110,10 @@ void CheckJoinedRegexCursor(EditorFrame* frame) {
     check("aX\nword!", R"(X|\n(\w+))", R"($1\r)", "a\rword\r!", 2);
     check("a\rX\nb", R"(X|\n)", "", "a\rb", 2);
     check("aX\nb", R"(X|\b\n)", R"(\r)", "a\r\nb", 1);
+    check("aX\nb", R"(X|\n(?=[^x]))", R"(\r)", "a\r\rb", 2);
+    check("aX\nb", R"(X|\n|\^)", R"(\r)", "a\r\rb", 2);
+    check("aX\nb", R"(X|\n|[\b])", R"(\r)", "a\r\rb", 2);
+    check("aX\nb", R"(X|\n|\Q(?<=\E)", R"(\r)", "a\r\rb", 2);
     editor.Send(SetText, 0, reinterpret_cast<intptr_t>("aX\nword!"));
     editor.Send(EmptyUndoBuffer);
     editor.Send(SetSel, 5, 1);
