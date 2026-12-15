@@ -236,42 +236,31 @@ TargetText SelectedTarget(EditorControl& editor) {
     return {std::move(text)};
 }
 bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
-    // An unquoted value cannot span attributes or a tag boundary. A quote
-    // inside the fragment must be enclosed by the opposite delimiter.
     const auto value = fragment.utf8_string();
-    const char* quotes = "(['\"]?)";
-    if (value.contains('\'')) {
-        if (value.contains('"')) return false;
-        quotes = "(\")";
-    } else if (value.contains('"')) {
-        quotes = "(')";
-    } else if (value.find_first_of(" \t\r\n\f<>") != std::string::npos) {
-        quotes = "(['\"])";
-    }
-    std::string escaped;
-    for (const auto ch : value) {
-        if (std::string_view(".\\+*?[^]$(){}|-").find(ch) != std::string_view::npos) escaped += '\\';
-        escaped += ch;
-    }
     const auto lexer = editor.Send(Message::GetLexer);
     const bool markup = lexer == SCLEX_HTML || lexer == SCLEX_PHPSCRIPT;
     for (const char* attribute : {"name", "id"}) {
-        // Attribute names are case-insensitive; the entire fragment value is case-sensitive.
-        const std::string pattern =
-            std::string("(?<!\\S)(?i:") + attribute + ")\\s*=\\s*" + quotes + escaped + "\\1(?=\\s|/?>|$)";
+        // Match the attribute syntax only. Identical byte sequences can spell
+        // different values in native spans and in the surrounding UTF-8 text.
+        const auto pattern =
+            std::string(R"((?<!\S))") + attribute + R"(\s*=\s*(?:'[^'\r\n]+'|"[^"\r\n]+"|[^\s'"<>]+?)(?=\s|/?>|$))";
         Scintilla::TextToFindFull find{{0, editor.Send(Message::GetLength)}, pattern.c_str(), 0, {0, 0}};
         constexpr auto flags =
-            Scintilla::FindOption::RegExp | Scintilla::FindOption::Cxx11RegEx | Scintilla::FindOption::MatchCase;
-        while (editor.Send(Message::FindTextFull, static_cast<uintptr_t>(flags), reinterpret_cast<intptr_t>(&find)) >=
-               0) {
+            static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Cxx11RegEx);
+        while (editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+            find.chrg.cpMin = find.chrgText.cpMax;
+            const auto text = editor.RangeUtf8(find.chrgText.cpMin, find.chrgText.cpMax);
+            const auto start = text.find_first_not_of(" \t\r\n\f\v", text.find('=') + 1);
+            if (start == std::string::npos) continue;
+            auto candidate = std::string_view(text).substr(start);
+            if (candidate.front() == '\'' || candidate.front() == '"')
+                candidate = candidate.substr(1, candidate.size() - 2);
+            if (candidate != value) continue;
             if (markup) {
                 const auto styled = editor.Send(Message::GetEndStyled);
                 if (find.chrgText.cpMin >= styled) editor.Send(Message::Colourise, styled, find.chrgText.cpMax);
                 const auto style = editor.Send(Message::GetStyleIndexAt, find.chrgText.cpMin);
-                if (style != SCE_H_ATTRIBUTE && style != SCE_H_ATTRIBUTEUNKNOWN) {
-                    find.chrg.cpMin = find.chrgText.cpMax;
-                    continue;
-                }
+                if (style != SCE_H_ATTRIBUTE && style != SCE_H_ATTRIBUTEUNKNOWN) continue;
             }
             editor.Send(Message::EnsureVisible, editor.Send(Message::LineFromPosition, find.chrgText.cpMin));
             editor.JumpToPosition(find.chrgText.cpMax);
