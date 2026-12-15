@@ -559,11 +559,10 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
 #endif
     const auto view = CaptureReloadView(editor_);
     const auto* open = std::get_if<DocumentLoad::Open>(&intent);
-    const bool keepReadOnly =
-        samePath && (!open || open->preserveReadOnly) && editor_.Send(Scintilla::Message::GetReadOnly);
+    const bool explicitSamePath = samePath && (!open || open->origin == DocumentLoad::PathOrigin::Explicit);
     // FileLoad sets Current before reading; a failed same-path load keeps it
     // pending even if F10 is subsequently released before opening another file.
-    pendingReadOnly_ |= keepReadOnly;
+    pendingReadOnly_ |= explicitSamePath && editor_.Send(Scintilla::Message::GetReadOnly);
     const wxFileName loadPath(DocumentFiles::AbsoluteDocumentPath(*plan.source));
     wxLogNull quiet;
     const auto sourceGuard = ProtectLoadSource(loadPath.GetFullPath());
@@ -600,6 +599,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
                           std::move(loaded.raw), plan.largeFileMode, std::move(loaded.variables));
     if (result.status != OpenStatus::Opened) return result;
     result.sourceVersion = version;
+    result.explicitSamePath = explicitSamePath;
     originalEncoding_ = CurrentEncoding();
     diskSourceEncoding_ = EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem);
     // FileLoad applies the loaded file's indentation before restoring its view
