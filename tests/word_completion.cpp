@@ -479,6 +479,50 @@ void CheckProtectedSingleChoice(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+void CheckVirtualChoice(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabWidth, 4);
+    for (const bool reverse : {false, true}) {
+        constexpr auto original = "a\r  \nb\r   \nc";
+        TestEditor::ResetStream(editor, original, 4, 4);
+        for (int i = 0; i < 3; ++i) {
+            const auto pos = i == 2 ? 10 : 4;
+            const auto space = i == 2 ? 1 : i == reverse ? 1 : 3;
+            if (i) editor->Send(AddSelection, pos, pos);
+            editor->Send(SetSelectionNAnchorVirtualSpace, i, space);
+            editor->Send(SetSelectionNCaretVirtualSpace, i, space);
+        }
+        const auto marker = editor->Send(MarkerAdd, 3, 0);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\r   X  X\nb\r\tX\nc" && editor->Send(GetSelections) == 3 &&
+                        editor->Send(GetSelectionNCaret, reverse) == 6 &&
+                        editor->Send(GetSelectionNCaret, !reverse) == 9 && editor->Send(GetCurrentPos) == 14,
+                    "prefix-free completion inserts once at each requested virtual column");
+            Require(editor->Send(MarkerLineFromHandle, marker) == 3,
+                    "completing a virtual column retains the original row's bookmark");
+        };
+        editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("X"));
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, reverse) == 1 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, !reverse) == 3 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 2) == 1,
+                "one Undo restores the virtual columns before completion");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    editor->Send(SetTabWidth, width);
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(SetVirtualSpaceOptions, options);
+}
+
 void CheckDirectSingleChoice(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -570,6 +614,7 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
     }
     editor->Send(AutoCSetMulti, std::to_underlying(Scintilla::MultiAutoComplete::Each));
     editor->Send(AutoCSetIgnoreCase, 1);
+    CheckVirtualChoice(editor);
     TestEditor::ResetStream(editor, "AL al", 2, 2);
     editor->Send(AddSelection, 5, 5);
     editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("al"));
