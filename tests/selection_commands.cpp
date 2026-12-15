@@ -197,6 +197,28 @@ void SelectionAccelerators(EditorFrame* frame, const int* commands) {
                     "selection menu labels retain original keys and exact modifiers");
     }
 }
+void DisableLineSelection(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto none = frame->GetMenuBar()->FindMenuItem("Settings", "None");
+    TestEditor::ResetStream(editor, "abc\ndef", 1, 1);
+    for (const auto position : {2, 3}) {
+        NativeSearch::Command(frame, none);
+        editor->Send(CharRight);
+        TestEditor::RequireSelection(editor, position, position, "choosing None must not make Right select text");
+    }
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Visual Studio"));
+    editor->SelectLines();
+    Require(editor->Send(GetMoveExtendsSelection), "Select Lines enables extending movement");
+    NativeSearch::Command(frame, none);
+    Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream) &&
+                !editor->Send(GetMoveExtendsSelection),
+            "leaving line selection must also stop extending it");
+    TestEditor::RequireSelection(editor, 0, 3, "disabling line selection retains the selected bytes");
+    editor->Send(CharRight);
+    TestEditor::RequireSelection(editor, 3, 3, "Right collapses the former line selection");
+    Require(!editor->Send(GetModify) && !editor->Send(CanUndo), "changing selection preferences preserves history");
+}
 void KeyboardCases(EditorFrame* frame, const int* commands) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -381,6 +403,7 @@ public:
                 }
                 CheckSelectionBytes(frame->Editor());
                 CheckInteriorWordSelection(frame->Editor());
+                DisableLineSelection(frame);
                 ReferenceCases(frame, commands.data());
                 KeyboardCases(frame, commands.data());
                 ViewportCases(frame, commands.data());
