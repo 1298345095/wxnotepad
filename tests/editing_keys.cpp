@@ -640,6 +640,42 @@ void NativeClipboardKeys(EditorFrame* frame) {
     editor->Send(Message::SetEOLMode, mode);
     std::puts("PASS: native clipboard alternatives, line accelerators and single dispatch");
 }
+void VirtualRangeReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+    for (const bool reverse : {false, true}) {
+        for (const auto command : {Paste, ReplaceSel, ReplaceRectangular, FormFeed, Null}) {
+            Reset(editor, "abc\nend", 3);
+            const auto anchor = reverse ? 5 : 2;
+            const auto caret = reverse ? 2 : 5;
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, anchor);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, caret);
+            Require(!editor->Send(GetSelectionEmpty), "the selected columns are entirely in virtual space");
+            if (command == Null) {
+                wxKeyEvent event(wxEVT_CHAR);
+                event.m_keyCode = event.m_uniChar = 'X';
+                event.SetEventObject(editor);
+                editor->GetEventHandler()->ProcessEvent(event);
+            } else if (command == Paste || command == FormFeed) {
+                editor->Send(command);
+            } else {
+                editor->Send(command, 1, reinterpret_cast<intptr_t>("X"));
+            }
+            const auto after = command == ReplaceSel ? "abcX\nend"
+                               : command == FormFeed ? "abc  \f\nend"
+                                                     : "abc  X\nend";
+            Require(editor->Send(CanUndo) && Text(editor) == after, "the virtual range receives text");
+            editor->Send(Undo);
+            Require(Text(editor) == "abc\nend" && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 3 &&
+                        editor->Send(GetCurrentPos) == 3 &&
+                        editor->Send(GetSelectionNAnchorVirtualSpace, 0) == anchor &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == caret,
+                    "Undo retains both ends of a virtual selection");
+            editor->Send(Redo);
+            Require(Text(editor) == after && !editor->Send(CanRedo), "Redo repeats the virtual replacement");
+        }
+    }
+}
 void VirtualTyping(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -649,6 +685,7 @@ void VirtualTyping(EditorControl* editor) {
     const auto tabIndents = editor->Send(GetTabIndents);
     const auto options = editor->Send(GetVirtualSpaceOptions);
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    VirtualRangeReplacement(editor);
     for (const auto command : {NewLine, DelWordLeft, DelLineLeft}) {
         Reset(editor, "ab cd\nend", 5);
         editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);

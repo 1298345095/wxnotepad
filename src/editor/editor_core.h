@@ -173,6 +173,7 @@ private:
         std::vector<Scintilla::Internal::SelectionRange> ranges;
         size_t main = 0;
         bool removeDuplicates = false;
+        bool hasVirtualSelection = false;
     };
     bool CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const;
     void ApplyStreamRanges(const AdjustedRanges& adjusted);

@@ -245,7 +245,7 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     // Widening, merging and FilterSelections can all change the byte
     // selection before the first edit. Avoid copying ordinary carets.
     const bool filtered = FiltersStreamRanges(mode) && sel.Count() > 1;
-    if (adjusted.ranges.empty() && !filtered) {
+    if (adjusted.ranges.empty() && !filtered && !adjusted.hasVirtualSelection) {
         edit();
         return;
     }
@@ -254,7 +254,8 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
         // Preserve the original selection before filtering, without
         // splitting a run of typing or Backspace into separate undo steps.
         const bool groupEdits = !adjusted.ranges.empty();
-        if (groupEdits || (filtered && !sel.IsRectangular())) group.emplace(*this, groupEdits);
+        if (groupEdits || adjusted.hasVirtualSelection || (filtered && !sel.IsRectangular()))
+            group.emplace(*this, groupEdits);
         ApplyStreamRanges(adjusted);
         edit();
     });
@@ -2208,7 +2209,9 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // selections, or replace all carets with a single rectangle origin.
     const bool filters = sel.Count() > 1 && !additionalSelectionTyping && multiPasteMode == Scintilla::MultiPaste::Once;
     const bool collapses = text && sel.Empty() && (sel.IsRectangular() || (text->rectangular && sel.Count() > 1));
-    if (!adjusted.ranges.empty() || (text && !target.readOnly && (filters || collapses))) aligned.emplace(*this);
+    if (!adjusted.ranges.empty() || adjusted.hasVirtualSelection ||
+        (text && !target.readOnly && (filters || collapses)))
+        aligned.emplace(*this);
     const core::UndoGroup group(pdoc, selectFrom && text && !aligned);
     if (text) {
         const auto paste = [&] {
