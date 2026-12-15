@@ -94,15 +94,19 @@ void NativeDuplicates(EditorFrame* frame) {
 }
 
 void StreamFixtures(EditorFrame* frame) {
+    // The pinned stream result "A\r\nB" loses the unselected LF row.
     for (const bool reverse : {false, true}) {
         auto* editor = frame->Editor();
-        Reset(editor, "A\rx\nx\n\nB", reverse ? 4 : 2, reverse ? 2 : 4);
-        editor->SelectLines();
-        Command(frame, false);
-        Require(TestEditor::Text(editor) == "A\r\n\nB", "dropping all selected rows keeps the next empty line");
-        Range(editor, 3, 3);
-        History(editor, "A\rx\nx\n\nB", "A\r\n\nB");
-        Range(editor, 3, 3);
+        for (const bool whole : {true, false}) {
+            const auto end = whole ? 4 : 6;
+            Reset(editor, "A\rx\nx\n\nB", reverse ? end : 2, reverse ? 2 : end);
+            if (whole) editor->SelectLines();
+            Command(frame, false);
+            Require(TestEditor::Text(editor) == "A\r\n\nB", "dropping all selected rows keeps the next empty line");
+            Range(editor, 3, 3);
+            History(editor, "A\rx\nx\n\nB", "A\r\n\nB");
+            Range(editor, 3, 3);
+        }
     }
     for (const bool merge : {true, false}) {
         auto* editor = frame->Editor();
@@ -124,9 +128,8 @@ void StreamFixtures(EditorFrame* frame) {
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
     // Literal results from EditSortLines(DontSort | MergeDuplicate/RemoveDuplicate), 89b8b36.
-    const std::array<Fixture, 24> fixtures = {{
+    const std::array<Fixture, 23> fixtures = {{
         {true, "x\nx\n\nB", 0, 4, "x\r\n\nB", 0, 3, Scintilla::EndOfLine::Cr},
-        {false, "A\rx\nx\n\nB", 6, 2, "A\r\nB", 3, 3},
         {true, "A\nB\nA\nC\nA", 0, 9, "A\nB\nC", 0, 5},
         {false, "A\nB\nA\nC\nA", 9, 0, "B\nC", 3, 0},
         {true, "PRE\nA\nB\nA\nTAIL", 5, 10, "PRE\nA\nB\nTAIL", 4, 8},
