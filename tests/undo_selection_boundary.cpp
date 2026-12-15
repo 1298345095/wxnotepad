@@ -421,6 +421,33 @@ void CheckLineEditsWithCarets(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckColumnLineDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const bool backwards : {false, true}) {
+        for (const bool redo : {false, true}) {
+            TestEditor::ResetStream(editor, "aA\nbB\ncC\ndD", 0, 0, Scintilla::EndOfLine::Lf);
+            editor->Send(SetRectangularSelectionAnchor, backwards ? 8 : 1);
+            editor->Send(SetRectangularSelectionCaret, backwards ? 1 : 8);
+            editor->Send(LineDelete);
+            if (redo) {
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == "aA\nbB\ncC\ndD" && editor->Send(SelectionIsRectangle) &&
+                            editor->Send(GetRectangularSelectionCaret) == (backwards ? 1 : 8) && !editor->Send(CanUndo),
+                        "Undo restores the rectangle before deleting the caret row");
+                editor->Send(Redo);
+            }
+            Require(TestEditor::Text(editor) == (backwards ? "bB\ncC\ndD" : "aA\nbB\ndD"),
+                    "Delete Line only removes the rectangle's caret row");
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == (backwards ? "b\nc\ndD" : "a\nb\ndD"),
+                    "the remaining column still selects just the original uppercase letters after Delete Line");
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+}
+
 void CheckPartialColumnText(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto select = [&] {
@@ -1091,6 +1118,7 @@ public:
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
+                CheckColumnLineDeletion(frame->Editor());
                 CheckPartialColumnText(frame->Editor());
                 CheckOverlappingClipboard(frame->Editor());
                 CheckLineEditsWithCarets(frame->Editor());
