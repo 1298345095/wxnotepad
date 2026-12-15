@@ -619,11 +619,14 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             RunStreamEdit(StreamEdit::InsertMain, [&] { ReplaceSelection(message, wParam, lParam); });
             return 0;
         }
-        if ((message == Message::AddText || message == Message::AddStyledText) && lParam && !pdoc->IsReadOnly()) {
-            // These commands use the current position again after insertion
+        const bool addAtCaret = message == Message::AddText || message == Message::AddStyledText;
+        if (addAtCaret || message == Message::InsertText || message == Message::AppendText ||
+            message == Message::DeleteRange) {
+            // AddText and AddStyledText use the current position again after insertion
             // for styling and caret placement. An empty physical caret stays
             // at the insertion point when the document moves its selections.
-            if (sel.RangeMain().caret.VirtualSpace() || sel.MainCaret() < sel.MainAnchor()) {
+            if (addAtCaret && lParam && !pdoc->IsReadOnly() &&
+                (sel.RangeMain().caret.VirtualSpace() || sel.MainCaret() < sel.MainAnchor())) {
                 RunSelectionEdit([&] {
                     const CommandUndoGroup group(*this, false);
                     SetEmptySelection(sel.MainCaret());
@@ -632,7 +635,8 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             } else {
                 ScintillaBase::WndProc(message, wParam, lParam);
             }
-            // Both messages return before the core's final Redo snapshot.
+            // Direct edits return before the core's final Redo snapshot.
+            // An outer undo group defers it until its own selection is ready.
             RememberCurrentSelectionForRedoOntoStack();
             return 0;
         }

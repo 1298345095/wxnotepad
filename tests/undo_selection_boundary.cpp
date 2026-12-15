@@ -1550,6 +1550,40 @@ void CheckOrderedCarets(EditorControl* editor) {
     editor->Send(ClearSelections);
 }
 
+void CheckDirectEdits(EditorControl* editor) {
+    using enum Scintilla::Message;
+    struct Edit {
+        Scintilla::Message message;
+        const char* after;
+        intptr_t anchor;
+        intptr_t caret;
+    };
+    for (const auto& [message, after, anchor, caret] :
+         {Edit{InsertText, "Xabcde", 3, 3}, Edit{AppendText, "abcdeX", 4, 2}, Edit{DeleteRange, "bcde", 3, 1}}) {
+        for (const bool grouped : {false, true}) {
+            TestEditor::ResetStream(editor, "abcde", 4, 2);
+            if (grouped) editor->Send(BeginUndoAction);
+            if (message == DeleteRange)
+                editor->Send(DeleteRange, 0, 1);
+            else
+                editor->Send(message, message == AppendText ? 1 : 0, reinterpret_cast<intptr_t>("X"));
+            TestEditor::RequireSelection(editor, anchor, caret, "the direct edit updates the original selection");
+            if (grouped) {
+                editor->Send(SetSel, 1, 2);
+                editor->Send(EndUndoAction);
+            }
+            editor->Send(SetSel, 0, 0);
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "abcde" && !editor->Send(CanUndo), "Undo restores the original bytes");
+            TestEditor::RequireSelection(editor, 4, 2, "Undo restores the directed range before a direct edit");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo restores the direct edit");
+            TestEditor::RequireSelection(editor, grouped ? 1 : anchor, grouped ? 2 : caret,
+                                         "Redo uses the completed message or outer group's selection");
+        }
+    }
+}
+
 void CheckGroupedEdits(EditorControl* editor) {
     using enum Scintilla::Message;
     for (bool first : {true, false}) {
@@ -1576,6 +1610,7 @@ public:
             try {
                 Require(ready, "the owned editor is natively presented");
                 CheckGroupedEdits(frame->Editor());
+                CheckDirectEdits(frame->Editor());
                 CheckLineCarets(frame->Editor());
                 CheckDisappearingSelectedRow(frame->Editor());
                 CheckSelectedBlanks(frame->Editor());
