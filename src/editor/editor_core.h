@@ -135,10 +135,10 @@ public:
 #endif
     void RepairFoldSelection();
     void RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines);
+    void MergeStreamCaretsAfterEdit();
     void UpdateVisualBraceMatching();
 
 private:
-    void MergeStreamCaretsAfterEdit();
     void StripSelectedBlanks(bool leading);
     void ConvertLineEndings(uintptr_t mode);
     bool ConvertEditableLineEndings(Scintilla::EndOfLine mode);

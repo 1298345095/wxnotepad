@@ -226,6 +226,7 @@ private:
     // Interpret marked byte runs using the document's current ANSI page.
     std::optional<unsigned> nativeBufferCodePage_;
     friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);
+    friend void RepairJoinedCharacters(EditorControl& editor);
     friend bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage);
     class Core;
     template <typename Action> bool RunNativeEvent(Action&& action);
