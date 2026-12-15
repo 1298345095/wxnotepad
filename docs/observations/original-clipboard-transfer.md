@@ -105,6 +105,14 @@ anchor/caret direction determines the resulting selected endpoints, including
 rectangles and read-only endpoint clamping. Outgoing selection extraction and
 transfer-kind tags remain the delivered Cut rules.
 
+The pinned command computes the selection from the old endpoints. When a
+rectangle or earlier range is cut, those offsets can select unrelated text.
+For example, the forward three-row rectangle in the native test inserts
+`Q\r\nR` at bytes 11 through 14 but originally selected bytes 1 through 4.
+On writable documents wxnotepad uses the end of the actual insertion and
+its byte length, retaining the original direction. Read-only endpoint
+clamping is unchanged.
+
 With an empty selection, Swap uses ordinary Paste, selects the old-to-resulting
 caret span, then clears every native clipboard format. This retains ordinary
 line/rectangle, multiple-caret, virtual-space and paste-convert behavior. A shaped
