@@ -188,6 +188,7 @@ std::vector<wxString> IniDocument::ReadHistory(const wxString& sectionName, size
     const bool search = IsSearchHistory(sectionName);
     bool section = false;
     for (const auto& raw : lines_) {
+        if (history.size() == capacity) break;
         wxString line = raw;
         line.Trim().Trim(false);
         if (line.StartsWith("[")) {
@@ -200,9 +201,8 @@ std::vector<wxString> IniDocument::ReadHistory(const wxString& sectionName, size
                 value = trimmed.Mid(1, trimmed.length() - 2);
             else if (!preserveWhitespace)
                 value = trimmed;
-            if (search && line.BeforeFirst('=').EndsWith(MultilineSuffix)) value = DecodeHistoryLines(value);
+            if (search && line.BeforeFirst('=').Trim().EndsWith(MultilineSuffix)) value = DecodeHistoryLines(value);
             if (!value.empty()) history.push_back(value);
-            if (history.size() == capacity) break;
         }
     }
     return history;

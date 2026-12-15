@@ -293,6 +293,17 @@ void CheckIniLineEndings(const wxString& path) {
             "indexed settings preserve the blank line and normalize mixed separators to CRLF");
 }
 
+void CheckHistoryFields(const wxString& path) {
+    WriteSettings(path, "[Recent Find]\n01.multiline = \"a\\nb\"\n02 = \"a\\nb\"\n"
+                        "[Recent Replace]\n01.multiline\t= \" c\\r\\nd \"\n");
+    IniDocument document(path);
+    Require(document.Load(), "load search history with padded keys");
+    Require(document.ReadHistory("Recent Find", 2) == std::vector<wxString>{"a\nb", "a\\nb"} &&
+                document.ReadHistory("Recent Replace", 1) == std::vector<wxString>{" c\r\nd "},
+            "spaces around the equals sign preserve multiline markers and quoted whitespace");
+    Require(document.ReadHistory("Recent Find", 0).empty(), "a zero history limit reads no entries");
+}
+
 void CheckAsciiIniNames(const wxString& path) {
     WriteSettings(path, "[SETTINGS]\nTabWidth=7\n[SETTINGS2]\nTIMESTAMP=custom\n"
                         "[RECENT FIND]\n01=before\n[WINDOW POSITION 800X600]\nLeft=4\n");
@@ -751,6 +762,7 @@ public:
             CheckWindowCoordinates(path);
             CheckCompletionPunctuation(path);
             CheckIniLineEndings(path);
+            CheckHistoryFields(path);
             CheckAsciiIniNames(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
