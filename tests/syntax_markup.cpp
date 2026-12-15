@@ -55,6 +55,29 @@ void AnchorAttributes(EditorFrame* frame) {
             check(source, nullptr);
             check(source + "<i id='target'>", "id=");
             check(source + "<i id='target'>\n<a NAME='target'>", "NAME=");
+            for (const auto& [href, name] :
+                 {std::pair{"href='#part;two'", "part;two"}, std::pair{"HREF = \"#part,two\"", "part,two"},
+                  std::pair{"href='#part two'", "part two"}}) {
+                const auto text = std::string("<a ") + href + ">go</a>\n<i id='part'>\n<i id='" + name + "'>";
+                for (const auto caret : {text.find("part"), text.find("two")}) {
+                    TestEditor::ResetStream(editor, text.c_str(), caret, caret);
+                    if (styled) editor->Send(Message::Colourise, 0, -1);
+                    Require(frame->OpenSelection(true), "resolve a local href from either side of its punctuation");
+                    TestEditor::RequireSelection(editor, text.rfind("id="), text.size() - 1,
+                                                 "a quoted href retains the entire local fragment");
+                }
+            }
+            const std::string missing = "<a href='#part;'>go</a>\n<i id='part'>";
+            const auto first = missing.find('#');
+            const auto last = missing.find(';') + 1;
+            TestEditor::ResetStream(editor, missing.c_str(), last, first);
+            if (styled) editor->Send(Message::Colourise, 0, -1);
+            Require(frame->OpenSelection(true), "resolve an explicitly selected local href");
+            TestEditor::RequireSelection(editor, last, first, "an unmatched href cannot fall back to a shorter ID");
+            editor->Send(Message::SetSel, first, last - 1);
+            Require(frame->OpenSelection(true), "resolve a partial selection inside a local href");
+            TestEditor::RequireSelection(editor, missing.find("id="), missing.size() - 1,
+                                         "a partial selection still requests the selected fragment only");
         }
     }
 }
