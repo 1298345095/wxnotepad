@@ -50,6 +50,14 @@ reversed selection `(anchor=4, caret=1)` becomes `(1,1)`, while native Ctrl+V
 retains `(4,1)`. Independent original resource-accelerator capture includes a
 writable positive control that invokes the real original Paste command.
 
+The original `Editor::CanPaste` checks every selected range for protected text.
+With Paste Once and additional selection typing off, `ClearSelection` discards
+secondary ranges before editing a nonrectangular selection. wxnotepad checks
+only the main range in that case, both for menu availability and when pasting.
+Paste Each, additional selection typing and rectangles retain protection checks
+for all ranges that can be cleared. `original_editing_keys` covers the four
+combinations of paste mode and additional selection typing.
+
 GTK publishes ordinary native text targets. Rectangles use ScintillaGTK's existing
 UTF-8 convention: a final LF and a terminating NUL included in
 the selection length. This is the convention in the locally pinned wxWidgets

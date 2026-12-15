@@ -266,6 +266,7 @@ private:
     std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool dropAdditional = false) const noexcept;
     bool WriteClipboardSelection(bool lineCopy) const;
     bool ReplacementProtected(bool mainOnly) const noexcept;
+    bool PasteSelectionProtected() const noexcept;
     bool ClipboardSelectionProtected(Scintilla::MultiPaste mode = Scintilla::MultiPaste::Once) const noexcept;
     CutStatus PrepareCut(bool lineCopy);
     void ClearCutSelection(bool expandedRows = false);
