@@ -90,6 +90,13 @@ void PathEncoding(EditorFrame* frame) {
     check("file:/tmp/a b", "file:///tmp/a%20b");
     check("FILE://Z|/a b", "file:///Z%7C/a%20b");
     check("file://1:/a b", "file://1:/a%20b");
+    check("file:1|/a b", "file:///1%7C/a%20b");
+    check("file://中|/a b", "file:///%E4%B8%AD%7C/a%20b");
+    check("file://😀|/a b", "file://😀|/a%20b");
+    check("file://///中|/a b", "file://中|/a%20b");
+    check("file://é:/a b", "file:///%C3%A9:/a%20b");
+    check("file://×:/a b", "file://×:/a%20b");
+    check("file://中:/a b", "file://中:/a%20b");
     check("file://LOCALHOST/a b", "file:///a%20b");
     check("file://localhost", "file:///");
     check("file:///localhost/a b", "file:///localhost/a%20b");

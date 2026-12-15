@@ -34,7 +34,11 @@ display logs and red/green runs are retained outside the repository at
   The observed fragment extensions (case insensitive) include doc, docx,
   dot, rtf, xls, xlsx, xlt, ppt, pptx, pps, pot, xps, xml, html, htm, pdf,
   hta and xbap. A later fragment may follow an earlier literal number sign. Query
-  bytes remain untouched.
+  bytes remain untouched. Windows also checks for a drive prefix at the
+  second UTF-16 code unit. A colon accepts ASCII letters and the Latin-1
+  ranges À–Ö, Ø–ö and ø–ÿ. A pipe accepts any single preceding unit,
+  including a digit or a Chinese character. An emoji such as 😀 occupies
+  two units and therefore keeps `file://😀|/a b` in network form.
 - Windows normalizes backslashes for `snews:`, `search:` and `search-ms:`
   as it does for `news:`. A backslash can end the literal authority.
   For `knownfolder:` the entire suffix is opaque, so slashes, question marks
