@@ -226,6 +226,42 @@ void BookmarkRows(EditorControl* editor) {
     }
     editor->Send(MarkerDeleteAll, 0);
 }
+void MergedCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const auto mode : {Cr, Lf}) {
+        Load(editor, "a\r\nb");
+        const auto edge = mode == Cr ? 3 : 1;
+        editor->Send(SetSel, edge, edge);
+        editor->Send(AddSelection, 2, 2);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 2,
+                "two carets straddle one byte of CRLF");
+        editor->Send(ConvertEOLs, std::to_underlying(mode));
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'X';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        Require(NativeSearch::Text(editor) == (mode == Cr ? "a\rXb" : "aX\nb"),
+                "typing inserts once when two carets meet during line ending conversion");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (mode == Cr ? 2 : 1),
+                "undoing typing restores one caret");
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "a\r\nb" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == edge && editor->Send(GetCurrentPos) == 2 &&
+                    !editor->Send(CanUndo),
+                "undoing conversion restores the two distinct byte positions");
+        editor->Send(Redo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (mode == Cr ? 2 : 1),
+                "redoing conversion restores the merged caret");
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
 void History(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -510,6 +546,7 @@ public:
                 ReadOnlyConversions(frame);
                 ProtectedEndings(frame);
                 BookmarkRows(editor);
+                MergedCarets(editor);
                 History(frame);
                 ColumnConversions(frame);
                 ShortRows(frame);
