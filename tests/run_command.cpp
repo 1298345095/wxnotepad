@@ -103,7 +103,8 @@ void LaunchArguments(EditorFrame* frame) {
     const wxString arguments =
         wxString::FromUTF8(" 'two words' \"\" \"${WXNOTEPAD_RUN_VALUE}\" '中文' tail '$WXNOTEPAD_RUN_VALUE' "
                            "\\$WXNOTEPAD_RUN_VALUE $WXNOTEPAD_RUN_VALUE ; | > '*.txt' '$(not-run)' "
-                           "left \\\n  mid\\\ndle \"\" \\\n right \"\\\n\" end");
+                           "left \\\n  mid\\\ndle \"\" \\\n right \"\\\n\" end "
+                           "one\r\ntwo\rthree \\\r\n  con\\\r\ntinued \"in\\\r\nside\" 'literal\rreturn'");
 #endif
     if (!frame->DocumentPath().empty()) {
         const auto copiedFolder = directory / TestFiles::Utf8Path("program folder 中文");
@@ -155,6 +156,7 @@ void LaunchArguments(EditorFrame* frame) {
 #ifndef __WXMSW__
     expected += "$WXNOTEPAD_RUN_VALUE\n$WXNOTEPAD_RUN_VALUE\nexpanded 中文 value\n;\n|\n>\n*.txt\n$(not-run)\n";
     expected += "left\nmiddle\n\nright\n\nend\n";
+    expected += "one\ntwo\nthree\ncontinued\ninside\nliteral\rreturn\n";
 #endif
     if (observed != expected)
         std::println(stderr, "Observed child bytes: <{}> expected <{}>", observed.c_str(), expected.c_str());

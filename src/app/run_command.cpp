@@ -71,9 +71,14 @@ bool ConsumeEscape(const wxString& command, wxUniChar quote, size_t& index, Nati
         return true;
     }
     const auto next = command[index + 1];
-    if (quote && next != '"' && next != '\\' && next != '$' && next != '\n') return false;
+    if (next == '\r' || next == '\n') {
+        ++index;
+        if (next == '\r' && index + 1 < command.length() && command[index + 1] == '\n') ++index;
+        return true;
+    }
+    if (quote && next != '"' && next != '\\' && next != '$') return false;
     ++index;
-    if (next != '\n') argument += next;
+    argument += next;
     return true;
 }
 bool ExpandVariable(const wxString& command, wxUniChar quote, size_t& index, wxString& argument) {
@@ -103,7 +108,7 @@ NativeCommand ParseNativeCommand(const wxString& command) {
     bool started = false;
     for (size_t index = 0; index < command.length(); ++index) {
         const auto ch = command[index];
-        if (!quote && (ch == ' ' || ch == '\t' || ch == '\n')) {
+        if (!quote && (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')) {
             if (started) FinishArgument(result, argument, index);
             started = false;
             continue;
@@ -112,7 +117,7 @@ NativeCommand ParseNativeCommand(const wxString& command) {
             if (!result.error.empty()) return result;
             // Removing a continued newline cannot start a new argument.
             // Preserve a word or an explicit empty quote already in progress.
-            if (command[index] != '\n') started = true;
+            if (!argument.empty()) started = true;
             continue;
         }
         started = true;
