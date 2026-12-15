@@ -451,6 +451,24 @@ void SplitCases(EditorFrame* frame) {
     TestEditor::ResetStream(editor, "one two three", 1, 1);
     editor->SplitLines();
     Require(TestEditor::Text(editor) == "one two \nthree", "direct empty-target core split processes caret line");
+    TestEditor::ResetStream(editor, "one two three\nsecond", 1, 1);
+    editor->Send(AddSelection, 20, 14);
+    editor->Send(SetMainSelection, 0);
+    NativeKeys::Shortcut(frame, 'I', true);
+    Require(TestEditor::Text(editor) == "one two three\nsecond" && !editor->Send(CanUndo) &&
+                editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 1) == 20,
+            "Ctrl+I cannot split the unselected caret line when only a secondary range contains text");
+    wxCommandEvent split(wxEVT_MENU, frame->GetMenuBar()->FindMenuItem("Edit", "Split Lines"));
+    frame->GetEventHandler()->ProcessEvent(split);
+    Require(TestEditor::Text(editor) == "one two three\nsecond" && !editor->Send(CanUndo),
+            "direct Split Lines command checks the current main range");
+    for (int main : {0, 1}) {
+        editor->Send(SetMainSelection, main);
+        frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        for (const auto* name : {"Split Lines", "Column Wrap...", "Join Lines", "Join Paragraphs"})
+            Require(frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Edit", name)) == (main == 1),
+                    "reflow menus follow the nonempty main range");
+    }
     TestEditor::ResetStream(editor, "one two three", 0, 13);
     NativeKeys::Shortcut(frame, 'I', true);
     Require(TestEditor::Text(editor) == "one two \nthree", "native Ctrl+I reaches Split Lines");
