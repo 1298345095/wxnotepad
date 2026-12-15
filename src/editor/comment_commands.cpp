@@ -17,10 +17,11 @@ bool ToggleComments(EditorControl& editor, SyntaxLanguage language, CommentComma
     const auto start = editor.Send(Message::GetSelectionStart);
     const auto line = editor.Send(Message::LineFromPosition, start);
     auto position = editor.Send(Message::GetCurrentPos);
-    // The forward endpoint may be the first byte of an unselected closing
-    // tag. Read the style on the selected side of the caret in either direction.
-    if (position > start &&
-        editor.Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream))
+    // A forward selection can end just before an unselected closing tag.
+    // At EOF there is no style at the caret, even without a selection.
+    const bool forward = position > start &&
+                         editor.Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream);
+    if (forward || (position > 0 && position == editor.Send(Message::GetLength)))
         position = editor.Send(Message::PositionBefore, position);
     auto rules = SyntaxCommentsFor(language, static_cast<int>(editor.Send(Message::GetStyleIndexAt, position)),
                                    static_cast<int>(editor.Send(Message::GetLineState, line)));

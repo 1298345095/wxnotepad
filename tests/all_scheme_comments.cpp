@@ -112,6 +112,40 @@ void ContextComments(EditorFrame* frame) {
                 "context comment is one undo restoring original source and save point");
     }
 }
+void CommentsAtDocumentEnd(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        SyntaxLanguage language;
+        const char* before;
+        const char* line;
+        const char* block;
+    };
+    using enum SyntaxLanguage;
+    constexpr Fixture fixtures[] = {
+        {Php, "<?php\nrun();", "<?php\n// run();", "<?php\nrun();/**/"},
+        {Php, "<?php\nrun();\n", "<?php\nrun();\n//", "<?php\nrun();\n/**/"},
+        {Php, "<?php\n?>\nfooter", "<?php\n?>\n<!--footer-->", "<?php\n?>\nfooter<!---->"},
+        {Html, "<script>\nrun();", "<script>\n// run();", "<script>\nrun();/**/"},
+        {Html, "<style>\np{}", "<style>\n/*p{}*/", "<style>\np{}/**/"},
+        {Html, "<script></script>\ntext", "<script></script>\n<!--text-->", "<script></script>\ntext<!---->"},
+    };
+    for (const auto& fixture : fixtures) {
+        TestSyntax::SelectScheme(frame, LanguageName(fixture.language), NativeSearch::Command);
+        for (const bool block : {false, true}) {
+            TestEditor::ResetStream(editor, fixture.before, 0, 0);
+            editor->Send(Colourise, 0, -1);
+            const auto end = editor->Send(GetLength);
+            editor->Send(GotoPos, end);
+            Toggle(frame, block);
+            Text(editor, block ? fixture.block : fixture.line, "comments at EOF use the final character's language");
+            editor->Send(Undo);
+            Text(editor, fixture.before, "Undo restores the last line");
+            TestEditor::RequireSelection(editor, end, end, "Undo restores the caret at EOF");
+        }
+    }
+}
+
 void LineCommentFallback(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -292,6 +326,7 @@ public:
             try {
                 NewlineComments(frame);
                 ContextComments(frame);
+                CommentsAtDocumentEnd(frame);
                 LineCommentFallback(frame);
                 WholeLineBlocks(frame);
                 NewlineBoundaries(frame);
