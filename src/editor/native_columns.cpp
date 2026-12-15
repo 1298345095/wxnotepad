@@ -207,9 +207,10 @@ bool OrderedInsertionSites(const core::Selection& selection) noexcept {
 // primary range's direction and the original order of unrelated ranges.
 size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main, RangeMerge mode) {
     std::vector<size_t> order;
+    // An entirely virtual selection spans columns even though its byte
+    // length is zero. Text edits that only affect existing bytes skip it.
     for (size_t i = 0; i < ranges.size(); ++i)
-        if (mode == RangeMerge::Fold || ranges[i].Length() || (mode == RangeMerge::Insertion && ranges[i].Empty()))
-            order.push_back(i);
+        if (mode != RangeMerge::Text || ranges[i].Length()) order.push_back(i);
     if (order.size() < 2) return main;
     // Process a selection before a caret on its first character.
     std::ranges::stable_sort(order, {}, [&](size_t i) { return std::pair{ranges[i].Start(), ranges[i].Empty()}; });
