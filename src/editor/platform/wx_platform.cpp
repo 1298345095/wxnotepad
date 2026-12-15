@@ -22,6 +22,7 @@
 #endif
 #include <wx/display.h>
 #include <wx/popupwin.h>
+#include <wx/scopeguard.h>
 #include <wx/vlbox.h>
 #include <wx/sizer.h>
 #include <wx/renderer.h>
@@ -730,7 +731,16 @@ private:
             if (!surface->Initialised())
                 throw Scintilla::Internal::NativeDrawingError("CallTip drawing target unavailable");
             surface->SetMode({Scintilla::CpUtf8});
-            core_->ct.PaintCT(surface.get());
+            auto& tip = core_->ct;
+            wxON_BLOCK_EXIT_OBJ2(tip, Scintilla::Internal::CallTip::SetForeBack, tip.colourUnSel, tip.colourBG);
+            if (const auto& preview = core_->window_.colorCallTip_) {
+                // CallTipSetBack and CallTipSetFore also overwrite the
+                // editor's CallTip style. Only this paint uses the swatch.
+                using Scintilla::Internal::ColourRGBA;
+                const intptr_t color = preview->color;
+                tip.SetForeBack(ColourRGBA::FromIpRGB(~color), ColourRGBA::FromIpRGB(color));
+            }
+            tip.PaintCT(surface.get());
 #ifdef __WXMSW__
             if (core_->technology == Scintilla::Technology::DirectWrite &&
                 !Scintilla::Internal::FinishDirectWriteDrawing(*surface))
