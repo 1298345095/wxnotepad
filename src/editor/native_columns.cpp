@@ -612,9 +612,7 @@ int EditorControl::Core::TabAtCarets(Message message) {
     bool pad = false;
     for (size_t i = 0; !back && !pad && i < sel.Count(); ++i)
         pad = needsPadding(sel.Range(i));
-    std::vector<Sci::Line> mixedRows;
-    if (!back) mixedRows = SelectedRowsBetweenCRAndLF();
-    if (!pad && mixedRows.empty() && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
+    if (!pad && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
     if (!back && pdoc->IsReadOnly()) {
         pdoc->CheckReadOnly();
         return 0;
@@ -633,8 +631,6 @@ int EditorControl::Core::TabAtCarets(Message message) {
             // itself must not be expanded as a native Tab insertion.
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
             keyInsertion_ = KeyInsertion::None;
-            for (const auto line : mixedRows)
-                if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return 0;
             if (pad && sel.Count() > 1 && !pdoc->tabIndents) PadSharedIndentation(sel.SortedRanges(), true);
             for (size_t i = 0; i < sel.Count(); ++i) {
                 const auto start = sel.Range(i).Start();
@@ -642,7 +638,6 @@ int EditorControl::Core::TabAtCarets(Message message) {
             }
         }
         ScintillaBase::KeyCommand(message);
-        RestoreRowEndings(mixedRows);
     }
     if (sel.IsRectangular()) SyncColumnCarets();
     InvalidateWholeSelection();

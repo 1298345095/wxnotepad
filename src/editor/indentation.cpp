@@ -1,6 +1,5 @@
 #include "editor/editor_core.h"
 #include "editor/command_undo_group.h"
-#include "editor/character_boundary.h"
 #include "editor/target_edit.h"
 #include "editor/stream_carets.h"
 #include "editor/bookmarks.h"
@@ -12,6 +11,7 @@
 #include <SciLexer.h>
 #include <algorithm>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -93,6 +93,22 @@ bool UsesStreamEndpoint(const core::Selection& selection, size_t index) noexcept
     return selection.selType == SelTypes::stream || (selection.selType == SelTypes::lines && index != selection.Main());
 }
 
+// A single-line Tab removes its selection before computing indentation.
+// Whitespace after the selection can become part of the rewritten prefix.
+std::optional<Sci::Position> TabIndentLimit(const core::Document& doc, Sci::Line line,
+                                            const core::SelectionRange& range, Message message) noexcept {
+    const bool replace = message == Message::Tab;
+    if (!doc.tabIndents || (!replace && range.caret.VirtualSpace())) return std::nullopt;
+    auto limit = doc.GetLineIndentPosition(line);
+    if ((replace ? range.Start() : range.caret).Position() > limit) return std::nullopt;
+    if (replace && range.End().Position() > limit) {
+        limit = range.End().Position();
+        while (doc.CharAt(limit) == ' ' || doc.CharAt(limit) == '\t')
+            ++limit;
+    }
+    return limit;
+}
+
 std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const core::Document& doc, Message message) {
     std::vector<IndentBlock> blocks;
     std::vector<IndentBlock> independent;
@@ -160,22 +176,11 @@ bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept
         const auto first = pdoc->SciLineFromPosition(start);
         auto last = pdoc->SciLineFromPosition(end);
         if (tabKey && first == last) {
-            const bool replace = message == Message::Tab;
-            if (replace && IsProtectedEdit(window_, start, end)) return true;
+            if (message == Message::Tab && IsProtectedEdit(window_, start, end)) return true;
             // Virtual padding can append after protected whitespace. Only
             // the following indentation step would rewrite that prefix.
-            if (!pdoc->tabIndents || (!replace && range.caret.VirtualSpace())) continue;
-            const auto indent = pdoc->GetLineIndentPosition(first);
-            const auto pos = replace ? start : range.caret.Position();
-            if (pos > indent) continue;
-            // Removing the selection can expose more leading whitespace.
-            auto limit = indent;
-            if (replace && end > indent) {
-                limit = end;
-                while (pdoc->CharAt(limit) == ' ' || pdoc->CharAt(limit) == '\t')
-                    ++limit;
-            }
-            if (RangeContainsProtected(pdoc->LineStart(first), limit)) return true;
+            const auto limit = TabIndentLimit(*pdoc, first, range, message);
+            if (limit && RangeContainsProtected(pdoc->LineStart(first), *limit)) return true;
             continue;
         }
         if (UsesStreamEndpoint(sel, i) && first < last && end == pdoc->LineStart(last)) --last;
@@ -323,34 +328,57 @@ int EditorControl::Core::IndentCaretLines(Message message) {
 }
 
 int EditorControl::Core::ApplyIndent(Message message) {
-    if (message == Message::LineIndent) return ScintillaBase::KeyCommand(message);
     const Scintilla::Internal::UndoGroup group(pdoc);
-    // Removing the last indentation between a lone CR and an LF would
-    // collapse two logical lines. Complete the CR before dedenting the row.
-    bool widened = false;
+    const bool tab = message == Message::Tab || message == Message::BackTab;
+    // SetLineIndentation deletes the entire prefix before rebuilding it.
+    // Even a partial dedent can temporarily join two line endings.
+    std::vector<Sci::Line> rewritten;
     for (size_t i = 0; !pdoc->IsReadOnly() && i < sel.Count(); ++i) {
         const auto range = sel.Range(i);
         const auto first = pdoc->SciLineFromPosition(range.Start().Position());
         auto last = pdoc->SciLineFromPosition(range.End().Position());
-        if (first == last && message == Message::BackTab) {
-            if (!pdoc->tabIndents || range.caret.VirtualSpace()) continue;
-        } else if (range.End().Position() == pdoc->LineStart(last)) {
-            --last;
-        }
+        const bool single = first == last && tab;
+        if (!single && range.End().Position() == pdoc->LineStart(last)) --last;
         for (auto line = last; line >= first; --line) {
             const auto start = pdoc->LineStart(line);
             if (!start || pdoc->CharAt(start - 1) != '\r') continue;
             const auto end = pdoc->LineEnd(line);
-            if (start == end || pdoc->CharAt(end) != '\n' || pdoc->GetLineIndentPosition(line) != end ||
-                pdoc->GetLineIndentation(line) > pdoc->IndentSize())
+            if (start == end || pdoc->CharAt(end) != '\n') continue;
+            if (single) {
+                const bool full =
+                    message == Message::Tab && range.Start().Position() == start && range.End().Position() == end;
+                if (!full && TabIndentLimit(*pdoc, line, range, message) != end) continue;
+            } else if (pdoc->GetLineIndentPosition(line) != end)
                 continue;
-            if (!pdoc->InsertString(start, "\n")) return 0;
-            widened = true;
+            rewritten.push_back(line);
         }
     }
-    if (widened) FixSelectionBoundaries(window_);
-    if (message == Message::BackTab) return TabAtCarets(message);
-    return ScintillaBase::KeyCommand(message);
+    const auto indent = [&] { return tab ? TabAtCarets(message) : ScintillaBase::KeyCommand(message); };
+    if (rewritten.empty()) return indent();
+    std::ranges::sort(rewritten);
+    rewritten.erase(std::unique(rewritten.begin(), rewritten.end()), rewritten.end());
+    int result = 0;
+    size_t widened = 0;
+    RunNativeOperation([&] {
+        for (const auto line : rewritten) {
+            if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
+            ++widened;
+        }
+        // Empty carets at a row start stay before the inserted LF.
+        // Move each range, including interior rows of a rectangle.
+        const auto followLF = [&](core::SelectionPosition& pos) {
+            if (pos.Position() > 0 && pdoc->IsCrLf(pos.Position() - 1)) pos.Add(1);
+        };
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            followLF(sel.Range(i).anchor);
+            followLF(sel.Range(i).caret);
+        }
+        result = indent();
+    });
+    // A completely dedented row still needs two separators.
+    rewritten.resize(widened);
+    RestoreRowEndings(rewritten);
+    return result;
 }
 
 // Adapted from Notepad4 EditAutoC.cpp::EditAutoIndent, pinned 89b8b36.

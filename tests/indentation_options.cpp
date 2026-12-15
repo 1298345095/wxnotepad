@@ -384,6 +384,44 @@ void MixedEndingIndent(EditorControl* editor) {
     editor->SetIndentationWidths(4, 2);
     editor->Send(SetUseTabs, 0);
     editor->Send(SetTabIndents, 1);
+    for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {
+        constexpr auto original = "A\r    \nB";
+        Reset(editor, original, 3, 3);
+        const auto row = editor->Send(MarkerAdd, 1, 1);
+        const auto following = editor->Send(MarkerAdd, 2, 1);
+        const auto check = [&] {
+            Require(editor->Send(MarkerLineFromHandle, row) == 1 && editor->Send(MarkerLineFromHandle, following) == 2,
+                    "rewriting a whitespace-only row keeps the bookmarks on their own lines");
+        };
+        editor->Send(command);
+        check();
+        History(editor, command == Tab || command == LineIndent ? "A\r      \nB" : "A\r  \nB", original);
+        check();
+        editor->Send(Undo);
+        check();
+        editor->Send(MarkerDeleteHandle, row);
+        editor->Send(MarkerDeleteHandle, following);
+    }
+    for (const auto command : {Tab, BackTab}) {
+        constexpr auto original = "A\r    \nB";
+        Reset(editor, original, 0, 0);
+        editor->Send(SetRectangularSelectionAnchor, 0);
+        editor->Send(SetRectangularSelectionCaret, 7);
+        const auto row = editor->Send(MarkerAdd, 1, 1);
+        editor->Send(command);
+        History(editor, command == Tab ? "  A\r      \n  B" : "A\r  \nB", original);
+        Require(editor->Send(GetSelections) == 3 && editor->Send(MarkerLineFromHandle, row) == 1 &&
+                    editor->Send(GetSelectionNCaret, 1) == (command == Tab ? 10 : 4),
+                "the middle column caret stays on its whitespace-only row");
+        editor->Send(MarkerDeleteHandle, row);
+    }
+    Reset(editor, "A\r X \nB", 3, 4);
+    const auto middle = editor->Send(MarkerAdd, 1, 1);
+    editor->Send(Tab);
+    History(editor, "A\r    \nB", "A\r X \nB");
+    Require(editor->Send(MarkerLineFromHandle, middle) == 1,
+            "Tab preserves the bookmark when the selection exposes trailing whitespace");
+    editor->Send(MarkerDeleteHandle, middle);
     for (const auto command : {Tab, BackTab}) {
         constexpr auto original = "A\r    \nB";
         Reset(editor, original, 3, 3);
