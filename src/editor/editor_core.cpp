@@ -272,16 +272,22 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
         edit();
         return;
     }
-    RunSelectionEdit([&] {
-        std::optional<CommandUndoGroup> group;
-        // Preserve the original selection before filtering, without
-        // splitting a run of typing or Backspace into separate undo steps.
-        const bool groupEdits = column || !adjusted.ranges.empty();
-        if (groupEdits || adjusted.hasVirtualSelection || (filtered && !sel.IsRectangular()))
-            group.emplace(*this, groupEdits);
-        ApplyStreamRanges(adjusted);
-        edit();
-    });
+    // Mappings can leave the text unchanged. In that case alignment and
+    // merging were only needed to read the input and must not replace the selection.
+    const auto commit =
+        IsTextMapping(mode) && !adjusted.ranges.empty() ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess;
+    RunSelectionEdit(
+        [&] {
+            std::optional<CommandUndoGroup> group;
+            // Preserve the original selection before filtering, without
+            // splitting a run of typing or Backspace into separate undo steps.
+            const bool groupEdits = column || !adjusted.ranges.empty();
+            if (groupEdits || adjusted.hasVirtualSelection || (filtered && !sel.IsRectangular()))
+                group.emplace(*this, groupEdits);
+            ApplyStreamRanges(adjusted);
+            edit();
+        },
+        commit);
 }
 
 bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::string_view label) const {

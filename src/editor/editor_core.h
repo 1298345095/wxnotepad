@@ -94,16 +94,21 @@ public:
     void CutLines(bool lineCopy, std::optional<intptr_t> column = std::nullopt);
     void StripBlanks(bool leading, bool wholeDocument = false);
     bool MoveStreamBlock(bool upwards);
-    template <typename Action> bool RunSelectionEdit(Action&& edit) {
+    enum class SelectionCommit { OnSuccess, OnTextChange };
+    template <typename Action>
+    bool RunSelectionEdit(Action&& edit, SelectionCommit commit = SelectionCommit::OnSuccess) {
         bool completed = false;
-        RunNativeOperation([&] { completed = RunSelectionEdit(sel, std::forward<Action>(edit)); });
+        RunNativeOperation([&] { completed = RunSelectionEdit(sel, std::forward<Action>(edit), commit); });
         return completed;
     }
-    template <typename Action> bool RunSelectionEdit(Scintilla::Internal::Selection original, Action&& edit) {
+    template <typename Action>
+    bool RunSelectionEdit(Scintilla::Internal::Selection original, Action&& edit,
+                          SelectionCommit commit = SelectionCommit::OnSuccess) {
         const auto revision = window_.DocumentRevision();
         errorStatus = Scintilla::Status::Ok;
         RunNativeOperation(std::forward<Action>(edit));
-        if (errorStatus == Scintilla::Status::Ok) return true;
+        const bool completed = errorStatus == Scintilla::Status::Ok;
+        if (completed && commit == SelectionCommit::OnSuccess) return true;
         // Old offsets are safe only if no edit ran.
         if (window_.DocumentRevision() == revision) {
             InvalidateWholeSelection();
@@ -113,7 +118,7 @@ public:
             SetLastXChosen();
             EnsureCaretVisible();
         }
-        return false;
+        return completed;
     }
     bool DeleteAtCarets(Scintilla::Message message, bool wordShortcut = false);
     void SwapSelection(const std::string& text, intptr_t replacementLength);
