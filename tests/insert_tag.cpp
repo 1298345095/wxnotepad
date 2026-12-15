@@ -122,9 +122,10 @@ void FieldKey(wxTextCtrl* input, int key, bool shift = false) {
     modified[VK_CONTROL] = modified[VK_MENU] = 0;
     Require(SetKeyboardState(modified), "set owned native field key modifiers");
     const auto handle = static_cast<HWND>(input->GetHandle());
-    SendMessageW(handle, WM_KEYDOWN, VK_RETURN, 0);
-    if (shift) SendMessageW(handle, WM_CHAR, VK_RETURN, 0);
-    SendMessageW(handle, WM_KEYUP, VK_RETURN, 0);
+    const LPARAM extended = key == WXK_NUMPAD_ENTER ? (LPARAM{KF_EXTENDED} << 16) : 0;
+    SendMessageW(handle, WM_KEYDOWN, VK_RETURN, extended);
+    if (shift) SendMessageW(handle, WM_CHAR, VK_RETURN, extended);
+    SendMessageW(handle, WM_KEYUP, VK_RETURN, extended);
     SetKeyboardState(previous);
 #else
     wxString focusFile;
@@ -137,7 +138,8 @@ void FieldKey(wxTextCtrl* input, int key, bool shift = false) {
     };
     {
         wxFFile request(focusFile, "wb");
-        request.Write(wxString("key:") + (shift ? "shift+" : "") + (key == WXK_TAB ? "Tab" : "Return"));
+        const auto name = key == WXK_TAB ? "Tab" : key == WXK_NUMPAD_ENTER ? "KP_Enter" : "Return";
+        request.Write(wxString("key:") + (shift ? "shift+" : "") + name);
     }
     TestClock::StopWatch wait;
     while (!completed() && wait.Time() < 3000) {
@@ -173,6 +175,16 @@ void Keyboard(EditorFrame* frame, int id) {
         },
         true);
     Require(TestEditor::Text(editor) == "<tag>\r\nx</tag>", "native Alt+X and Enter enclose with original CRLF bytes");
+    TestEditor::ResetStream(editor, "x", 0, 1, Scintilla::EndOfLine::Lf);
+    Dialog(frame, id, [](wxDialog* dialog) {
+        auto* closing = Field(dialog, "Closing tag");
+        closing->SetInsertionPointEnd();
+        FieldKey(closing, WXK_NUMPAD_ENTER, true);
+        Require(dialog->IsShown() && closing->GetValue() == "</tag>\n", "Shift+keypad Enter inserts a line break");
+        FieldKey(Field(dialog, "Opening tag"), WXK_NUMPAD_ENTER);
+        Require(!dialog->IsShown(), "keypad Enter accepts the opening tag");
+    });
+    Require(TestEditor::Text(editor) == "<tag>x</tag>\n", "keypad Enter applies the tag fields once");
     TestEditor::ResetStream(editor, "x", 0, 1);
     Dialog(frame, id, [editor](wxDialog* dialog) {
         TestEditor::ResetStream(editor, "y", 0, 1);

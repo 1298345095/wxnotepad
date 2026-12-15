@@ -75,7 +75,7 @@ void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor, SyntaxLanguage
     for (auto* input : {opening, closing}) {
         input->Bind(wxEVT_KEY_DOWN, [accept](wxKeyEvent& event) {
             // Original MultilineEditProc accepts Enter; Shift+Enter inserts a line break.
-            if (event.GetKeyCode() == WXK_RETURN && !event.ShiftDown())
+            if ((event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER) && !event.ShiftDown())
                 accept();
             else
                 event.Skip();
