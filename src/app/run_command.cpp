@@ -31,10 +31,14 @@ struct CommandParts {
     wxString program;
     wxString arguments;
 };
+wxString TrimSpaces(const wxString& text) {
+    const auto first = text.find_first_not_of(' ');
+    return first == wxString::npos ? wxString{} : text.Mid(first, text.find_last_not_of(' ') - first + 1);
+}
 CommandParts SplitProgram(wxString command) {
     // Notepad4 89b8b36 Helpers.cpp::ExtractFirstArgument; see licenses/Notepad4.txt.
     // Original trimming and unquoted separation use ASCII spaces, not tabs.
-    command = command.Strip(wxString::both);
+    command = TrimSpaces(command);
     if (command.empty()) return {};
     bool quoted = command[0] == '"';
     size_t start = quoted ? 1 : 0;
@@ -48,10 +52,9 @@ CommandParts SplitProgram(wxString command) {
         }
     }
     const auto end = command.find(quoted ? '"' : ' ', start);
-    if (end == wxString::npos) return {command.Mid(command[0] == '"' ? 1 : 0).Strip(wxString::both), {}};
     const auto programStart = command[0] == '"' ? 1 : 0;
-    return {command.Mid(programStart, end - programStart).Strip(wxString::both),
-            command.Mid(end + 1).Strip(wxString::both)};
+    if (end == wxString::npos) return {TrimSpaces(command.Mid(programStart)), {}};
+    return {TrimSpaces(command.Mid(programStart, end - programStart)), TrimSpaces(command.Mid(end + 1))};
 }
 #ifndef __WXMSW__
 struct NativeCommand {
@@ -150,18 +153,21 @@ wxString QuoteProgram(wxString program) {
 }
 void BrowseCommand(wxDialog& parent, wxTextCtrl& input) {
     wxString program;
-    wxString arguments;
+    wxString suffix;
 #ifdef __WXMSW__
     const auto parts = SplitProgram(input.GetValue());
     program = ExpandWindowsEnvironment(parts.program);
-    arguments = ExpandWindowsEnvironment(parts.arguments);
+    const auto arguments = ExpandWindowsEnvironment(parts.arguments);
+    if (!arguments.empty()) suffix = " " + arguments;
     // TRANSLATORS: IDD_RUN program browser filter; preserve wildcard patterns and vertical-bar separators.
     const wxString filter = _("Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*");
 #else
-    const auto parsed = ParseNativeCommand(input.GetValue());
+    const auto command = input.GetValue();
+    const auto parsed = ParseNativeCommand(command);
     if (!parsed.arguments.empty()) program = parsed.arguments.front();
-    if (parsed.programEnd != wxString::npos)
-        arguments = input.GetValue().Mid(parsed.programEnd).Strip(wxString::leading);
+    // Keep the delimiter and everything after it. Other whitespace such as
+    // form feed can be part of the next argument.
+    if (parsed.programEnd != wxString::npos) suffix = command.Mid(parsed.programEnd);
     // TRANSLATORS: Linux IDD_RUN program browser filter; preserve the wildcard and vertical-bar separator.
     const wxString filter = _("All files (*)|*");
 #endif
@@ -169,11 +175,7 @@ void BrowseCommand(wxDialog& parent, wxTextCtrl& input) {
     // TRANSLATORS: IDD_RUN Browse action; title of the native executable chooser.
     wxFileDialog browser(&parent, _("Choose program"), initial.GetPath(), initial.GetFullName(), filter,
                          wxFD_OPEN | wxFD_FILE_MUST_EXIST);
-    if (browser.ShowModal() == wxID_OK) {
-        auto command = QuoteProgram(browser.GetPath());
-        if (!arguments.empty()) command += " " + arguments;
-        input.SetValue(command);
-    }
+    if (browser.ShowModal() == wxID_OK) input.SetValue(QuoteProgram(browser.GetPath()) + suffix);
     input.SetFocus();
 }
 bool CanSubmitCommand(const wxString& command) {
