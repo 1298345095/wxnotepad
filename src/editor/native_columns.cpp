@@ -576,7 +576,7 @@ int EditorControl::Core::TabAtCarets(Message message) {
     for (size_t i = 0; !back && !pad && i < sel.Count(); ++i)
         pad = needsPadding(sel.Range(i));
     std::vector<Sci::Line> mixedRows;
-    if (!back && pdoc->tabIndents) mixedRows = SelectedRowsBetweenCRAndLF();
+    if (!back) mixedRows = SelectedRowsBetweenCRAndLF();
     if (!pad && mixedRows.empty() && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
     if (!back && pdoc->IsReadOnly()) {
         pdoc->CheckReadOnly();

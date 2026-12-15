@@ -442,19 +442,44 @@ void MixedEndingIndent(EditorControl* editor) {
         for (const bool tabIndents : {true, false}) {
             editor->Send(SetTabIndents, tabIndents);
             Reset(editor, "A\rX\n  B", reverse ? 3 : 2, reverse ? 2 : 3);
+            const auto marker = editor->Send(MarkerAdd, 1, 1);
             editor->Send(Tab);
+            Require(editor->Send(MarkerLineFromHandle, marker) == 1, "Tab keeps the selected row's marker");
             History(editor, tabIndents ? "A\r  \n  B" : "A\r    \n  B", "A\rX\n  B");
+            Require(editor->Send(MarkerLineFromHandle, marker) == 1, "Redo keeps the selected row's marker");
+            editor->Send(MarkerDeleteHandle, marker);
             const auto pos = tabIndents ? 4 : 6;
             NativeSearch::Selection(editor, pos, pos, "Tab replacement stays on the selected mixed-ending row");
         }
     }
-    editor->Send(SetTabIndents, 1);
-    Reset(editor, "A\rX\nB\rY\nC", 3, 2);
-    editor->Send(AddSelection, 7, 6);
-    editor->Send(Tab);
-    History(editor, "A\r  \nB\r  \nC", "A\rX\nB\rY\nC");
-    Require(editor->Send(GetSelectionNCaret, 0) == 4 && editor->Send(GetSelectionNCaret, 1) == 9,
-            "Tab restores both lone CR separators and follows each insertion");
+    for (const bool tabIndents : {false, true}) {
+        editor->Send(SetTabIndents, tabIndents);
+        for (const bool literal : {true, false}) {
+            editor->Send(SetUseTabs, literal);
+            Reset(editor, "A\rX\nB\rY\nC", 3, 2);
+            editor->Send(AddSelection, 7, 6);
+            const auto first = editor->Send(MarkerAdd, 1, 1);
+            const auto second = editor->Send(MarkerAdd, 3, 1);
+            const auto checkMarkers = [&] {
+                Require(editor->Send(MarkerLineFromHandle, first) == 1 &&
+                            editor->Send(MarkerLineFromHandle, second) == 3,
+                        "Tab and its history keep both mixed-ending row markers");
+            };
+            editor->Send(Tab);
+            checkMarkers();
+            const std::string padding = tabIndents ? "  " : literal ? "\t" : "    ";
+            History(editor, "A\r" + padding + "\nB\r" + padding + "\nC", "A\rX\nB\rY\nC");
+            checkMarkers();
+            const auto length = std::ssize(padding);
+            Require(editor->Send(GetSelectionNCaret, 0) == 2 + length &&
+                        editor->Send(GetSelectionNCaret, 1) == 5 + 2 * length,
+                    "Tab restores both lone CR separators and follows each insertion");
+            editor->Send(Undo);
+            checkMarkers();
+            editor->Send(MarkerDeleteHandle, first);
+            editor->Send(MarkerDeleteHandle, second);
+        }
+    }
     Reset(editor, "AB\rXY\nCD", 0, 0);
     editor->Send(SetRectangularSelectionAnchor, 0);
     editor->Send(SetRectangularSelectionCaret, 8);
