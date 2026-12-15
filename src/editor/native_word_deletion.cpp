@@ -235,9 +235,9 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
         // Dropping rectangle rows also requires dropping their corners.
         // Otherwise Redo reconstructs the original column around the edit.
         if ((sel.IsRectangular() && !additionalSelectionTyping) || split(caret.Position())) return erase();
-        if (!stream || !sel.RangeMain().Empty() || !caret.VirtualSpace()) return false;
-        // A single forward deletion may materialize padding to join the
-        // next line. Check its destination before changing indentation.
+        if (!caret.VirtualSpace()) return false;
+        // Word and line deletion start at the active caret even when the
+        // anchor is elsewhere. Only a writable join can require padding.
         if (message == DelLineRight) return true;
         if (message != Clear && message != DelWordRight && message != DelWordRightEnd) return false;
         return caret.Position() == pdoc->LengthNoExcept() || erase();

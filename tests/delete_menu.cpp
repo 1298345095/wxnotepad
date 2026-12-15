@@ -540,6 +540,55 @@ void VirtualForwardDeletion(EditorControl* editor) {
     const auto spaces = editor->Send(GetVirtualSpaceOptions);
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
     SharedWordDeletionColumns(editor);
+    for (const auto command : {DelLineRight, DelWordRight, DelWordRightEnd}) {
+        for (const bool physical : {false, true}) {
+            const auto anchor = physical ? 1 : 3;
+            const auto gap = physical ? 0 : 4;
+            const auto reset = [&](const char* text) {
+                TestEditor::ResetStream(editor, text, anchor, 3);
+                editor->Send(SetSelectionNAnchorVirtualSpace, 0, gap);
+                editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+                Require(!editor->Send(GetSelectionEmpty), "the directed selection ends at a virtual caret");
+            };
+            reset("end");
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "end" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                    "forward deletion at a selection's virtual EOF caret never pads the file");
+            if (command == DelLineRight) continue;
+            constexpr auto original = "end\r\nnext";
+            reset(original);
+            {
+                TestEditor::ProtectedStyle locked(editor);
+                locked.Protect(4);
+                editor->Send(command);
+                Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelectionNAnchorVirtualSpace, 0) == gap &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                        "a blocked virtual word deletion leaves the original selection intact");
+            }
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "end  next" && editor->Send(GetCurrentPos) == 5,
+                    "word deletion joins from the caret without clearing selected text");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                        editor->Send(GetAnchor) == anchor && editor->Send(GetSelectionNAnchorVirtualSpace, 0) == gap &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                    "Undo restores the physical or virtual anchor and active virtual caret");
+        }
+    }
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::RectangularSelection));
+    for (const auto command : {DelWordRight, DelWordRightEnd}) {
+        TestEditor::ResetStream(editor, "end", 3, 3);
+        editor->Send(SetRectangularSelectionAnchor, 1);
+        editor->Send(SetRectangularSelectionCaret, 3);
+        editor->Send(SetRectangularSelectionCaretVirtualSpace, 2);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "end" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionCaretVirtualSpace) == 2,
+                "word deletion at a one-row rectangle's virtual EOF leaves the file untouched");
+    }
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
     for (const auto command : {Clear, DelLineRight, DelWordRight, DelWordRightEnd}) {
         TestEditor::ResetStream(editor, "end", 3, 3);
         editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
