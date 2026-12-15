@@ -41,6 +41,49 @@ void State(EditorControl* editor, const AutoInsertionReference::State& state) {
         bool(editor->Send(CanRedo)) != state.canRedo)
         throw std::runtime_error("original modification and history state");
 }
+void CheckMixedRowTyping(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
+    for (const auto ch : {'X', '('}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, "a\rbc\nd", reverse ? 4 : 2, reverse ? 2 : 4);
+            const auto middle = editor->Send(MarkerAdd, 1, 0);
+            const auto last = editor->Send(MarkerAdd, 2, 0);
+            const auto check = [&] {
+                const bool enclosed = ch == '(';
+                if (NativeSearch::Text(editor) != (enclosed ? "a\r(bc)\nd" : "a\rX\nd"))
+                    throw std::runtime_error("typing replaces or encloses the middle row");
+                TestEditor::RequireSelection(editor, enclosed && reverse ? 5 : 3, enclosed && !reverse ? 5 : 3,
+                                             "typing keeps the correct selection direction");
+                if (editor->Send(MarkerLineFromHandle, middle) != 1 || editor->Send(MarkerLineFromHandle, last) != 2)
+                    throw std::runtime_error("typing keeps bookmarks on the same mixed-ending rows");
+            };
+            Character(editor, ch);
+            check();
+            editor->Send(Undo);
+            if (NativeSearch::Text(editor) != "a\rbc\nd" || editor->Send(CanUndo) ||
+                editor->Send(MarkerLineFromHandle, middle) != 1 || editor->Send(MarkerLineFromHandle, last) != 2)
+                throw std::runtime_error("Undo restores the original row and both bookmarks");
+            TestEditor::RequireSelection(editor, reverse ? 4 : 2, reverse ? 2 : 4, "Undo restores the directed range");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    const auto overtype = editor->Send(GetOvertype);
+    editor->Send(SetOvertype, 1);
+    TestEditor::ResetStream(editor, "a\r中\nd", 2, 2);
+    const auto marker = editor->Send(MarkerAdd, 1, 0);
+    Character(editor, 'Z');
+    editor->Send(SetOvertype, overtype);
+    if (NativeSearch::Text(editor) != "a\rZ\nd" || editor->Send(MarkerLineFromHandle, marker) != 1)
+        throw std::runtime_error("overtype keeps the bookmark when replacing a one-character row");
+    editor->Send(Undo);
+    if (NativeSearch::Text(editor) != "a\r中\nd" || editor->Send(CanUndo) ||
+        editor->Send(MarkerLineFromHandle, marker) != 1)
+        throw std::runtime_error("Undo restores the multibyte row and its bookmark");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret after the overtyped character");
+}
 void CheckNativeEnclosure(EditorControl* editor) {
     using enum Scintilla::Message;
     ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
@@ -215,6 +258,7 @@ private:
             auto* editor = frame_->Editor();
             if (!next_) {
                 CheckBeforePaint(editor);
+                CheckMixedRowTyping(editor);
                 CheckQuoteEscapes(editor);
                 CheckSingleQuotePrefixes(editor);
                 CheckNativeBraceInsertion(editor);
