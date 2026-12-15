@@ -948,6 +948,32 @@ void VirtualTyping(EditorControl* editor) {
     editor->Send(StyleSetChangeable, protectedStyle, 1);
     editor->Send(SetLexer, lexer);
 }
+void PopupDocumentChanges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto command : {SetText, ClearAll}) {
+        Reset(editor, "al", 2);
+        editor->Send(CallTipShow, 2, reinterpret_cast<intptr_t>("alpha()"));
+        Require(editor->Send(CallTipActive), "open a call tip on the previous document");
+        editor->Send(SetReadOnly, 1);
+        editor->Send(command, 0, reinterpret_cast<intptr_t>("other"));
+        Require(editor->Send(CallTipActive) && Text(editor) == "al", "a rejected replacement keeps the call tip");
+        editor->Send(SetReadOnly, 0);
+        editor->Send(command, 0, reinterpret_cast<intptr_t>("other"));
+        Require(!editor->Send(CallTipActive), "a document replacement dismisses the previous call tip");
+    }
+    Reset(editor, "al", 2);
+    const auto original = editor->Send(GetDocPointer);
+    editor->Send(AddRefDocument, 0, original);
+    const auto document = editor->Send(CreateDocument);
+    Require(document != 0, "create the replacement editor document");
+    editor->Send(CallTipShow, 2, reinterpret_cast<intptr_t>("alpha()"));
+    editor->Send(SetDocPointer, 0, document);
+    editor->Send(ReleaseDocument, 0, document);
+    const bool dismissed = !editor->Send(CallTipActive);
+    editor->Send(SetDocPointer, 0, original);
+    editor->Send(ReleaseDocument, 0, original);
+    Require(dismissed && Text(editor) == "al", "reattaching a document never carries over a stale call tip");
+}
 void PartialCharacterEdits(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto eol = editor->Send(GetEOLMode);
@@ -2351,6 +2377,7 @@ public:
                 TabEscapeAndParagraphKeys(frame);
                 ProtectedReplacements(frame->Editor());
                 VirtualTyping(frame->Editor());
+                PopupDocumentChanges(frame->Editor());
                 PartialCharacterEdits(frame->Editor());
                 OverlappingInsertions(frame->Editor());
                 UndoMainReplacement(frame->Editor());
