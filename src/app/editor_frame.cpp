@@ -1311,11 +1311,12 @@ bool EditorFrame::ConvertLineEndings(Scintilla::EndOfLine mode) {
 }
 
 void EditorFrame::ConfirmLineEndingConversion(const LineEndingCounts& counts, bool defaultNo) {
+    const auto target = document_.CapturePromptTarget();
     const auto current = static_cast<Scintilla::EndOfLine>(editor_->Send(Scintilla::Message::GetEOLMode));
     LineEndingConversionDialog dialog(this, counts, current, warnLineEndings_, defaultNo);
     const auto choice = dialog.Choose();
     warnLineEndings_ = choice.warn;
-    if (choice.convert) ConvertLineEndings(choice.mode);
+    if (choice.convert && target == document_.CapturePromptTarget()) ConvertLineEndings(choice.mode);
 }
 
 void EditorFrame::ApplyFontProfile(const FontSettings& fonts) {
