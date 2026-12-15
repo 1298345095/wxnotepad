@@ -224,6 +224,25 @@ void WholeLineIndent(EditorControl* editor) {
         History(editor, tabIndents ? "  \nxyz" : "    \nxyz", "abc\nxyz");
     }
     editor->Send(SetTabIndents, 1);
+    for (const auto command : {LineIndent, Tab}) {
+        for (const bool reverse : {false, true}) {
+            constexpr auto original = "a\n  b\nc";
+            Reset(editor, original, reverse ? 2 : 0, reverse ? 0 : 2);
+            editor->Send(AddSelection, 6, 6);
+            editor->Send(SetSelectionMode, lines);
+            TestEditor::ProtectedStyle style(editor);
+            if (reverse) style.Protect(2);
+            editor->Send(command);
+            History(editor, "  a\n  b\n  c", original);
+            Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNEnd, 0) == 4 &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 0 : 4),
+                    "the secondary range still ends at the start of the excluded row");
+            editor->Send(SetSavePoint);
+            editor->Send(command == Tab ? BackTab : LineDedent);
+            History(editor, original, "  a\n  b\n  c");
+        }
+    }
     for (const bool reverse : {false, true}) {
         Reset(editor, "a\n\n  xyz", reverse ? 2 : 0, reverse ? 0 : 2);
         editor->Send(SetSelectionMode, lines);
