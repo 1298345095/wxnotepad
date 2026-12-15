@@ -126,11 +126,21 @@ void CheckSingleQuotePrefixes(EditorControl* editor) {
     bool passed = check("丂", {}, false);
     passed &= check("丂L", {}, false);
     passed &= check("u8", {}, true);
+    passed &= check(" u8", {}, true);
+    passed &= check("menu8", {}, false);
+    passed &= check("丂u8", {}, false);
+    passed &= check("\x81@u8", {{0, 2}}, false);
     passed &= check("@L", {}, true);
     passed &= check("\x81@", {{0, 2}}, false);
     passed &= check("\x81@L", {{0, 2}}, false);
     passed &= check("\x81u8", {{0, 2}}, false);
-    if (!passed) throw std::runtime_error("single quote pairing must distinguish native trails from C++ prefixes");
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Python);
+    for (const auto* prefix : {"fr", " Rf", "bR", "rB", "Tr", "rT", "u"})
+        passed &= check(prefix, {}, true);
+    for (const auto* word : {"attr", "buf", "bf", "ff", "tf", "丂fr"})
+        passed &= check(word, {}, false);
+    passed &= check("\x81@fr", {{0, 2}}, false);
+    if (!passed) throw std::runtime_error("single quote pairing requires a standalone literal prefix");
 }
 
 void CheckBeforePaint(EditorControl* editor) {

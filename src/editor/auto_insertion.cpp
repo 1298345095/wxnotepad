@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/ascii_character.h"
 #include "editor/completion_escape.h"
 #include "editor/default_word_character.h"
 #include <SciLexer.h>
@@ -22,9 +23,12 @@ bool CanCloseSingleQuote(EditorControl& editor, const CompletionStyles& styles, 
     if (!styles.characterPrefix) return false;
     const int previous2 = prefixByte(position - 3);
     if (!IsDefaultWordCharacter(previous2)) return CompletionStyleContains(styles.characterPrefixes, previous);
-    if (styles.lexer == SCLEX_CPP) return previous2 == 'u' && previous == '8';
     if (styles.lexer == SCLEX_FORTRAN) return previous == '_';
-    return styles.lexer == SCLEX_PYTHON && (previous | 32) != (previous2 | 32) &&
+    // Require a token boundary before a two-character prefix (menu8, attr).
+    if (position > 3 && IsDefaultWordCharacter(prefixByte(position - 4))) return false;
+    if (styles.lexer == SCLEX_CPP) return previous2 == 'u' && previous == '8';
+    // LexPython::EnterPyStringState pairs a raw marker with one other prefix.
+    return styles.lexer == SCLEX_PYTHON && ((Ascii::Lower(previous) == 'r') != (Ascii::Lower(previous2) == 'r')) &&
            CompletionStyleContains(styles.characterPrefixes, previous) &&
            CompletionStyleContains(styles.characterPrefixes, previous2);
 }
