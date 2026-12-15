@@ -1270,8 +1270,8 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
     CancelStaleCompletion();
     std::vector<Sci::Line> rows;
     if (source == Scintilla::CharacterSource::DirectInput && sel.Count() > 1 && additionalSelectionTyping &&
-        !pdoc->IsReadOnly() && !sel.Empty())
-        rows = SelectedRowsBetweenCRAndLF();
+        !pdoc->IsReadOnly() && (inOverstrike || !sel.Empty()))
+        rows = SelectedRowsBetweenCRAndLF(inOverstrike);
     // Row numbers stay stable only when no range removes a separator.
     if (rows.empty() || SelectionContainsProtected()) return ScintillaBase::InsertCharacter(text, source);
     for (size_t i = 0; i < sel.Count(); ++i) {
@@ -1282,15 +1282,20 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
     const core::UndoGroup group(pdoc);
     size_t widened = 0;
     RunNativeOperation([&] {
+        // Widen the following separator. Inserting at the row start
+        // instead would leave an overtype caret inside the new CRLF.
         for (const auto line : rows) {
-            if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
+            if (!pdoc->InsertString(pdoc->LineEnd(line), "\r")) return;
             ++widened;
         }
         ScintillaBase::InsertCharacter(text, source);
     });
     // Restore the separators before syncing a rectangular selection.
-    rows.resize(widened);
-    RestoreRowEndings(rows);
+    while (widened) {
+        const auto line = rows[--widened];
+        const auto end = pdoc->LineEnd(line);
+        if (end > pdoc->LineStart(line) && pdoc->IsCrLf(end)) pdoc->DeleteChars(end, 1);
+    }
 }
 
 void EditorControl::Core::TypeCharacter(std::string_view text) {

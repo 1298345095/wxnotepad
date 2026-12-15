@@ -90,38 +90,47 @@ void CheckMixedRowMultiTyping(EditorControl* editor) {
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
     editor->Send(SetMultipleSelection, 1);
     editor->Send(SetAdditionalSelectionTyping, 1);
-    for (const bool rectangle : {false, true}) {
-        for (const bool reverse : {false, true}) {
-            constexpr auto before = "a\rb\nc\rd\ne";
-            TestEditor::ResetStream(editor, before, 0, 0);
-            if (rectangle) {
-                editor->Send(SetRectangularSelectionAnchor, reverse ? 7 : 2);
-                editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 7);
-            } else {
-                editor->Send(SetSel, reverse ? 7 : 2, reverse ? 6 : 3);
-                editor->Send(AddSelection, reverse ? 2 : 7, reverse ? 3 : 6);
+    const auto overtype = editor->Send(GetOvertype);
+    for (const bool overwrite : {false, true}) {
+        editor->Send(SetOvertype, overwrite);
+        for (const bool rectangle : {false, true}) {
+            for (const bool reverse : {false, true}) {
+                constexpr auto before = "a\rb\nc\rd\ne";
+                TestEditor::ResetStream(editor, before, 0, 0);
+                const auto endFirst = overwrite ? 2 : 3;
+                const auto endLast = overwrite ? 6 : 7;
+                if (rectangle) {
+                    editor->Send(SetRectangularSelectionAnchor, reverse ? endLast : 2);
+                    editor->Send(SetRectangularSelectionCaret, reverse ? 2 : endLast);
+                } else {
+                    editor->Send(SetSel, reverse ? endLast : 2, reverse ? 6 : endFirst);
+                    editor->Send(AddSelection, reverse ? 2 : endLast, reverse ? endFirst : 6);
+                }
+                const auto first = editor->Send(MarkerAdd, 1, 0);
+                const auto third = editor->Send(MarkerAdd, 3, 0);
+                const auto check = [&] {
+                    if (NativeSearch::Text(editor) != (rectangle ? "a\rX\nX\rX\ne" : "a\rX\nc\rX\ne") ||
+                        editor->Send(GetSelections) != (rectangle ? 3 : 2) ||
+                        editor->Send(GetSelectionNCaret, 0) != (reverse ? 7 : 3) ||
+                        editor->Send(GetSelectionNCaret, rectangle ? 2 : 1) != (reverse ? 3 : 7))
+                        throw std::runtime_error("typing follows each original row in creation order");
+                    if (editor->Send(MarkerLineFromHandle, first) != 1 ||
+                        editor->Send(MarkerLineFromHandle, third) != 3)
+                        throw std::runtime_error("multi-selection typing preserves the bookmarks on both mixed rows");
+                };
+                Character(editor, 'X');
+                check();
+                editor->Send(Undo);
+                if (NativeSearch::Text(editor) != before || editor->Send(CanUndo) ||
+                    bool(editor->Send(SelectionIsRectangle)) != rectangle ||
+                    bool(editor->Send(GetSelectionEmpty)) != overwrite)
+                    throw std::runtime_error("one Undo restores the original mixed rows and selection shape");
+                editor->Send(Redo);
+                check();
             }
-            const auto first = editor->Send(MarkerAdd, 1, 0);
-            const auto third = editor->Send(MarkerAdd, 3, 0);
-            const auto check = [&] {
-                if (NativeSearch::Text(editor) != (rectangle ? "a\rX\nX\rX\ne" : "a\rX\nc\rX\ne") ||
-                    editor->Send(GetSelections) != (rectangle ? 3 : 2) ||
-                    editor->Send(GetSelectionNCaret, 0) != (reverse ? 7 : 3) ||
-                    editor->Send(GetSelectionNCaret, rectangle ? 2 : 1) != (reverse ? 3 : 7))
-                    throw std::runtime_error("typing follows each original row in creation order");
-                if (editor->Send(MarkerLineFromHandle, first) != 1 || editor->Send(MarkerLineFromHandle, third) != 3)
-                    throw std::runtime_error("multi-selection typing preserves the bookmarks on both mixed rows");
-            };
-            Character(editor, 'X');
-            check();
-            editor->Send(Undo);
-            if (NativeSearch::Text(editor) != before || editor->Send(CanUndo) ||
-                bool(editor->Send(SelectionIsRectangle)) != rectangle || editor->Send(GetSelectionEmpty))
-                throw std::runtime_error("one Undo restores the original mixed rows and selection shape");
-            editor->Send(Redo);
-            check();
         }
     }
+    editor->Send(SetOvertype, overtype);
     editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
     editor->Send(SetAdditionalSelectionTyping, typing);
     editor->Send(SetMultipleSelection, multiple);
