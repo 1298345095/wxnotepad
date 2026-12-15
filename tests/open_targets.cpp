@@ -351,6 +351,18 @@ void Anchor(EditorFrame* frame) {
     NativeSearch::Command(frame, open);
     TestEditor::RequireSelection(editor, markdown.find("id="), markdown.size() - 1,
                                  "a Markdown fragment resolves locally with balanced parentheses");
+    for (const auto& [destination, id] :
+         {std::pair{R"(#part\)two)", "part)two"}, std::pair{R"(#part\(two)", "part(two"},
+          std::pair{R"(#part\(two\))", "part(two)"}, std::pair{R"(#part(two\)more))", "part(two)more)"}}) {
+        const auto link = std::string("[go](") + destination + " 'title')\n<i id='" + id + "'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        for (const auto pos : {link.find("part"), link.find("two")}) {
+            editor->Send(Message::GotoPos, pos);
+            Require(frame->OpenSelection(true), "handle a local Markdown fragment");
+            TestEditor::RequireSelection(editor, link.find("id="), link.size() - 1,
+                                         "escaped parentheses are literal parts of the Markdown destination");
+        }
+    }
     const std::string titled = "[go](#part;two 'section')\n<i id='part;two'>";
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(titled.c_str()));
     for (const auto caret : {titled.find("part"), titled.find("two")}) {
