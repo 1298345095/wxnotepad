@@ -299,6 +299,10 @@ public:
             if (syntax.lexer == SCLEX_JAVASCRIPT || KeepCssSpace(edges.before, edges.beforeStyle, next, style))
                 CopyGap(0, std::min(first, textLength));
             if (onlyGap) return;
+            // The selection may start between the two bytes of ${.
+            if (syntax.lexer == SCLEX_JAVASCRIPT && edges.before == '$' && edges.beforeStyle == SCE_JS_OPERATOR2 &&
+                textBuffer[0] == '{' && styledText[0] == SCE_JS_OPERATOR2)
+                chPrev = '$';
         }
         bool pendingBreak = false;
         bool cssSpace = false;
@@ -628,6 +632,9 @@ private:
             break;
         case '}':
         case ']':
+            // The opening ${ can be outside a partial selection. A line
+            // break after this unmatched } would become literal text.
+            if (syntax.lexer == SCLEX_JAVASCRIPT && style == SCE_JS_OPERATOR2 && ch == '}' && !braceTop) break;
             spaceOption |= CloseBraceSpacing(ch);
             break;
         default:
