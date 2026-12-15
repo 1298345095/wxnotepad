@@ -17,16 +17,22 @@ bool InsideQuotedAttribute(EditorControl& editor, intptr_t previous) {
     return editor.Send(GetCharAt, previous) != quote || editor.Send(GetStyleIndexAt, previous - 1) != style;
 }
 
-bool IsPreprocessorLine(EditorControl& editor, intptr_t position) {
+bool IsPreprocessorLine(EditorControl& editor, intptr_t position, int lexer) {
     using enum Scintilla::Message;
-    auto lineStart = editor.Send(PositionFromLine, editor.Send(LineFromPosition, position));
-    int ch = 0;
-    while (lineStart < position) {
-        ch = static_cast<int>(editor.Send(GetCharAt, lineStart));
-        if (ch != ' ' && ch != '\t') break;
-        ++lineStart;
+    const auto directive = [&](char prefix, int style) {
+        const auto first = editor.Send(GetLineIndentPosition, editor.Send(LineFromPosition, position));
+        return editor.Send(GetCharAt, first) == prefix && editor.Send(GetStyleIndexAt, first) == style;
+    };
+    switch (lexer) {
+    case SCLEX_CPP:
+        return directive('#', SCE_C_PREPROCESSOR);
+    case SCLEX_INNOSETUP:
+        return directive('#', SCE_INNO_PREPROCESSOR);
+    case SCLEX_VERILOG:
+        return directive('`', SCE_V_DIRECTIVE);
+    default:
+        return false;
     }
-    return ch == '#' && editor.Send(GetStyleIndexAt, lineStart) == SCE_C_PREPROCESSOR;
 }
 } // namespace
 
@@ -41,9 +47,9 @@ bool TypingAssistance::CloseTag() {
     if (styles.angleBracketGeneric &&
         (currentStyle == 0 || currentStyle == styles.operatorStyle || currentStyle == styles.operatorStyle2))
         return false;
-    if (styles.lexer == SCLEX_CPP && IsPreprocessorLine(editor_, position)) return false;
-    if ((styles.lexer == SCLEX_HTML || styles.lexer == SCLEX_PHPSCRIPT) && InsideQuotedAttribute(editor_, position - 2))
-        return true;
+    if (IsPreprocessorLine(editor_, position, styles.lexer)) return false;
+    const bool markup = styles.lexer == SCLEX_HTML || styles.lexer == SCLEX_PHPSCRIPT;
+    if (markup && InsideQuotedAttribute(editor_, position - 2)) return true;
     std::array<char, TagLookBackBytes + 1> text{};
     for (intptr_t index = 0; index < size; ++index)
         text[index] = static_cast<char>(editor_.Send(Message::GetCharAt, start + index));
@@ -53,9 +59,8 @@ bool TypingAssistance::CloseTag() {
         --opening;
     if (text[opening] != '<') return false;
     const auto style = editor_.Send(Message::GetStyleIndexAt, start + opening);
-    if (style &&
-        (style == styles.operatorStyle || style == styles.operatorStyle2 ||
-         (styles.lexer == SCLEX_HTML && (style == js_style(SCE_JS_OPERATOR) || style == js_style(SCE_JS_OPERATOR2)))))
+    if (style && (style == styles.operatorStyle || style == styles.operatorStyle2 ||
+                  (markup && (style == js_style(SCE_JS_OPERATOR) || style == js_style(SCE_JS_OPERATOR2)))))
         return true;
     std::string tag;
     for (++opening; HtmlTag::IsNameCharacter(static_cast<unsigned char>(text[opening])); ++opening)
