@@ -236,6 +236,37 @@ void SplitNativeCharacters(EditorFrame* frame, FileEncoding encoding, std::strin
 void NativeVirtualTarget(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr std::string_view pair = "\x81]";
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabWidth, 4);
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("a\r   \n\x81]", {{6, 8}});
+    editor->Send(EmptyUndoBuffer);
+    const auto marker = editor->Send(MarkerAdd, 1, 0);
+    editor->Send(SetTargetRange, 5, 5);
+    editor->Send(SetTargetStartVirtualSpace, 1);
+    editor->Send(SetTargetEndVirtualSpace, 1);
+    const auto checkMixed = [&] {
+        Require(TestEditor::Text(editor) == "a\r\t\x81]\n\x81]" &&
+                    *editor->RawNativeBytes() == NativeByteRanges{{3, 5}, {6, 8}},
+                "virtual target padding preserves both GBK pairs across the indentation rewrite");
+        Require(editor->Send(MarkerLineFromHandle, marker) == 1, "virtual target keeps the blank row's marker");
+    };
+    Require(editor->ReplaceTargetWithNativeBytes(pair, {{0, 2}}) == 2 && editor->Send(GetTargetStart) == 3 &&
+                editor->Send(GetTargetEnd) == 5,
+            "the virtual target follows the shortened prefix");
+    checkMixed();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "a\r   \n\x81]" && !editor->Send(CanUndo) &&
+                *editor->RawNativeBytes() == NativeByteRanges{{6, 8}} &&
+                editor->Send(MarkerLineFromHandle, marker) == 1,
+            "Undo restores the indentation, marker and original GBK suffix");
+    editor->Send(Redo);
+    checkMixed();
+    editor->Send(MarkerDeleteHandle, marker);
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(SetTabWidth, width);
     for (const int spaces : {2, 3}) {
         editor->Send(TargetWholeDocument);
         editor->ReplaceTargetWithNativeBytes("a\n\x81]", {{2, 4}});

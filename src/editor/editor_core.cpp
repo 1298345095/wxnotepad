@@ -590,11 +590,13 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 errorStatus = Scintilla::Status::OutsideDocument;
                 return 0;
             }
-            if (!wParam || start >= end || pdoc->IsReadOnly() ||
-                (message != Message::ReplaceTarget && !BetweenCRAndLF(*pdoc, targetRange)))
+            const bool virtualTarget = start == end && targetRange.start.VirtualSpace() && pdoc->CharAt(start) == '\n';
+            const bool replaceRange =
+                wParam && start < end && (message == Message::ReplaceTarget || BetweenCRAndLF(*pdoc, targetRange));
+            if (pdoc->IsReadOnly() || (!virtualTarget && !replaceRange))
                 return ScintillaBase::WndProc(message, wParam, lParam);
             auto text = ViewFromParams(lParam, wParam);
-            if (message == Message::ReplaceTargetMinimal) {
+            if (message == Message::ReplaceTargetMinimal && !virtualTarget) {
                 // A shared prefix or suffix survives TrimReplacement, so the
                 // core can delete the changed bytes without joining CR and LF.
                 if (text.empty() || text.front() == pdoc->CharAt(start) || text.back() == pdoc->CharAt(end - 1))
@@ -610,6 +612,11 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 lParam = reinterpret_cast<intptr_t>(expanded);
             }
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+            if (virtualTarget) {
+                const core::UndoGroup group(pdoc);
+                if (!PrepareVirtualIndentation(targetRange.start, ReplacementRange::Target)) return 0;
+                return ScintillaBase::WndProc(message, wParam, lParam);
+            }
             if (const auto inserted = ReplaceMixedRow(ReplacementRange::Target, text)) return *inserted;
             nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
@@ -1274,7 +1281,10 @@ bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment ran
 }
 } // namespace
 
-Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text) {
+Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text,
+                                                        ReplacementRange source) {
+    std::optional<core::Selection> ranges;
+    if (source == ReplacementRange::Target) ranges.emplace(sel);
     // Deleting first would temporarily join CR and LF and transfer
     // the row's markers to the preceding line. Interior line breaks can
     // move them normally as long as neither edge joins a document EOL.
@@ -1284,6 +1294,12 @@ Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci
     if (!inserted || !pdoc->DeleteChars(start + inserted, end - start)) {
         errorStatus = Scintilla::Status::Failure;
         return 0;
+    }
+    if (ranges) {
+        // Preserve ReplaceTarget's delete-then-insert selection semantics.
+        ranges->MovePositions(false, start, end - start);
+        ranges->MovePositions(true, start, inserted);
+        sel = std::move(*ranges);
     }
     return inserted;
 }
@@ -1296,16 +1312,10 @@ std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRan
     if (!ReplacesMixedRow(*pdoc, range, text)) return std::nullopt;
     const auto start = range.start.Position();
     const auto end = range.end.Position();
-    std::optional<core::Selection> ranges;
-    if (target) ranges.emplace(sel);
     const core::UndoGroup group(pdoc);
-    const auto inserted = InsertBeforeRemoving(start, end, text);
+    const auto inserted = InsertBeforeRemoving(start, end, text, source);
     if (!inserted) return 0;
     if (target) {
-        // Preserve ReplaceTarget's delete-then-insert selection semantics.
-        ranges->MovePositions(false, start, end - start);
-        ranges->MovePositions(true, start, inserted);
-        sel = std::move(*ranges);
         targetRange = core::SelectionSegment(start, start + inserted);
     } else if (multiple) {
         // The contiguous ranges now collapse behind the inserted text.
@@ -1494,7 +1504,7 @@ std::string IndentationBytes(const core::Document& doc, Sci::Position columns) {
 
 } // namespace
 
-bool EditorControl::Core::PrepareVirtualIndentation(core::SelectionPosition pos) {
+bool EditorControl::Core::PrepareVirtualIndentation(core::SelectionPosition pos, ReplacementRange source) {
     // RealizeVirtualSpace rebuilds a blank prefix with SetLineIndentation.
     // Keep CR and LF apart during that rewrite. The deletion moves the
     // virtual caret to the end of the new prefix and consumes its padding.
@@ -1506,6 +1516,14 @@ bool EditorControl::Core::PrepareVirtualIndentation(core::SelectionPosition pos)
         RangeContainsProtected(start, end))
         return true;
     const auto padding = IndentationBytes(*pdoc, pdoc->GetLineIndentation(line) + pos.VirtualSpace());
+    if (source == ReplacementRange::Target) {
+        // Targets do not follow edit notifications. Move to the new end
+        // without consuming the pending native bytes for the actual insert.
+        const auto inserted = InsertBeforeRemoving(start, end, padding, source);
+        if (!inserted) return false;
+        targetRange = core::SelectionSegment(start + inserted, start + inserted);
+        return true;
+    }
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
     return InsertBeforeRemoving(start, end, padding) != 0;
 }

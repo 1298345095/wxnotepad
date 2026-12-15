@@ -1047,6 +1047,31 @@ void CheckMixedTargetReplacement(EditorControl* editor) {
         Require(TestEditor::Text(editor) == "a\rY-X\nb" && editor->Send(MarkerLineFromHandle, marker) == 1,
                 "Redo preserves the marker on the replaced row");
         editor->Send(MarkerDeleteHandle, marker);
+
+        TestEditor::ResetStream(editor, "a\r \nb", 5, 4);
+        const auto blank = editor->Send(MarkerAdd, 1, 0);
+        editor->Send(TargetWholeDocument);
+        Require(editor->Send(SearchInTarget, 3, reinterpret_cast<intptr_t>("(a)")) == 0, "capture the first byte");
+        editor->Send(SetTargetRange, 3, 3);
+        editor->Send(SetTargetStartVirtualSpace, 1);
+        editor->Send(SetTargetEndVirtualSpace, 1);
+        const std::string_view insertion = command == ReplaceTargetRE ? R"(\1)" : "a";
+        Require(editor->Send(command, insertion.size(), reinterpret_cast<intptr_t>(insertion.data())) == 1 &&
+                    editor->Send(GetTargetStart) == 4 && editor->Send(GetTargetEnd) == 5,
+                "the physical target follows the expanded indentation");
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\r  a\nb" && editor->Send(MarkerLineFromHandle, blank) == 1,
+                    "virtual replacement retains the original row and bookmark");
+            TestEditor::RequireSelection(editor, 7, 6, "the independent selection follows the original suffix");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\r \nb" && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, blank) == 1,
+                "one Undo restores the original blank line and bookmark");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, blank);
     }
     TestEditor::ResetStream(editor, "a\rXZY\nb", 5, 2);
     editor->Send(SetTargetRange, 2, 5);
