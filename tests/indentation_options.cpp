@@ -407,6 +407,34 @@ void MixedEndingIndent(EditorControl* editor) {
                     "Undo restores the original carets or ranges in creation order");
         }
     }
+    for (const bool literal : {false, true}) {
+        editor->Send(SetUseTabs, literal);
+        for (const bool reverse : {false, true}) {
+            Reset(editor, "aXY!", reverse ? 3 : 1, reverse ? 1 : 3);
+            editor->Send(AddSelection, 3, 3);
+            editor->Send(Tab);
+            History(editor, literal ? "a\t\t!" : "a       !", "aXY!");
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaret, 0) == (literal ? 2 : 4) &&
+                        editor->Send(GetSelectionNCaret, 1) == (literal ? 3 : 8),
+                    "Tab reaches the next stop again at the trailing caret");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelectionNAnchor, 0) == (reverse ? 3 : 1) &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 1 : 3) && editor->Send(GetCurrentPos) == 3,
+                    "Undo restores the direction and the trailing caret");
+        }
+        Reset(editor, "aXY!", 3, 2);
+        editor->Send(AddSelection, 3, 3);
+        editor->Send(AddSelection, 2, 1);
+        editor->Send(Tab);
+        History(editor, literal ? "a\t\t\t!" : "a           !", "aXY!");
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == (literal ? 3 : 8) &&
+                    editor->Send(GetSelectionNCaret, 1) == (literal ? 4 : 12) &&
+                    editor->Send(GetSelectionNCaret, 2) == (literal ? 2 : 4),
+                "Tab keeps adjacent ranges and a trailing caret in creation order");
+    }
+    editor->Send(SetUseTabs, 0);
     for (const auto command : {LineDedent, BackTab}) {
         Reset(editor, "A\r  \nB", 4, 4);
         editor->Send(command);
@@ -666,6 +694,16 @@ void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     History(editor, "\x81Z   \nx\x81Z  !", "\x81Zxy\nx\x81Z!");
     Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 2}, {7, 9}},
             "Tab preserves both native ranges across a reversed selection and another caret");
+    reset("\x81Z\x81Z!", {{0, 4}}, 4, 2);
+    editor->Send(AddSelection, 4, 4);
+    editor->Send(Tab);
+    History(editor, "\x81Z       !", "\x81Z\x81Z!");
+    Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 2}} && editor->Send(GetSelectionNCaret, 0) == 5 &&
+                editor->Send(GetSelectionNCaret, 1) == 9,
+            "Tab counts a native prefix once and keeps the trailing caret at column eight");
+    editor->Send(Undo);
+    Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 4}},
+            "Undo restores both native pairs at adjacent Tab destinations");
     reset("\x81Z\x81!Z", {{0, 3}, {4, 5}}, 3, 4);
     editor->Send(Tab);
     History(editor, "\x81Z\x81  Z", "\x81Z\x81!Z");
