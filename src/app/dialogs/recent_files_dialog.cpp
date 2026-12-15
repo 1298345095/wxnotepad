@@ -12,6 +12,7 @@
 #include <wx/valtext.h>
 #include <wx/filefn.h>
 #include <wx/msgdlg.h>
+#include <algorithm>
 #include <cwchar>
 
 namespace {
@@ -73,8 +74,11 @@ RecentFilesDialog::RecentFilesDialog(wxWindow* parent, OriginalSettings& prefere
 
 void RecentFilesDialog::RefreshFiles() {
     files_->DeleteAllItems();
-    for (size_t index = 0; index < preferences_.recentFiles.size(); ++index)
-        files_->InsertItem(static_cast<long>(index), preferences_.recentFiles[index]);
+    // Keep the full paths behind these rows. wxMSW can truncate long item
+    // text and the live history can change independently of this view.
+    displayedFiles_ = preferences_.recentFiles;
+    for (size_t index = 0; index < displayedFiles_.size(); ++index)
+        files_->InsertItem(static_cast<long>(index), displayedFiles_[index]);
     files_->SetColumnWidth(0, wxLIST_AUTOSIZE);
     if (files_->GetItemCount()) files_->SetItemState(0, wxLIST_STATE_FOCUSED, wxLIST_STATE_FOCUSED);
     FindWindow(wxID_OK)->Enable(false);
@@ -84,9 +88,9 @@ void RecentFilesDialog::Accept() {
     const long selected = files_->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
     if (selected < 0) return;
     const auto index = static_cast<size_t>(selected);
-    if (index >= preferences_.recentFiles.size()) return;
-    // wxMSW can truncate long item text. RefreshFiles preserves history order.
-    if (const auto& path = preferences_.recentFiles[index]; wxFileExists(path)) {
+    if (index >= displayedFiles_.size()) return;
+    const auto path = displayedFiles_[index];
+    if (wxFileExists(path)) {
         selectedPath_ = path;
         EndModal(wxID_OK);
         return;
@@ -94,7 +98,10 @@ void RecentFilesDialog::Accept() {
     wxMessageDialog question(this, _("No access to the selected file!\nWould you like to remove it from the list?"),
                              _("Remove recent file?"), wxYES_NO | wxICON_WARNING);
     if (question.ShowModal() == wxID_YES) {
-        removeHistory_(index);
+        // Another file may have moved to the front while the question was open.
+        const auto& files = preferences_.recentFiles;
+        const auto item = std::ranges::find_if(files, [&](const auto& file) { return RecentFiles::Equal(file, path); });
+        if (item != files.end()) removeHistory_(static_cast<size_t>(item - files.begin()));
         RefreshFiles();
     }
 }

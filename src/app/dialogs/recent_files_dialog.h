@@ -4,6 +4,7 @@
 #include <wx/dialog.h>
 #include <optional>
 #include <functional>
+#include <vector>
 
 class wxCheckBox;
 class wxListCtrl;
@@ -17,6 +18,7 @@ public:
 
 private:
     OriginalSettings& preferences_;
+    std::vector<wxString> displayedFiles_;
     wxListCtrl* files_;
     wxCheckBox* remember_;
     wxTextCtrl* capacity_;
