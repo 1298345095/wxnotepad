@@ -54,6 +54,14 @@ public:
         if (bytes_.substr(begin, end - begin) == whitespace) return;
         if (!consumed_) output_.reserve(bytes_.size());
         CopyTo(begin);
+        // A generated LF must start a separate break after a lone CR,
+        // including when that CR lies just outside the replacement.
+        if (whitespace.starts_with('\n')) {
+            const bool afterCR = output_.empty()
+                                     ? start_ > 0 && editor_.Send(Scintilla::Message::GetCharAt, start_ - 1) == '\r'
+                                     : output_.back() == '\r';
+            if (afterCR) output_ += '\r';
+        }
         output_ += whitespace;
         consumed_ = end;
     }

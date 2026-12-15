@@ -231,7 +231,10 @@ void ColumnCases(EditorControl* editor) {
     };
     // Literal results from Edit.cpp::EditWrapToColumn (89b8b36), including
     // its bModified condition rather than a comparison of output bytes.
-    const std::array<Fixture, 26> fixtures = {{
+    const std::array<Fixture, 28> fixtures = {{
+        // A generated LF must not disappear into the preceding row's CR.
+        {"a\r word", 2, 7, 3, "a\r\r\nword", 2, 8},
+        {"a\r word", 7, 0, 3, "a\r\r\nword", 8, 0},
         {"A 😀Z", 5, 0, 3, "A\n😀Z", 6, 0},
         {"A\xe2\x82 B", 0, 5, 4, "A\xe2\x82 B", 0, 5, false},
         {"A \xf0\x9f\x98", 5, 0, 3, "A \xf0\x9f\x98", 5, 0, false},
