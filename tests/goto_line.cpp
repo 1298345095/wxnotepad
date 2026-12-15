@@ -203,6 +203,8 @@ void LogicalLineNavigation(EditorFrame* frame) {
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(""));
     Dialog(frame, id, [](wxDialog* dialog, wxTextCtrl* input) {
         Require(input->GetValue() == "1", "empty document must start at line one");
+        auto* bytes = wxDynamicCast(wxWindow::FindWindowByName("Go to column range", dialog), wxStaticText);
+        Require(bytes && bytes->GetLabelText() == "Column:", "empty documents have no byte range to advertise");
         NativeSearch::Click(dialog, wxID_OK);
     });
     NativeSearch::Selection(editor, 0, 0, "empty document must accept line one");

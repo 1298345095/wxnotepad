@@ -43,8 +43,13 @@ void ShowGoToLineDialog(wxWindow* parent, EditorControl& editor) {
         displayedRevision = editor.DocumentRevision();
         range->SetLabel(wxString::Format(_("&Line (empty or 1 - %lld):"),
                                          static_cast<long long>(editor.Send(Message::GetLineCount))));
-        columnRange->SetLabel(wxString::Format(_("&Column (empty or 1 - %lld):"),
-                                               static_cast<long long>(editor.Send(Message::GetLength))));
+        const auto length = static_cast<long long>(editor.Send(Message::GetLength));
+        if (length) {
+            columnRange->SetLabel(wxString::Format(_("&Column (empty or 1 - %lld):"), length));
+        } else {
+            // TRANSLATORS: Go To Line column field for an empty document, with no byte positions.
+            columnRange->SetLabel(_("&Column:"));
+        }
         DialogLayout::Fit(dialog, dialog.GetSizer());
     };
     refreshRanges();
