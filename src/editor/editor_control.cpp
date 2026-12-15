@@ -403,11 +403,13 @@ void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column
     const auto last = pdoc->SciLineFromPosition(SelectionEnd().Position());
     const auto start = pdoc->LineStart(first);
     const auto end = pdoc->LineStart(last + 1);
-    // The exclusive end already includes the last EOL. Line mode would expand it into the next row.
-    if (sel.selType == core::Selection::SelTypes::lines)
-        window_.Send(Message::SetSel, end, start);
-    else
-        SetSelection(start, end);
+    // The exclusive end already includes the last EOL. Leave line mode
+    // without discarding the secondary ranges before Cut filters them.
+    if (sel.selType == core::Selection::SelTypes::lines) {
+        sel.selType = core::Selection::SelTypes::stream;
+        sel.SetMoveExtends(false);
+    }
+    SetSelection(start, end);
     const auto status = PrepareCut(lineCopy, CutPurpose::ExpandedLines);
     if (status == CutStatus::Stale) return;
 
