@@ -360,8 +360,22 @@ void TypingAssistance::IndentNewLine() {
     // per caret (two for CRLF, filtered in CharacterAdded). Even an unindented
     // line consumes its notification.
     const auto count = editor_.Send(Message::GetSelections);
-    const auto index = count > 1 ? nextIndentSelection_++ : 0;
+    intptr_t index = 0;
+    if (count > 1) {
+        // A line split several times inherits indentation from the fragment
+        // above it. Visit the new lines top to bottom without reordering sel.
+        if (!nextIndentSelection_) {
+            indentOrder_.clear();
+            indentOrder_.reserve(static_cast<size_t>(count));
+            for (intptr_t i = 0; i < count; ++i)
+                indentOrder_.emplace_back(editor_.Send(Message::GetSelectionNCaret, i), i);
+            if (!std::ranges::is_sorted(indentOrder_)) std::ranges::sort(indentOrder_);
+        }
+        if (nextIndentSelection_ >= indentOrder_.size()) return;
+        index = indentOrder_[nextIndentSelection_++].second;
+    }
     if (index >= count) return;
+    // Earlier indentation may have moved this caret since the first notification.
     const auto position = editor_.Send(Message::GetSelectionNCaret, index);
     const auto line = editor_.Send(Message::LineFromPosition, position);
     if (line <= 0) return;
