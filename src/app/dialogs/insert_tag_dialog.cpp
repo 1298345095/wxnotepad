@@ -14,8 +14,20 @@
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 namespace {
-wxString ClosingTag(const wxString& text, bool xml) {
-    // Original EditInsertTagDlgProc scans the first '<' and first following '>'.
+size_t OpeningTagEnd(const wxString& text, size_t current, SyntaxLanguage language) {
+    using enum SyntaxLanguage;
+    // Keep EditInsertTagDlgProc's first-'>' rule outside markup schemes.
+    if (language != Xml && language != Html && language != Php) return text.find('>', current);
+    while ((current = text.find_first_of(">\"'", current)) != wxString::npos) {
+        if (text[current] == '>') return current;
+        current = text.find(text[current], current + 1);
+        if (current == wxString::npos) break;
+        ++current;
+    }
+    return wxString::npos;
+}
+
+wxString ClosingTag(const wxString& text, SyntaxLanguage language) {
     if (text.length() < 3) return {};
     const auto start = text.find('<');
     if (start == wxString::npos) return {};
@@ -23,9 +35,10 @@ wxString ClosingTag(const wxString& text, bool xml) {
     while (current < text.length() && HtmlTag::IsNameCharacter(text[current].GetValue()))
         ++current;
     const auto name = text.Mid(start + 1, current - start - 1);
-    const auto end = text.find('>', current);
-    if (name.empty() || end == wxString::npos || text[end - 1] == '/') return {};
-    if (!xml && name.length() < 13 && HtmlTag::IsVoid(name.utf8_string())) return {};
+    if (name.empty()) return {};
+    const auto end = OpeningTagEnd(text, current, language);
+    if (end == wxString::npos || text[end - 1] == '/') return {};
+    if (language != SyntaxLanguage::Xml && name.length() < 13 && HtmlTag::IsVoid(name.utf8_string())) return {};
     return "</" + name + ">";
 }
 } // namespace
@@ -44,10 +57,10 @@ void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor, SyntaxLanguage
     auto* opening = AddWinEditInput(dialog, *fields, _("&Opening tag (with attributes):"), "Opening tag", "<tag>");
     auto* closing = AddWinEditInput(dialog, *fields, _("&Closing tag (can be edited):"), "Closing tag", "</tag>");
     contents->Add(fields.release(), 1, wxEXPAND);
-    const bool xml = SyntaxSettingsLanguage(language) == SyntaxLanguage::Xml;
-    opening->Bind(wxEVT_TEXT, [opening, closing, xml](wxCommandEvent&) {
+    const auto scheme = SyntaxSettingsLanguage(language);
+    opening->Bind(wxEVT_TEXT, [opening, closing, scheme](wxCommandEvent&) {
         // A new opening edit overwrites even an explicitly edited closing tag.
-        closing->ChangeValue(ClosingTag(opening->GetValue(), xml));
+        closing->ChangeValue(ClosingTag(opening->GetValue(), scheme));
     });
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, dialog.FromDIP(10));
     DialogLayout::Fit(dialog, contents, DialogLayout::Resize::Both);

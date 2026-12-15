@@ -194,20 +194,29 @@ void Keyboard(EditorFrame* frame, int id) {
     }
     std::puts("PASS: native Alt+X, exact modifiers and original Enter/Shift+Enter");
 }
-void XmlTags(EditorFrame* frame, int id) {
-    for (const char* language : {"XML Document", "SVG Document"}) {
+void MarkupTags(EditorFrame* frame, int id) {
+    for (const char* language : {"XML Document", "SVG Document", "Web Source Code", "PHP Script"}) {
+        const bool xml = std::string_view(language) == "XML Document" || std::string_view(language) == "SVG Document";
         TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
         TestEditor::ResetStream(frame->Editor(), "x", 0, 1);
-        Dialog(frame, id, [](wxDialog* dialog) {
+        Dialog(frame, id, [xml](wxDialog* dialog) {
             auto* opening = Field(dialog, "Opening tag");
             auto* closing = Field(dialog, "Closing tag");
             Edit(opening, "<img/>");
-            Require(closing->IsEmpty(), "self-closing XML tags need no end tag");
+            Require(closing->IsEmpty(), "self-closing tags need no end tag");
             Edit(opening, "<img>");
-            Require(closing->GetValue() == "</img>", "XML elements do not inherit HTML void tag rules");
+            Require(closing->GetValue() == (xml ? "</img>" : ""), "only HTML uses void tag rules");
+            for (const auto* tag :
+                 {R"(<item value="a>b"/>)", "<item value='a>b'/>", "<item value='a>b", R"(<item value="a>b")"}) {
+                Edit(opening, tag);
+                Require(closing->IsEmpty(), "a quoted greater-than cannot complete a tag");
+            }
+            Edit(opening, R"(<item a="'" b='a/>b'>)");
+            Require(closing->GetValue() == "</item>", "a quoted slash and greater-than cannot self-close a tag");
             NativeSearch::Click(dialog, wxID_OK);
         });
-        Require(TestEditor::Text(frame->Editor()) == "<img>x</img>", "XML tag insertion encloses the selection");
+        Require(TestEditor::Text(frame->Editor()) == R"(<item a="'" b='a/>b'>x</item>)",
+                "markup tag insertion encloses the selection");
     }
     TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
 }
@@ -503,7 +512,7 @@ public:
                     tags[index++] = entry->GetSubMenu()->FindItem("HTML/XML Tag...");
                 }
                 std::puts("PASS: original native tag entry points");
-                XmlTags(frame, tags[0]);
+                MarkupTags(frame, tags[0]);
                 for (int id : tags)
                     Regeneration(frame, id);
                 Keyboard(frame, tags[0]);
