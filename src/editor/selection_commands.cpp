@@ -9,6 +9,26 @@
 #include <utility>
 
 namespace {
+bool JoinsUtf8AtStart(const Scintilla::Internal::Document& document, intptr_t start, intptr_t end,
+                      std::string_view replacement) {
+    using namespace Scintilla::Internal;
+    const auto first = replacement.empty() ? document.UCharAt(end) : static_cast<unsigned char>(replacement.front());
+    if (!UTF8IsTrailByte(first)) return false;
+    // Binary decoders can supply just the middle bytes of a character.
+    // Check the resulting scalar without changing ordinary Redo selections.
+    auto lead = start - 1;
+    while (lead > 0 && start - lead < UTF8MaxBytes && UTF8IsTrailByte(document.UCharAt(lead)))
+        --lead;
+    if (!UTF8IsFirstByte(document.UCharAt(lead))) return false;
+    char bytes[UTF8MaxBytes];
+    const auto prefix = start - lead;
+    document.GetCharRange(bytes, lead, prefix);
+    auto size = prefix + replacement.copy(bytes + prefix, sizeof(bytes) - prefix);
+    while (size < sizeof(bytes) && end < document.LengthNoExcept())
+        bytes[size++] = document.CharAt(end++);
+    return UTF8DrawBytes(bytes, size) > prefix;
+}
+
 std::pair<intptr_t, intptr_t> OutsideJoinedCharacters(EditorControl& editor, intptr_t anchor, intptr_t caret) {
     // An edit can join CR/LF, a native pair or fragments of a UTF-8
     // character. Exclude any joined character crossing a selection edge.
@@ -231,6 +251,7 @@ void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::str
     const bool joinsAtStart =
         start > 0 && ((Send(GetCharAt, start - 1) == '\r' &&
                        (replacement.empty() ? Send(GetCharAt, end) == '\n' : replacement.front() == '\n')) ||
+                      JoinsUtf8AtStart(*core_->pdoc, start, end, replacement) ||
                       (UsesNativeCharacterBoundaries() && (replacement.empty() || !ranges.empty()) &&
                        NativeByteRuns::Intersects(*RawNativeBytes(), start - 1, start)));
     const TargetEditGroup group(*this, joinsAtStart);
