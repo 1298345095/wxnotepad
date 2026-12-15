@@ -855,6 +855,63 @@ void VirtualTyping(EditorControl* editor) {
     editor->Send(TextHeight);
     editor->Send(SetUseTabs, 1);
     editor->Send(SetTabWidth, 4);
+    editor->Send(SetTabIndents, 0);
+    for (const auto command : {Null, Paste, ReplaceRectangular, Tab}) {
+        Reset(editor, "a\r  \nb", 4);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+        const auto marker = editor->Send(MarkerAdd, 1, 0);
+        if (command == Null) {
+            wxKeyEvent event(wxEVT_CHAR);
+            event.m_keyCode = event.m_uniChar = 'X';
+            event.SetEventObject(editor);
+            editor->GetEventHandler()->ProcessEvent(event);
+        } else if (command == Paste) {
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            editor->Send(Paste);
+        } else if (command == Tab) {
+            editor->Send(Tab);
+        } else {
+            editor->Send(ReplaceRectangular, 1, reinterpret_cast<intptr_t>("X"));
+        }
+        const auto check = [&] {
+            Require(Text(editor) == (command == Tab ? "a\r\t \t\nb" : "a\r\t X\nb") &&
+                        editor->Send(GetCurrentPos) == (command == ReplaceRectangular ? 4 : 5),
+                    "virtual insertion realizes the tab and space on the selected row");
+            Require(editor->Send(MarkerLineFromHandle, marker) == 1,
+                    "materializing virtual indentation keeps the bookmark on its row");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == "a\r  \nb" && editor->Send(MarkerLineFromHandle, marker) == 1 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3 && !editor->Send(CanUndo),
+                "Undo restores virtual space and the original mixed-ending row");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    editor->Send(SetTabIndents, tabIndents);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::RectangularSelection));
+    for (const auto command : {Paste, ReplaceRectangular}) {
+        Reset(editor, "a\r   \nb", 5);
+        editor->Send(SetRectangularSelectionAnchor, 5);
+        editor->Send(SetRectangularSelectionCaret, 5);
+        editor->Send(SetRectangularSelectionAnchorVirtualSpace, 1);
+        editor->Send(SetRectangularSelectionCaretVirtualSpace, 1);
+        Require(editor->Send(GetSelectionEmpty) && editor->Send(GetSelectionNCaretVirtualSpace, 0) == 1,
+                "the column starts one space past the indentation");
+        if (command == Paste) {
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            editor->Send(Paste);
+        } else {
+            editor->Send(ReplaceRectangular, 1, reinterpret_cast<intptr_t>("X"));
+        }
+        Require(Text(editor) == "a\r\tX\nb", "column paste follows the shortened blank prefix");
+        editor->Send(Undo);
+        Require(Text(editor) == "a\r   \nb" && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                "one Undo restores the original virtual column and spaces");
+    }
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
     for (const bool reverse : {false, true}) {
         Reset(editor, "   \nend", 3);
         editor->Send(SetSelectionNAnchorVirtualSpace, 0, reverse ? 3 : 1);
@@ -1073,6 +1130,32 @@ void SharedVirtualColumns(EditorControl* editor) {
                 editor->GetEventHandler()->ProcessEvent(event);
             }
         };
+        editor->Send(SetUseTabs, 1);
+        Reset(editor, "a\r  \nb\r   \nc", 4);
+        editor->Send(AddSelection, 10, 10);
+        for (int i = 0; i < 2; ++i) {
+            editor->Send(SetSelectionNAnchorVirtualSpace, i, 2);
+            editor->Send(SetSelectionNCaretVirtualSpace, i, 2);
+        }
+        const auto first = editor->Send(MarkerAdd, 1, 0);
+        const auto last = editor->Send(MarkerAdd, 3, 0);
+        const auto checkRows = [&] {
+            Require(Text(editor) == "a\r\tX\nb\r\t X\nc" && editor->Send(GetSelectionNCaret, 0) == 4 &&
+                        editor->Send(GetSelectionNCaret, 1) == 10 && editor->Send(MarkerLineFromHandle, first) == 1 &&
+                        editor->Send(MarkerLineFromHandle, last) == 3,
+                    "virtual insertions follow both rewritten prefixes without moving either bookmark");
+        };
+        insert();
+        checkRows();
+        editor->Send(Undo);
+        Require(Text(editor) == "a\r  \nb\r   \nc" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 1) == 2,
+                "one Undo restores both virtual carets and their original spaces");
+        editor->Send(Redo);
+        checkRows();
+        editor->Send(MarkerDeleteHandle, first);
+        editor->Send(MarkerDeleteHandle, last);
         for (const bool reverse : {false, true}) {
             for (const int column : {1, 3}) {
                 Reset(editor, "a\nend", 1);

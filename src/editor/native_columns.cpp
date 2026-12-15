@@ -633,8 +633,9 @@ int EditorControl::Core::TabAtCarets(Message message) {
             keyInsertion_ = KeyInsertion::None;
             if (pad && sel.Count() > 1 && !pdoc->tabIndents) PadSharedIndentation(sel.SortedRanges(), true);
             for (size_t i = 0; i < sel.Count(); ++i) {
-                const auto start = sel.Range(i).Start();
-                if (needsPadding(sel.Range(i))) sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(start));
+                if (!needsPadding(sel.Range(i))) continue;
+                if (!PrepareVirtualIndentation(sel.Range(i).Start())) return 0;
+                sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(sel.Range(i).Start()));
             }
         }
         ScintillaBase::KeyCommand(message);

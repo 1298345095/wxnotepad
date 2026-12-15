@@ -170,6 +170,7 @@ private:
     void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
+    bool PrepareVirtualIndentation(Scintilla::Internal::SelectionPosition pos);
     void PadSharedIndentation(const std::vector<Scintilla::Internal::SelectionRange*>& ranges,
                               bool singleLineOnly = false);
     int EnterAtStreamRanges(std::span<const size_t> order);

@@ -1442,7 +1442,33 @@ bool HasVirtualStart(const core::Selection& selection) noexcept {
     return false;
 }
 
+std::string IndentationBytes(const core::Document& doc, Sci::Position columns) {
+    std::string padding;
+    if (doc.useTabs) {
+        padding.assign(columns / doc.tabInChars, '\t');
+        columns %= doc.tabInChars;
+    }
+    padding.append(columns, ' ');
+    return padding;
+}
+
 } // namespace
+
+bool EditorControl::Core::PrepareVirtualIndentation(core::SelectionPosition pos) {
+    // RealizeVirtualSpace rebuilds a blank prefix with SetLineIndentation.
+    // Keep CR and LF apart during that rewrite. The deletion moves the
+    // virtual caret to the end of the new prefix and consumes its padding.
+    const auto end = pos.Position();
+    if (!pos.VirtualSpace() || pdoc->CharAt(end) != '\n') return true;
+    const auto line = pdoc->SciLineFromPosition(end);
+    const auto start = pdoc->LineStart(line);
+    if (!start || start == end || pdoc->CharAt(start - 1) != '\r' || pdoc->GetLineIndentPosition(line) != end ||
+        RangeContainsProtected(start, end))
+        return true;
+    const auto padding = IndentationBytes(*pdoc, pdoc->GetLineIndentation(line) + pos.VirtualSpace());
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+    return InsertBeforeRemoving(start, end, padding) != 0;
+}
 
 void EditorControl::Core::PadSharedIndentation(const std::vector<core::SelectionRange*>& ranges, bool singleLineOnly) {
     // RealizeVirtualSpace can replace all indentation with tabs. When a
@@ -1485,12 +1511,19 @@ void EditorControl::Core::WithTrackedSeparators(std::span<core::SelectionPositio
 void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
     CancelStaleCompletion();
     const auto insert = [&] { ScintillaBase::InsertCharacter(text, source); };
-    if (source != Scintilla::CharacterSource::DirectInput || sel.Count() < 2 || !additionalSelectionTyping ||
-        pdoc->IsReadOnly() || text.empty())
-        return insert();
-    const bool padding = HasVirtualStart(sel);
+    if (source != Scintilla::CharacterSource::DirectInput || pdoc->IsReadOnly() || text.empty()) return insert();
+    const bool multiple = sel.Count() > 1 && additionalSelectionTyping;
+    const bool padding = multiple ? HasVirtualStart(sel) : sel.RangeMain().Start().VirtualSpace() != 0;
     const core::UndoGroup paddingGroup(pdoc, padding);
-    if (padding) PadSharedIndentation(sel.SortedRanges());
+    if (padding) {
+        if (multiple) PadSharedIndentation(sel.SortedRanges());
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            if (!multiple && i != sel.Main()) continue;
+            const auto& range = sel.Range(i);
+            if (!range.Length() && !PrepareVirtualIndentation(range.Start())) return;
+        }
+    }
+    if (!multiple) return insert();
     if (!inOverstrike && sel.Empty()) return insert();
     const auto rows = SelectedRowsBetweenCRAndLF(inOverstrike);
     if (rows.empty()) return insert();
@@ -3043,6 +3076,7 @@ void EditorControl::Core::PasteAtRanges(std::string_view text) {
     for (size_t i = ranges.size(); i > 0; --i) {
         auto& range = *ranges[i - 1];
         if (RangeContainsProtected(range)) continue;
+        if (!range.Length() && !PrepareVirtualIndentation(range.Start())) return;
         const auto start = range.Start().Position();
         // Multiline inserts change row numbers. Preserve each row at its
         // live byte position instead of restoring separators by line index.
@@ -3122,8 +3156,13 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         // PasteRectangular restores the start byte it was given. Realizing
         // virtual space can shorten a blank prefix to a single tab, leaving
         // the old byte inside the first pasted character.
-        if (shape == PasteShape::rectangular && !pdoc->IsReadOnly() && sel.Start().VirtualSpace())
-            SetEmptySelection(RealizeVirtualSpace(sel.Start()));
+        if (shape != PasteShape::line && !pdoc->IsReadOnly() && sel.Start().VirtualSpace()) {
+            // Thin column corners do not follow document edits. Keep the
+            // actual paste origin as a stream caret while rewriting its prefix.
+            if (sel.IsRectangular() && (shape == PasteShape::rectangular || !pasteEach)) SetEmptySelection(sel.Start());
+            if (!PrepareVirtualIndentation(sel.Start())) return;
+            if (shape == PasteShape::rectangular) SetEmptySelection(RealizeVirtualSpace(sel.Start()));
+        }
         wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
         convertPastes = false;
         const auto before = pdoc->LengthNoExcept();
@@ -3883,12 +3922,7 @@ bool EditorControl::Core::DropPreparation::PreparePadding(Core& editor, TextDrop
     // whole prefix, including any part that will join across the source.
     if (editor.RangeContainsProtected(start, target.offset)) return false;
     previousIndent = target.offset - start - (joinsSource ? sourceEnd - sourceStart : 0);
-    indent += target.virtualSpace;
-    if (doc.useTabs) {
-        padding.assign(indent / doc.tabInChars, '\t');
-        indent %= doc.tabInChars;
-    }
-    padding.append(indent, ' ');
+    padding = IndentationBytes(doc, indent + target.virtualSpace);
     return true;
 }
 
