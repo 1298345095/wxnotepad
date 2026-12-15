@@ -304,6 +304,40 @@ void ParagraphBookmarks(EditorFrame* frame) {
         }
     }
 }
+void ParagraphSelectionEnd(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool backwards : {false, true}) {
+        for (const auto* breaks : {"\r\n\n", "\r\n\r\n", "\r\r\n"}) {
+            for (const bool blank : {true, false}) {
+                const std::string prefix = "p\r";
+                const std::string suffix = blank ? "\nq" : "q";
+                const auto before = prefix + breaks + suffix;
+                const auto after = prefix + (blank ? "\n" : "") + suffix;
+                const auto end = static_cast<intptr_t>(before.size() - suffix.size());
+                Set(editor, before.c_str(), backwards ? end : 2, backwards ? 2 : end);
+                const auto outside = editor->Send(MarkerAdd, 3, 0);
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == after,
+                            "joining selected breaks preserves the first unselected row");
+                    Require(editor->Send(MarkerLineFromHandle, outside) == 1,
+                            "the bookmark follows the first unselected row");
+                    Range(editor, blank ? 3 : 2, blank ? 3 : 2);
+                };
+                editor->JoinParagraphs();
+                check();
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                            editor->Send(MarkerLineFromHandle, outside) == 3,
+                        "Undo restores the bookmark on the first unselected row");
+                Range(editor, backwards ? end : 2, backwards ? 2 : end);
+                editor->Send(Redo);
+                check();
+                editor->Send(MarkerDeleteHandle, outside);
+            }
+        }
+    }
+}
 void JoinBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -560,6 +594,7 @@ public:
                 Shortcuts(frame);
                 JoinEmptyRows(frame);
                 ParagraphBookmarks(frame);
+                ParagraphSelectionEnd(frame);
                 JoinBoundaries(frame);
                 Protection(frame);
                 SavedBytes(frame);
