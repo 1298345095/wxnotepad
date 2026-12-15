@@ -159,6 +159,7 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
         const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
         const TargetEditGroup group(*this);
         const auto lines = Send(Message::GetLineCount);
+        if (newLine) closing.chrgText.cpMax = LineDeletionEnd(*this, end, closing.chrgText.cpMax);
         if (!DeleteTextRange(*this, end, closing.chrgText.cpMax)) return true;
         // The first deletion records the original selection for Undo. Apply
         // only pre-existing splits here, before repairing newly joined pairs.
@@ -172,6 +173,8 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
                 Send(reversed ? Message::SetSelectionNAnchor : Message::SetSelectionNCaret, main, alignedEnd - removed);
             }
         }
+        // Adjacent markers can expose a blank LF row only after the closing marker is gone.
+        if (newLine) opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
         DeleteTextRange(*this, start, opening.chrgText.cpMax);
         RepairJoinedCharacters(*this, lines);
         return true;

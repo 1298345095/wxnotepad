@@ -268,15 +268,29 @@ void NewlineBoundaries(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == fixture.text && !editor->Send(CanUndo) && !editor->Send(GetModify),
                 "partial-line newline insertion remains one undo");
     }
-    TestEditor::ResetStream(editor, "a\r#cs\n\n#ce\nb", 6, 6, Scintilla::EndOfLine::Lf);
+    for (const auto input : {"a\r#cs\n\n#ce\nb", "a\r#cs\n#ce\n\nb"}) {
+        TestEditor::ResetStream(editor, input, 6, 6, Scintilla::EndOfLine::Lf);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, true);
+        Text(editor, "a\r\n\nb", "uncomment preserves an empty row inside or after the block");
+        TestEditor::RequireSelection(editor, 3, 3, "whole-line uncomment keeps the caret outside CRLF");
+        editor->Send(Undo);
+        Text(editor, input, "one Undo restores the original delimiters and separators");
+        TestEditor::RequireSelection(editor, 6, 6, "Undo restores caret between the markers");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret outside CRLF");
+    }
+    constexpr auto mixed = "a\r#cs\n\nx\r#ce\r\n\nb";
+    TestEditor::ResetStream(editor, mixed, 8, 7, Scintilla::EndOfLine::Lf);
     editor->Send(Colourise, 0, -1);
     Toggle(frame, true);
-    Text(editor, "a\r\nb", "removing whole delimiters joins surrounding CR and LF");
-    TestEditor::RequireSelection(editor, 3, 3, "whole-line uncomment keeps the caret outside CRLF");
+    Text(editor, "a\r\n\nx\r\n\nb", "neither delimiter consumes a neighboring blank row");
+    TestEditor::RequireSelection(editor, 5, 4, "the reversed selection follows the uncommented text");
     editor->Send(Undo);
-    TestEditor::RequireSelection(editor, 6, 6, "Undo restores caret between the markers");
+    Text(editor, mixed, "Undo restores LF and CRLF delimiter endings together");
     editor->Send(Redo);
-    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret outside CRLF");
+    Text(editor, "a\r\n\nx\r\n\nb", "Redo preserves both blank rows");
+    TestEditor::RequireSelection(editor, 5, 4, "Redo keeps the reversed selection on the body");
     TestEditor::ResetStream(editor, "  #cs\nalpha\n #ce\nnext", 6, 11, Scintilla::EndOfLine::Lf);
     editor->Send(Colourise, 0, -1);
     Toggle(frame, true);
