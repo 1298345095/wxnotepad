@@ -1025,8 +1025,10 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     // ClearSelection can skip protected ranges after deleting writable rows.
     if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping)) return;
     if (message == Message::ReplaceRectangular) {
+        const std::string_view rows(reinterpret_cast<const char*>(lParam), wParam);
+        if (vs.ProtectionActive() && !rows.empty() && RectangularPasteProtected(rows, sel.RangeMain())) return;
         if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular()) {
-            EditorClipboard::ReadResult text{std::string(reinterpret_cast<const char*>(lParam), wParam), true};
+            EditorClipboard::ReadResult text{std::string(rows), true};
             PasteText(text, std::nullopt, PastePlacement::Selection);
         } else {
             ScintillaBase::WndProc(message, wParam, lParam);
@@ -2032,14 +2034,17 @@ bool EditorControl::Core::PasteShapeProtected(const EditorClipboard::ReadResult&
         return IsProtectedEdit(window_, pos, pos);
     }
 
+    const auto& main = adjusted.ranges.empty() ? sel.RangeMain() : adjusted.ranges[adjusted.main];
+    return RectangularPasteProtected(text.text, main);
+}
+
+bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, const core::SelectionRange& main) {
     // PasteRectangular projects the first insertion's pixel position
     // onto later rows. Check these before it clears the selection.
-    const auto& main = adjusted.ranges.empty() ? sel.RangeMain() : adjusted.ranges[adjusted.main];
     const auto start = sel.IsRectangular() ? sel.Start() : main.Start();
     if (IsProtectedEdit(window_, start.Position(), start.Position())) return true;
     auto line = pdoc->SciLineFromPosition(sel.IsRectangular() ? start.Position() : main.End().Position());
     const auto x = XFromPosition(start);
-    std::string_view rows(text.text);
     const auto last = rows.find_last_not_of("\r\n");
     if (last == rows.npos) return false;
     rows = rows.substr(0, last + 1);

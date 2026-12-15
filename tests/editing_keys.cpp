@@ -937,6 +937,45 @@ void ProtectedReplacements(EditorControl* editor) {
     }
     editor->Send(SetMultiPaste, pasteMode);
     Require(retained, "column edits check all participating insertion points before changing any row");
+    constexpr auto uniform = "aXXb\naXXb";
+    for (const bool column : {false, true}) {
+        for (const int pos : {1, 2, 3}) {
+            Reset(editor, uniform, pos);
+            if (column) {
+                editor->Send(SetRectangularSelectionAnchor, pos);
+                editor->Send(SetRectangularSelectionCaret, pos + 5);
+            }
+            editor->Send(SetSavePoint);
+            editor->Send(StartStyling, 6);
+            editor->Send(SetStyling, 2, protectedStyle);
+            editor->Send(ReplaceRectangular, 4, reinterpret_cast<intptr_t>("P\r\nQ"));
+            if (pos == 2) {
+                if (Text(editor) != uniform || editor->Send(GetModify) || editor->Send(CanUndo) ||
+                    bool(editor->Send(SelectionIsRectangle)) != column ||
+                    editor->Send(GetSelections) != (column ? 2 : 1)) {
+                    std::println(stderr, "ReplaceRectangular split a protected row (column={}): <{}>", column,
+                                 Text(editor));
+                    retained = false;
+                }
+            } else {
+                if (Text(editor) != (pos == 1 ? "aPXXb\naQXXb" : "aXXPb\naXXQb")) {
+                    std::println(stderr, "ReplaceRectangular edge {} (column={}): <{}>", pos, column, Text(editor));
+                    retained = false;
+                }
+                editor->Send(Undo);
+                Require(Text(editor) == uniform && !editor->Send(CanUndo), "undo both rows of a direct replacement");
+            }
+        }
+    }
+    Require(retained, "direct rectangular replacement checks the projected column on later rows");
+    Reset(editor, uniform, 2);
+    editor->Send(SetSel, 3, 2);
+    editor->Send(StartStyling, 6);
+    editor->Send(SetStyling, 2, protectedStyle);
+    editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("P\nQ"));
+    Require(Text(editor) == uniform && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 3 &&
+                editor->Send(GetCurrentPos) == 2,
+            "a blocked later row preserves the first row's reversed selection");
     for (const auto command : {Tab, NewLine}) {
         for (const bool column : {false, true}) {
             Reset(editor, input, 0);
