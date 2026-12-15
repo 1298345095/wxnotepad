@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "editor/character_information.h"
 #include "editor/editor_control.h"
 #include "editor/platform/clipboard.h"
 #include "native_trace_helpers.h"
@@ -792,6 +793,38 @@ void ProtectedReplacements(EditorControl* editor) {
     conversion("increment", "19", [&] { editor->ModifyNumber(true); });
     conversion("tabs", "a\tb", [&] { editor->TabsToSpaces(); });
     Require(retained, "range replacements preserve protected input and reversed selections");
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    const auto insertion = [&](const char* name, const auto& invoke) {
+        constexpr auto text = "aXXb 12";
+        for (const int pos : {1, 2, 3}) {
+            Reset(editor, text, 0);
+            editor->Send(SetSel, 5, 7);
+            editor->Send(AddSelection, pos, pos);
+            editor->Send(SetSavePoint);
+            editor->Send(StartStyling, 1);
+            editor->Send(SetStyling, 2, protectedStyle);
+            invoke();
+            if (pos == 2) {
+                if (Text(editor) != text || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                    editor->Send(GetSelections) != 2 || editor->Send(GetCurrentPos) != pos) {
+                    std::println(stderr, "{} inserted inside protected text", name);
+                    retained = false;
+                }
+            } else {
+                Require(Text(editor) != text && Text(editor).contains("XX"), "protected span edges allow insertion");
+                editor->Send(Undo);
+                Require(Text(editor) == text && !editor->Send(CanUndo), "one Undo restores a boundary insertion");
+            }
+        }
+    };
+    insertion("Base64", [&] { editor->ConvertBase64(Base64Conversion::Encode); });
+    insertion("URL", [&] { editor->ConvertUrl(UrlConversion::Encode); });
+    insertion("radix", [&] { editor->ConvertNumberRadix(16); });
+    insertion("increment", [&] { editor->ModifyNumber(true); });
+    insertion("Show Hex", [&] { ShowHexCode(*editor, std::nullopt); });
+    editor->Send(SetMultipleSelection, multiple);
+    Require(retained, "an empty main caret cannot insert conversion results inside a protected span");
     const auto tabIndents = editor->Send(GetTabIndents);
     editor->Send(SetTabIndents, 1);
     for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {
