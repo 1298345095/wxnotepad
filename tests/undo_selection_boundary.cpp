@@ -304,6 +304,30 @@ void CheckOverlappingClipboard(EditorControl* editor) {
                 "Undo restores the cut row with secondary typing disabled");
         editor->Send(SetAdditionalSelectionTyping, 1);
     }
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const auto command : {Cut, Clear, DeleteBack, DeleteBackNotLine}) {
+        for (const bool secondary : {false, true}) {
+            TestEditor::ResetStream(editor, "a\rbc\r\n\nd", 3, 3, Scintilla::EndOfLine::Lf);
+            if (secondary) editor->Send(AddSelection, 7, 7);
+            editor->Send(SetMainSelection, 0);
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+            const auto count = secondary ? 2 : 1;
+            Require(editor->Send(GetSelections) == count && !editor->Send(GetSelectionEmpty), "prepare line selection");
+            editor->Send(command);
+            if (command == Cut)
+                Require(EditorClipboard::ReadPlainText(*editor) == "bc\r\n",
+                        "Cut publishes the main line including its actual terminator after filtering");
+            Require(TestEditor::Text(editor) == "a\r\n\nd", "a line deletion preserves the next blank row");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\rbc\r\n\nd" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == count && editor->Send(GetMainSelection) == 0,
+                    "Undo restores all ranges before filtering the line selection");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == "a\r\n\nd" && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetAnchor) == editor->Send(GetCurrentPos),
+                    "Redo leaves one caret and preserves the following blank row");
+        }
+    }
     editor->Send(SetMultipleSelection, multiple);
     editor->Send(SetAdditionalSelectionTyping, typing);
 }

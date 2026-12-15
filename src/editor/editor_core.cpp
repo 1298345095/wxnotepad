@@ -513,7 +513,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             DeleteColumn(message))
             return 0;
         if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
-            sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1) {
+            UsesMainLine(!additionalSelectionTyping && !sel.RangeMain().Empty())) {
             const auto& range = sel.RangeMain();
             const auto rows = LineSelectionRange(range.caret, range.anchor, true);
             if (rows.Empty() || RangeContainsProtected(rows)) return 0;
@@ -527,14 +527,12 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                     pdoc->CheckReadOnly();
                     return 0;
                 }
-                intptr_t result = 0;
-                RunSelectionEdit([&] {
-                    const CommandUndoGroup group(*this);
-                    ScintillaBase::WndProc(Message::SetSel, end, start);
-                    result = ScintillaBase::WndProc(message, wParam, lParam);
-                    RepairJoinedCharacters(window_);
-                });
-                return result;
+                ClearExactLineRange(start, end);
+                if (message == Message::Clear || caretSticky == Scintilla::CaretSticky::Off ||
+                    caretSticky == Scintilla::CaretSticky::WhiteSpace)
+                    SetLastXChosen();
+                EnsureCaretVisible();
+                return 0;
             }
         }
         if (message == Message::Clear && DeletionMayJoinCharacters(message)) {
@@ -2414,15 +2412,15 @@ void EditorControl::Core::CopyToClipboard(const core::SelectionText& text) const
 
 std::optional<core::SelectionRange> EditorControl::Core::ClipboardLineRange(bool dropAdditional) const noexcept {
     // Match ClearSelection through the last EOL, even when the last selected row is blank.
-    if (sel.selType != core::Selection::SelTypes::lines || (sel.Count() != 1 && !dropAdditional)) return std::nullopt;
+    if (!UsesMainLine(dropAdditional)) return std::nullopt;
     const auto& range = sel.RangeMain();
     if (range.Empty()) return std::nullopt;
     return LineSelectionRange(range.caret, range.anchor, true);
 }
 
-bool EditorControl::Core::WriteClipboardSelection(bool lineCopy) const {
+bool EditorControl::Core::WriteClipboardSelection(bool lineCopy, bool dropAdditional) const {
     core::SelectionText text;
-    const auto lines = ClipboardLineRange();
+    const auto lines = ClipboardLineRange(dropAdditional);
     if (lines || lineCopy) {
         const auto& range = lines ? *lines : sel.RangeMain();
         text.Copy(ClipboardRange(range.Start().Position(), range.End().Position()), pdoc->dbcsCodePage, false, true);
@@ -2476,7 +2474,7 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
         lineCopy = false;
     const auto target = CaptureEditTarget();
     // Releasing the previous offer can synchronously change the editor.
-    const bool written = WriteClipboardSelection(lineCopy);
+    const bool written = WriteClipboardSelection(lineCopy, !additionalSelectionTyping);
     if (!IsCurrent(target) || pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Stale;
     return written ? CutStatus::Ready : CutStatus::Blocked;
 }
@@ -2519,20 +2517,26 @@ void EditorControl::Core::Cut(bool, bool lineCopy) {
     if (PrepareCut(lineCopy) == CutStatus::Ready) ClearCutSelection();
 }
 
+void EditorControl::Core::ClearExactLineRange(Sci::Position start, Sci::Position end) {
+    // Backspace normally expands a split CRLF. Here the final LF has
+    // already been assigned to the surviving row by LineDeletionEnd.
+    RunSelectionEdit([&] {
+        const CommandUndoGroup group(*this);
+        ScintillaBase::WndProc(Message::SetSel, end, start);
+        ClearSelection();
+        RepairJoinedCharacters(window_);
+    });
+}
+
 void EditorControl::Core::ClearCutSelection(bool expandedRows) {
     if (DeleteColumn(Message::Cut)) return;
     // Publish the full line first. Only the deletion may need to retain
     // the final LF to avoid consuming an adjacent blank row.
-    if (const auto rows = ClipboardLineRange()) {
+    if (const auto rows = ClipboardLineRange(!additionalSelectionTyping)) {
         const auto start = rows->Start().Position();
         const auto end = LineDeletionEnd(window_, start, rows->End().Position());
         if (end != rows->End().Position()) {
-            RunSelectionEdit([&] {
-                const CommandUndoGroup group(*this);
-                ScintillaBase::WndProc(Message::SetSel, end, start);
-                ClearSelection();
-                RepairJoinedCharacters(window_);
-            });
+            ClearExactLineRange(start, end);
             return;
         }
     }

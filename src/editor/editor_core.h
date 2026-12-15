@@ -319,8 +319,12 @@ private:
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
     enum class CutStatus { Ready, Blocked, Stale };
-    std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool dropAdditional = false) const noexcept;
-    bool WriteClipboardSelection(bool lineCopy) const;
+    bool UsesMainLine(bool dropAdditional) const noexcept {
+        return sel.selType == Scintilla::Internal::Selection::SelTypes::lines && (sel.Count() == 1 || dropAdditional);
+    }
+    std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool dropAdditional) const noexcept;
+    bool WriteClipboardSelection(bool lineCopy, bool dropAdditional = false) const;
+    void ClearExactLineRange(Sci::Position start, Sci::Position end);
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool PasteSelectionProtected() const noexcept;
     bool SelectionExpansionProtected() const noexcept;
