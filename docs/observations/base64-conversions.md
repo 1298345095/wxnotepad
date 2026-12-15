@@ -7,6 +7,11 @@ Decode as Hex. The original padding, accepted decode alphabet/stopping rules,
 HTML extension wrapper, byte grouping, selection replacement and command-state
 rules are preserved. The commands have no additional shortcuts or dependency.
 
+The original HTML wrapper assumes ASCII file extensions. wxnotepad lowercases
+ASCII letters and preserves other characters as UTF-8 so a Unicode suffix
+cannot introduce NUL or malformed bytes. The command still uses the suffix
+as supplied and does not infer the image format from the selected data.
+
 The UTF-8 editor retains the original native ANSI boundary separately from an
 explicit choice of the same legacy encoding. Decoded native bytes that cannot
 round-trip through Unicode retain their byte origin, including native aliases

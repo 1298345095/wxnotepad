@@ -1,6 +1,7 @@
 #include "editor/editor_control.h"
 #include "editor/editor_core.h"
 #include "editor/platform/native_encoding.h"
+#include "text/ascii_case.h"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -110,10 +111,8 @@ std::string ImageExtension(const wxString& path) {
     }
     const wchar_t* suffix = wide.c_str() + extension;
 #endif
-    std::string result;
-    for (; *suffix; ++suffix)
-        result += static_cast<char>(*suffix >= L'A' && *suffix <= L'Z' ? *suffix + (L'a' - L'A') : *suffix);
-    return result;
+    // Keep the original ASCII folding without narrowing Unicode to arbitrary bytes.
+    return LowerAscii(suffix).utf8_string();
 }
 } // namespace
 

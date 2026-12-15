@@ -121,6 +121,23 @@ void CapturedCommands(EditorFrame* frame) {
         ++cases;
     }
     Require(source.eof() && cases == 498, "replay every independently captured original Base64 command");
+    // Narrowing these characters to one byte would introduce NUL and
+    // invalid UTF-8 into the generated HTML.
+    const auto unicode = directory / TestFiles::Utf8Path("image.Ā图😀PNG");
+    TestFiles::WriteBytes(unicode, "XabcY");
+    editor->Send(Message::SetSavePoint);
+    Require(frame->Open(TestFiles::Filename(unicode), FileEncoding::Utf8).status == OpenStatus::Opened,
+            "open a file with a Unicode extension");
+    editor->Send(Message::SetSel, 4, 1);
+    Menu(frame, "Encode as HTML Embedded Image");
+    const std::string html = "X<img src=\"data:image/Ā图😀png;base64,YWJj\" />Y";
+    Require(TestEditor::Text(editor) == html, "HTML image encoding keeps Unicode extension characters intact");
+    TestEditor::RequireSelection(editor, html.size() - 1, 1, "the reversed selection spans the generated UTF-8");
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "XabcY" && !editor->Send(Message::GetModify),
+            "one Undo restores the original image selection's document");
+    editor->Send(Message::Redo);
+    Require(TestEditor::Text(editor) == html, "Redo restores the Unicode image extension");
     std::filesystem::remove_all(directory);
     std::println("PASS: {:d} original Base64 byte/selection/history samples", cases);
 }
