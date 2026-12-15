@@ -382,7 +382,6 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ClipboardAllowLine(message == Message::CutAllowLine);
             return 0;
         }
-        if (message == Message::LineDelete && DeleteSelectedCaretLine()) return 0;
         if ((message == Message::Clear || message == Message::DelLineLeft || message == Message::DelLineRight ||
              message == Message::DelWordLeft || message == Message::DelWordRight ||
              message == Message::DelWordRightEnd) &&
@@ -1230,12 +1229,20 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     const auto end = pdoc->LineStart(caretLine + 1);
     // Editor::LineDelete deletes the entire caret row without checking styles.
     if (RangeContainsProtected(start, end)) return true;
-    if (sel.selType != core::Selection::SelTypes::lines || sel.Count() != 1) return false;
+    const bool whole = sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1;
+    const auto deleteEnd = LineDeletionEnd(window_, start, end);
+    if (!whole && deleteEnd == end) return false;
     if (start == end) return true;
 
+    if (ac.Active()) AutoCompleteCancel();
+    if (ct.inCallTipMode) ct.CallTipCancel();
     const auto anchorLine = pdoc->SciLineFromPosition(sel.RangeMain().anchor.Position());
     const core::UndoGroup group(pdoc);
-    if (!pdoc->DeleteChars(start, LineDeletionEnd(window_, start, end) - start)) return true;
+    if (!pdoc->DeleteChars(start, deleteEnd - start)) return true;
+    if (!whole) {
+        RepairJoinedCharacters(window_);
+        return true;
+    }
     // LineDelete removes just the caret row. The previous exclusive end
     // would otherwise select the following row on the next Delete.
     if (caretLine == anchorLine) {
@@ -1260,11 +1267,6 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
         caret = window_.NativeCharacterBoundary(caret, 1);
     }
     switch (message) {
-    case LineDelete: {
-        const auto line = pdoc->SciLineFromPosition(caret);
-        const auto start = pdoc->LineStart(line);
-        return start > 0 && pdoc->CharAt(start - 1) == '\r' && pdoc->CharAt(pdoc->LineStart(line + 1)) == '\n';
-    }
     case DelLineLeft:
     case DelWordLeft:
         return sel.Count() > 1 || pdoc->CharAt(caret) == '\n' || window_.UsesNativeCharacterBoundaries();
@@ -1312,6 +1314,8 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
+    // CutAllowLine dispatches LineDelete here directly after publishing the line.
+    if (message == LineDelete && DeleteSelectedCaretLine()) return 0;
     StreamEdit mode;
     if (message == SelectionDuplicate)
         mode = StreamEdit::SelectionEach;

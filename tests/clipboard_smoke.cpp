@@ -2853,6 +2853,18 @@ void CheckAllowLine(EditorControl* editor, Peer& peer) {
             "CutAllowLine deletes the line after successful publication");
     editor->Send(Undo);
     Require(Text(editor) == "one\ntwo" && !editor->Send(CanUndo), "one Undo restores the last line");
+    TestEditor::ResetStream(editor, "a\rB\n\nq", 2, 2, Scintilla::EndOfLine::Lf);
+    Gesture(editor);
+    editor->Send(CutAllowLine);
+    SettleClipboard();
+    Require(Text(editor) == "a\r\n\nq" && peer.Request("shape-read") == "line" && peer.SavedText() == "B\n",
+            "CutAllowLine copies the full line without consuming the following empty row");
+    TestEditor::RequireSelection(editor, 3, 3, "CutAllowLine leaves the caret outside CRLF");
+    editor->Send(Undo);
+    Require(Text(editor) == "a\rB\n\nq" && !editor->Send(CanUndo), "Undo restores the cut row");
+    editor->Send(Redo);
+    Require(Text(editor) == "a\r\n\nq", "Redo preserves the following empty row");
+    TestEditor::RequireSelection(editor, 3, 3, "Redo leaves the caret outside CRLF");
 }
 
 void CheckProtectedClipboardRanges(EditorControl* editor) {
