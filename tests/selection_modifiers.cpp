@@ -85,6 +85,26 @@ void Undo(EditorControl* editor, const char* before, const char* after) {
     editor->Send(Message::Redo);
     Require(Text(editor) == after, "one Redo restores the complete edit");
 }
+void MultiClickDrag(EditorControl* editor) {
+    using enum Scintilla::Message;
+    Reset(editor, "one second three\r\nnext\r\nlast");
+    const auto word = Point(editor, 7);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, word);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_UP, word);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_DCLICK, word);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_UP, Point(editor, 14));
+    Require(editor->Send(GetAnchor) == 4 && editor->Send(GetCurrentPos) == 16,
+            "a double click drag selects through the release word");
+    const auto line = Point(editor, 20);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, line);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_UP, line);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_DCLICK, line);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_UP, line);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, line);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_UP, Point(editor, 10));
+    Require(editor->Send(GetAnchor) == 24 && editor->Send(GetCurrentPos) == 0,
+            "a reverse triple click drag selects through the release line");
+}
 #ifdef __WXGTK__
 void SlowDoubleClick(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -290,16 +310,25 @@ public:
                 Reset(editor, "abcd\r\nefgh\r\nijkl");
                 NativeSelection::WaitForSingleClick();
                 NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, Point(editor, 1), false, true);
-                for (int motion = 0; motion < 12; ++motion)
-                    NativeSelection::Mouse(editor, wxEVT_MOTION, Point(editor, 15), false, true);
+                NativeSelection::Mouse(editor, wxEVT_MOTION, Point(editor, 8), false, true);
+                Require(editor->Send(Message::GetRectangularSelectionCaret) == 8,
+                        "the first drag motion updates the rectangle without a previous scroll delay");
                 NativeSelection::Mouse(editor, wxEVT_LEFT_UP, Point(editor, 15), false, true);
                 Require(editor->Send(Message::GetSelections) == 3 &&
                             editor->Send(Message::GetRectangularSelectionAnchor) == 1 &&
                             editor->Send(Message::GetRectangularSelectionCaret) == 15,
-                        "native mouse Alt modifier reaches the rectangular selection core");
+                        "an Alt drag includes the release point even when the last motion was on a different row");
                 Character(editor, 'N');
                 Undo(editor, "abcd\r\nefgh\r\nijkl", "aNd\r\neNh\r\niNl");
                 std::puts("PASS: native mouse translation retains Alt rectangle endpoints and grouped editing");
+                Reset(editor, "a\r\nbc\r\ndefg");
+                NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, Point(editor, 9), false, true);
+                NativeSelection::Mouse(editor, wxEVT_LEFT_UP, Point(editor, 1, 4), false, true);
+                Require(editor->Send(Message::GetSelections) == 3 &&
+                            editor->Send(Message::GetRectangularSelectionAnchor) == 9 &&
+                            editor->Send(Message::GetRectangularSelectionCaret) == 1 &&
+                            editor->Send(Message::GetRectangularSelectionCaretVirtualSpace) == 4,
+                        "a reverse Alt drag can finish in virtual space without an intervening motion");
                 Reset(editor, "abcd\r\nefgh\r\nijkl");
                 Drag(editor, Point(editor, 1), Point(editor, 1));
                 Key(editor, WXK_DOWN, true, true);
@@ -313,6 +342,7 @@ public:
                 Character(editor, 'K');
                 Undo(editor, "abcd\r\nefgh\r\nijkl", "aKd\r\neKh\r\niKl");
                 std::puts("PASS: Alt+Shift keyboard rectangle, all-range replacement and grouped Undo/Redo");
+                MultiClickDrag(editor);
 #ifdef __WXGTK__
                 SlowDoubleClick(editor);
 #endif
