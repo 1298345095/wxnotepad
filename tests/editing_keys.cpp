@@ -1418,15 +1418,32 @@ void UndoMainReplacement(EditorControl* editor) {
                  Row{"text\nabc\rb\ncd", 0, 5, 9, 10, "abc\rX\nYcd", 4},
                  Row{"abc\rbz\ncd", 4, 5, 5, 6, "abc\rX\nYcd", 4},
                  Row{"abc\rbz\ncd", 5, 6, 4, 5, "abc\rX\nYcd", 4},
+                 Row{"abc\rb\ncd", 4, 5, 5, 5, "abc\rX\nYcd", 4},
+                 Row{"abc\rb\ncd", 4, 5, 4, 4, "abc\rX\nYcd", 4},
+                 Row{"abc\rbz\ncd", 4, 6, 5, 5, "abc\rX\nYcd", 4},
+                 Row{"abc\nabc\rb\ncd", 8, 9, 1, 1, "aXbc\naYbc\r\ncd", 1},
              }) {
             Reset(editor, row.original, 0);
             editor->Send(SetSel, row.secondaryStart, row.secondaryEnd);
-            editor->Send(AddSelection, row.mainStart, row.mainEnd);
+            if (row.mainStart == row.mainEnd && row.mainStart < row.secondaryEnd) {
+                // Set the caret separately so AddSelection does not trim the existing range.
+                editor->Send(AddSelection, 0, 0);
+                editor->Send(SetSelectionNAnchor, 1, row.mainStart);
+                editor->Send(SetSelectionNCaret, 1, row.mainStart);
+            } else {
+                editor->Send(AddSelection, row.mainStart, row.mainEnd);
+            }
+            Require(editor->Send(GetSelections) == 2, "prepare both rectangular replacement destinations");
             if (direct)
                 editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
             else
                 editor->Send(Paste);
             const auto check = [&] {
+                if (Text(editor) != row.expected || editor->Send(GetCurrentPos) != row.origin ||
+                    editor->Send(GetSelections) != 1)
+                    std::println(stderr, "direct={} secondary={}-{} main={}-{} text=<{}> origin={} count={}", direct,
+                                 row.secondaryStart, row.secondaryEnd, row.mainStart, row.mainEnd, Text(editor),
+                                 editor->Send(GetCurrentPos), editor->Send(GetSelections));
                 Require(Text(editor) == row.expected && editor->Send(GetCurrentPos) == row.origin &&
                             editor->Send(GetSelections) == 1,
                         "rectangle input starts on the mixed row after clearing secondary ranges");
