@@ -280,6 +280,7 @@ private:
     bool CanPaste() const noexcept override;
     void Paste(bool) override;
     void NotifyChange() const noexcept override;
+    void ListNotify(Scintilla::Internal::ListBoxEvent* event) override;
     void NotifyParent(Scintilla::NotificationData& notification) const noexcept override;
     void NotifyModified(Scintilla::Internal::Document* document, Scintilla::Internal::DocModification modification,
                         void* userData) override;

@@ -2808,6 +2808,12 @@ intptr_t EditorControl::Core::ReplaceTargetWithNativeBytes(std::string_view text
     return WndProc(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
 }
 
+void EditorControl::Core::ListNotify(core::ListBoxEvent* event) {
+    // Native list selection and double-click bypass the editor's WndProc.
+    // Reading the selected label can fail before NotifyParent is reached.
+    if (ac.Active()) RunNativeOperation([&] { ScintillaBase::ListNotify(event); });
+}
+
 void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification) const noexcept {
     RecordNotificationChanges(notification);
     try {
