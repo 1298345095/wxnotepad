@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/latex_input.h"
 #include "editor/platform/core_headers.h"
+#include "editor/target_edit.h"
 #include <LaTeXInput.h>
 #include <array>
 #include <utility>
@@ -32,6 +33,8 @@ bool CompleteLatex(EditorControl& editor) {
     const auto length = buffer.data() + buffer.size() - 1 - ptr;
     const uint32_t character = GetLaTeXInputUnicodeCharacter(ptr, length);
     if (!character) return false;
+    // Consume a recognized command's Tab even when replacement is blocked.
+    if (IsProtectedEdit(editor, position, caret)) return true;
     // The lookup can return a surrogate pair or two separate BMP characters.
     const std::array<wchar_t, 2> utf16{static_cast<wchar_t>(character & 0xffff), static_cast<wchar_t>(character >> 16)};
     const std::wstring_view characters(utf16.data(), utf16[1] != 0 ? 2 : 1);
@@ -93,6 +96,10 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
         return;
     }
     const auto caret = editor.Send(Message::GetCurrentPos);
+    if (IsProtectedEdit(editor, notification.position, caret)) {
+        editor.Send(Message::AutoCCancel);
+        return;
+    }
     const auto completion = PrepareCompletionText(editor, notification.text, caret);
     const auto newPosition = notification.position + completion.offset;
     const auto anchor = editor.Send(Message::GetAnchor);
