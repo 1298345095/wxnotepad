@@ -167,7 +167,7 @@ void EditorControl::SelectLines(bool currentBlock) {
     if (currentBlock) {
         constexpr auto FoldHeader = static_cast<intptr_t>(std::to_underlying(Scintilla::FoldLevel::HeaderFlag));
         auto start = caretLine;
-        EnsureFoldLevels(*this, start);
+        EnsureFoldLevels(*this, start, NeedsFoldIndentation(*this, styleLanguage_));
         if (!(Send(GetFoldLevel, start) & FoldHeader)) {
             start = Send(GetFoldParent, start);
             if (start < 0) {
