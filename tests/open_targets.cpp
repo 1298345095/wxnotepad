@@ -386,6 +386,14 @@ void Anchor(EditorFrame* frame) {
         }
     }
     const std::string titled = "[go](#part;two 'section')\n<i id='part;two'>";
+    for (const std::string suffix : {";", ".", ","}) {
+        const auto link = "[go](#part" + suffix + ")\n<i id='part'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        const auto caret = link.find("part");
+        editor->Send(Message::GotoPos, caret);
+        Require(frame->OpenSelection(true), "handle an unmatched Markdown fragment locally");
+        TestEditor::RequireSelection(editor, caret, caret, "unmatched fragments cannot fall back to shorter IDs");
+    }
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(titled.c_str()));
     for (const auto caret : {titled.find("part"), titled.find("two")}) {
         editor->Send(Message::GotoPos, caret);
@@ -443,6 +451,9 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
     run("[alt](" + protocol + "://host/path(one))", protocol + "://host/path(one)", 12);
     run("[alt](" + protocol + "://host/page\nunrelated)", protocol + "://host/page", 12);
     run("[alt](" + protocol + "://host/path;v=2 \"Read more\")", protocol + "://host/path;v=2", 12);
+    run("[alt](" + protocol + "://host/path; \"Read more\").", protocol + "://host/path;", 12);
+    run("[alt](<" + protocol + "://host/end.>)", protocol + "://host/end.", 12);
+    run("[alt](" + protocol + "://host/?q=one,two,)", protocol + "://host/?q=one,two,", 12);
     run("prefix(" + protocol + "://host/target", protocol + "://host/target");
     if (standardSchemes) {
         run("https://example.invalid:4321/path%20name", "https://example.invalid:4321/path%20name");

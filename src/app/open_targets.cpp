@@ -149,7 +149,11 @@ bool IsLocationComma(EditorControl& editor, intptr_t comma) {
         ++close;
     return close > comma + 1 && editor.Send(Message::GetCharAt, close) == ')';
 }
-std::string CaretTarget(EditorControl& editor) {
+struct TargetText {
+    std::string text;
+    bool markdown = false;
+};
+TargetText CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
     const auto line = editor.Send(Message::LineFromPosition, caret);
     auto start = editor.Send(Message::PositionFromLine, line);
@@ -165,9 +169,9 @@ std::string CaretTarget(EditorControl& editor) {
             --first;
         while (end < lineEnd && editor.Send(Message::GetStyleIndexAt, end) == style)
             ++end;
-        return editor.RangeUtf8(first, end);
+        return {editor.RangeUtf8(first, end)};
     }
-    if (auto target = InlineMarkdownDestination(editor, caret, start, end)) return std::move(*target);
+    if (auto target = InlineMarkdownDestination(editor, caret, start, end)) return {std::move(*target), true};
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{{caret, end}, "[\\s'`\"<>|*,;]", 0, {0, 0}};
     const auto findDelimiter = [&](intptr_t limit) {
@@ -190,15 +194,15 @@ std::string CaretTarget(EditorControl& editor) {
                   : editor.Send(Message::PositionBefore, position);
     }
     if (findDelimiter(start)) start = editor.Send(Message::PositionAfter, find.chrgText.cpMin);
-    return MarkdownTarget(editor, caret, start, end, lineEnd);
+    return {MarkdownTarget(editor, caret, start, end, lineEnd)};
 }
-std::string SelectedTarget(EditorControl& editor) {
+TargetText SelectedTarget(EditorControl& editor) {
     // Adapted from Notepad4 89b8b36 EditGetStringAroundCaret/EditOpenSelection.
     // See licenses/Notepad4.txt.
     if (editor.Send(Message::GetSelectionEmpty)) return CaretTarget(editor);
     auto text = editor.SelectionUtf8();
     if (const auto end = text.find_first_of("\r\n\t\0", 0, 4); end != std::string::npos) text.resize(end);
-    return text;
+    return {std::move(text)};
 }
 bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
     std::string escaped;
@@ -439,7 +443,8 @@ void EditorFrame::AppendOpenTargetCommands(wxMenu* menu) {
     }
 }
 bool EditorFrame::OpenSelection(bool containingFolder) {
-    const auto selected = wxString::FromUTF8(SelectedTarget(*editor_));
+    const auto source = SelectedTarget(*editor_);
+    const auto selected = wxString::FromUTF8(source.text);
     const auto spaced = TrimTarget(selected, " \t\r\n");
     if (spaced.empty() || spaced == ".") return true;
     // Check literal names and fragments inside a matching pair of delimiters
@@ -453,8 +458,11 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
         resolved = ResolvePath(target, document_.Path());
         if (resolved.path) break;
         if (FindAnchor(*editor_, target)) return true;
+        // The Markdown parser already removed the delimiters and title.
+        // Punctuation still inside the destination belongs to the link.
+        if (source.markdown) break;
     }
-    if (!resolved.path && target.EndsWith(".")) {
+    if (!resolved.path && !source.markdown && target.EndsWith(".")) {
         target.RemoveLast();
         resolved = ResolvePath(target, document_.Path());
         if (!resolved.path && FindAnchor(*editor_, target)) return true;
