@@ -116,6 +116,20 @@ void Cases(EditorFrame* frame) {
 void PendingStyles(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    Choose(frame, "C/C++");
+    std::string body;
+    for (int i = 0; i < 2048; ++i)
+        body += "some text in a comment\n";
+    const auto longComment = "/*" + body + "*/";
+    const auto middle = static_cast<intptr_t>(body.size() / 2);
+    TestEditor::ResetStream(editor, longComment.c_str(), middle, middle);
+    editor->Send(ClearDocumentStyle);
+    editor->Send(StartStyling, 0);
+    editor->ToggleBlockComments("/*", "*/", SyntaxFor(SyntaxLanguage::Cpp).commentStyleLast);
+    Text(editor, body.c_str(), "scan both ways through a long unpainted block comment");
+    editor->Send(Undo);
+    Text(editor, longComment.c_str(), "one Undo restores both distant markers");
+    TestEditor::RequireSelection(editor, middle, middle, "Undo returns to the middle of the comment");
     bool removed = true;
     for (const auto* scheme : {"C/C++", "JSON", "Web Source Code"}) {
         Choose(frame, scheme);
@@ -125,6 +139,7 @@ void PendingStyles(EditorFrame* frame) {
         for (const bool partial : {false, true}) {
             TestEditor::ResetStream(editor, before, caret, caret);
             editor->Send(ClearDocumentStyle);
+            editor->Send(StartStyling, 0);
             if (partial) editor->Send(Colourise, 0, editor->Send(PositionFromLine, 2));
             Require(editor->Send(GetEndStyled) < editor->Send(GetLength), "closing line is pending");
             NativeSearch::ActivateCommand(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Toggle Block Comment"));
