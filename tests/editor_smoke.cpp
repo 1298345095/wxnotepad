@@ -5,6 +5,7 @@
 #include "native_scroll_helpers.h"
 #include <wx/wx.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <print>
 #include <stdexcept>
@@ -217,8 +218,20 @@ void ScrollingAndCaret(EditorFrame* frame) {
     Mouse(editor, wxEVT_LEFT_DOWN, static_cast<int>(target));
     Mouse(editor, wxEVT_LEFT_UP, static_cast<int>(target));
     Require(editor->Send(GetCurrentPos) == target, "mouse hit-testing must include both scroll offsets");
+    const auto oldWidth = editor->GetScrollThumb(wxHORIZONTAL);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_BOTTOM);
     frame->SetClientSize(600, 300);
-    wxYield();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    do {
+        wxYield();
+        wxMilliSleep(5);
+    } while (editor->GetScrollThumb(wxHORIZONTAL) <= oldWidth && std::chrono::steady_clock::now() < deadline);
+    const auto width = editor->GetScrollThumb(wxHORIZONTAL);
+    const auto maximum = editor->GetScrollRange(wxHORIZONTAL) - width;
+    Require(width > oldWidth && maximum > 0, "a wider viewport still needs horizontal scrolling");
+    Require(editor->Send(GetXOffset) == maximum && editor->GetScrollPos(wxHORIZONTAL) == maximum,
+            "widening the window keeps the text aligned with the rightmost scrollbar position");
+    Scroll(editor, wxHORIZONTAL, 600);
     Mouse(editor, wxEVT_LEFT_DOWN, static_cast<int>(target + 3));
     Mouse(editor, wxEVT_LEFT_UP, static_cast<int>(target + 3));
     Require(editor->Send(GetCurrentPos) == target + 3, "mouse hit-testing must remain consistent after resize");
