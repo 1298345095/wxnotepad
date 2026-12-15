@@ -26,14 +26,25 @@ void WholeLines(EditorFrame* frame) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
     auto* editor = frame->Editor();
-    TestEditor::ResetStream(editor, "A\r \n\nB", 2, 2);
-    editor->SelectLines();
-    Menu(frame, false);
-    Require(TestEditor::Text(editor) == "A\r\n\nB", "removal keeps the unselected empty line after a CR");
-    editor->Send(Undo);
-    Require(TestEditor::Text(editor) == "A\r \n\nB" && !editor->Send(CanUndo), "undo restores the selected blanks");
-    editor->Send(Redo);
-    Require(TestEditor::Text(editor) == "A\r\n\nB", "redo preserves the following empty line");
+    // The pinned stream result "A\r\nB" loses the unselected LF row.
+    for (const auto [anchor, caret] : {std::pair{2, 2}, std::pair{2, 4}, std::pair{4, 2}}) {
+        TestEditor::ResetStream(editor, "A\r \n\nB", anchor, caret);
+        if (anchor == caret) editor->SelectLines();
+        const auto eol = editor->Send(GetEOLMode);
+        const auto encoding = frame->DocumentEncoding();
+        Menu(frame, false);
+        Require(TestEditor::Text(editor) == "A\r\n\nB", "removal keeps the unselected empty line after a CR");
+        Require(editor->Send(GetModify) && editor->Send(GetEOLMode) == eol && frame->DocumentEncoding() == encoding,
+                "removing selected blanks preserves EOL mode and encoding");
+        if (anchor != caret) Range(editor, 3, 3);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "A\r \n\nB" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "undo restores the selected blanks and save point");
+        if (anchor != caret) Range(editor, anchor, caret);
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "A\r\n\nB", "redo preserves the following empty line");
+        if (anchor != caret) Range(editor, 3, 3);
+    }
     for (const bool merge : {false, true}) {
         for (const auto [anchor, caret] : {std::pair{2, 2}, std::pair{2, 3}, std::pair{3, 2}}) {
             constexpr auto before = "A\n\n\nB\n\n\nC";
@@ -68,8 +79,7 @@ void Fixtures(EditorFrame* frame) {
         intptr_t resultCaret;
     };
     // Literal outcomes of pinned EditRemoveBlankLines, including its final-line exception.
-    const std::array<Fixture, 17> fixtures = {{
-        {"remove ends before an unselected LF", "A\r \n\nB", false, 4, 2, "A\r\nB", 3, 3},
+    const std::array<Fixture, 16> fixtures = {{
         {"merge retains the last empty line after CR", "A\r \r\n\nB", true, 0, 0, "A\r\n\nB", 0, 0},
         {"merge retains one empty line and leaves the next run alone", "A\r \n\nB\n \n\nC", true, 0, 9,
          "A\r\n\nB\n \n\nC", 0, 8},

@@ -141,8 +141,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
         } else {
             const auto deleted = merge ? blanks - 1 : blanks;
             const auto start = Send(Message::PositionFromLine, line);
-            auto end = Send(Message::PositionFromLine, line + deleted);
-            if (merge || wholeLines) end = LineDeletionEnd(*this, start, end);
+            const auto end = LineDeletionEnd(*this, start, Send(Message::PositionFromLine, line + deleted));
             if (core_->RangeContainsProtected(start, end)) {
                 line += blanks;
                 continue;
