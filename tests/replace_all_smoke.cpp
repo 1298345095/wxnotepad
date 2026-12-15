@@ -61,6 +61,26 @@ void CheckMixedRowBookmarks(EditorFrame* frame) {
     Require(!editor.Send(CanUndo), "one undo restores the original row");
     editor.Send(Redo);
     check("a\rword\nb");
+    for (const bool regex : {false, true}) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("p\rb\na\n\nq"));
+        editor.Send(EmptyUndoBuffer);
+        const auto blank = editor.Send(MarkerAdd, 3, 0);
+        const auto following = editor.Send(MarkerAdd, 4, 0);
+        search.Configure({R"(b\na\n)", R"(word\n)", {.regularExpression = regex, .transformBackslashes = true}, false});
+        const auto outcome = search.ReplaceAll();
+        Require(outcome.status == ReplaceAllStatus::Completed && outcome.count == 1, "replace two complete rows");
+        const auto verify = [&](const char* text, intptr_t line) {
+            Require(Text(&editor) == text, "a blank row still follows the replacement");
+            Require(editor.Send(MarkerLineFromHandle, blank) == line &&
+                        editor.Send(MarkerLineFromHandle, following) == line + 1,
+                    "replacing complete rows preserves both bookmarks outside the match");
+        };
+        verify("p\rword\n\nq", 2);
+        editor.Send(Undo);
+        verify("p\rb\na\n\nq", 3);
+        editor.Send(Redo);
+        verify("p\rword\n\nq", 2);
+    }
 }
 void CheckColumnReplacement(EditorFrame* frame) {
     using enum Scintilla::Message;
