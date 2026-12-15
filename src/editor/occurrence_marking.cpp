@@ -189,7 +189,9 @@ void OccurrenceMarking::Update(Scintilla::Update updated) {
         // The selected word can lie beyond the first slice. A zero count
         // does not mean the scan is finished.
         if (matchCount_ || pending_) Clear();
-    } else if (changed && (matchCount_ || pending_)) {
+    } else if (changed && !text_.empty() && !(flags_ & FromFindAll)) {
+        // A combined selection need not occur verbatim anywhere. An edit
+        // outside the selected ranges can introduce its first match.
         MarkSelection(true);
     }
 }
