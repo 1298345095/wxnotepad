@@ -249,6 +249,17 @@ public:
                                 static_cast<intptr_t>(std::to_underlying(Scintilla::EndOfLine::Lf)),
                         "frame reopen must preserve an offscreen selection and both viewport offsets");
                 std::puts("PASS: frame reopen preserves offscreen caret, anchor, view and document state");
+                Write(path, "# truncate-lines: nil\n" + bytes);
+                Require(frame->Open(path).status == OpenStatus::Opened && editor->Send(GetWrapMode),
+                        "a changed file variable must enable wrapping on reopen");
+                const auto initialOffset = editor->Send(GetXOffset);
+                NativePaint::Complete(editor);
+                Require(initialOffset == 0 && editor->Send(GetXOffset) == 0 &&
+                            editor->Send(DocLineFromVisible, editor->Send(GetFirstVisibleLine)) == 25,
+                        "a wrapped reload must discard the old horizontal offset and retain the top document line");
+                Write(path, bytes);
+                Require(frame->Open(path).status == OpenStatus::Opened && !editor->Send(GetWrapMode),
+                        "removing the wrap override restores the unwrapped view");
                 ReopenWrappedView(frame, path);
                 const std::string header = "# tab-width: 8; indent-tabs-mode: true\n";
                 std::string tabbed = header;
