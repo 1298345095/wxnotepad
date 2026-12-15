@@ -440,6 +440,34 @@ void PartialComments(EditorFrame* frame) {
     Require(correct, "compression retains delimiters and line endings of partially selected comments");
 }
 
+void EmptyMainRange(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    constexpr auto input = "let  x = 1; // keep\nif(x){x++;}";
+    bool intact = true;
+    for (const bool pretty : {false, true}) {
+        TestEditor::ResetStream(editor, input, 0, 0);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Undo);
+        editor->Send(SetSel, 6, 5);
+        editor->Send(AddSelection, 0, 0);
+        Require(editor->Send(GetMainSelection) == 1 && !editor->Send(GetSelectionEmpty) && editor->Send(CanRedo),
+                "a secondary range and a pending edit accompany the empty main caret");
+        NativeSearch::Command(frame, Command(frame, pretty));
+        if (TestEditor::Text(editor) != input || editor->Send(GetModify) || editor->Send(CanUndo) ||
+            !editor->Send(CanRedo) || editor->Send(GetSelections) != 2 || editor->Send(GetMainSelection) != 1 ||
+            editor->Send(GetSelectionNAnchor, 0) != 6 || editor->Send(GetSelectionNCaret, 0) != 5) {
+            std::println(stderr, "Empty main range, pretty={}: [{}]", pretty, TestEditor::Text(editor));
+            intact = false;
+            continue;
+        }
+        TestEditor::RequireSelection(editor, 0, 0, "the empty main caret stays in place");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == std::string(input) + "!", "the original edit remains redoable");
+    }
+    Require(intact, "a secondary selection must not trigger whole-document formatting");
+}
+
 void CapturedCommands(EditorFrame* frame) {
     std::ifstream source{std::filesystem::path(CODE_FORMAT_REFERENCE)};
     Require(source.is_open(), "open independent original formatter observations");
@@ -492,7 +520,15 @@ void CapturedCommands(EditorFrame* frame) {
         // The command must style unseen bytes itself; do not paint this input first.
         editor->Send(ClearDocumentStyle);
         editor->Send(StartStyling, 0);
-        const auto after = ReadState(row), undo = ReadState(row), redo = ReadState(row);
+        auto after = ReadState(row), undo = ReadState(row), redo = ReadState(row);
+        // The original expands an empty main range to the entire document
+        // despite the secondary selection. Preserve both ranges and the input.
+        if (mode == "empty-main") {
+            const State untouched{bytes, anchor, caret, false, false, false, 2, 0, 0};
+            after = untouched;
+            undo = untouched;
+            redo = untouched;
+        }
         try {
             NativeSearch::Command(frame, Command(frame, pretty));
             Check(editor, after);
@@ -633,6 +669,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "private compositor presents the owned application");
+                EmptyMainRange(frame);
                 PartialCharacters(frame);
                 ProtectedFormatting(frame);
                 ScriptHeader(frame);

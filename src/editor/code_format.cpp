@@ -982,7 +982,8 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
     auto end = Send(GetSelectionEnd);
     const bool wholeDocument = start == end;
     if (wholeDocument) {
-        if (IsWholeLineSelection(*this)) return;
+        // An empty main caret can coexist with selected text in another range.
+        if (IsWholeLineSelection(*this) || !Send(GetSelectionEmpty)) return;
         start = 0;
         end = Send(GetLength);
         if (!end) return;
