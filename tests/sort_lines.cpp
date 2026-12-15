@@ -451,6 +451,31 @@ void SelectionAndHistory(EditorFrame* frame) {
         editor->Send(MarkerDeleteHandle, middle);
         editor->Send(MarkerDeleteHandle, last);
     }
+    for (const auto flags : {SortOption::MergeDuplicate, SortOption::RemoveDuplicate}) {
+        const auto before = "a\r\nccc\nbb\rccc\nd\nf\ne\nz";
+        const auto merge = flags == SortOption::MergeDuplicate;
+        const auto expected = merge ? "a\nbb\nccc\nd\ne\nf\nz" : "a\nbb\nd\ne\nf\nz";
+        TestEditor::ResetStream(editor, before, std::string_view(before).size(), 0, Scintilla::EndOfLine::Lf);
+        const auto first = editor->Send(MarkerAdd, 0, 0);
+        const auto middle = editor->Send(MarkerAdd, 4, 0);
+        const auto last = editor->Send(MarkerAdd, 7, 0);
+        const auto check = [&](const char* text, intptr_t removed) {
+            Require(TestEditor::Text(editor) == text, "sort and filter the requested duplicate groups");
+            Require(editor->Send(MarkerLineFromHandle, first) == 0 &&
+                        editor->Send(MarkerLineFromHandle, middle) == 4 - removed &&
+                        editor->Send(MarkerLineFromHandle, last) == 7 - removed,
+                    "filtering while sorting preserves the bookmarks on retained rows");
+        };
+        editor->SortLines(flags);
+        check(expected, merge ? 1 : 2);
+        editor->Send(Undo);
+        check(before, 0);
+        Require(!editor->Send(CanUndo), "Undo restores both the order and removed rows together");
+        editor->Send(Redo);
+        check(expected, merge ? 1 : 2);
+        for (const auto marker : {first, middle, last})
+            editor->Send(MarkerDeleteHandle, marker);
+    }
     TestEditor::ResetStream(editor, "same\nsame", 6, 2, Scintilla::EndOfLine::Lf);
     editor->SortLines(SortOption::Shuffle);
     Require(TestEditor::Text(editor) == "same\nsame" && editor->Send(CanUndo),
