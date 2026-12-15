@@ -90,6 +90,26 @@ void BasicShebang(EditorFrame* frame) {
     }
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
     const auto multiple = editor->Send(GetMultipleSelection);
+    for (const auto [before, end, suffix] : {HeaderInput{"X\r中\nB", 3, "\r\n\nB"}, HeaderInput{"X\r\nB", 2, "\rB"}}) {
+        TestEditor::ResetStream(editor, before, 1, 0, Scintilla::EndOfLine::Cr);
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        editor->Send(AddSelection, end, 1);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        Require(editor->Send(GetCurrentPos) == 0 && editor->Send(GetSelectionNEnd, 1) == end,
+                "only the main selection expands to a whole line");
+        NativeSearch::Command(frame, InsertId(frame, "Script Shebang Line"));
+        const auto after = TestEditor::Text(editor);
+        Require(after.starts_with("#!") && after.ends_with(suffix),
+                "the header accounts for the full character or CRLF removed by a secondary range in line mode");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && editor->Send(GetSelectionNEnd, 1) == end &&
+                    !editor->Send(CanUndo),
+                "Undo restores the split secondary range");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo restores the complete header separator");
+    }
     enum class Shape { Adjacent, MainOnly, Lines, Nested };
     for (const auto shape : {Shape::Adjacent, Shape::MainOnly, Shape::Lines, Shape::Nested}) {
         const auto before = shape == Shape::Lines ? "X\r\n\nB" : shape == Shape::Nested ? "X1234567\nB" : "XY\nB";
