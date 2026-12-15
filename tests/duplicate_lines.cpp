@@ -107,6 +107,7 @@ void NativeDuplicates(EditorFrame* frame) {
     check("é\né\né", {{3, 5}}, SortOption::MergeDuplicate, "é\né", {{3, 5}});
     check("é\né\né", {{3, 5}}, SortOption::RemoveDuplicate, "é", {{0, 2}});
     check("é\né\né", {{3, 5}}, SortOption::RemoveUnique, "é\né", {});
+    check("é\nB\n\né", {{0, 2}, {6, 8}}, SortOption::RemoveDuplicate, "B\n", {});
     check("é\nÉ\né", {{0, 2}, {3, 5}, {6, 8}}, SortOption::IgnoreCase | SortOption::MergeDuplicate, "é\nÉ",
           {{0, 2}, {3, 5}});
     EditorCoreObservation::SetNativeText(editor, "p\ré\n\nq", {{2, 4}});
@@ -120,6 +121,60 @@ void NativeDuplicates(EditorFrame* frame) {
     Require(*editor.RawNativeBytes() == NativeByteRanges{{4, 6}}, "Redo restores native offsets after the empty line");
 }
 
+void EmptyRowEdges(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    EditorControl editor(frame);
+    for (const auto& [mode, after] : {std::pair{Lf, "P\rB\n"}, {Cr, "P\rB\r"}, {CrLf, "P\rB\r\n"}}) {
+        const std::string input = "P\rX\nB\n\nX";
+        Reset(&editor, input.c_str(), input.size(), 2, mode);
+        const auto blank = editor.Send(MarkerAdd, 3, 0);
+        const auto check = [&](const std::string& text, intptr_t row) {
+            if (editor.Send(MarkerLineFromHandle, blank) != row)
+                std::println(stderr, "expected {:?} with bookmark {}, got {:?} with bookmark {}", text, row,
+                             TestEditor::Text(&editor), editor.Send(MarkerLineFromHandle, blank));
+            Require(TestEditor::Text(&editor) == text && editor.Send(MarkerLineFromHandle, blank) == row,
+                    "a retained blank before the last duplicate stays bookmarked through Undo and Redo");
+        };
+        editor.RemoveDuplicateLines();
+        check(after, 2);
+        editor.Send(Undo);
+        check(input, 3);
+        editor.Send(Redo);
+        check(after, 2);
+        editor.Send(MarkerDeleteHandle, blank);
+    }
+    for (const auto& [mode, kept] : {std::pair{Lf, "\r\nB\n"}, {Cr, "\rB\r\n"}, {CrLf, "\r\nB\r\n"}}) {
+        for (const auto block : {"X\n\nX\nB\nX\n", "X\r\r\nX\rB\rX\r\n", "X\r\n\nX\r\nB\nX\n"}) {
+            const auto input = std::string("P\r") + block + "\nQ";
+            const auto expected = std::string("P\r") + kept + "\nQ";
+            Reset(&editor, input.c_str(), input.size() - 2, 2, mode);
+            const auto blank = editor.Send(MarkerAdd, 2, 0);
+            const auto body = editor.Send(MarkerAdd, 4, 0);
+            const auto outside = editor.Send(MarkerAdd, 6, 0);
+            const auto check = [&](const std::string& text, bool filtered) {
+                const auto a = editor.Send(MarkerLineFromHandle, blank);
+                const auto b = editor.Send(MarkerLineFromHandle, body);
+                const auto c = editor.Send(MarkerLineFromHandle, outside);
+                if (TestEditor::Text(&editor) != text || a != (filtered ? 1 : 2) || b != (filtered ? 2 : 4) ||
+                    c != (filtered ? 3 : 6))
+                    std::println(stderr, "input {:?}, expected {:?}, got {:?}, marks {}, {}, {}", input, text,
+                                 TestEditor::Text(&editor), a, b, c);
+                Require(TestEditor::Text(&editor) == text, "filtering preserves both surrounding line breaks");
+                Require(a == (filtered ? 1 : 2) && b == (filtered ? 2 : 4) && c == (filtered ? 3 : 6),
+                        "empty and nonempty rows keep their bookmarks on both sides of a filtered range");
+            };
+            editor.RemoveDuplicateLines();
+            check(expected, true);
+            editor.Send(Undo);
+            check(input, false);
+            editor.Send(Redo);
+            check(expected, true);
+            for (const auto marker : {blank, body, outside})
+                editor.Send(MarkerDeleteHandle, marker);
+        }
+    }
+}
 void StreamFixtures(EditorFrame* frame) {
     // The pinned stream result "A\r\nB" loses the unselected LF row.
     for (const bool reverse : {false, true}) {
@@ -428,6 +483,7 @@ public:
         CallAfter([this, frame] {
             try {
                 NonadjacentGroups(frame);
+                EmptyRowEdges(frame);
                 NativeDuplicates(frame);
                 StreamFixtures(frame);
                 AvailabilityAndNoChange(frame);

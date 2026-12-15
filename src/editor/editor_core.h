@@ -154,6 +154,7 @@ private:
     void StripSelectedBlanks(bool leading);
     void JoinTargetLines();
     void RecordIdenticalConversion();
+    bool DeleteFollowingRows(Sci::Position start, Sci::Position end);
     bool NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement);
     bool ConvertLineEnding(Sci::Line line, Scintilla::EndOfLine mode);
     void ConvertLineEndings(uintptr_t mode);
