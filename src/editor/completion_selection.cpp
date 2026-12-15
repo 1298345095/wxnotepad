@@ -1,9 +1,8 @@
 // Original Notepad4 89b8b36 Notepad4.cpp SCN_AUTOCSELECTION and
 // ScintillaWin.cpp HandleLaTeXTabCompletion; licenses/Notepad4.txt.
 #include "editor/character_boundary.h"
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/latex_input.h"
-#include "editor/platform/core_headers.h"
 #include "editor/target_edit.h"
 #include <LaTeXInput.h>
 #include <algorithm>
@@ -157,7 +156,7 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
         return;
     }
     const auto completion = PrepareCompletionText(editor, notification.text, caret);
-    const auto newPosition = notification.position + completion.offset;
+    auto newPosition = notification.position + completion.offset;
     const bool convertLatex = method == CompletionMethods::Tab && settings.latexInputMethod;
     // Replacing identical bytes loses Redo and adds a spurious Undo before LaTeX conversion.
     const auto length = static_cast<intptr_t>(completion.text.size());
@@ -176,12 +175,19 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     // One Tab can both finish a command and convert it to a symbol.
     // Keep the conversion in the same undo action as the prefix edit.
     const TargetEditGroup group(editor);
-    if (convertLatex && completion.offset == length &&
-        ReplaceLatex(editor, notification.position, caret, completion.text)) {
+    if (editor.Send(Message::GetSelectionNCaretVirtualSpace, editor.Send(Message::GetMainSelection))) {
+        if (notification.position != caret || !editor.core_->RealizeCompletionCaret()) {
+            editor.Send(Message::AutoCCancel);
+            return;
+        }
+        newPosition = editor.Send(Message::GetCurrentPos) + completion.offset;
+    } else if (convertLatex && completion.offset == length &&
+               ReplaceLatex(editor, notification.position, caret, completion.text)) {
         editor.Send(Message::AutoCCancel);
         return;
+    } else {
+        editor.Send(Message::SetSel, notification.position, caret);
     }
-    editor.Send(Message::SetSel, notification.position, caret);
     if (editor.Send(Message::GetStatus) == ok)
         editor.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(completion.text.c_str()));
     // ReplaceSel can delete the prefix before insertion fails. The proposed
