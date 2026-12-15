@@ -1381,22 +1381,9 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
         if (range.end.Position() > pdoc->LineEndPosition(range.start.Position())) return insert();
     }
     const core::UndoGroup group(pdoc);
-    size_t widened = 0;
-    RunNativeOperation([&] {
-        // Widen the following separator. Inserting at the row start
-        // instead would leave an overtype caret inside the new CRLF.
-        for (const auto line : rows) {
-            if (!pdoc->InsertString(pdoc->LineEnd(line), "\r")) return;
-            ++widened;
-        }
-        insert();
-    });
-    // Restore the separators before syncing a rectangular selection.
-    while (widened) {
-        const auto line = rows[--widened];
-        const auto end = pdoc->LineEnd(line);
-        if (end > pdoc->LineStart(line) && pdoc->IsCrLf(end)) pdoc->DeleteChars(end, 1);
-    }
+    // Widen the following separator. Inserting at the row start instead
+    // would leave an overtype caret inside the new CRLF.
+    WithSeparateRowEndings(rows, insert);
 }
 
 void EditorControl::Core::TypeCharacter(std::string_view text) {
