@@ -204,6 +204,33 @@ void SplitNativeCharacters(EditorFrame* frame, FileEncoding encoding, std::strin
                 "Redo saves the same native characters and line endings");
         editor->Send(Undo);
     }
+    const auto size = static_cast<intptr_t>(source.size());
+    const auto before = source + "\n" + source;
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(before, {{0, size}, {size + 1, 2 * size + 1}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 0, 0);
+    const auto anchor = size - static_cast<intptr_t>(character.size());
+    editor->Send(SetRectangularSelectionAnchor, anchor);
+    editor->Send(SetRectangularSelectionCaret, 2 * size + 1);
+    editor->Send(TargetFromSelection);
+    editor->Send(LinesSplit, 5 * unit);
+    const auto after = TestEditor::Text(editor);
+    const auto marked = editor->RawNativeBytes();
+    const auto check = [&] {
+        Require(after.starts_with(source + "\n") && editor->Send(GetLineCount) > 2 &&
+                    TestEditor::Text(editor) == after && *editor->RawNativeBytes() == *marked &&
+                    !editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == anchor && editor->Send(GetSelectionNCaret, 0) == size &&
+                    editor->Send(GetSelectionNCaret, 1) == editor->Send(GetLength),
+                "native Split and Redo keep both selected suffixes without selecting the new rows between them");
+    };
+    check();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == before && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+            "Undo restores the native rectangle in one step");
+    editor->Send(Redo);
+    check();
     editor->Send(SetSavePoint);
 }
 void NativeWordParts(EditorControl* editor) {

@@ -426,8 +426,17 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                     RangeContainsProtected(end, pdoc->LineEnd(pdoc->SciLineFromPosition(end))))
                     return 0;
             }
-            if (window_.UsesNativeCharacterBoundaries()) {
-                SplitNativeLines(static_cast<int>(wParam));
+            const bool native = window_.UsesNativeCharacterBoundaries();
+            if (native || sel.IsRectangular()) {
+                const core::UndoGroup group(pdoc, sel.IsRectangular());
+                const auto revision = window_.DocumentRevision();
+                if (native)
+                    SplitNativeLines(static_cast<int>(wParam));
+                else
+                    ScintillaBase::WndProc(message, wParam, lParam);
+                // A new row between two corners can no longer be represented
+                // by the original rectangle. Save the actual ranges for Redo.
+                if (window_.DocumentRevision() != revision && sel.IsRectangular()) SyncColumnRanges(sel.selType);
                 return 0;
             }
         }
