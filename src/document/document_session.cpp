@@ -485,9 +485,13 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
     if (!error.empty()) return {SaveStatus::Failed, error};
     // Original EditSaveFile/FileSave leave the live identity, scheme and save
     // point alone for Save Copy; optional cleanup above remains in its history.
-    if (!copy) CommitSaveState(destination, fileType);
+    const auto saved = transaction.CommittedVersion();
+    if (!copy)
+        CommitSaveState(destination, fileType);
+    else if (diskSourceEncoding_ != encoding && DocumentFiles::CopyReplacedSource(path_, destination, saved))
+        diskSourceEncoding_ = encoding;
     DiscardBackups();
-    return {SaveStatus::Saved, {}, std::move(destination), transaction.CommittedVersion()};
+    return {SaveStatus::Saved, {}, std::move(destination), saved};
 }
 
 void DocumentSession::CommitSaveState(const wxString& destination, std::optional<SaveFileType> fileType) {
