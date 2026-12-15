@@ -225,7 +225,6 @@ private:
     int wrapColumn_ = 0;
     int defaultEolMode_ = 0;
     bool warnLineEndings_ = true;
-    bool unicodeControlCharactersVisible_ = false;
     void ApplyUnicodeControlCharacter();
     void ShowWordWrapSettings();
     void CreateMenus();

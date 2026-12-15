@@ -245,8 +245,9 @@ void Lifecycle(EditorFrame* frame, int command) {
         TestFiles::WriteBytes(path, fixture.before);
         Require(frame->Open(TestFiles::Filename(path), fixture.encoding).status == OpenStatus::Opened,
                 "Open loads the independently encoded fixture");
-        Require(item->IsEnabled() && item->IsChecked() && DisplayName(editor, "\xe2\x81\xa0") == "WJ",
-                "Open reapplies the saved preference for every eligible encoding");
+        Require(item->IsEnabled() && item->IsChecked(), "Open keeps the saved preference for every eligible encoding");
+        for (const auto& entry : OriginalRepresentations)
+            Require(DisplayName(editor, entry.utf8) == entry.name, "Open restores the full representation table");
         editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);
         editor->Send(SetSel, static_cast<uintptr_t>(editor->Send(GetLength)), 0);
