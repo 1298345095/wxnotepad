@@ -64,6 +64,22 @@ void Status(EditorFrame* frame, const wxString& expected) {
 }
 void PressRight(EditorControl* editor, bool shift = false);
 void Mouse(EditorControl* editor, intptr_t position, bool shift = false);
+void PartialSelectionCounts(EditorControl* editor, intptr_t start, intptr_t end) {
+    using enum Scintilla::Message;
+    for (intptr_t first = start; first < end; ++first) {
+        for (intptr_t last = first + 1; last <= end; ++last) {
+            for (const bool reverse : {false, true}) {
+                const auto anchor = reverse ? last : first;
+                const auto caret = reverse ? first : last;
+                editor->Send(SetSel, anchor, caret);
+                Require(editor->SelectionCharacterCount() == 1 &&
+                            editor->SelectionByteCount() == static_cast<uint64_t>(last - first),
+                        "selecting part of one character counts it once and reports the exact selected bytes");
+                TestEditor::RequireSelection(editor, anchor, caret, "counting a fragment preserves its direction");
+            }
+        }
+    }
+}
 void PartialCaretStatus(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -78,6 +94,11 @@ void PartialCaretStatus(EditorFrame* frame) {
                 "split UTF-8 and CRLF offsets cannot inflate cached line totals");
         TestEditor::RequireSelection(editor, offset, offset, "position reporting preserves the requested byte offset");
     }
+    PartialSelectionCounts(editor, 1, 5);
+    PartialSelectionCounts(editor, 6, 7);
+    PartialSelectionCounts(editor, 7, 8);
+    editor->Send(SetSel, 6, 8);
+    Require(editor->SelectionCharacterCount() == 2, "CR and LF remain separately counted");
 }
 void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
     using enum Scintilla::Message;
@@ -700,6 +721,11 @@ void Gb18030Columns(EditorControl* editor) {
         editor->Send(EmptyUndoBuffer);
     };
     load(four + pair);
+    PartialSelectionCounts(editor, 0, 4);
+    PartialSelectionCounts(editor, 4, 6);
+    editor->Send(SetSel, 5, 3);
+    Require(editor->SelectionCharacterCount() == 2 && editor->SelectionByteCount() == 2,
+            "fragments of two adjacent native characters count once each");
     Require(editor->Send(PositionAfter, 0) == 4 && editor->Send(PositionBefore, 4) == 0 &&
                 editor->Send(FindColumn, 0, 1) == 4 && editor->Send(GetColumn, 6) == 2 &&
                 editor->Send(CountCharacters, 0, 6) == 2,

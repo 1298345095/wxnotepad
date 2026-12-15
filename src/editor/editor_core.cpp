@@ -797,7 +797,9 @@ intptr_t EditorControl::Core::SelectionCharacterCount() {
     if (selectionCountDirty_ || start != countedStart_ || end != countedEnd_) {
         countedStart_ = start;
         countedEnd_ = end;
-        selectedCharacters_ = WndProc(Message::CountCharacters, start, end);
+        // Count each touched character once without moving byte endpoints or merging CR and LF.
+        selectedCharacters_ =
+            WndProc(Message::CountCharacters, CharacterBoundary(start, -1, false), CharacterBoundary(end, 1, false));
         selectionCountDirty_ = false;
     }
     return selectedCharacters_;
