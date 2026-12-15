@@ -193,9 +193,12 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
     // Tab stops depend on earlier insertions and leading dedents.
     // Keep the user's selection order separately for the final carets.
     const auto start = [&](const IndentBlock& block) { return sel.Range(block.index).Start(); };
-    const bool columnDependent = message == Message::Tab ? !pdoc->useTabs : pdoc->tabIndents;
+    const bool mixedTabRanges =
+        message == Message::Tab && !sel.Empty() &&
+        std::ranges::any_of(blocks, [&](const IndentBlock& block) { return sel.Range(block.index).Empty(); });
+    const bool columnDependent = message == Message::Tab ? !pdoc->useTabs || mixedTabRanges : pdoc->tabIndents;
     const bool reorder = columnDependent && !std::ranges::is_sorted(blocks, {}, start);
-    if (!reorder && blocks.size() == sel.Count()) {
+    if (!mixedTabRanges && !reorder && blocks.size() == sel.Count()) {
         const core::UndoGroup group(pdoc, message == Message::BackTab);
         const auto result = ApplyKeyCommand(message);
         if (message == Message::BackTab) RemoveDuplicateCarets(sel);
@@ -222,6 +225,23 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
             ranges.emplace_back(core::SelectionPosition(pdoc->LineEnd(block.first), block.virtualSpace));
         } else {
             ranges.push_back(sel.Range(block.index));
+        }
+    }
+    if (mixedTabRanges) {
+        // Deleting a range pulls a trailing empty caret back to its start.
+        // Insert there first, then replace each adjacent range. Nonempty
+        // ranges follow insertions at their start, unlike empty carets.
+        for (size_t i = ranges.size() - 1; i > 0; --i) {
+            auto& caret = ranges[i];
+            auto& left = ranges[i - 1];
+            if (!caret.Empty() || !left.Length() || left.End() != caret.Start()) continue;
+            const auto pos = left.Start().Position();
+            const auto line = pdoc->SciLineFromPosition(pos);
+            if (left.End().Position() > pdoc->LineEnd(line) ||
+                (pdoc->tabIndents && pos <= pdoc->GetLineIndentPosition(line)))
+                continue;
+            caret = left;
+            left = core::SelectionRange(pos);
         }
     }
     const CommandUndoGroup group(*this);
