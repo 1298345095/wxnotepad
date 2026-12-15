@@ -1,6 +1,7 @@
 #include "native_fixture.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
+#include "editor/platform/clipboard.h"
 #include "settings/settings_store.h"
 #include <array>
 #include <chrono>
@@ -214,7 +215,8 @@ void CheckMixedRowReplacement(EditorControl* editor) {
         Replacement{"a\nXY\nb", "a\nc", "a\na\nc\nb", 3},
         Replacement{"a\rXY\nb", "a\nc", "a\ra\nc\nb", 3},
     };
-    for (const auto command : {Paste, ReplaceSel}) {
+    enum class Edit { PasteText, Replace, Swap };
+    for (const auto command : {Edit::PasteText, Edit::Replace, Edit::Swap}) {
         for (const bool reverse : {false, true}) {
             for (const auto& [original, replacement, expected, last] : cases) {
                 TestEditor::ResetStream(editor, original, reverse ? 4 : 2, reverse ? 2 : 4);
@@ -225,21 +227,28 @@ void CheckMixedRowReplacement(EditorControl* editor) {
                     TestEditor::RequireSelection(editor, anchor, caret, "replacement keeps the expected selection");
                     Require(editor->Send(MarkerLineFromHandle, middle) == lastLine - 1 &&
                                 editor->Send(MarkerLineFromHandle, following) == lastLine,
-                            command == Paste ? "Paste keeps bookmarks on their mixed-ending rows"
-                                             : "ReplaceSel keeps bookmarks on their mixed-ending rows");
+                            command == Edit::Swap ? "Swap keeps bookmarks on their mixed-ending rows"
+                                                  : "replacement keeps bookmarks on their mixed-ending rows");
                 };
-                if (command == Paste) {
-                    editor->Send(CopyText, 3, reinterpret_cast<intptr_t>(replacement));
-                    editor->Send(Paste);
-                } else {
+                if (command == Edit::Replace) {
                     editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>(replacement));
+                } else {
+                    editor->Send(CopyText, 3, reinterpret_cast<intptr_t>(replacement));
+                    if (command == Edit::Swap) {
+                        editor->SwapClipboard();
+                        Require(EditorClipboard::ReadPlainText(*editor) == "XY", "Swap publishes the original row");
+                    } else {
+                        editor->Send(Paste);
+                    }
                 }
-                check(expected, 5, 5, last);
+                const int anchor = command == Edit::Swap && !reverse ? 2 : 5;
+                const int caret = command == Edit::Swap && reverse ? 2 : 5;
+                check(expected, anchor, caret, last);
                 editor->Send(Undo);
                 check(original, reverse ? 4 : 2, reverse ? 2 : 4, 2);
                 Require(!editor->Send(CanUndo), "one Undo restores the selected row");
                 editor->Send(Redo);
-                check(expected, 5, 5, last);
+                check(expected, anchor, caret, last);
             }
         }
     }
