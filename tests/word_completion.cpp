@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_completion_helpers.h"
+#include "protected_style.h"
 #include "document/document_session.h"
 #include "file_helpers.h"
 #include <print>
@@ -203,6 +204,48 @@ void CheckUnpaintedScopes(EditorFrame* frame) {
     CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
     Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "alpine" + distant.substr(2),
             "scan-only exclusions follow block comments across incremental styling chunks");
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
+void CheckProtectedSingleChoice(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+    TestEditor::ProtectedStyle style(editor);
+    WordCompletionSettings settings;
+    const auto complete = [&] { CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings); };
+    bool intact = true;
+    for (const bool replace : {false, true}) {
+        settings.ignoreCase = replace;
+        const char* text = replace ? "Alpha al!" : "alpha al!";
+        TestEditor::ResetStream(editor, text, 8, 8);
+        if (replace) {
+            style.Protect(6);
+        } else {
+            style.Protect(7);
+            style.Protect(8);
+        }
+        complete();
+        if (TestEditor::Text(editor) != text || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            editor->Send(AutoCActive) || editor->Send(GetCurrentPos) != 8 || editor->Send(GetAnchor) != 8) {
+            std::println(stderr, "protected single choice: replace={} actual=[{}]", replace, TestEditor::Text(editor));
+            intact = false;
+        }
+        TestEditor::ResetStream(editor, text, 8, 8);
+        style.Protect(8);
+        complete();
+        Require(TestEditor::Text(editor) == (replace ? "Alpha Alpha!" : "alpha alpha!"),
+                "single completion beside a protected suffix is allowed");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == text && !editor->Send(CanUndo), "one Undo restores the original word");
+    }
+    Require(intact, "single-candidate completion respects both insertion and replacement protection");
+    settings.ignoreCase = false;
+    TestEditor::ResetStream(editor, "alpha al", 8, 8);
+    style.Protect(7);
+    complete();
+    Require(TestEditor::Text(editor) == "alpha alpha" && editor->Send(GetStyleIndexAt, 7) == style.locked,
+            "case-sensitive completion can append to a protected prefix without replacing it");
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
@@ -485,6 +528,7 @@ public:
                 editor->Send(Message::Undo);
                 Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
+                CheckProtectedSingleChoice(frame);
                 CheckDocumentOnlyRetry(frame);
                 CheckFollowingMacros(frame);
                 FrozenBehaviors(frame, settings_, id);

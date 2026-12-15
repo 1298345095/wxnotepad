@@ -9,6 +9,7 @@
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
 #include "editor/completion_styles.h"
+#include "editor/target_edit.h"
 #include "text/utf16_prefix.h"
 #include <ScintillaTypes.h>
 #include <ILexer.h>
@@ -672,6 +673,16 @@ public:
         CollectCandidates(pWList, wordStyle, sources.ignoreLexer, sources.ignoreDocument, sources.prefix);
 
         const bool bShow = pWList.HasCompletion();
+        if (bShow && autoInsert && pWList.Count() == 1) {
+            // AutoCompleteStart inserts a single choice without notifying
+            // AcceptWordCompletion. Only case folding replaces the prefix.
+            const auto start =
+                bIgnoreCase ? iCurrentPos - static_cast<Sci_Position>(pWList.Root().size()) : iCurrentPos;
+            if (IsProtectedEdit(editor_, start, iCurrentPos)) {
+                Call(Message::AutoCCancel);
+                return false;
+            }
+        }
 
         if (const bool updated =
                 state.previousItemCount == 0 ||
