@@ -26,6 +26,7 @@
 #include <type_traits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <utility>
 #include <vector>
 using Scintilla::Message;
@@ -92,6 +93,7 @@ class Collector final {
     CompletionStyles styles_;
     const NativeByteSnapshot raw_ = editor_.RawNativeBytes();
     bool styleScan_ = false;
+    std::optional<std::chrono::steady_clock::time_point> scanDeadline_;
 
     void PrepareStyles(Sci_Position caret) {
         if (definition_.lexer == SCLEX_NULL ||
@@ -326,6 +328,11 @@ class Collector final {
 
     void AutoC_AddDocWord(CompletionCandidates& pWList, const std::array<uint32_t, 8>& ignoredStyleMask,
                           bool bIgnoreCase, char prefix) {
+        // All prefix and suffix retries in this completion share one scan timeout.
+        using Clock = std::chrono::steady_clock;
+        const auto now = Clock::now();
+        if (!scanDeadline_) scanDeadline_ = now + std::chrono::milliseconds(settings_.scanWordsTimeout);
+        if (now >= *scanDeadline_) return;
         const char* const pRoot = pWList.Root().data();
         const int iRootLen = static_cast<int>(pWList.Root().size());
 
@@ -343,10 +350,9 @@ class Collector final {
         Sci_TextToFindFull ft = {{0, iDocLen}, pFind.data(), textLength, {0, 0}};
 
         Sci_Position styledTo = styleScan_ ? Call(Message::GetEndStyled) : iDocLen;
-        Sci_Position iPosFind = Call(Message::FindTextFull, findFlag, &ft);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(settings_.scanWordsTimeout);
-
-        while (iPosFind >= 0 && iPosFind < iDocLen && std::chrono::steady_clock::now() < deadline) {
+        while (Clock::now() < *scanDeadline_) {
+            const auto iPosFind = Call(Message::FindTextFull, findFlag, &ft);
+            if (iPosFind < 0 || iPosFind >= iDocLen) break;
             Sci_Position wordEnd = iPosFind + iRootLen;
             // A distant match can require lexing many lines. Keep checking the scan budget between chunks.
             constexpr Sci_Position styleChunkBytes = 64 * 1024;
@@ -356,7 +362,7 @@ class Collector final {
                 const auto bytes = std::clamp(wordEnd - styledTo, minimumBatchBytes, styleChunkBytes);
                 Call(Message::Colourise, 0, styledTo + std::min(bytes, iDocLen - styledTo));
                 const auto end = Call(Message::GetEndStyled);
-                if (end <= styledTo || std::chrono::steady_clock::now() >= deadline) return;
+                if (end <= styledTo || Clock::now() >= *scanDeadline_) return;
                 styledTo = end;
             }
             const int style = Call(Message::GetStyleIndexAt, wordEnd - 1);
@@ -368,7 +374,6 @@ class Collector final {
             }
 
             ft.chrg.cpMin = wordEnd;
-            iPosFind = Call(Message::FindTextFull, findFlag, &ft);
         }
     }
 

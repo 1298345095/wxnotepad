@@ -31,6 +31,9 @@ Completion scope applies before special sources such as Doxygen commands
 can supply candidates. Retrying a shorter suffix of a hyphenated word
 keeps the Only words in document setting. For example, `site-backgro`
 can use a matching document word without offering built-in CSS properties.
+Document searches for the original prefix and its shorter suffixes share
+one scan timeout. The collector checks it between searches and styling
+chunks. An individual core search can still run past the deadline.
 
 Quote pairing and word completion count consecutive literal escape characters.
 An odd count escapes the next character. A backslash inside a native GBK pair

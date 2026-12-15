@@ -13,5 +13,6 @@ public:
     ScopedFailure(ScopedFailure&&) = delete;
     ScopedFailure& operator=(ScopedFailure&&) = delete;
     bool Injected() const noexcept;
+    void InsteadOfThrowing(void (*action)() noexcept) noexcept;
 };
 } // namespace CompletionAllocationFault

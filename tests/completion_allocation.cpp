@@ -14,6 +14,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -118,6 +119,7 @@ void CheckLongQualifiedPrefix(EditorFrame* frame) {
     TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
     WordCompletionSettings settings;
     settings.completeOption |= WordCompletionOption::OnlyWordsInDocument;
+    settings.scanWordsTimeout = 10000; // Allow instrumented builds to exercise every applicable suffix.
     std::string root;
     for (unsigned i = 0; i < 2 * CompletionWordLimit; ++i)
         root += "q-";
@@ -151,6 +153,25 @@ void CheckLongQualifiedPrefix(EditorFrame* frame) {
     TestEditor::ResetStream(editor, boundary.c_str(), boundary.size(), boundary.size());
     CompleteWord(*editor, definition, settings);
     Require(TestEditor::Text(editor) == boundary + "()", "a name at the limit still accepts a call suffix");
+
+    // Exhaust the scan budget during the first document search. The suffix
+    // would complete immediately if a retry were granted a fresh budget.
+    settings.scanWordsTimeout = WordCompletionLimits::MinScanTimeoutMs;
+    const auto qualified = std::string(RootLength, 'q') + "-ze";
+    const auto before = "zebra " + qualified;
+    TestEditor::ResetStream(editor, before.c_str(), before.size(), before.size());
+    {
+        CompletionAllocationFault::ScopedFailure delay(qualified.size() + 2);
+        delay.InsteadOfThrowing([]() noexcept {
+            std::this_thread::sleep_for(std::chrono::milliseconds(WordCompletionLimits::MinScanTimeoutMs));
+        });
+        CompleteWord(*editor, definition, settings);
+        Require(delay.Injected(), "the first search consumes the scan timeout");
+    }
+    Require(!editor->Send(AutoCActive) && !editor->Send(CanUndo) && TestEditor::Text(editor) == before,
+            "an expired document scan cannot restart for a shorter prefix");
+    CompleteWord(*editor, definition, settings);
+    Require(TestEditor::Text(editor) == before + "bra", "a new completion command gets a fresh scan budget");
 }
 
 void CheckAllocationFailures(EditorFrame* frame, bool presented) {
