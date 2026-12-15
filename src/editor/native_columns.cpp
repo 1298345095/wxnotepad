@@ -337,7 +337,8 @@ void EditorControl::Core::RepairFoldSelection() {
 bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
     const bool inserting =
         edit == StreamEdit::Insert || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
-    const bool column = sel.IsRectangular() && (inserting || edit == StreamEdit::Overtype);
+    const bool transform = edit == StreamEdit::SelectionEach || edit == StreamEdit::MapText;
+    const bool column = sel.IsRectangular() && (inserting || edit == StreamEdit::Overtype || transform);
     if ((!column && sel.selType != core::Selection::SelTypes::stream) || pdoc->IsReadOnly()) return true;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
@@ -354,7 +355,8 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         auto range = sel.Range(i);
         // The column commands already handle ordinary and virtual carets.
         // Only move a split caret here, before the command starts editing.
-        if (column && !range.Length() && CharacterBoundary(range.caret.Position(), 1) == range.caret.Position())
+        if (column && !range.Length() &&
+            (transform || CharacterBoundary(range.caret.Position(), 1) == range.caret.Position()))
             continue;
         // ReplaceSel and Paste Once can clear secondary selections, but
         // never insert at a secondary caret.
@@ -394,8 +396,9 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             }
         }
         if (range == sel.Range(i)) continue;
-        // Check the newly included byte before changing any selection.
-        if (RangeContainsProtected(range)) return false;
+        // Duplicate only reads the source. Its insertion point is checked
+        // with the other destinations after the ranges have been merged.
+        if (edit != StreamEdit::SelectionEach && RangeContainsProtected(range)) return false;
         if (ranges.empty()) copyRanges();
         ranges[i] = range;
     }

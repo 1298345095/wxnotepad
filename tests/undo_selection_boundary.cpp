@@ -397,6 +397,60 @@ void CheckPartialColumnReplacement(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, oldTyping);
 }
 
+void CheckPartialColumnTransform(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto command : {SelectionDuplicate, UpperCase, LowerCase}) {
+        const bool lower = command == LowerCase;
+        const auto before = lower ? "A0\nＡ1\nB2" : "a0\nａ1\nb2";
+        const auto after = command == SelectionDuplicate ? "aa0\nａａ1\nbb2" : lower ? "a0\nａ1\nb2" : "A0\nＡ1\nB2";
+        for (const bool reverse : {false, true}) {
+            const auto select = [&] {
+                TestEditor::ResetStream(editor, before, 0, 0);
+                editor->Send(SetRectangularSelectionAnchor, reverse ? 9 : 0);
+                editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 9);
+                editor->Send(SetSelectionNAnchor, 1, reverse ? 5 : 4);
+                editor->Send(SetSelectionNCaret, 1, reverse ? 4 : 5);
+            };
+            select();
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == after, command == SelectionDuplicate
+                                                           ? "Duplicate copies the full-width letter exactly once"
+                                                           : "case conversion maps the complete full-width letter");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle),
+                    "one Undo restores the original column");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo transforms complete characters");
+            TestEditor::ProtectedStyle locked(editor);
+            select();
+            if (command == SelectionDuplicate) {
+                locked.Protect(5);
+                locked.Protect(6);
+                editor->Send(command);
+                Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelectionNStart, 1) == 4 && editor->Send(GetSelectionNEnd, 1) == 5,
+                        "Duplicate checks the insertion point after the complete character");
+                select();
+                locked.Protect(5);
+                editor->Send(command);
+                Require(TestEditor::Text(editor) == after, "Duplicate can copy protected bytes at a writable edge");
+                continue;
+            }
+            locked.Protect(reverse ? 3 : 5);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNStart, 1) == 4 && editor->Send(GetSelectionNEnd, 1) == 5,
+                    "a protected edge prevents case mapping on every row");
+        }
+    }
+    TestEditor::ProtectedStyle locked(editor);
+    TestEditor::ResetStream(editor, "中X", 1, 2);
+    locked.Protect(0);
+    editor->Send(SelectionDuplicate);
+    Require(TestEditor::Text(editor) == "中中X",
+            "a stream range can duplicate a whole protected character at its edge");
+}
+
 void CheckStaleReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceTargetRE}) {
@@ -848,6 +902,7 @@ public:
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckPartialColumnText(frame->Editor());
                 CheckPartialColumnReplacement(frame->Editor());
+                CheckPartialColumnTransform(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
                 CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
