@@ -8,6 +8,7 @@
 #include <memory>
 #include <print>
 #include <string>
+#include <utility>
 
 namespace {
 void Require(bool value, const char* message) {
@@ -111,6 +112,33 @@ void ContextComments(EditorFrame* frame) {
                 "context comment is one undo restoring original source and save point");
     }
 }
+void LineCommentFallback(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, LanguageName(SyntaxLanguage::Html), NativeSearch::Command);
+    for (const auto& [anchor, caret] : {std::pair{0, 7}, std::pair{7, 2}}) {
+        const char* original = "alpha\r\nbeta\r\nnext";
+        TestEditor::ResetStream(editor, original, anchor, caret);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, false);
+        Text(editor, "<!--alpha-->\r\nbeta\r\nnext", "line comments exclude an unselected following HTML line");
+        TestEditor::RequireSelection(editor, anchor < caret ? 4 : 9, anchor < caret ? 9 : 4,
+                                     "the enclosed line retains the stream direction");
+        editor->Send(Undo);
+        Text(editor, original, "one undo restores the HTML source");
+        TestEditor::RequireSelection(editor, anchor, caret, "undo restores the original stream endpoints");
+        editor->Send(Redo);
+        Text(editor, "<!--alpha-->\r\nbeta\r\nnext", "redo leaves the following line outside the comment");
+    }
+    TestEditor::ResetStream(editor, "alpha\n\nnext", 0, 6);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+    Toggle(frame, false);
+    Text(editor, "<!--alpha\n-->\nnext", "an explicitly selected empty line belongs inside the HTML comment");
+    TestEditor::ResetStream(editor, "alpha\nbeta", 6, 6);
+    Toggle(frame, false);
+    Text(editor, "alpha\n<!--beta-->", "a caret at the start of the next line comments that line");
+}
+
 void MarkerLikeText(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -264,6 +292,7 @@ public:
             try {
                 NewlineComments(frame);
                 ContextComments(frame);
+                LineCommentFallback(frame);
                 WholeLineBlocks(frame);
                 NewlineBoundaries(frame);
                 MarkerLikeText(frame);
