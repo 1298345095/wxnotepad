@@ -46,6 +46,7 @@ public:
     bool IsNativeTrailByte(intptr_t position);
     intptr_t Gb18030Boundary(intptr_t position, int direction);
     bool IsNativeWordRange(intptr_t start, std::optional<intptr_t> end);
+    std::pair<intptr_t, intptr_t> BlockCommentRange(intptr_t position, int commentStyleLast);
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
     // Collect all selected input but replace only the main range. Keep the

@@ -132,6 +132,7 @@ void CommentsBeforePaint(EditorFrame* frame) {
         TestEditor::ResetStream(editor, item.before);
         editor->Send(SetSel, editor->Send(PositionFromLine, 1), editor->Send(GetLength));
         editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
         Toggle(frame, item.block);
         if (TestEditor::Text(editor) != item.after) {
             std::println(stderr, "comment before paint expected [{}] got [{}]", item.after, TestEditor::Text(editor));
