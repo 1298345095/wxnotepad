@@ -171,7 +171,9 @@ std::vector<Sci::Line> EditorControl::Core::DistinctCaretLines() const {
 
 bool EditorControl::Core::DuplicateCaretLines() {
     const bool native = !RawNativeBytes()->empty();
-    if (!native && (sel.Count() < 2 || sel.selType != Scintilla::Internal::Selection::SelTypes::stream)) return false;
+    // A rectangle has one range per row. Expanding the main range in
+    // line mode can leave other carets on that same row.
+    if (!native && (sel.Count() < 2 || sel.IsRectangular())) return false;
     const auto rows = DistinctCaretLines();
     if (!native && rows.size() == sel.Count()) return false;
 
