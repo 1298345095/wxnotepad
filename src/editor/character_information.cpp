@@ -130,6 +130,7 @@ bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage) 
     }
     output.back() = ']';
     const auto revision = editor.DocumentRevision();
+    const TargetEditGroup group(editor);
     editor.Send(InsertText, end, reinterpret_cast<intptr_t>(output.c_str()));
     // Read-only Show Hex retains the original clamped selection movement.
     if (editor.DocumentRevision() == revision && !editor.Send(GetReadOnly)) return true;
