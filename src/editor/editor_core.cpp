@@ -2072,7 +2072,7 @@ EditorControl::Core::EditTarget EditorControl::Core::CaptureEditTarget() const {
 
 bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
     // Read-only changes need not move the selection or edit the text. A
-    // delayed clipboard command must keep the access mode it started with.
+    // delayed command must keep the access mode it started with.
     const auto& original = target.selection;
     if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly() != target.readOnly ||
         sel.selType != original.selType || sel.Main() != original.Main() || sel.Count() != original.Count())

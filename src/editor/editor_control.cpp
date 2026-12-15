@@ -729,6 +729,10 @@ intptr_t EditorControl::ReplaceTargetWithNativeBytes(std::string_view text, Nati
     return core_->ReplaceTargetWithNativeBytes(text, std::move(ranges));
 }
 
+std::function<bool()> EditorControl::CaptureEditTargetCheck() const {
+    return [this, target = core_->CaptureEditTarget()] { return core_->IsCurrent(target); };
+}
+
 uint64_t EditorControl::SelectionRevision() const {
     return core_->SelectionRevision();
 }

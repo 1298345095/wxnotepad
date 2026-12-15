@@ -474,7 +474,8 @@ void EditorFrame::AppendLineCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (ShowSortLinesDialog(this, sortOptions_, IsRectangularSelection(*editor_)))
+            const auto targetIsCurrent = editor_->CaptureEditTargetCheck();
+            if (ShowSortLinesDialog(this, sortOptions_, IsRectangularSelection(*editor_)) && targetIsCurrent())
                 editor_->SortLines(sortOptions_);
             editor_->SetFocus();
         },
@@ -500,7 +501,8 @@ void EditorFrame::AppendLineCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (ShowAlignLinesDialog(this, alignmentMode_)) {
+            const auto targetIsCurrent = editor_->CaptureEditTargetCheck();
+            if (ShowAlignLinesDialog(this, alignmentMode_) && targetIsCurrent()) {
                 const auto result = editor_->AlignLines(alignmentMode_);
                 if (result == AlignmentResult::RectangularSelection)
                     ShowRectangularSelectionWarning(this);
@@ -561,7 +563,9 @@ void EditorFrame::AppendLineWrappingCommands(wxMenu* edit) {
         [this, canReflow](wxCommandEvent&) {
             if (!canReflow()) return;
             const int boundary = static_cast<int>(editor_->Send(Scintilla::Message::GetEdgeColumn));
-            if (ShowColumnWrapDialog(this, wrapColumn_, boundary) && !editor_->WrapToColumn(wrapColumn_))
+            const auto targetIsCurrent = editor_->CaptureEditTargetCheck();
+            if (ShowColumnWrapDialog(this, wrapColumn_, boundary) && targetIsCurrent() &&
+                !editor_->WrapToColumn(wrapColumn_))
                 ShowRectangularSelectionWarning(this);
             editor_->SetFocus();
         },
