@@ -174,6 +174,24 @@ void PendingRedo(EditorControl* editor) {
 void JoinBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    Set(editor, "ABC\nDEF", 0, 0);
+    editor->Send(TargetWholeDocument);
+    editor->Send(DeleteRange, 3, 4);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(LinesJoin);
+    Require(TestEditor::Text(editor) == "ABC" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "a target left beyond EOF by deletion cannot append a spurious space");
+    Set(editor, "A\r\nB\nC", 0, 0);
+    editor->Send(TargetWholeDocument);
+    editor->Send(DeleteRange, 4, 2);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(LinesJoin);
+    Require(TestEditor::Text(editor) == "A B" && editor->Send(GetTargetEnd) == 3,
+            "Join only processes the remaining part of a shortened target");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "A\r\nB" && !editor->Send(CanUndo),
+            "one Undo restores the surviving separator");
     Set(editor, "A \r\nB", 3, 3);
     editor->JoinLines();
     Require(TestEditor::Text(editor) == "A \r\nB" && !editor->Send(CanUndo) && editor->Send(GetTargetStart) == 3 &&

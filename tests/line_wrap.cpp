@@ -421,6 +421,14 @@ void SplitCases(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     const auto width = editor->Send(TextWidth, BodyStyle, reinterpret_cast<intptr_t>("one two ")) + 1;
+    TestEditor::ResetStream(editor, "one two three\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+    editor->Send(SetTargetRange, 14, 18);
+    editor->Send(DeleteRange, 13, 5);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(LinesSplit, width);
+    Require(TestEditor::Text(editor) == "one two three" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "a target entirely beyond the shortened document cannot split the last surviving row");
     editor->SetClientSize(static_cast<int>(width), 200);
     wxYield();
     TestEditor::ResetStream(editor, "one two three", 5, 1, Scintilla::EndOfLine::CrLf);

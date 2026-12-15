@@ -416,33 +416,32 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ConvertLineEndings(wParam);
             return 0;
         }
-        if (message == Message::LinesSplit) {
-            // The core checks the target, but lays out both boundary rows
-            // in full, including the row starting at the target end.
-            if (vs.ProtectionActive()) {
-                const auto start = targetRange.start.Position();
-                const auto end = targetRange.end.Position();
+        if (message == Message::LinesJoin || message == Message::LinesSplit) {
+            const bool join = message == Message::LinesJoin;
+            // Targets survive unrelated deletions. Don't treat missing bytes
+            // as separators or a deleted row as the current last line.
+            const auto length = pdoc->LengthNoExcept();
+            const auto start = targetRange.start.Position();
+            const auto end = std::min(targetRange.end.Position(), length);
+            if (start < 0 || start > end || (start == end && (join || targetRange.end.Position() > length))) return 0;
+            if (end < targetRange.end.Position()) targetRange.end.SetPosition(end);
+            if (join) {
+                // LinesJoin starts at the first row's EOL and subtracts the
+                // full CRLF width. Include both bytes when either is selected.
+                const bool left = start > 0 && pdoc->IsCrLf(start - 1);
+                const bool right = end > 0 && pdoc->IsCrLf(end - 1);
+                if (left || right) {
+                    if (vs.ProtectionActive() && RangeContainsProtected(start - left, end + right)) return 0;
+                    if (left) targetRange.start.SetPosition(start - 1);
+                    if (right) targetRange.end.SetPosition(end + 1);
+                }
+            } else if (vs.ProtectionActive()) {
+                // Split lays out both boundary rows in full, including the
+                // row starting at the target end.
                 if (RangeContainsProtected(pdoc->LineStart(pdoc->SciLineFromPosition(start)), start) ||
                     RangeContainsProtected(end, pdoc->LineEnd(pdoc->SciLineFromPosition(end))))
                     return 0;
             }
-        }
-        if (message == Message::LinesJoin) {
-            const auto start = targetRange.start.Position();
-            const auto end = targetRange.end.Position();
-            if (start >= end) return 0;
-            // LinesJoin starts at the first row's EOL and subtracts the
-            // full CRLF width. Include both bytes when either is selected.
-            const bool left = start > 0 && pdoc->IsCrLf(start - 1);
-            const bool right = end > 0 && pdoc->IsCrLf(end - 1);
-            if (left || right) {
-                if (vs.ProtectionActive() && RangeContainsProtected(start - left, end + right)) return 0;
-                if (left) targetRange.start.SetPosition(start - 1);
-                if (right) targetRange.end.SetPosition(end + 1);
-            }
-        }
-        if (message == Message::LinesJoin || message == Message::LinesSplit) {
-            const bool join = message == Message::LinesJoin;
             const bool track = sel.IsRectangular() || (join && sel.Count() > 1);
             const core::UndoGroup group(pdoc, track);
             const auto revision = window_.DocumentRevision();
