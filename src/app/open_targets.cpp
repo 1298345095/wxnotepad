@@ -63,6 +63,7 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
     if (first == std::string_view::npos) return {};
     auto last = first;
     const bool bracketed = line[first] == '<';
+    bool escapedParentheses = false;
     if (bracketed) {
         // Spaces and parentheses are literal inside angle brackets.
         ++first;
@@ -73,6 +74,17 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
         size_t depth = 0;
         for (; last < line.size(); ++last) {
             const auto ch = line[last];
+            if (ch == '\\' && last + 1 < line.size() &&
+                !editor.IsNativeTrailByte(opening + static_cast<intptr_t>(last))) {
+                const auto next = line[last + 1];
+                if (next == '(' || next == ')') {
+                    escapedParentheses = true;
+                    ++last;
+                } else if (next == '\\') {
+                    ++last;
+                }
+                continue;
+            }
             if (ch == ' ' || ch == '\t' || (ch == ')' && !depth)) break;
             if (ch == '(') ++depth;
             if (ch == ')') --depth;
@@ -81,7 +93,24 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
     }
     const auto offset = static_cast<size_t>(caret - opening);
     if (offset < first || offset > last || !MarkdownLinkTail(line.substr(last + (bracketed ? 1 : 0)))) return {};
-    return editor.RangeUtf8(opening + static_cast<intptr_t>(first), opening + static_cast<intptr_t>(last));
+    auto target = editor.RangeUtf8(opening + static_cast<intptr_t>(first), opening + static_cast<intptr_t>(last));
+    // Decode only syntax used for balancing. Keep Windows path separators
+    // and doubled backslashes intact, including an initial UNC prefix.
+    if (escapedParentheses) {
+        size_t out = 0;
+        for (size_t i = 0; i < target.size(); ++i) {
+            if (target[i] == '\\' && i + 1 < target.size()) {
+                const auto next = target[i + 1];
+                if (next == '(' || next == ')')
+                    ++i;
+                else if (next == '\\')
+                    target[out++] = target[i++];
+            }
+            target[out++] = target[i];
+        }
+        target.resize(out);
+    }
+    return target;
 }
 std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end, intptr_t lineEnd) {
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
