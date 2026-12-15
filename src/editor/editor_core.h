@@ -195,6 +195,7 @@ private:
     void ApplySwap(const std::string& text, intptr_t replacementLength);
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
     bool PasteShapeProtected(const EditorClipboard::ReadResult& text, const AdjustedRanges& adjusted);
+    bool RectangularPasteProtected(std::string_view rows, const Scintilla::Internal::SelectionRange& main);
     void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
     class TextDropTarget;
     class CallTipPopup;
