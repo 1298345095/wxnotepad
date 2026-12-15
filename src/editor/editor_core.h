@@ -319,18 +319,16 @@ private:
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
     enum class CutStatus { Ready, Blocked, Stale };
-    bool UsesMainLine(bool dropAdditional) const noexcept {
-        return sel.selType == Scintilla::Internal::Selection::SelTypes::lines && (sel.Count() == 1 || dropAdditional);
-    }
-    std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool dropAdditional) const noexcept;
-    bool WriteClipboardSelection(bool lineCopy, bool dropAdditional) const;
+    enum class CutPurpose { Delete, Swap };
+    std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool mainOnly) const noexcept;
+    bool WriteClipboardSelection(bool lineCopy, bool mainOnly) const;
     void ClearExactLineRange(Sci::Position start, Sci::Position end);
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool PasteSelectionProtected() const noexcept;
     bool SelectionExpansionProtected() const noexcept;
     bool ClipboardRangeExpansionProtected(const Scintilla::Internal::SelectionRange& range) const noexcept;
-    bool ClipboardSelectionProtected(Scintilla::MultiPaste mode = Scintilla::MultiPaste::Once) const noexcept;
-    CutStatus PrepareCut(bool lineCopy);
+    bool ClipboardSelectionProtected(bool mainLine) const noexcept;
+    CutStatus PrepareCut(bool lineCopy, CutPurpose purpose = CutPurpose::Delete);
     void ClearCutSelection(bool expandedRows = false);
     void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;
