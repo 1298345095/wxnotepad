@@ -1345,21 +1345,23 @@ bool HasVirtualStart(const core::Selection& selection) noexcept {
     return false;
 }
 
-void PadSharedIndentation(core::Document& document, const std::vector<core::SelectionRange*>& ranges) {
+} // namespace
+
+void EditorControl::Core::PadSharedIndentation(const std::vector<core::SelectionRange*>& ranges, bool singleLineOnly) {
     // RealizeVirtualSpace can replace all indentation with tabs. When a
     // second range touches that prefix, append spaces so each intermediate
     // column remains addressable and the original indentation survives.
     for (size_t i = ranges.size(); i > 1; --i) {
         const auto start = ranges[i - 1]->Start();
         if (!start.VirtualSpace()) continue;
-        const auto line = document.SciLineFromPosition(start.Position());
-        if (ranges[i - 2]->End().Position() < document.LineStart(line) ||
-            document.GetLineIndentPosition(line) != start.Position())
+        const auto line = pdoc->SciLineFromPosition(start.Position());
+        if (ranges[i - 2]->End().Position() < pdoc->LineStart(line) ||
+            pdoc->GetLineIndentPosition(line) != start.Position() ||
+            (singleLineOnly && ranges[i - 1]->End().Position() > pdoc->LineEnd(line)))
             continue;
-        document.InsertString(start.Position(), std::string(static_cast<size_t>(start.VirtualSpace()), ' '));
+        pdoc->InsertString(start.Position(), std::string(static_cast<size_t>(start.VirtualSpace()), ' '));
     }
 }
-} // namespace
 
 void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
     CancelStaleCompletion();
@@ -1369,7 +1371,7 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
         return insert();
     const bool padding = HasVirtualStart(sel);
     const core::UndoGroup paddingGroup(pdoc, padding);
-    if (padding) PadSharedIndentation(*pdoc, sel.SortedRanges());
+    if (padding) PadSharedIndentation(sel.SortedRanges());
     if (!inOverstrike && sel.Empty()) return insert();
     const auto rows = SelectedRowsBetweenCRAndLF(inOverstrike);
     if (rows.empty()) return insert();
@@ -2816,7 +2818,7 @@ void EditorControl::Core::PasteAtRanges(std::string_view text) {
     // Like InsertCharacter, visit the rightmost range first so deletion
     // cannot pull a trailing caret back or consume its virtual space.
     const auto ranges = sel.SortedRanges();
-    PadSharedIndentation(*pdoc, ranges);
+    PadSharedIndentation(ranges);
     for (size_t i = ranges.size(); i > 0; --i) {
         auto& range = *ranges[i - 1];
         if (RangeContainsProtected(range)) continue;
