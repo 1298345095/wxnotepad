@@ -93,11 +93,29 @@ CompletionText PrepareCompletionText(EditorControl& editor, const char* text, in
 }
 } // namespace
 
-void TrimSingleCompletion(EditorControl& editor, char* candidate, size_t prefixLength) {
-    // The core inserts a sole choice directly, skipping the popup callback.
-    // Keep its caret and Undo behavior while reusing the same delimiter rules.
-    const auto prepared = PrepareCompletionText(editor, candidate, editor.Send(Message::GetCurrentPos));
-    if (prepared.text.size() >= prefixLength) candidate[prepared.text.size()] = '\0';
+bool InsertSingleCompletion(EditorControl& editor, const char* candidate, std::string_view prefix) {
+    using enum Scintilla::Message;
+    const auto caret = editor.Send(GetCurrentPos);
+    const auto prepared = PrepareCompletionText(editor, candidate, caret);
+    if (prepared.text.size() >= prefix.size()) candidate = prepared.text.c_str();
+    if (prefix == candidate) {
+        editor.Send(AutoCCancel);
+        return false;
+    }
+    // A sole choice skips the popup callback. Once the opening brace has
+    // its actual style, look past the inserted pair for an existing close.
+    const bool checkPair = prepared.closeBrace && prepared.offset + 1 == static_cast<intptr_t>(prepared.text.size()) &&
+                           editor.Send(GetSelections) == 1 && caret < editor.Send(GetLength);
+    const TargetEditGroup group(editor, checkPair);
+    const auto revision = editor.DocumentRevision();
+    editor.Send(AutoCShow, prefix.size(), reinterpret_cast<intptr_t>(candidate));
+    if (checkPair && editor.DocumentRevision() != revision && !editor.Send(AutoCActive)) {
+        const auto end = caret - static_cast<intptr_t>(prefix.size()) + prepared.offset + 1;
+        if (editor.Send(GetCurrentPos) == end && editor.Send(GetCharAt, end - 1) == prepared.text.back() &&
+            editor.IsOpenBraceMatched(end - 2, end))
+            DeleteTextRange(editor, end - 1, end);
+    }
+    return true;
 }
 
 void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& settings,
