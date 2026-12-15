@@ -132,6 +132,8 @@ public:
         Start(50);
     }
     int choosers = 0;
+    EditorFrame* switchFrame = nullptr;
+    wxString nextPath;
     void Notify() override {
         for (auto* window : wxTopLevelWindows) {
             auto* dialog = wxDynamicCast(window, wxDialog);
@@ -146,6 +148,9 @@ public:
                 list->SetSelection(index);
                 wxCommandEvent selection(wxEVT_LISTBOX, list->GetId());
                 list->GetEventHandler()->ProcessEvent(selection);
+                if (switchFrame)
+                    Require(switchFrame->Open(nextPath).status == OpenStatus::Opened,
+                            "switch files while the program chooser is open");
             }
             wxCommandEvent click(wxEVT_BUTTON, cancel_ ? wxID_CANCEL : wxID_OK);
             if (cancel_) Phase("program chooser Cancel response enter");
@@ -550,6 +555,18 @@ Exec=/missing-wxnotepad-owned-program-244 %f
                 !std::filesystem::exists(Root() / "record.txt"),
             "failed launch retains the current document and reports one recoverable error");
     settings.values.openWithDirectory = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
+    {
+        const auto next = Root() / "other-document.txt";
+        TestFiles::WriteBytes(next, "other bytes");
+        ProgramDriver chooser(program);
+        chooser.switchFrame = frame;
+        chooser.nextPath = Name(next);
+        const bool launched = frame->OpenDocumentWith();
+        if (launched) WaitForChild("other bytes", Name(next), Name(Root()));
+        Require(!launched && chooser.choosers == 1 && frame->DocumentPath() == Name(next) &&
+                    launchErrors.errors == errorsBefore + 1,
+                "a program chosen for the old file cannot receive the new document");
+    }
     std::println(stderr, "phase: untitled");
     std::fflush(stderr);
     Require(frame->NewDocument(), "clean named document becomes untitled");

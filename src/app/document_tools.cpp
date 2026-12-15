@@ -247,11 +247,12 @@ bool EditorFrame::OpenDocumentWith() {
     if (preferences.saveBeforeRunningTools && !ConfirmDiscardChanges(_("Save changes to %s before running tools?")))
         return false;
     if (preferences.openWithDirectory.empty()) preferences.openWithDirectory = DefaultProgramDirectory();
+    const auto path = document_.Path();
     OpenWithDialog chooser(this, preferences.openWithDirectory, preferences.windowLayoutRTL);
-    if (chooser.ShowModal() != wxID_OK) return false;
-    const auto directory = document_.Path().empty() ? wxString{} : wxFileName(document_.Path()).GetPath();
+    if (chooser.ShowModal() != wxID_OK || path != document_.Path()) return false;
+    const auto directory = path.empty() ? wxString{} : wxFileName(path).GetPath();
     wxString error;
-    if (LaunchProgram(this, chooser.SelectedProgram(), document_.Path(), directory, error)) return true;
+    if (LaunchProgram(this, chooser.SelectedProgram(), path, directory, error)) return true;
     // TRANSLATORS: IDM_FILE_OPENWITH error title; the message body contains the native launch error.
     wxMessageBox(error, _("Could not open document with program"), wxOK | wxICON_ERROR, this);
     return false;
