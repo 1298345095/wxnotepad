@@ -133,7 +133,9 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     // Replacing identical bytes loses Redo and adds a spurious Undo before LaTeX conversion.
     const auto length = static_cast<intptr_t>(completion.text.size());
     if (caret - notification.position == length && editor.RangeUtf8(notification.position, caret) == completion.text) {
-        editor.Send(Message::SetSel, newPosition, newPosition);
+        // SetSel drops secondary ranges and columns even at the current
+        // caret. Only move when reusing an existing delimiter requires it.
+        if (newPosition != caret) editor.Send(Message::SetSel, newPosition, newPosition);
         editor.Send(Message::AutoCCancel);
         if (convertLatex) CompleteLatex(editor);
         return;
