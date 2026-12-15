@@ -272,10 +272,11 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
         edit();
         return;
     }
-    // Mappings can leave the text unchanged. In that case alignment and
-    // merging were only needed to read the input and must not replace the selection.
-    const auto commit =
-        IsTextMapping(mode) && !adjusted.ranges.empty() ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess;
+    // Aligned or merged ranges are tentative until the document changes.
+    // Protection checks can reject an insertion at its prepared destination.
+    // Without range adjustments, commands such as virtual Backspace can
+    // legitimately move the caret without editing any text.
+    const auto commit = adjusted.ranges.empty() ? SelectionCommit::OnSuccess : SelectionCommit::OnTextChange;
     RunSelectionEdit(
         [&] {
             std::optional<CommandUndoGroup> group;
