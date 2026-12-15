@@ -1257,6 +1257,30 @@ void ProtectedReplacements(EditorControl* editor) {
     Require(!pasteOffered, "Paste is unavailable inside protected text");
     const auto additional = editor->Send(GetAdditionalSelectionTyping);
     const auto pasteMode = editor->Send(GetMultiPaste);
+    for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
+        for (const bool typeEach : {false, true}) {
+            Reset(editor, "aXXb 12", 0);
+            editor->Send(SetAdditionalSelectionTyping, typeEach);
+            editor->Send(SetMultiPaste, std::to_underlying(mode));
+            editor->Send(SetSel, 1, 3);
+            editor->Send(AddSelection, 7, 5);
+            editor->Send(StartStyling, 1);
+            editor->Send(SetStyling, 2, protectedStyle);
+            const bool mainOnly = !typeEach && mode == Scintilla::MultiPaste::Once;
+            const bool available = editor->CanPasteText(true);
+            const bool canPaste = editor->Send(CanPaste);
+            editor->Send(Paste);
+            Require(Text(editor) == (mainOnly ? "aXXb Y" : "aXXb 12") && bool(editor->Send(CanUndo)) == mainOnly,
+                    "protected secondary text blocks Paste only when it would be deleted");
+            Require(available == mainOnly && canPaste == mainOnly, "Paste availability follows selection filtering");
+            if (mainOnly) editor->Send(Undo);
+            Require(Text(editor) == "aXXb 12" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNStart, 0) == 1 &&
+                        editor->Send(GetSelectionNEnd, 0) == 3 && editor->Send(GetAnchor) == 5 &&
+                        editor->Send(GetCurrentPos) == 7,
+                    "blocked or undone Paste preserves both selections");
+        }
+    }
     editor->Send(SetAdditionalSelectionTyping, 1);
     editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
     for (const auto command : {Paste, ReplaceSel, ReplaceRectangular, Null}) {

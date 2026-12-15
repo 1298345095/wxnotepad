@@ -2086,8 +2086,14 @@ bool EditorControl::Core::CanPaste() const noexcept {
     return CanPasteText(true) && EditorClipboard::HasText();
 }
 
+bool EditorControl::Core::PasteSelectionProtected() const noexcept {
+    // ClearSelection keeps every rectangle row even with Paste Once.
+    return ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping &&
+                                multiPasteMode != Scintilla::MultiPaste::Each);
+}
+
 bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
-    if (!clipboardHasText || pdoc->IsReadOnly() || ClipboardSelectionProtected(multiPasteMode)) return false;
+    if (!clipboardHasText || pdoc->IsReadOnly() || PasteSelectionProtected()) return false;
     if (vs.ProtectionActive() && sel.IsRectangular())
         return !ColumnInsertionProtected(window_, sel,
                                          multiPasteMode == Scintilla::MultiPaste::Each ? ColumnInsertion::Each
@@ -2281,14 +2287,14 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // boundary; ordinary Paste keeps its existing UTF-8 behavior.
     // Original ScintillaWin::Paste repairs selections even when document writes
     // are rejected. Native Paste availability and its actual outcome differ.
-    if (!pdoc->IsReadOnly() && ClipboardSelectionProtected(multiPasteMode)) return false;
+    if (!pdoc->IsReadOnly() && PasteSelectionProtected()) return false;
     auto target = CaptureEditTarget();
     auto text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
     // A forced caret Swap clears non-text formats, but a failed read
     // of an advertised text offer must leave it available for retry.
     if (!text && selectFrom && EditorClipboard::HasText()) return false;
     // Applying a protected style does not change the document revision.
-    if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected(multiPasteMode))) return false;
+    if (!IsCurrent(target) || (!target.readOnly && PasteSelectionProtected())) return false;
     AdjustedRanges adjusted;
     if (text) {
         const auto edit =
