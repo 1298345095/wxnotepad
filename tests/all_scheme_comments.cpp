@@ -112,6 +112,37 @@ void ContextComments(EditorFrame* frame) {
                 "context comment is one undo restoring original source and save point");
     }
 }
+void CommentsBeforePaint(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    using enum SyntaxLanguage;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        SyntaxLanguage language;
+        const char* before;
+        const char* after;
+        bool block = false;
+    };
+    bool matched = true;
+    for (const auto& item :
+         {Fixture{Html, "<script>\nrun();", "<script>\n// run();"}, Fixture{Html, "<style>\np{}", "<style>\n/*p{}*/"},
+          Fixture{Php, "<?php\nrun();", "<?php\n/*run();*/", true},
+          Fixture{InnoSetup, "[Code]\nvalue", "[Code]\n// value"},
+          Fixture{Vim, "vim9script\nvar x = 1", "vim9script\n# var x = 1"}}) {
+        TestSyntax::SelectScheme(frame, LanguageName(item.language), NativeSearch::Command);
+        TestEditor::ResetStream(editor, item.before);
+        editor->Send(SetSel, editor->Send(PositionFromLine, 1), editor->Send(GetLength));
+        editor->Send(ClearDocumentStyle);
+        Toggle(frame, item.block);
+        if (TestEditor::Text(editor) != item.after) {
+            std::println(stderr, "comment before paint expected [{}] got [{}]", item.after, TestEditor::Text(editor));
+            matched = false;
+        }
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == item.before && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "one Undo restores the unpainted source");
+    }
+    Require(matched, "comment markers use the language at the selection before the next paint");
+}
 void CommentsAtDocumentEnd(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -340,6 +371,7 @@ public:
             try {
                 NewlineComments(frame);
                 ContextComments(frame);
+                CommentsBeforePaint(frame);
                 CommentsAtDocumentEnd(frame);
                 LineCommentFallback(frame);
                 WholeLineBlocks(frame);
