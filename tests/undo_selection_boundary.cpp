@@ -310,6 +310,32 @@ void CheckOrderedCarets(EditorControl* editor) {
             "undo restores the last main caret and all preceding positions");
     editor->Send(Redo);
     Require(!editor->Send(GetLength) && editor->Send(GetSelections) == 1, "redo retains one caret");
+    editor->Send(Undo);
+    for (intptr_t i = 0; i < count; ++i) {
+        const auto position = count - 1 - i;
+        editor->Send(SetSelectionNAnchor, i, position);
+        editor->Send(SetSelectionNCaret, i, position);
+    }
+    editor->Send(SetMainSelection, count - 1);
+    const auto descending = Clock::now();
+    editor->StripFirstCharacter();
+    std::println(stderr, "stripping with {} descending carets took {} ms", count,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - descending).count());
+    const auto checkDescending = [&] {
+        Require(editor->Send(GetSelections) == count - 1 && editor->Send(GetMainSelection) == count - 2,
+                "the last main caret merges with its descending neighbor");
+        for (intptr_t i = 0; i < count - 1; ++i)
+            Require(editor->Send(GetSelectionNCaret, i) == count - 2 - i &&
+                        editor->Send(GetSelectionNAnchor, i) == count - 2 - i,
+                    "merging descending carets preserves their creation order");
+    };
+    checkDescending();
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == count && editor->Send(GetMainSelection) == count - 1 &&
+                editor->Send(GetCurrentPos) == 0 && !editor->Send(CanUndo),
+            "Undo restores the descending carets and main index");
+    editor->Send(Redo);
+    checkDescending();
     editor->Send(SetAdditionalSelectionTyping, typing);
     editor->Send(ClearSelections);
 }
