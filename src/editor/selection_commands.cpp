@@ -319,6 +319,14 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
             ++extra;
         }
     }
+    // Every edit ahead of native bytes rebuilds the range snapshot. Combine
+    // adjacent bodies across unchanged separators, leaving marked rows intact.
+    const bool native = !ranges.empty() || !editor.RawNativeBytes()->empty();
+    const auto unmarkedBody = [&](const LineChange& change) {
+        if (change.kind != Body || change.begin == change.end || change.outputBegin == change.outputEnd) return false;
+        const auto line = pdoc->SciLineFromPosition(start + change.begin + extra);
+        return !pdoc->GetMark(line, false) && start + change.end + extra <= static_cast<size_t>(pdoc->LineEnd(line));
+    };
     // Work backwards so the original offsets remain valid after the first edit.
     for (auto it = changes.rbegin(); it != changes.rend(); ++it) {
         if (it->kind == LineEnding) {
@@ -333,8 +341,8 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
                 return false;
             continue;
         }
-        const auto text = output.substr(it->outputBegin, it->outputEnd - it->outputBegin);
         if (it->kind == Paragraph) {
+            const auto text = output.substr(it->outputBegin, it->outputEnd - it->outputBegin);
             bool converted = false;
             if (!RunNativeOperation(
                     [&] { converted = NormalizeParagraphBreak(start + it->begin, start + it->end, text); }) ||
@@ -342,9 +350,21 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
                 return false;
             continue;
         }
+        const auto last = it;
+        if (native && unmarkedBody(*it)) {
+            while (it + 1 != changes.rend()) {
+                const auto& previous = *(it + 1);
+                const auto gap = it->outputBegin - previous.outputEnd;
+                if (gap != it->begin - previous.end || !unmarkedBody(previous)) break;
+                const auto separator = output.substr(previous.outputEnd, gap);
+                if (separator != "\r\n" && separator != "\r" && separator != "\n") break;
+                ++it;
+            }
+        }
+        const auto text = output.substr(it->outputBegin, last->outputEnd - it->outputBegin);
         NativeByteRanges raw;
-        NativeByteRuns::CopyRanges(raw, ranges, it->outputBegin, it->outputEnd, 0);
-        editor.Send(SetTargetRange, start + it->begin + extra, start + it->end + extra);
+        NativeByteRuns::CopyRanges(raw, ranges, it->outputBegin, last->outputEnd, 0);
+        editor.Send(SetTargetRange, start + it->begin + extra, start + last->end + extra);
         if (raw.empty())
             editor.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
         else
