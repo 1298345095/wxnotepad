@@ -555,14 +555,22 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
             if (tabs != pdoc->tabInChars || eol != pdoc->eolMode)
                 window_.QueueStateChange(EditorStateChange::LineSettings);
+            if (eol != pdoc->eolMode && sel.Count() > 1 && copySeparator.empty() &&
+                !window_.Occurrences().FindAllCount())
+                ContainerNeedsUpdate(Scintilla::Update::Selection);
             return result;
         }
         case Message::SetCopySeparator: {
-            // Multiple ranges include the active separator in their copied byte count.
-            const auto before = SelectionSeparator().size();
+            // Automatic marking uses the combined selection bytes. Even
+            // separators of equal length can change what should be marked.
+            const auto before = SelectionSeparator();
+            const auto separator = reinterpret_cast<const char*>(lParam);
+            const bool changed = sel.Count() > 1 && sel.selType != core::Selection::SelTypes::rectangle &&
+                                 before != (separator && *separator ? std::string_view(separator) : pdoc->EOLString());
+            const auto size = before.size();
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-            if (sel.Count() > 1 && before != SelectionSeparator().size())
-                window_.QueueStateChange(EditorStateChange::Selection);
+            if (changed && !window_.Occurrences().FindAllCount()) ContainerNeedsUpdate(Scintilla::Update::Selection);
+            if (changed && size != SelectionSeparator().size()) window_.QueueStateChange(EditorStateChange::Selection);
             return result;
         }
         case Message::SetSelectionNCaret:

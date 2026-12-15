@@ -67,6 +67,39 @@ void Ranges(EditorControl* editor, const std::vector<std::pair<intptr_t, intptr_
     }
     Require(actual == expected, message);
 }
+void CheckSelectionSeparator(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto eol = editor->Send(GetEOLMode);
+    const auto separator = [&](const char* value) {
+        editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(value));
+        editor->FlushPendingUIUpdate();
+    };
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("one two one|two one:two one\ntwo one\rtwo"));
+    editor->Send(SetSel, 0, 3);
+    editor->Send(AddSelection, 7, 4);
+    editor->FlushPendingUIUpdate();
+    Ranges(editor, {{24, 31}}, "automatic marking joins the selected ranges with LF");
+    const auto revision = editor->SelectionRevision();
+    separator("|");
+    Ranges(editor, {{8, 15}}, "custom separator refreshes the combined needle");
+    separator(":");
+    Ranges(editor, {{16, 23}}, "a separator of the same byte length changes the needle");
+    separator("");
+    Ranges(editor, {{24, 31}}, "clearing the separator restores the current line ending");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Cr));
+    editor->FlushPendingUIUpdate();
+    Ranges(editor, {{32, 39}}, "the default separator follows the new line ending");
+    editor->Occurrences().FindAll("one two", Scintilla::FindOption::MatchCase, false, false);
+    separator("|");
+    separator("");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->FlushPendingUIUpdate();
+    Ranges(editor, {{0, 7}}, "separator changes leave explicit Find All results intact");
+    Require(editor->Occurrences().FindAllCount() == 1 && editor->SelectionRevision() == revision,
+            "separator changes keep the search count and the actual selection");
+    editor->Send(SetEOLMode, eol);
+}
 void CheckDocumentTransitions(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -467,6 +500,7 @@ public:
                 editor->Send(Message::AddSelection, 7, 4);
                 NativePaint::Complete(editor);
                 Ranges(editor, {}, "multiple selections use original combined selection text");
+                CheckSelectionSeparator(editor);
                 load("one\none\n", 0, 7);
                 editor->Send(Message::SetSelectionMode, 1);
                 NativePaint::Complete(editor);
