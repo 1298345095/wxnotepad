@@ -2643,6 +2643,31 @@ void EditorControl::Core::SyncColumnRanges(core::Selection::SelTypes mode) {
     ContainerNeedsUpdate(Scintilla::Update::Selection);
 }
 
+void EditorControl::Core::PasteAtStreamRanges(std::string_view text) {
+    // Clearing all ranges first would merge adjacent insertion sites.
+    RemoveDuplicateCarets(sel);
+    // Distinct physical carets need no extra storage or sorting.
+    if (sel.Empty()) {
+        size_t i = 0;
+        while (i < sel.Count() && !sel.Range(i).caret.VirtualSpace())
+            ++i;
+        if (i == sel.Count()) return InsertPaste(text);
+    }
+    // Like InsertCharacter, visit the rightmost range first so deletion
+    // cannot pull a trailing caret back or consume its virtual space.
+    const auto ranges = sel.SortedRanges();
+    for (size_t i = ranges.size(); i > 0; --i) {
+        auto& range = *ranges[i - 1];
+        if (RangeContainsProtected(range)) continue;
+        const auto start = range.Start().Position();
+        ClearSelectionRange(range);
+        const auto pos = RealizeVirtualSpace(start, range.caret.VirtualSpace());
+        const auto inserted = pdoc->InsertString(pos, text);
+        if (inserted > 0) range = core::SelectionRange(pos + inserted);
+        range.ClearVirtualSpace();
+    }
+}
+
 void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage,
                                     PastePlacement placement) {
     if (nativeCodePage)
@@ -2659,6 +2684,8 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     const bool pasteEachRow = pasteEach && sel.IsRectangular();
     const auto lineStart = !append && shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
     const auto insert = [&] {
+        if (pasteEach && !text.text.empty() && sel.selType == core::Selection::SelTypes::stream && sel.Count() > 1)
+            return PasteAtStreamRanges(text.text);
         std::vector<Sci::Line> mixedRows;
         if (shape == PasteShape::rectangular && !sel.Empty() && !pdoc->IsReadOnly()) {
             // A stream selection can span several rows. If clearing it
@@ -2675,13 +2702,8 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         const bool linePaste = !append && shape == PasteShape::line && sel.Empty() && !pdoc->IsReadOnly();
         std::optional<core::Selection> carets;
         if (linePaste && sel.IsRectangular() && sel.MainCaret() == lineStart) carets.emplace(sel);
-        // InsertPaste already replaces each range. Clearing everything
-        // first can collapse adjacent selections to the same byte or join
-        // CR and LF in a rectangle. Only merge carets that already coincide.
-        if (pasteEach && !text.text.empty() && sel.selType == core::Selection::SelTypes::stream && sel.Count() > 1)
-            RemoveDuplicateCarets(sel);
-        else if (!pasteEachRow || text.text.empty())
-            ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
+        // InsertPaste replaces each row without first joining CR and LF.
+        if (!pasteEachRow || text.text.empty()) ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
         if (linePaste && sel.selType == core::Selection::SelTypes::stream &&
             (sel.Count() > 1 || sel.RangeMain().caret.VirtualSpace()))
             carets.emplace(sel);

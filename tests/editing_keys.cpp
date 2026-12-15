@@ -1082,6 +1082,55 @@ void OverlappingInsertions(EditorControl* editor) {
             "Paste Each still inserts just once at coincident empty carets");
     editor->Send(Undo);
     Require(Text(editor) == "abc" && !editor->Send(CanUndo), "undo the single coincident insertion");
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "a", 1);
+        const int left = reverse ? 1 : 0;
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, reverse ? 2 : 1);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, reverse ? 2 : 1);
+        editor->Send(AddSelection, 1, 1);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 1, reverse ? 1 : 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 1, reverse ? 1 : 2);
+        Require(editor->Send(GetSelections) == 2, "two different virtual columns beyond the same line");
+        editor->Send(Paste);
+        const auto check = [&] {
+            Require(Text(editor) == "a X X" && editor->Send(GetSelectionNCaret, left) == 3 &&
+                        editor->Send(GetSelectionNCaret, 1 - left) == 5 && editor->Send(GetMainSelection) == 1,
+                    "Paste Each does not consume the next caret's virtual column");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == "a" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, left) == 1 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 1 - left) == 2,
+                "Undo restores both virtual columns");
+        editor->Send(Redo);
+        check();
+    }
+    editor->Send(SetVirtualSpaceOptions, options);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "abc", 0);
+        editor->Send(SetSel, reverse ? 2 : 1, reverse ? 1 : 2);
+        editor->Send(AddSelection, 2, 2);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1,
+                "prepare a main caret immediately after a selected character");
+        editor->Send(Paste);
+        const auto check = [&] {
+            Require(Text(editor) == "aXXc" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetSelectionNCaret, 1) == 3 &&
+                        editor->Send(GetMainSelection) == 1,
+                    "Paste Each keeps the trailing caret after the second insertion");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == "abc" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == (reverse ? 2 : 1) &&
+                    editor->Send(GetSelectionNCaret, 0) == (reverse ? 1 : 2) && editor->Send(GetCurrentPos) == 2,
+                "Undo restores the directed selection and trailing caret");
+        editor->Send(Redo);
+        check();
+    }
     for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
         const auto before = "a" + unit + "b";
         for (const bool caretFirst : {false, true}) {
