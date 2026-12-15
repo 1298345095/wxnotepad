@@ -608,6 +608,12 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
     // A rejected deletion leaves the original text and its indicators intact.
     const bool replaced = replaceText && (documentRevision_ != revision || !core_->pdoc->LengthNoExcept());
     if (replaced) occurrences_.Stop();
+    if (switchDocument || replaced) {
+        // Ordinary typing keeps a color preview open, but its range and
+        // popup belong to the old document after a full replacement.
+        colorCallTip_.reset();
+        if (core_->WndProc(Message::CallTipActive, 0, 0)) core_->WndProc(Message::CallTipCancel, 0, 0);
+    }
     const auto removesBookmarks = [](int marker) {
         return marker < 0 || marker == static_cast<int>(EditorMarker::Bookmark);
     };
