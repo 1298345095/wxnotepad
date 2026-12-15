@@ -2159,6 +2159,20 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
                 removed.emplace_back(range.Start().Position(), range.End().Position());
         }
         std::ranges::sort(removed);
+        // Adjacent selections may together remove everything between a
+        // lone CR and LF. The LF then belongs to the preceding separator,
+        // so project past it without adding it to the actual deletion.
+        size_t kept = 0;
+        for (const auto& range : removed) {
+            if (kept && removed[kept - 1].second == range.first && range.first != start.Position())
+                removed[kept - 1].second = range.second;
+            else
+                removed[kept++] = range;
+        }
+        removed.resize(kept);
+        for (auto& [first, end] : removed) {
+            if (first > 0 && pdoc->CharAt(first - 1) == '\r' && pdoc->CharAt(end) == '\n') ++end;
+        }
     }
     const auto pixel = [&](Sci::Position pos) { return XFromPosition(core::SelectionPosition(pos)); };
     // Removing text shifts the following fragment until a surviving tab

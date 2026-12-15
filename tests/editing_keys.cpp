@@ -1299,6 +1299,25 @@ void ProtectedReplacements(EditorControl* editor) {
         }
     }
     editor->Send(SetTabWidth, oldWidth);
+    for (const bool split : {false, true}) {
+        constexpr auto before = "aaa\rxy\naaa";
+        Reset(editor, before, 0);
+        editor->Send(SetSel, 1, 2);
+        editor->Send(AddSelection, 6, split ? 5 : 4);
+        if (split) editor->Send(AddSelection, 4, 5);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(StartStyling, 7);
+        editor->Send(SetStyling, 2, protectedStyle);
+        editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+        Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == (split ? 3 : 2),
+                "joining CR and LF across secondary text shifts the protected row up");
+        editor->Send(StartStyling, 7);
+        editor->Send(SetStyling, 1, 0);
+        editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+        Require(Text(editor) == "aXa\r\naYaa", "a rectangle can touch a protected edge after forming CRLF");
+        editor->Send(Undo);
+        Require(Text(editor) == before && !editor->Send(CanUndo), "Undo separates CR and LF again");
+    }
     editor->Send(SetAdditionalSelectionTyping, additional);
     Reset(editor, uniform, 2);
     editor->Send(SetSel, 3, 2);
