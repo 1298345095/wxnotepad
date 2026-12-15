@@ -369,6 +369,22 @@ void Anchor(EditorFrame* frame) {
         Require(frame->OpenSelection(true), "ignore malformed local fragments");
         TestEditor::RequireSelection(editor, 0, fragment.size(), "a malformed escape cannot match a truncated ID");
     }
+    const auto embedded = std::string("[go](#part") + '\0' + "suffix)\n<i id='part'>";
+    editor->Send(Message::ClearAll);
+    editor->Send(Message::AddText, embedded.size(), reinterpret_cast<intptr_t>(embedded.data()));
+    for (const auto caret : {embedded.find("part"), embedded.find("suffix")}) {
+        editor->Send(Message::GotoPos, caret);
+        Require(frame->OpenSelection(true), "ignore an embedded NUL in a Markdown target");
+        TestEditor::RequireSelection(editor, caret, caret, "an embedded NUL cannot shorten a destination");
+    }
+    const auto end = embedded.find(')');
+    editor->Send(Message::SetSel, end, embedded.find('#'));
+    Require(frame->OpenSelection(true), "ignore an embedded NUL in a selected link");
+    TestEditor::RequireSelection(editor, end, embedded.find('#'), "retain the selected malformed destination");
+    editor->Send(Message::SetSel, embedded.find('#'), embedded.find("suffix") + 1);
+    Require(frame->OpenSelection(true), "ignore a selected text fragment containing a NUL");
+    TestEditor::RequireSelection(editor, embedded.find('#'), embedded.find("suffix") + 1,
+                                 "plain selected text cannot resolve a truncated anchor");
     for (const std::string name : {"part:two", "part@two", "part:", "part;", "part."}) {
         const auto fragment = "#" + name + "\n<i id='" + name + "'>";
         editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(fragment.c_str()));
