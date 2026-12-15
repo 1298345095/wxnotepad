@@ -83,6 +83,7 @@ public:
     struct EditTarget {
         uint64_t revision;
         bool readOnly;
+        bool additionalTyping;
         Scintilla::Internal::Selection selection;
     };
     EditTarget CaptureEditTarget() const;

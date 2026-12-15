@@ -2984,6 +2984,56 @@ void CheckClipboardRelease(EditorControl* editor) {
     Require(retained, "clipboard ownership changes cannot redirect Cut or Swap to another selection");
 }
 
+void CheckDeferredMultiSelection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    const auto mode = editor->Send(GetMultiPaste);
+    editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    bool retained = true;
+    for (const std::string_view command : {"Cut Line", "Swap", "Paste", "Paste Each"}) {
+        TestEditor::ResetStream(editor, "one\ntwo", 0, 3, Scintilla::EndOfLine::Lf);
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+        editor->Send(AddSelection, 7, 4);
+        editor->Send(SetMainSelection, 0);
+        const bool cut = command == "Cut Line";
+        auto callback = std::make_shared<std::function<void()>>();
+        {
+            wxClipboardLocker lock;
+            Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, cut)), "offer multi-range text");
+        }
+        bool changed = false;
+        *callback = [&] {
+            changed = true;
+            if (command == "Paste Each")
+                editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+            else
+                editor->Send(SetAdditionalSelectionTyping, 1);
+        };
+        if (cut)
+            editor->CutLine();
+        else if (command == "Swap")
+            editor->SwapClipboard();
+        else
+            editor->Send(Paste);
+        *callback = {};
+        Require(changed, "clipboard callback enabled editing additional ranges");
+        const auto offer = EditorClipboard::ReadPlainText(*editor);
+        if (Text(editor) != "one\ntwo" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            editor->Send(GetSelections) != 2 || offer != (cut ? "one\n" : "offer")) {
+            std::println(stderr, "{} changed multi-selection targets: text=<{}> offer=<{}>", command, Text(editor),
+                         offer.value_or(""));
+            retained = false;
+        }
+    }
+    editor->Send(SetMultiPaste, mode);
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+    Require(retained, "clipboard callbacks cannot extend an edit to previously excluded selections");
+}
+
 void CheckLineCutRelease(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
@@ -3689,6 +3739,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             CheckDeferredProtection(editor);
             CheckClipboardRelease(editor);
             CheckDeferredRectangle(editor);
+            CheckDeferredMultiSelection(editor);
             CheckLineCutRelease(editor);
             CheckAllowLine(editor, peer);
             CheckProtectedClipboardRanges(editor);

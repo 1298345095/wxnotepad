@@ -2195,7 +2195,7 @@ void EditorControl::Core::Paste(bool) {
 }
 
 EditorControl::Core::EditTarget EditorControl::Core::CaptureEditTarget() const {
-    return {window_.DocumentRevision(), pdoc->IsReadOnly(), sel};
+    return {window_.DocumentRevision(), pdoc->IsReadOnly(), additionalSelectionTyping, sel};
 }
 
 bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
@@ -2205,6 +2205,9 @@ bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
     if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly() != target.readOnly ||
         sel.selType != original.selType || sel.Main() != original.Main() || sel.Count() != original.Count())
         return false;
+    // Unchanged endpoints can still gain or lose deletion targets during
+    // clipboard callbacks. Rectangles always retain every row.
+    if (sel.Count() > 1 && !sel.IsRectangular() && additionalSelectionTyping != target.additionalTyping) return false;
     // Selection::ToString only saves the rectangle corners. A callback can
     // change a row independently, including its virtual space.
     if (sel.IsRectangular() && sel.RectangularCopy() != original.RectangularCopy()) return false;
@@ -2369,12 +2372,14 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // are rejected. Native Paste availability and its actual outcome differ.
     if (!pdoc->IsReadOnly() && PasteSelectionProtected()) return false;
     auto target = CaptureEditTarget();
+    const auto pasteMode = multiPasteMode;
     auto text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
     // A forced caret Swap clears non-text formats, but a failed read
     // of an advertised text offer must leave it available for retry.
     if (!text && selectFrom && EditorClipboard::HasText()) return false;
     // Applying a protected style does not change the document revision.
     if (!IsCurrent(target) || (!target.readOnly && PasteSelectionProtected())) return false;
+    if (sel.Count() > 1 && multiPasteMode != pasteMode) return false;
     AdjustedRanges adjusted;
     if (text) {
         const auto edit =
