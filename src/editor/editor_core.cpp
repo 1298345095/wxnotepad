@@ -79,13 +79,11 @@ std::optional<Scintilla::Keys> CoreKeyCode(int code) {
     }
 }
 
-// In line mode only the main range is expanded to whole rows. For
-// commands on selected text, unrelated carets contribute no bytes.
+// Only the main range is expanded in line mode. Its stored length
+// excludes the final EOL, so even a zero-length range can select a row.
 bool MainSelectsWholeRows(const core::Selection& selection, bool dropAdditional = false) noexcept {
     if (selection.selType != core::Selection::SelTypes::lines) return false;
-    if (selection.Count() == 1 || dropAdditional) return true;
-    const auto length = selection.RangeMain().Length();
-    return length && selection.Length() == length;
+    return selection.Count() == 1 || dropAdditional || selection.Length() == selection.RangeMain().Length();
 }
 
 // Empty carets and virtual-only ranges have no bytes for RangeContainsProtected.
@@ -2005,11 +2003,13 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
         (message == Message::LineDuplicate || message == Message::SelectionDuplicate) && !pdoc->IsReadOnly();
+    const bool duplicateRows = duplicate && message == Message::SelectionDuplicate && MainSelectsWholeRows(sel);
     if (duplicate && vs.ProtectionActive()) {
         // Copying protected bytes is allowed. Check every destination
         // before either Duplicate or the native-byte path inserts a copy.
         const bool line = keyInsertion_ == KeyInsertion::DuplicateLine;
         for (size_t i = 0; i < sel.Count(); ++i) {
+            if (duplicateRows && i != sel.Main()) continue;
             const auto& range = sel.Range(i);
             if (!line && !range.Length()) continue;
             const auto pos = line ? pdoc->LineEndPosition(range.caret.Position()) : range.End().Position();
@@ -2021,7 +2021,6 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
     auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
     const bool reverse = message == Message::LineReverse && !pdoc->IsReadOnly();
-    const bool duplicateRows = duplicate && message == Message::SelectionDuplicate && MainSelectsWholeRows(sel);
     if (reverse) ReverseSelectedLines();
     if (duplicateRows) DuplicateSelectedLines();
     const bool handled = reverse || duplicateRows ||

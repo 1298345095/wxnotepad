@@ -382,6 +382,25 @@ void ProtectedDuplication(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == after, "protected text can still be copied at its edge");
         History(editor, before, after);
     }
+    for (const bool protectBlank : {false, true}) {
+        TestEditor::ResetStream(editor, "AB\n\nCD", 3, 3, Scintilla::EndOfLine::Lf);
+        editor->Send(AddSelection, 1, 1);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        const int destination = protectBlank ? 3 : 2;
+        style.Protect(destination - 1);
+        style.Protect(destination);
+        Menu(frame, "Duplicate");
+        if (protectBlank) {
+            Require(TestEditor::Text(editor) == "AB\n\nCD" && !editor->Send(CanUndo),
+                    "protection at the selected blank row blocks duplication");
+        } else {
+            Require(TestEditor::Text(editor) == "AB\n\n\nCD" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 1) == 1,
+                    "duplicating a blank selection does not write to the secondary caret's row");
+            History(editor, "AB\n\nCD", "AB\n\n\nCD");
+        }
+    }
     editor->Send(SetMultipleSelection, multiple);
     Require(preserved, "duplication checks all destinations before inserting a selection or a line separator");
 }
