@@ -32,6 +32,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <numeric>
 #include <tuple>
 
 using Scintilla::Message;
@@ -1766,6 +1767,36 @@ int EditorControl::Core::RunPreparedKeyCommand(Message message) {
     return result;
 }
 
+int EditorControl::Core::EnterAtStreamRanges() {
+    std::vector<size_t> order(sel.Count());
+    std::iota(order.begin(), order.end(), size_t{});
+    std::ranges::sort(order, {}, [&](size_t i) { return sel.Range(i).Start(); });
+    const auto adjoining = [&](size_t left, size_t right) {
+        return sel.Range(left).End().Position() == sel.Range(right).Start().Position();
+    };
+    if (std::ranges::adjacent_find(order, adjoining) == order.end()) return ScintillaBase::KeyCommand(Message::NewLine);
+
+    // ClearSelection merges carets that meet after deleting adjacent
+    // ranges. Clear them individually so NewLine still sees every site.
+    std::vector<core::SelectionRange> inserted(order.size());
+    const core::UndoGroup group(pdoc);
+    for (size_t i = 0; i < sel.Count(); ++i)
+        ClearSelectionRange(sel.Range(i));
+    const int result = ScintillaBase::KeyCommand(Message::NewLine);
+    if (sel.Count() == order.size() && sel.Empty()) {
+        // At the same byte each new line break precedes the previous one.
+        // Map the final positions back to the original range owners.
+        for (size_t i = 0; i < sel.Count(); ++i)
+            inserted[i] = sel.Range(i);
+        std::sort(inserted.begin(), inserted.end());
+        for (size_t i = 0; i < sel.Count(); ++i)
+            sel.Range(order[i]) = inserted[i];
+        SetLastXChosen();
+        EnsureCaretVisible();
+    }
+    return result;
+}
+
 int EditorControl::Core::ApplyKeyCommand(Message message) {
     wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
     // Lines selections omit the last EOL. Even a single row is a block,
@@ -1802,6 +1833,9 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
                 ReserveSelectionReplacement(!additionalSelectionTyping);
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
             keyInsertion_ = KeyInsertion::NewLine;
+            if (!ac.Active() && !pdoc->IsReadOnly() && additionalSelectionTyping && sel.Count() > 1 &&
+                sel.selType == core::Selection::SelTypes::stream && !sel.Empty())
+                return EnterAtStreamRanges();
             return ScintillaBase::KeyCommand(message);
         };
         const bool before = pdoc->eolMode == Scintilla::EndOfLine::Cr;

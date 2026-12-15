@@ -67,9 +67,59 @@ void MultipleCarets(EditorControl* editor) {
                     "Undo restores both original carets and unindented lines");
             editor->Send(Redo);
             check();
+            for (const bool trailingCaret : {false, true}) {
+                if (reverse && trailingCaret) continue;
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>("aabb"));
+                const int firstAnchor = reverse ? 4 : 0;
+                const int secondAnchor = trailingCaret ? 2 : 4 - firstAnchor;
+                editor->Send(SetSel, firstAnchor, 2);
+                editor->Send(AddSelection, 2, secondAnchor);
+                editor->Send(EmptyUndoBuffer);
+                Require(editor->Send(GetSelections) == 2, "prepare adjacent destinations for Enter");
+                const auto checkAdjacent = [&] {
+                    const int separator = windows ? 2 : 1;
+                    const std::string expected = windows ? "\r\n\r\n" : "\n\n";
+                    Require(NativeSearch::Text(editor) == expected + (trailingCaret ? "bb" : ""),
+                            "Enter inserts a line break for each adjacent destination");
+                    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                                editor->Send(GetSelectionNCaret, 0) == (reverse ? 2 : 1) * separator &&
+                                editor->Send(GetSelectionNCaret, 1) == (reverse ? 1 : 2) * separator,
+                            "Enter preserves the original order of adjacent ranges");
+                };
+                editor->Send(NewLine);
+                checkAdjacent();
+                editor->Send(Undo);
+                Require(NativeSearch::Text(editor) == "aabb" && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNAnchor, 0) == firstAnchor &&
+                            editor->Send(GetSelectionNAnchor, 1) == secondAnchor,
+                        "Undo restores the two adjacent destinations");
+                editor->Send(Redo);
+                checkAdjacent();
+            }
         }
     }
     editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("<aabb>\n<ccdd>"));
+    editor->Send(SetSel, 3, 5);
+    editor->Send(AddSelection, 10, 8);
+    editor->Send(AddSelection, 1, 3);
+    editor->Send(AddSelection, 12, 10);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(NewLine);
+    const auto checkPairs = [&] {
+        Require(NativeSearch::Text(editor) == "<\n\n>\n<\n\n>" && editor->Send(GetSelections) == 4 &&
+                    editor->Send(GetSelectionNCaret, 0) == 3 && editor->Send(GetSelectionNCaret, 1) == 7 &&
+                    editor->Send(GetSelectionNCaret, 2) == 2 && editor->Send(GetSelectionNCaret, 3) == 8 &&
+                    editor->Send(GetMainSelection) == 3,
+                "Enter maps two independent pairs of adjacent selections back to creation order");
+    };
+    checkPairs();
+    editor->Send(Undo);
+    Require(NativeSearch::Text(editor) == "<aabb>\n<ccdd>" && !editor->Send(CanUndo) &&
+                editor->Send(GetSelections) == 4,
+            "one Undo restores both adjacent pairs");
+    editor->Send(Redo);
+    checkPairs();
     editor->Send(SetUseTabs, 1);
     editor->Send(SetTabIndents, 1);
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a0\n  {}"));
