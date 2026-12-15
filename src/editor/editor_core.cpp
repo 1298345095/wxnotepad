@@ -550,8 +550,9 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                     RangeContainsProtected(end, pdoc->LineEnd(pdoc->SciLineFromPosition(end))))
                     return 0;
             }
-            const bool track = sel.IsRectangular() || (join && sel.Count() > 1);
-            const core::UndoGroup group(pdoc, track);
+            // A target can cover only part of a character or CRLF. Keep
+            // selection repair inside the command's undo group for Redo.
+            const core::UndoGroup group(pdoc);
             const auto revision = window_.DocumentRevision();
             if (join)
                 JoinTargetLines();
@@ -559,12 +560,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 SplitNativeLines(static_cast<int>(wParam));
             else
                 ScintillaBase::WndProc(message, wParam, lParam);
-            if (track && window_.DocumentRevision() != revision) {
-                // Inserting or removing rows can leave gaps or multiple
-                // ranges on one row. Save the actual ranges for Redo.
-                if (sel.IsRectangular()) SyncColumnRanges(sel.selType);
-                if (join) MergeStreamCaretsAfterEdit();
-            }
+            window_.RepairReplacementSelections(revision);
             return 0;
         }
         if (message == Message::MoveSelectedLinesUp || message == Message::MoveSelectedLinesDown) {

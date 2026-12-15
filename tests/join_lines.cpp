@@ -307,6 +307,22 @@ void ParagraphBookmarks(EditorFrame* frame) {
 void JoinBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        Set(editor, "中a\nb文", reverse ? 7 : 1, reverse ? 1 : 7);
+        editor->JoinLines();
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "中a b文", "join only the selected break");
+            TestEditor::RequireSelection(editor, reverse ? 6 : 3, reverse ? 3 : 6,
+                                         "joined selection excludes partial UTF-8 characters");
+        };
+        check();
+        editor->Send(Undo);
+        Range(editor, reverse ? 7 : 1, reverse ? 1 : 7);
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "中文", "Delete after Join preserves both boundary characters");
+    }
     Set(editor, "ABC\nDEF", 0, 0);
     editor->Send(TargetWholeDocument);
     editor->Send(DeleteRange, 3, 4);
