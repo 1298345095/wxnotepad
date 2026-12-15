@@ -357,6 +357,23 @@ void Anchor(EditorFrame* frame) {
         TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
                                      "local fragments decode percent-encoded UTF-8 and punctuation once");
     }
+    struct AnchorCase {
+        const char* fragment;
+        const char* unrelated;
+        const char* attribute;
+    };
+    for (const auto& item : {AnchorCase{"part%20two", "name=part two", "id='part two'"},
+                             AnchorCase{"%27part%27", "name='part'", R"(id="'part'")"},
+                             AnchorCase{"%22part%22", R"(name="part")", R"(id='"part"')"},
+                             AnchorCase{"part%3Etwo", "name=part>two", "id='part>two'"}}) {
+        const auto link =
+            std::string("[go](#") + item.fragment + ")\n<a " + item.unrelated + ">\n<i " + item.attribute + ">";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        editor->Send(Message::GotoPos, link.find('%'));
+        Require(frame->OpenSelection(true), "open a local fragment containing attribute delimiters");
+        TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                     "a decoded fragment must match one complete attribute value");
+    }
     const std::string literal = "#part%20two\n<a name='part two'>\n<i id='part%20two'>";
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(literal.c_str()));
     editor->Send(Message::SetSel, 0, literal.find('\n'));
