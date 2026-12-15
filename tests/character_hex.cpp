@@ -68,6 +68,16 @@ void UnicodeBoundaries(EditorControl* editor) {
     Require(::HexToCharacter(R"(\u0000\uD800\u0041\U0010FFFF)") == std::string("\0\u{FFFD}A\u{10FFFF}", 9),
             "NUL, lone surrogate and the highest scalar preserve their explicit UTF-8 byte lengths");
     using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "a\r\\x0AX\\x0D\nb", 11, 2);
+    editor->Send(CustomCaseMapping, CustomCaseCommand::HexToCharacter);
+    Require(TestEditor::Text(editor) == "a\r\nX\r\nb", "hex decoding completes both neighbouring CRLFs");
+    TestEditor::RequireSelection(editor, 4, 3, "decoded selection excludes the two partially selected line endings");
+    editor->Send(Undo);
+    TestEditor::RequireSelection(editor, 11, 2, "Undo restores both complete escapes");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 4, 3, "Redo keeps the endpoints outside CRLF");
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "a\r\n\r\nb", "clearing decoded text preserves both complete line endings");
     using namespace std::string_literals;
     const auto before = "\xff\\x41\xe2\x82\\uD83D\\uDE00\0U+0042\xc2"s;
     const auto after = "\x{ff}A\xe2\x82😀\0B\xc2"s;
@@ -108,6 +118,27 @@ void RectangleConversions(EditorFrame* frame, bool encode, int id) {
     const char* rectangle = encode ? "A\nB" : "\\x41\n\\x42";
     for (const bool reverse : {false, true})
         RectangleConversion(frame, encode, id, rectangle, reverse);
+    if (!encode) {
+        using enum Scintilla::Message;
+        TestEditor::ResetStream(editor, "X\\x0AY\nA\\x0AB");
+        editor->Send(SetRectangularSelectionAnchor, 0);
+        editor->Send(SetRectangularSelectionCaret, 13);
+        NativeSearch::Command(frame, id);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "X\nY\nA\nB" && !editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNAnchor, 0) == 0 &&
+                        editor->Send(GetSelectionNCaret, 0) == 3 && editor->Send(GetSelectionNAnchor, 1) == 4 &&
+                        editor->Send(GetSelectionNCaret, 1) == 7,
+                    "decoded rows spanning new lines retain two separate selections");
+        };
+        check();
+        editor->Send(Undo);
+        Require(editor->Send(SelectionIsRectangle) && editor->Send(GetRectangularSelectionAnchor) == 0 &&
+                    editor->Send(GetRectangularSelectionCaret) == 13 && !editor->Send(CanUndo),
+                "one Undo restores the original rectangle");
+        editor->Send(Redo);
+        check();
+    }
     TestEditor::RequireVirtualRectangleUnchanged(
         editor, [frame, id] { NativeSearch::Command(frame, id); },
         "virtual rectangle retains original columns and history");
