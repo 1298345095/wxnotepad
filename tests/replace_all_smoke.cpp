@@ -87,6 +87,44 @@ void CheckMultilineReplacement(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
     SearchSession search(editor);
+    for (const auto& [before, after] : {std::pair{"\n", "\r\n"},
+                                        {"\r\n", "\n"},
+                                        {"\r", "\n"},
+                                        {"\n", "\r"},
+                                        {"X\r\rY", "xx\n\nyy"},
+                                        {"X\rZ\rY", "xx\n\nyy"},
+                                        {"X\r\n\r\nY", "xx\nZ\ryy"},
+                                        {"X\n\nY", "xx\r\ryy"}}) {
+        const auto original = "a" + std::string(before) + "b";
+        const auto expected = "a" + std::string(after) + "b";
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>(original.c_str()));
+        editor.Send(EmptyUndoBuffer);
+        const auto line = editor.Send(GetLineCount) - 1;
+        const auto middle = editor.Send(MarkerAdd, 1, 0);
+        const auto marker = editor.Send(MarkerAdd, line, 0);
+        search.Configure({before, after, {}, false});
+        const auto result = search.ReplaceAll();
+        Require(result.status == ReplaceAllStatus::Completed && result.count == 1,
+                "one search replacement changes the line ending format");
+        const auto check = [&](const auto& text) {
+            if (Text(&editor) != text || editor.Send(MarkerLineFromHandle, marker) != line ||
+                editor.Send(MarkerLineFromHandle, middle) != 1)
+                std::println(stderr, "from {:?} to {:?}, expected {:?}, actual {:?}, markers {}, {} (last {})",
+                             original, expected, text, Text(&editor), editor.Send(MarkerLineFromHandle, middle),
+                             editor.Send(MarkerLineFromHandle, marker), line);
+            Require(Text(&editor) == text && editor.Send(MarkerLineFromHandle, marker) == line &&
+                        editor.Send(MarkerLineFromHandle, middle) == 1,
+                    "replacing line endings retains the following row's bookmark");
+        };
+        check(expected);
+        editor.Send(Undo);
+        check(original);
+        Require(!editor.Send(CanUndo), "one Undo restores all original separators");
+        editor.Send(Redo);
+        check(expected);
+        editor.Send(MarkerDeleteHandle, marker);
+        editor.Send(MarkerDeleteHandle, middle);
+    }
     for (const bool regex : {false, true}) {
         search.Configure({regex ? R"(X(\rkeep\n)Y)" : R"(X\rkeep\nY)",
                           regex ? "long$1word" : R"(long\rkeep\nword)",

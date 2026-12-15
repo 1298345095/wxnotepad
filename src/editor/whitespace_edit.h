@@ -61,8 +61,9 @@ public:
         // ending. Deleting it would merge the next row's markers into this one.
         const bool paragraph = begin < end && (bytes_[begin] == '\r' || bytes_[begin] == '\n') &&
                                (whitespace.starts_with('\r') || whitespace.starts_with('\n'));
-        if (changes_.empty() || separate || paragraph || changes_.back().paragraph)
-            changes_.push_back({begin, end, output_.size(), 0, paragraph});
+        using enum LineChange::Kind;
+        if (changes_.empty() || separate || paragraph || changes_.back().kind == Paragraph)
+            changes_.push_back({begin, end, output_.size(), 0, paragraph ? Paragraph : Body});
         // A generated LF must start a separate break after a lone CR,
         // including when that CR lies just outside the replacement.
         if (whitespace.starts_with('\n')) {

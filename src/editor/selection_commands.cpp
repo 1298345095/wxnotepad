@@ -285,22 +285,53 @@ std::optional<std::vector<LineChange>> PlanLineChanges(EditorControl& editor, in
     if (start < 0 || start >= end || output.find_first_of("\r\n") == output.npos || end > editor.Send(GetLength) ||
         editor.Send(GetReadOnly))
         return std::nullopt;
+    const auto splitsCRLF = [&](intptr_t pos) {
+        return pos > 0 && editor.Send(GetCharAt, pos - 1) == '\r' && editor.Send(GetCharAt, pos) == '\n';
+    };
+    const bool complete = !splitsCRLF(start) && !splitsCRLF(end);
     const auto data = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, end - start));
     // Identical bytes can carry different native encoding provenance.
     const bool native = !ranges.empty() || NativeByteRuns::Intersects(*editor.RawNativeBytes(), start, end);
-    return LineBodyChanges({data, static_cast<size_t>(end - start)}, output, native);
+    return LineBodyChanges({data, static_cast<size_t>(end - start)}, output, native, complete);
 }
 } // namespace
 
 bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
                                              std::span<const LineChange> changes) {
     using enum Scintilla::Message;
+    using enum LineChange::Kind;
+    using enum Scintilla::EndOfLine;
     auto& editor = window_;
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    const auto convert = [&](size_t offset, Scintilla::EndOfLine mode) {
+        bool converted = false;
+        if (!RunNativeOperation(
+                [&] { converted = ConvertLineEnding(pdoc->SciLineFromPosition(start + offset), mode); }))
+            return false;
+        if (!converted) errorStatus = Scintilla::Status::Failure;
+        return converted;
+    };
+    // Widen changed separators first. Converting adjacent CRs directly
+    // to LFs (or vice versa) could otherwise join two logical rows while
+    // replacing a body between them. Each single-byte EOL gains one byte.
+    size_t extra = 0;
+    bool converting = false;
+    for (auto it = changes.rbegin(); it != changes.rend(); ++it) {
+        if (it->kind != LineEnding) continue;
+        converting = true;
+        if (it->end - it->begin == 1) {
+            if (!convert(it->begin, CrLf)) return false;
+            ++extra;
+        }
+    }
     // Work backwards so the original offsets remain valid after the first edit.
     for (auto it = changes.rbegin(); it != changes.rend(); ++it) {
+        if (it->kind == LineEnding) {
+            if (it->end - it->begin == 1) --extra;
+            continue;
+        }
         const auto text = output.substr(it->outputBegin, it->outputEnd - it->outputBegin);
-        if (it->paragraph) {
+        if (it->kind == Paragraph) {
             bool converted = false;
             if (!RunNativeOperation(
                     [&] { converted = NormalizeParagraphBreak(start + it->begin, start + it->end, text); }) ||
@@ -310,12 +341,19 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
         }
         NativeByteRanges raw;
         NativeByteRuns::CopyRanges(raw, ranges, it->outputBegin, it->outputEnd, 0);
-        editor.Send(SetTargetRange, start + it->begin, start + it->end);
+        editor.Send(SetTargetRange, start + it->begin + extra, start + it->end + extra);
         if (raw.empty())
             editor.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
         else
             editor.ReplaceTargetWithNativeBytes(text, std::move(raw));
         if (editor.Send(GetStatus) != ok) return false;
+    }
+    // With the bodies in place, final offsets are valid from left to right.
+    if (converting) {
+        for (const auto& change : changes) {
+            if (change.kind != LineEnding || change.outputEnd - change.outputBegin != 1) continue;
+            if (!convert(change.outputBegin, output[change.outputBegin] == '\r' ? Cr : Lf)) return false;
+        }
     }
     editor.Send(SetTargetRange, start, start + static_cast<intptr_t>(output.size()));
     return true;
