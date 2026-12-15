@@ -52,7 +52,7 @@ bool MarkdownLinkTail(std::string_view tail) {
     return false;
 }
 std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intptr_t caret, intptr_t start,
-                                                     intptr_t end) {
+                                                     intptr_t end, std::optional<intptr_t> selectionEnd = {}) {
     // Resolve the enclosing link before ordinary comma and semicolon boundaries.
     Scintilla::TextToFindFull link{{caret, start}, "](", 0, {0, 0}};
     if (caret <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0) return {};
@@ -95,6 +95,7 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
     }
     const auto offset = static_cast<size_t>(caret - opening);
     if (offset < first || offset > last || !MarkdownLinkTail(line.substr(last + (bracketed ? 1 : 0)))) return {};
+    if (selectionEnd && (offset != first || *selectionEnd != opening + static_cast<intptr_t>(last))) return {};
     auto target = editor.RangeUtf8(opening + static_cast<intptr_t>(first), opening + static_cast<intptr_t>(last));
     // Decode only syntax used for balancing. Keep Windows path separators
     // and doubled backslashes intact, including an initial UNC prefix.
@@ -206,6 +207,19 @@ TargetText SelectedTarget(EditorControl& editor) {
     // Adapted from Notepad4 89b8b36 EditGetStringAroundCaret/EditOpenSelection.
     // See licenses/Notepad4.txt.
     if (editor.Send(Message::GetSelectionEmpty)) return CaretTarget(editor);
+    // Apply link syntax only when the entire destination is the explicit selection.
+    if (editor.Send(Message::GetSelections) == 1 &&
+        editor.Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream)) {
+        const auto first = editor.Send(Message::GetSelectionStart);
+        const auto last = editor.Send(Message::GetSelectionEnd);
+        const auto line = editor.Send(Message::LineFromPosition, first);
+        const auto end = editor.Send(Message::GetLineEndPosition, line);
+        if (last < end) {
+            const auto start = editor.Send(Message::PositionFromLine, line);
+            if (auto target = InlineMarkdownDestination(editor, first, start, end, last))
+                return {std::move(*target), true};
+        }
+    }
     auto text = editor.SelectionUtf8();
     if (const auto end = text.find_first_of("\r\n\t\0", 0, 4); end != std::string::npos) text.resize(end);
     return {std::move(text)};
