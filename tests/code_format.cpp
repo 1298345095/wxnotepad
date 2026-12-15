@@ -580,6 +580,31 @@ void PartialComments(EditorFrame* frame) {
     Require(correct, "compression retains delimiters and line endings of partially selected comments");
 }
 
+void LongPartialComments(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    std::string prefix = "/*";
+    for (int line = 0; line < 4096; ++line)
+        prefix += "a long block comment\n";
+    for (const auto& [left, right, retained] : {
+             std::tuple{"continued", " still */", " still */"},
+             std::tuple{"*/", "/* drop */", ""},
+             std::tuple{"*//", "*/ note */", "*/ note */"},
+             std::tuple{"*//*", "/ note */", "/ note */"},
+             std::tuple{"*", "/", "/"},
+             std::tuple{"*//**/", "/* drop */", ""},
+         }) {
+        const auto before = prefix + left;
+        const auto input = before + right + "let  x = 1;";
+        const auto expected = before + retained + "let x=1;";
+        TestEditor::ResetStream(editor, input.c_str(), input.size(), before.size());
+        editor->Send(Colourise, 0, input.size());
+        editor->FormatCode(CodeFormatting::Compress, SyntaxFor(SyntaxLanguage::JavaScript));
+        Require(TestEditor::Text(editor) == expected, "partial compression honors long adjacent comment boundaries");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "undo restores long partial comments");
+    }
+}
 void EmptyMainRange(EditorFrame* frame) {
     auto* editor = frame->Editor();
     Choose(frame, SyntaxLanguage::JavaScript);
@@ -819,6 +844,7 @@ public:
                 PrettyJsxChildren(frame);
                 TemplateContinuations(frame);
                 PartialComments(frame);
+                LongPartialComments(frame);
                 CssNestedSelectors(frame);
                 CssDescendantTypes(frame);
                 PrettyAfterLineComment(frame);

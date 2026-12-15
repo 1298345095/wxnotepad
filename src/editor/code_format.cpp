@@ -170,12 +170,14 @@ bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
            style == SCE_CSS_TAG || style == SCE_CSS_PROPERTY || style == SCE_CSS_UNKNOWN_PROPERTY;
 }
 
+enum class BlockCut { Outside, InOpener, AfterOpener, Body };
+
 struct FormattingEdges {
     int before = -1;
     int beforeStyle = 0;
     int after = -1;
     int afterStyle = 0;
-    size_t blockPrefix = 0;
+    BlockCut blockCut = BlockCut::Outside;
 };
 
 // The leading pipe of a no-namespace type selector belongs to the
@@ -893,14 +895,38 @@ size_t UnclosedBlockStart(std::string_view run) {
     return start;
 }
 
-size_t BlockPrefixLength(EditorControl& editor, int lexer, intptr_t cut) {
+BlockCut BlockCutAt(EditorControl& editor, int lexer, intptr_t cut) {
     using enum Scintilla::Message;
+    // Only a contiguous run of stars and slashes can make the delimiter
+    // at the cut ambiguous. An ordinary comment byte is always in the body.
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, 0, cut));
     auto start = cut;
-    while (start > 0 && BlockCommentStyle(lexer, static_cast<int>(editor.Send(GetStyleIndexAt, start - 1))))
+    bool inBody = false;
+    while (start > 0 && BlockCommentStyle(lexer, static_cast<int>(editor.Send(GetStyleIndexAt, start - 1)))) {
+        const auto ch = bytes[start - 1];
+        if (ch != '*' && ch != '/') {
+            inBody = true;
+            break;
+        }
         --start;
-    const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, cut - start));
-    const std::string_view run(bytes, static_cast<size_t>(cut - start));
-    return run.size() - UnclosedBlockStart(run);
+    }
+    if (start == cut) return BlockCut::Body;
+    std::string_view run(bytes + start, static_cast<size_t>(cut - start));
+    if (inBody) {
+        const auto close = run.find("*/");
+        if (close == run.npos) return BlockCut::Body;
+        run.remove_prefix(close + 2);
+    }
+    switch (run.size() - UnclosedBlockStart(run)) {
+    case 0:
+        return BlockCut::Outside;
+    case 1:
+        return BlockCut::InOpener;
+    case 2:
+        return BlockCut::AfterOpener;
+    default:
+        return BlockCut::Body;
+    }
 }
 
 // A comment crossing a selection edge must keep its delimiter.
@@ -919,10 +945,11 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
         const auto eol = text.find_first_of("\r\n");
         if (eol == text.npos) return {0, 0};
         first = eol + (text.substr(eol).starts_with("\r\n") ? 2 : 1);
-    } else if (edges.blockPrefix) {
-        if (edges.blockPrefix > 2 && edges.before == '*' && text.front() == '/') {
+    } else if (edges.blockCut != BlockCut::Outside) {
+        if (edges.blockCut == BlockCut::Body && edges.before == '*' && text.front() == '/') {
             first = 1;
-        } else if (const auto close = text.find("*/", edges.blockPrefix == 1 ? 1 : 0); close != text.npos) {
+        } else if (const auto close = text.find("*/", edges.blockCut == BlockCut::InOpener ? 1 : 0);
+                   close != text.npos) {
             first = close + 2;
         } else {
             // Removing comment text must neither split a delimiter nor
@@ -1140,7 +1167,7 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         if (command == CodeFormatting::Compress) {
             if (textLength && BlockCommentStyle(syntax.lexer, edges.beforeStyle) &&
                 BlockCommentStyle(syntax.lexer, packed.front()))
-                edges.blockPrefix = BlockPrefixLength(*this, syntax.lexer, start);
+                edges.blockCut = BlockCutAt(*this, syntax.lexer, start);
             result = CompressCode(output, packed.data(), textLength, syntax, edges, copied, nativePair);
             changed = result.size() < textLength;
         } else {
