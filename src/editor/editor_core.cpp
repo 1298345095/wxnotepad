@@ -1621,7 +1621,12 @@ void EditorControl::Core::Scroll(const wxScrollWinEvent& event) {
     }
 }
 
-void EditorControl::Core::Wheel(const wxMouseEvent& event) {
+void EditorControl::Core::Wheel(wxMouseEvent& event) {
+    // ScintillaWin tests the whole control, including its scrollbars, before forwarding to completion.
+    if (!mouseWheelCaptures && !wxRect(window_.GetSize()).Contains(event.GetPosition())) {
+        event.Skip();
+        return;
+    }
     // Pinned ScintillaWin sends wheel input to its active native completion list.
     if (ac.Active()) {
         auto* popup = static_cast<wxWindow*>(ac.lb->GetID());
