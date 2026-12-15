@@ -461,6 +461,28 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
             undo(input);
         }
         Require(retained, "a protected line start or subsequent column blocks the entire shaped paste");
+        constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+        for (const auto input : {std::string_view("A\nB\nC"), std::string_view("A\r\nB\nC")}) {
+            load(input.data(), 0, 1);
+            editor->Send(Message::SetSelectionMode, lines);
+            style.Protect(input.size() - 2);
+            style.Protect(input.size() - 1);
+            paste("shape-rectangle");
+            Require(Text(editor) == input && !editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify) &&
+                        editor->Send(Message::GetSelectionMode) == lines,
+                    "removing a whole row must not shift a rectangle paste into a protected later row");
+            TestEditor::RequireSelection(editor, 0, 1, "blocked rectangular paste keeps the whole line selected");
+            editor->Send(Message::ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            Require(Text(editor) == input && !editor->Send(Message::CanUndo) &&
+                        editor->Send(Message::GetSelectionMode) == lines,
+                    "direct rectangular replacement also checks the row after the removed line ending");
+            load(input.data(), 0, 1);
+            editor->Send(Message::SetSelectionMode, lines);
+            style.Protect(input.size() - 1);
+            editor->Send(Message::Paste);
+            Require(Text(editor) == "中文\tXB\n日本\tYC", "a rectangle may start its second row at a protected edge");
+            undo(input.data());
+        }
     }
     for (const char* offer : {"shape-line", "shape-vsline"}) {
         load("ab12\ncd34", 2, 2);
