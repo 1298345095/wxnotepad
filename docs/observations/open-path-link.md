@@ -33,7 +33,11 @@ The raw filesystem name is checked before interpreting a location suffix. A
 relative name already present in the process working directory keeps that
 original preference; otherwise the current document directory is tried. Leading
 Windows `%VARIABLE%`, or Linux `$VARIABLE`/`~`, use native filesystem notation.
-URI percent escapes are retained. Colon and parenthesized line/column suffixes
+External URIs keep their percent escapes. For local Markdown destinations,
+literal names take precedence over a single UTF-8 percent decoding pass.
+An explicit location such as `selected%20target.txt:2:4` survives decoding
+the filename. Encoded punctuation cannot introduce a location suffix.
+Colon and parenthesized line/column suffixes
 are committed only if the resulting filesystem target exists. The filename
 can be quoted separately, as in `"file name.txt"(2,4)` or `"file name.txt":2:4`.
 Existing full names and URI ports retain their original classification. Filenames
