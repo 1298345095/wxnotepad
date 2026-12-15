@@ -696,6 +696,40 @@ void ProtectedCharacterDeletion(EditorControl* editor) {
     editor->Send(SetLexer, lexer);
 }
 
+void FilteredBlankLineDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const auto command : {DeleteBack, DeleteBackNotLine, Clear}) {
+        for (const auto* input : {"a\r\n\nbc", "a\r\n"}) {
+            TestEditor::ResetStream(editor, input, 3, 3);
+            editor->Send(AddSelection, 0, 0);
+            editor->Send(SetMainSelection, 0);
+            editor->Send(SetSelectionMode, lines);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty),
+                    "an empty main line and a secondary caret");
+            editor->Send(command);
+            if (std::string_view(input) == "a\r\n") {
+                Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                        "a trailing blank line has no terminator and must not delete preceding bytes");
+            } else {
+                Require(TestEditor::Text(editor) == "a\r\nbc" && editor->Send(GetSelections) == 1,
+                        "a filtered blank line consumes its own LF and leaves both neighbors untouched");
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                            editor->Send(GetSelectionMode) == lines,
+                        "Undo restores the empty main line and the secondary caret");
+            }
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 void SelectedLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
@@ -1490,6 +1524,7 @@ private:
             OriginalEditing(frame, commands);
             FilePolicy(frame, commands);
             SelectedLineDeletion(frame->Editor());
+            FilteredBlankLineDeletion(frame->Editor());
             ProtectedCharacterDeletion(frame->Editor());
             RepeatedColumnDeletion(frame->Editor());
             std::puts("PASS: original deletion menu, shortcuts and file policy");
