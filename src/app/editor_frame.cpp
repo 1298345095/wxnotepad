@@ -837,8 +837,10 @@ void EditorFrame::UpdateDocumentTitle() {
 
 void EditorFrame::ShowSyntaxScheme(bool favorite) {
     auto& preferences = Preferences();
+    const auto path = document_.Path();
     const auto language = ChooseSyntaxScheme(this, document_.Language(), preferences, favorite);
     document_.SetSyntaxDetectionOptions(DetectionOptions(preferences));
+    if (path != document_.Path()) return;
     if (language == SyntaxLanguage::Csv) {
         if (document_.Language() != SyntaxLanguage::Csv) ChooseCsvLanguage();
     } else if (language)
@@ -859,8 +861,10 @@ void EditorFrame::CustomizeStyles() {
 }
 
 void EditorFrame::ChooseCsvLanguage() {
+    const auto path = document_.Path();
     auto options = document_.CsvOptions();
     const bool changed = ShowCsvOptionsDialog(this, options);
+    if (path != document_.Path()) return;
     if (changed) document_.SetCsvOptions(options);
     // Original cancel/no-change still selects CSV when changing schemes, while
     // the active CSV scheme keeps its current selection/override state.
