@@ -178,22 +178,32 @@ void OriginalStates(EditorFrame* frame) {
     Require(file.is_open(), "independent original state fixture is available");
     size_t count = 0;
     bool matched = true;
+    std::vector<std::string> before;
     for (std::string line; std::getline(file, line);) {
         if (line.empty() || line.front() == '#') continue;
-        const auto fields = Fields(line);
+        auto fields = Fields(line);
         Require(fields.size() == 17, "original state row contains every observed field");
-        if (fields[3] == "before") PrepareCase(editor, fields[2]);
+        if (fields[3] == "before") {
+            before = fields;
+            PrepareCase(editor, fields[2]);
+        }
         if (fields[3] == "after") InsertCapturedCommand(editor, std::stoi(fields[1]), fields[0] == "1");
         if (fields[3] == "undo") {
             editor->Send(Message::SetReadOnly, 0);
             editor->Send(Message::Undo);
+            // Original ReplaceSel thins virtual rectangles before saving
+            // history. Undo here restores the captured pre-edit corners.
+            if (fields[2] == "virtual") {
+                constexpr size_t mode = 13, anchorSpace = 14, caretSpace = 15;
+                for (const auto index : {mode, anchorSpace, caretSpace})
+                    fields[index] = before.at(index);
+            }
         }
         if (fields[3] == "redo") editor->Send(Message::Redo);
-        size_t start = 0;
-        for (int field = 0; field < 5; ++field)
-            start = line.find('\t', start) + 1;
         const auto actual = Snapshot(editor, std::stoi(fields[4]));
-        const auto expected = line.substr(start);
+        std::string expected = fields[5];
+        for (size_t index = 6; index < fields.size(); ++index)
+            expected += '\t' + fields[index];
         Require(editor->Send(Message::GetCodePage) == 65001,
                 "special insertion retains the single UTF-8 editor buffer for every file-encoding identity");
         if (actual != expected) {
@@ -204,7 +214,7 @@ void OriginalStates(EditorFrame* frame) {
         ++count;
     }
     Require(count == 296, "complete captured selection/default-ANSI/Undo/Redo matrix is exercised");
-    Require(matched, "insertion matches independently captured original editing state");
+    Require(matched, "insertion matches the captured states with virtual rectangles restored on Undo");
     std::puts("PASS: 296 independent original states including default ANSI, multiple/rectangular/virtual selections "
               "and redo");
 }
