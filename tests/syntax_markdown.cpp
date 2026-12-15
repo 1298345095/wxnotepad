@@ -11,6 +11,7 @@
 #include "native_paint_helpers.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include <SciLexer.h>
 #include <wx/wx.h>
 #include <wx/statusbr.h>
@@ -333,6 +334,32 @@ void LinkTargets(EditorFrame* frame) {
         checkDelimiters();
     }
 }
+void NativeLinkDelimiters(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto path = TestFiles::TemporaryDirectory("titles.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, std::nullopt, false, 0, 0).status ==
+                OpenStatus::Opened,
+            "open a GBK document with inline links");
+    const std::string plain = "\x81](#part;two)\n<i id='part;two'>";
+    EditorCoreObservation::SetNativeText(*editor, plain, {{0, 2}});
+    const auto caret = static_cast<intptr_t>(plain.find("part"));
+    editor->Send(GotoPos, caret);
+    Require(frame->OpenSelection(true), "handle plain text after a GBK character");
+    TestEditor::RequireSelection(editor, caret, caret, "a trail byte cannot introduce an inline link");
+    for (const auto* title : {"'\x81\\'", "\"\x81\\\"", "(\x81\\)"}) {
+        const auto text = std::string("[go](#part;two ") + title + ")\n<i id='part'>\n<i id='part;two'>";
+        const auto lead = static_cast<intptr_t>(text.find('\x81'));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        Require(editor->IsNativeTrailByte(lead + 1), "a GBK title ends with a backslash trail byte");
+        editor->Send(GotoPos, text.find("part"));
+        Require(frame->OpenSelection(true), "resolve a link followed by a GBK title");
+        TestEditor::RequireSelection(editor, text.rfind("id="), text.size() - 1,
+                                     "a trail byte cannot escape the closing title delimiter");
+    }
+}
 class MarkdownApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -353,6 +380,7 @@ public:
                 Workflows(frame, *settings_);
                 NativeStylesAndFoldSearch(frame);
                 LinkTargets(frame);
+                NativeLinkDelimiters(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}", error.what());
