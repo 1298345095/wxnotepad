@@ -163,8 +163,11 @@ bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
     if (!(IsDefaultWordCharacter(previous) || previous == ')' || previous == ']' || previous == '*' ||
           previous == '&' || previous == '-'))
         return false;
-    return next == '.' || next == '#' || next == '[' || next == '&' || (next == '*' && style == SCE_CSS_OPERATOR) ||
-           (next == ':' && style != SCE_CSS_OPERATOR) || style == SCE_CSS_TAG;
+    // In selector functions the lexer can style the type in a:hover
+    // as a property. An escaped type name starts with a backslash.
+    return next == '.' || next == '#' || next == '[' || next == '&' || next == '\\' ||
+           (next == '*' && style == SCE_CSS_OPERATOR) || (next == ':' && style != SCE_CSS_OPERATOR) ||
+           style == SCE_CSS_TAG || style == SCE_CSS_PROPERTY || style == SCE_CSS_UNKNOWN_PROPERTY;
 }
 
 struct FormattingEdges {
@@ -174,6 +177,22 @@ struct FormattingEdges {
     int afterStyle = 0;
     size_t blockPrefix = 0;
 };
+
+// The leading pipe of a no-namespace type selector belongs to the
+// selector. Keep it distinct from the column combinator || and |=.
+void RestoreCssNamespace(EditorControl& editor, intptr_t end, std::string& packed, size_t length,
+                         FormattingEdges& edges) {
+    const std::string_view text(packed.data() + length + 1, length);
+    const auto typeFollows = [](int ch) { return IsDefaultWordCharacter(ch) || ch == '*' || ch == '-' || ch == '\\'; };
+    for (auto i = text.find('|'); i != text.npos; i = text.find('|', i + 1)) {
+        if ((i ? text[i - 1] : edges.before) == '|') continue;
+        const int next = i + 1 < length ? static_cast<uint8_t>(text[i + 1]) : edges.after;
+        if (packed[i] == SCE_CSS_OPERATOR && typeFollows(next)) packed[i] = SCE_CSS_TAG;
+    }
+    if (edges.after == '|' && !text.ends_with('|') && edges.afterStyle == SCE_CSS_OPERATOR &&
+        typeFollows(static_cast<int>(editor.Send(Scintilla::Message::GetCharAt, end + 1))))
+        edges.afterStyle = SCE_CSS_TAG;
+}
 
 // Outside strings the CSS lexer styles escaped whitespace and punctuation
 // as trivia or operators. Restore those bytes before either formatter runs.
@@ -1115,6 +1134,7 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         }
         if (syntax.lexer == SCLEX_CSS) {
             RestoreCssEscapes(*this, start, packed, textLength, edges);
+            RestoreCssNamespace(*this, end, packed, textLength, edges);
             RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
         }
         if (command == CodeFormatting::Compress) {
