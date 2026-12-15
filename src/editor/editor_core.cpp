@@ -251,7 +251,7 @@ private:
 void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     // Case mapping replaces each range directly, bypassing ClearSelection.
     // Check all original rows before changing even the first one.
-    if (mode == StreamEdit::MapText && vs.ProtectionActive() && SelectionContainsProtected()) return;
+    if (IsTextMapping(mode) && vs.ProtectionActive() && SelectionContainsProtected()) return;
     AdjustedRanges adjusted;
     if (!CollectStreamRanges(mode, adjusted)) return;
     // A rejected Duplicate must leave the original byte ranges untouched.
@@ -551,7 +551,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         if (message == Message::CustomCaseMapping) {
             // Resolve byte endpoints before either the native-span mapper or
             // the core UTF-8 converter reads the selection.
-            RunStreamEdit(StreamEdit::MapText, [&] {
+            // Reapplying an encoding, escape or inversion to the overlap
+            // changes the result. Other mappings preserve independent ranges.
+            const bool mapOnce = wParam >= CustomCaseCommand::CharacterToHex && wParam <= CustomCaseCommand::Invert;
+            RunStreamEdit(mapOnce ? StreamEdit::MapUnion : StreamEdit::MapText, [&] {
                 if (MapAroundNativeBytes(static_cast<CaseMapping>(wParam)))
                     RememberCurrentSelectionForRedoOntoStack();
                 else

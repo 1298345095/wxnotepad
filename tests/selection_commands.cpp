@@ -1,4 +1,5 @@
 #include "diagnostics/print.h"
+#include "editor/platform/custom_case.h"
 #include "native_key_helpers.h"
 #include "native_fold_helpers.h"
 #include "file_helpers.h"
@@ -388,6 +389,56 @@ void CheckInteriorWordSelection(EditorControl* editor) {
     }
 }
 
+void CheckOverlappingTransforms(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    struct Transform {
+        Scintilla::Message command;
+        int mapping;
+        const char* before;
+        const char* after;
+        int selectionEnd;
+    };
+    struct Ranges {
+        int mainAnchor;
+        int mainCaret;
+        int otherCaret;
+    };
+    for (const auto& test :
+         {Transform{SelectionDuplicate, 0, "aBCDEFGHij", "aBCDEFGHBCDEFGHij", 8},
+          Transform{CustomCaseMapping, CustomCaseCommand::Invert, "aBCDEFGHij", "abcdefghij", 8},
+          Transform{CustomCaseMapping, CustomCaseCommand::EscapeHtml, "abc&efghij", "abc&amp;efghij", 12}}) {
+        for (const auto [mainAnchor, mainCaret, otherCaret] : {Ranges{5, 3, 8}, Ranges{8, 3, 6}, Ranges{8, 1, 8}}) {
+            TestEditor::ResetStream(editor, test.before, 5, 3);
+            editor->Send(AddSelection, 2, 1);
+            editor->Send(SetSelectionNAnchor, 0, mainAnchor);
+            editor->Send(SetSelectionNCaret, 0, mainCaret);
+            editor->Send(SetSelectionNCaret, 1, otherCaret);
+            editor->Send(SetMainSelection, 0);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0,
+                    "a reversed main selection overlaps the other range");
+            editor->Send(test.command, test.mapping);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == test.after, "overlapping text is transformed exactly once");
+                Require(editor->Send(GetSelections) == 1 && editor->Send(GetAnchor) == test.selectionEnd &&
+                            editor->Send(GetCurrentPos) == 1,
+                        "the merged range retains the main selection direction");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == test.before && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                        editor->Send(GetAnchor) == mainAnchor && editor->Send(GetCurrentPos) == mainCaret &&
+                        editor->Send(GetSelectionNCaret, 1) == otherCaret,
+                    "Undo restores both overlapping selections");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 class SelectionCommandsApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -403,6 +454,7 @@ public:
                 }
                 CheckSelectionBytes(frame->Editor());
                 CheckInteriorWordSelection(frame->Editor());
+                CheckOverlappingTransforms(frame->Editor());
                 DisableLineSelection(frame);
                 ReferenceCases(frame, commands.data());
                 KeyboardCases(frame, commands.data());
