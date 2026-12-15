@@ -1280,6 +1280,24 @@ void ProtectedReplacements(EditorControl* editor) {
         editor->Send(Undo);
         Require(Text(editor) == before && !editor->Send(CanUndo), "Undo restores the spaces before the tab");
     }
+    for (const bool padding : {false, true}) {
+        constexpr auto before = "  z\n    \tbc\n end";
+        Reset(editor, before, 0);
+        editor->Send(SetSel, padding ? 2 : 1, 3);
+        editor->Send(AddSelection, 4, 7);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(StartStyling, 7);
+        editor->Send(SetStyling, 2, protectedStyle);
+        editor->Send(ReplaceRectangular, 4, reinterpret_cast<intptr_t>("X\n\nZ"));
+        if (padding) {
+            Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                    "a blank row cannot pad inside a protected tab after clearing a prefix");
+        } else {
+            Require(Text(editor) == " X\n \tbc\n Zend", "a blank row exactly on the tab edge needs no padding");
+            editor->Send(Undo);
+            Require(Text(editor) == before && !editor->Send(CanUndo), "undo a blank rectangle row without padding");
+        }
+    }
     editor->Send(SetTabWidth, oldWidth);
     editor->Send(SetAdditionalSelectionTyping, additional);
     Reset(editor, uniform, 2);

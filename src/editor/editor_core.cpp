@@ -2163,9 +2163,20 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
     const auto pixel = [&](Sci::Position pos) { return XFromPosition(core::SelectionPosition(pos)); };
     // Removing text shifts the following fragment until a surviving tab
     // takes up some or all of the gap. Use the view's actual tab stops.
-    const auto shiftAfterTabs = [&](Sci::Position from, Sci::Position limit, int shift, std::optional<int> target) {
-        if (vs.tabDrawMode == Scintilla::TabDrawMode::ControlChar || vs.tabWidth <= 0) return shift;
-        for (auto pos = from; shift && pos < limit; ++pos) {
+    struct TabProjection {
+        int shift;
+        bool needsPadding = false;
+    };
+    const auto shiftAfterTabs = [&](Sci::Position from, Sci::Position limit, int shift,
+                                    std::optional<int> target) -> TabProjection {
+        if (!shift || vs.tabDrawMode == Scintilla::TabDrawMode::ControlChar || vs.tabWidth <= 0) return {shift};
+        // Only inspect tabs up to and including the projected hit.
+        const auto limitForShift = [&] {
+            return target ? std::min(limit, PositionFromLineX(pdoc->SciLineFromPosition(from), *target - shift) + 1)
+                          : limit;
+        };
+        auto stopAt = limitForShift();
+        for (auto pos = from; pos < stopAt; ++pos) {
             if (pdoc->CharAt(pos) != '\t' || !vs.styles[pdoc->StyleIndexAt(pos)].visible) continue;
             const int left = pixel(pos) + shift;
             if (target && *target <= left) break;
@@ -2173,12 +2184,19 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
                 view.NextTabstopPos(pdoc->SciLineFromPosition(pos), static_cast<core::XYPOSITION>(left), vs.tabWidth);
             const auto right = static_cast<int>(stop);
             if (target && *target < right) {
-                // A hit inside the resized tab belongs to the closer edge.
-                return *target - pixel(*target - left < right - *target ? pos : pos + 1);
+                // The left edge is short of the target even though the
+                // mapped hit lands exactly on the original tab boundary.
+                const bool before = *target - left < right - *target;
+                return {*target - pixel(before ? pos : pos + 1), before};
             }
-            shift = right - pixel(pos + 1);
+            const int nextShift = right - pixel(pos + 1);
+            if (!nextShift) return {0};
+            if (shift != nextShift) {
+                shift = nextShift;
+                stopAt = limitForShift();
+            }
         }
-        return shift;
+        return {shift};
     };
     auto next = std::ranges::lower_bound(removed, start.Position(), {}, &RemovedRange::first);
     // Find the beginning of the surviving prefix, then measure its
@@ -2193,7 +2211,7 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
     while (it != next) {
         const auto [first, end] = *it++;
         const auto limit = it == next ? start.Position() : it->first;
-        shift = shiftAfterTabs(end, limit, shift + pixel(first) - pixel(end), std::nullopt);
+        shift = shiftAfterTabs(end, limit, shift + pixel(first) - pixel(end), std::nullopt).shift;
     }
     x += shift;
     while (line + 1 < pdoc->LinesTotal()) {
@@ -2209,20 +2227,23 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
         // Map the projected column back through any deleted prefix.
         auto targetX = x;
         auto pos = PositionFromLineX(line, targetX);
+        bool needsPadding = false;
         while (next != removed.end() && next->first <= pos) {
             const auto [first, end] = *next++;
             line = pdoc->SciLineFromPosition(end);
             auto limit = pdoc->LineEnd(line);
             if (next != removed.end()) limit = std::min(limit, next->first);
             const int left = std::min(x, pixel(first) + x - targetX);
-            targetX = x - shiftAfterTabs(end, limit, left - pixel(end), x);
+            const auto projection = shiftAfterTabs(end, limit, left - pixel(end), x);
+            targetX = x - projection.shift;
+            needsPadding = projection.needsPadding;
             pos = PositionFromLineX(line, targetX);
         }
         if (!IsProtectedEdit(window_, pos, pos)) continue;
         // A blank interior row only writes when PasteRectangular pads
         // the projected caret up to the requested pixel column.
         if (rows.front() != '\r' && rows.front() != '\n') return true;
-        if (pixel(pos) < targetX) return true;
+        if (needsPadding || pixel(pos) < targetX) return true;
     }
     return false;
 }
