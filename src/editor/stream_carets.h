@@ -7,16 +7,19 @@ inline void RemoveDuplicateCarets(Scintilla::Internal::Selection& selection) noe
         selection.RemoveDuplicates();
         return;
     }
-    // Ordered stream carets can meet after navigation or editing.
-    // Compact equal neighbors in place instead of comparing every pair.
+    // Ordered stream carets can meet after navigation or editing. Equal
+    // neighbors are contiguous in either direction of creation.
     const auto count = selection.Count();
     if (count < 2) return;
+    const bool descending = selection.Range(count - 1).caret < selection.Range(0).caret;
+    auto previous = selection.Range(0).caret;
     for (size_t i = 0; i < count; ++i) {
         const auto& range = selection.Range(i);
-        if (!range.Empty() || (i && range.caret < selection.Range(i - 1).caret)) {
+        if (!range.Empty() || (descending ? previous < range.caret : range.caret < previous)) {
             selection.RemoveDuplicates();
             return;
         }
+        previous = range.caret;
     }
     size_t last = 0;
     auto main = selection.Main();
