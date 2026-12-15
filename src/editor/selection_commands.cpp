@@ -279,16 +279,14 @@ std::optional<std::vector<LineChange>> PlanLineChanges(EditorControl& editor, in
         return pos > 0 && editor.Send(GetCharAt, pos - 1) == '\r' && editor.Send(GetCharAt, pos) == '\n';
     };
     const bool complete = !splitsCRLF(start) && !splitsCRLF(end);
-    const bool atLineStart =
-        end == length && start == editor.Send(PositionFromLine, editor.Send(LineFromPosition, start));
+    const bool atLineStart = start == editor.Send(PositionFromLine, editor.Send(LineFromPosition, start));
+    const bool atLineEnd = end == editor.Send(GetLineEndPosition, editor.Send(LineFromPosition, end));
     const auto data = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, end - start));
     // Identical bytes can carry different native encoding provenance.
     const bool native = !ranges.empty() || NativeByteRuns::Intersects(*editor.RawNativeBytes(), start, end);
-    return LineBodyChanges({data, static_cast<size_t>(end - start)}, output,
-                           {.includeIdentical = native,
-                            .convertEndings = complete,
-                            .atLineStart = atLineStart,
-                            .atDocumentEnd = end == length});
+    return LineBodyChanges(
+        {data, static_cast<size_t>(end - start)}, output,
+        {.includeIdentical = native, .convertEndings = complete, .atLineStart = atLineStart, .atLineEnd = atLineEnd});
 }
 } // namespace
 
@@ -371,8 +369,8 @@ intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, Nati
     // breaks remain in the output.
     const auto start = Send(GetTargetStart);
     const auto end = Send(GetTargetEnd);
-    const bool removesRows = !text.empty() && end == core_->pdoc->LengthNoExcept() &&
-                             core_->pdoc->SciLineFromPosition(start) < core_->pdoc->SciLineFromPosition(end);
+    // One byte cannot contain both a retained body and its separator.
+    const bool removesRows = !text.empty() && end - start > 1 && end > core_->pdoc->LineEndPosition(start);
     if (text.find_first_of("\r\n") != text.npos || removesRows) {
         if (const auto changes = PlanLineChanges(*this, start, end, text, ranges)) {
             // Keep the original per-match movement of all selections even

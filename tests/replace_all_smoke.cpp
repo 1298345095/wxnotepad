@@ -394,6 +394,54 @@ void CheckMultilineReplacement(EditorFrame* frame) {
                 "Undo restores the suffix and its native bytes together");
         editor.Send(MarkerDeleteHandle, marker);
     }
+    struct SelectedBlock {
+        const char* original;
+        const char* extended;
+        const char* suffix;
+    };
+    const SelectedBlock blocks[] = {
+        {"head\nkept", "head\nnew\nkept", "\ntail"},     {"head\nke", "head\nnew\nke", "pt\ntail"},
+        {"head\nkept", "head\r\nnew\rkept", "\r\ntail"}, {"head", "head\nnew", "\ntail"},
+        {"head", "head\r\nnew\r\nsecond", "\rtail"},
+    };
+    for (const auto& [original, extended, suffix] : blocks) {
+        for (const bool add : {false, true}) {
+            const auto before = add ? original : extended;
+            const auto after = add ? extended : original;
+            const auto input = std::string(before) + suffix;
+            const auto expected = std::string(after) + suffix;
+            editor.Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSel, std::string_view(before).size(), 0);
+            const auto head = editor.Send(MarkerAdd, 0, 0);
+            const auto tail = editor.Send(MarkerAdd, editor.Send(GetLineCount) - 1, 0);
+            const auto kept = std::string_view(original).contains('\n')
+                                  ? editor.Send(MarkerAdd, editor.Send(GetLineCount) - 2, 0)
+                                  : -1;
+            search.Configure({before, after, {}, false});
+            Require(search.ReplaceInSelection().count == 1, "replace a selected block before an untouched line");
+            const auto verify = [&](const std::string& text) {
+                if (kept >= 0)
+                    Require(editor.Send(MarkerLineFromHandle, kept) == editor.Send(GetLineCount) - 2,
+                            "a retained row keeps its bookmark even when only its prefix is selected");
+                Require(Text(&editor) == text && editor.Send(MarkerLineFromHandle, head) == 0 &&
+                            editor.Send(MarkerLineFromHandle, tail) == editor.Send(GetLineCount) - 1,
+                        "a selected block retains the first and the following row's bookmarks");
+                Require(editor.Send(GetAnchor) ==
+                                static_cast<intptr_t>(text.size() - std::string_view(suffix).size()) &&
+                            editor.Send(GetCurrentPos) == 0,
+                        "the reversed selection excludes the untouched suffix");
+            };
+            verify(expected);
+            editor.Send(Undo);
+            verify(input);
+            editor.Send(Redo);
+            verify(expected);
+            editor.Send(MarkerDeleteHandle, head);
+            editor.Send(MarkerDeleteHandle, tail);
+            if (kept >= 0) editor.Send(MarkerDeleteHandle, kept);
+        }
+    }
     struct FinalRow {
         const char* before;
         const char* after;

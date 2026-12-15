@@ -19,7 +19,7 @@ struct LineChangeOptions {
     bool includeIdentical = false;
     bool convertEndings = false;
     bool atLineStart = false;
-    bool atDocumentEnd = false;
+    bool atLineEnd = false;
 };
 
 // Only skip complete rows. A suffix beginning inside CRLF does not
@@ -39,7 +39,7 @@ inline std::optional<std::vector<LineChange>> LineBodyChanges(std::string_view b
     std::vector<LineChange> changes;
     size_t source = 0;
     size_t output = 0;
-    bool checkSuffix = options.atDocumentEnd && options.convertEndings;
+    bool checkSuffix = options.convertEndings;
     const auto split = [](std::string_view text, size_t start) {
         const auto end = std::min(text.find_first_of("\r\n", start), text.size());
         const auto eol = text.substr(end, text.substr(end).starts_with("\r\n") ? 2 : 1);
@@ -49,7 +49,7 @@ inline std::optional<std::vector<LineChange>> LineBodyChanges(std::string_view b
         const auto [end, eol] = split(before, source);
         const auto [resultEnd, resultEol] = split(after, output);
         if (eol != resultEol && !options.convertEndings) return std::nullopt;
-        if (options.atDocumentEnd && (source == before.size() || output == after.size())) {
+        if (options.atLineEnd && (source == before.size() || output == after.size())) {
             if (source != before.size() || output != after.size())
                 changes.push_back({source, before.size(), output, after.size()});
             return changes;
@@ -73,12 +73,12 @@ inline std::optional<std::vector<LineChange>> LineBodyChanges(std::string_view b
             // Empty tails may represent whole rows inserted or removed
             // before unselected text. Only pair two nonempty final bodies.
             if (source == end || output == resultEnd) return std::nullopt;
-            if (!options.atDocumentEnd &&
+            if (!options.atLineEnd &&
                 (end + eol.size() != before.size() || resultEnd + resultEol.size() != after.size()))
                 return std::nullopt;
-            // At EOF the remaining rows can be added or removed together
-            // with the terminator. Keep the last paired body in the document
-            // throughout the edit and Undo so it retains its line markers.
+            // At a line end the remaining rows can be added or removed
+            // before the untouched separator. Keep the last paired body
+            // in the document throughout the edit and Undo.
             changes.push_back({end, before.size(), resultEnd, after.size()});
             return changes;
         }
