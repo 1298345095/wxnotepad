@@ -11,6 +11,7 @@
 #include "editor/target_edit.h"
 #include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
+#include "editor/fold_levels.h"
 #include "editor/latex_input.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
@@ -1794,6 +1795,18 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
         RightButtonDownWithModifiers(point, MouseTime(), KeyModifiers(event));
     } else if (leftPress) {
         window_.SetFocus();
+        // Automatic margin clicks enter the core's FoldLine directly.
+        // Resolve the clicked header and pending indentation gaps first.
+        if (pdoc->GetEndStyled() < pdoc->LengthNoExcept() && vs.MarginFromLocation(point) == EditorMargin::Folding &&
+            Scintilla::FlagSet(foldAutomatic, Scintilla::AutomaticFold::Click)) {
+            const auto line = LineFromLocation(point);
+            if (line >= 0 && line < pdoc->LinesTotal()) {
+                const bool indentation = NeedsFoldIndentation(window_, window_.styleLanguage_);
+                EnsureFoldLevels(window_, line, indentation);
+                if (indentation && Scintilla::LevelIsHeader(pdoc->GetFoldLevel(line)))
+                    LastFoldChild(window_, line, indentation);
+            }
+        }
         // A previous drag's autoscroll delay must not discard the first motion of this gesture.
         autoScrollTimer.ticksToWait = 0;
         ButtonDownWithModifiers(point, MouseTime(), KeyModifiers(event));

@@ -44,6 +44,37 @@ void Replace(EditorControl* editor, size_t start, size_t length, const char* tex
     editor->Send(ReplaceTarget, std::char_traits<char>::length(text), reinterpret_cast<intptr_t>(text));
     Paint(editor);
 }
+void PendingMarginFolds(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
+    const auto idle = editor->Send(GetIdleStyling);
+    editor->Send(SetIdleStyling, std::to_underlying(Scintilla::IdleStyling::None));
+    const std::string prefix = "def run():\n    work()\n";
+    for (const auto& gap : {std::string(512, '\n'), std::string("    # note\n    # more\n") + std::string(512, '\n')}) {
+        const auto input = prefix + gap + "    last()\nother()\n";
+        editor->Send(ClearAll);
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+        editor->Send(GotoPos, 0);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        editor->Send(Colourise, 0, prefix.size());
+        const auto last = editor->Send(LineFromPosition, prefix.size() + gap.size());
+        Require(Header(editor, 0) && editor->Send(GetEndStyled) < editor->Send(PositionFromLine, last),
+                "the header is visible before the body finishes styling");
+        MarginClick(editor, 0);
+        Require(!editor->Send(GetFoldExpanded, 0) && !editor->Send(GetLineVisible, last) &&
+                    editor->Send(GetLineVisible, last + 1),
+                "a native fold margin click hides the full pending suite without hiding the following statement");
+        MarginClick(editor, 0);
+        Reachable(editor);
+        Require(NativeSearch::Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo),
+                "pending fold clicks preserve text and history");
+    }
+    editor->Send(SetIdleStyling, idle);
+}
 void PythonNativeFolds(EditorFrame* frame, const std::string& source) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -205,6 +236,7 @@ public:
                                            "        tail()\n"
                                            "    value = 1\n"
                                            "after()\n";
+                PendingMarginFolds(frame);
                 PythonNativeFolds(frame, source);
                 PythonFoldEdits(frame, source);
                 PythonDocumentTransitions(frame, source);
