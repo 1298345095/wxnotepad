@@ -218,6 +218,35 @@ void JoinEmptyRows(EditorFrame* frame) {
 void ParagraphBookmarks(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    struct Fixture {
+        const char* before;
+        const char* after;
+    };
+    const Fixture leadingBreaks[] = {
+        {"p\n\nq", "p\n q"},    {"p\r\r\nq", "p\r q"}, {"p\n\rq\nr", "p\n q r"},
+        {"p\n\n\nq", "p\n\nq"}, {"p\n\n\n", "p\n"},    {"p\r\r\n\nq", "p\r\r\nq"},
+    };
+    for (const bool backwards : {false, true}) {
+        for (const auto& [before, after] : leadingBreaks) {
+            const auto end = static_cast<intptr_t>(std::string_view(before).size());
+            Set(editor, before, backwards ? end : 2, backwards ? 2 : end);
+            const auto blank = editor->Send(MarkerAdd, 1, 0);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == after && editor->Send(MarkerLineFromHandle, blank) == 1,
+                        "joining from an empty row keeps its bookmark on the resulting row");
+            };
+            Join(frame, true);
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(MarkerLineFromHandle, blank) == 1,
+                    "Undo keeps the bookmark on the empty first row of a paragraph selection");
+            Range(editor, backwards ? end : 2, backwards ? 2 : end);
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, blank);
+        }
+    }
     for (const bool normalized : {false, true}) {
         const auto before = normalized ? "A\n\nB\n\nC" : "A\n\nB\nD\n\nC";
         const auto after = normalized ? "A\n\nB\n\nC" : "A\n\nB D\n\nC";
@@ -254,19 +283,23 @@ void ParagraphBookmarks(EditorFrame* frame) {
             const auto after = "A" + eol + eol + "B C";
             Set(editor, before.c_str(), 0, before.size(), mode);
             const auto row = editor->Send(GetLineCount) - 2;
+            const auto blank = editor->Send(MarkerAdd, 1, 0);
             const auto paragraph = editor->Send(MarkerAdd, row, 0);
             const auto check = [&] {
-                Require(TestEditor::Text(editor) == after && editor->Send(MarkerLineFromHandle, paragraph) == 2,
-                        "normalizing a paragraph separator retains the following paragraph's bookmark");
+                Require(TestEditor::Text(editor) == after && editor->Send(MarkerLineFromHandle, blank) == 1 &&
+                            editor->Send(MarkerLineFromHandle, paragraph) == 2,
+                        "normalizing a paragraph separator retains the blank row and following paragraph bookmarks");
             };
             Join(frame, true);
             check();
             editor->Send(Undo);
             Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(MarkerLineFromHandle, blank) == 1 &&
                         editor->Send(MarkerLineFromHandle, paragraph) == row,
-                    "Undo restores the original paragraph break and bookmark");
+                    "Undo restores the original paragraph break and bookmarks");
             editor->Send(Redo);
             check();
+            editor->Send(MarkerDeleteHandle, blank);
             editor->Send(MarkerDeleteHandle, paragraph);
         }
     }
@@ -440,10 +473,12 @@ void SavedBytes(EditorFrame* frame) {
         std::string paragraphs;
     };
     using namespace std::string_literals;
-    const std::array<Fixture, 4> fixtures = {{
+    const std::array<Fixture, 5> fixtures = {{
         {"embedded-nul", FileEncoding::Utf8, "A\n\0B\n\n\0C\nD"s, "A \0B \0C D"s, "A \0B\n\n\0C D"s},
         {"utf8", FileEncoding::Utf8, "\x{ef}\x{bb}\x{bf}中\r\n\n尾", "\x{ef}\x{bb}\x{bf}中 尾",
          "\x{ef}\x{bb}\x{bf}中\n\n尾"},
+        {"gbk-leading", FileEncoding::Gbk, "\r\n\x{d6}\x{d0}\n\x{ce}\x{c4}", " \x{d6}\x{d0} \x{ce}\x{c4}",
+         " \x{d6}\x{d0} \x{ce}\x{c4}"},
         {"gbk", FileEncoding::Gbk, "\x{d6}\x{d0}\r\n\x{ce}\x{c4}", "\x{d6}\x{d0} \x{ce}\x{c4}",
          "\x{d6}\x{d0} \x{ce}\x{c4}"},
         {"utf16", FileEncoding::Utf16Le,
