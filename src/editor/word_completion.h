@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string_view>
 #include <wx/string.h>
 class EditorControl;
 struct SyntaxDefinition;
@@ -62,6 +63,6 @@ void CompleteWord(EditorControl& editor, const SyntaxDefinition& definition, con
 namespace Scintilla {
 struct NotificationData;
 }
-void TrimSingleCompletion(EditorControl& editor, char* candidate, size_t prefixLength);
+bool InsertSingleCompletion(EditorControl& editor, const char* candidate, std::string_view prefix);
 void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& settings,
                           const Scintilla::NotificationData& notification);

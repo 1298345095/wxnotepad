@@ -223,8 +223,10 @@ void CheckSingleChoiceCalls(EditorFrame* frame) {
         const char* after;
     };
     bool matched = true;
-    for (const auto& call : {Call{"fo()", "foobar()"}, Call{"fo (x)", "foobar (x)"}, Call{"fo)", "foobar()"},
-                             Call{"outer(fo)", "outer(foobar())"}, Call{"fo", "foobar()"}}) {
+    for (const auto& call :
+         {Call{"fo()", "foobar()"}, Call{"fo (x)", "foobar (x)"}, Call{"fo)", "foobar()"}, Call{"fo 1)", "foobar( 1)"},
+          Call{"fo 1 + (x))", "foobar( 1 + (x))"}, Call{"fo 1 + (x)", "foobar() 1 + (x)"},
+          Call{"outer(fo 1)", "outer(foobar() 1)"}, Call{"outer(fo)", "outer(foobar())"}, Call{"fo", "foobar()"}}) {
         const auto before = std::string("foobar()\n") + call.before;
         const auto after = std::string("foobar()\n") + call.after;
         const auto caret = before.rfind("fo") + 2;
@@ -238,6 +240,8 @@ void CheckSingleChoiceCalls(EditorFrame* frame) {
             }
             editor->Send(Undo);
             Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "one Undo restores the call");
+            editor->Send(Redo);
+            if (TestEditor::Text(editor) != after) matched = false;
         }
     }
     Require(matched, "a sole candidate reuses existing call delimiters without consuming the outer call");

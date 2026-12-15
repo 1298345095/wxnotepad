@@ -32,6 +32,11 @@ range Scintilla will edit. Case-sensitive insertion appends just the
 suffix. Case-insensitive insertion replaces the typed prefix. Both paths
 respect protected text and reuse adjacent call delimiters as the popup
 does, while retaining direct insertion's original caret placement.
+For a single caret, completing `fo` in `fo 1)` with `foobar()` also
+reuses the closing parenthesis after the argument. The same brace
+match as popup confirmation leaves nested pairs and an outer call's
+closing parenthesis alone. Removing the redundant inserted delimiter
+and completing the name share one Undo action.
 
 The pinned core accepts a sole candidate in `AutoCompleteStart` without
 sending `AutoCSelection`. wxnotepad validates the prefix at `SCI_AUTOCSHOW`
