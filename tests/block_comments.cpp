@@ -81,6 +81,27 @@ void Cases(EditorFrame* frame) {
     }};
     for (const char* language : {"C/C++", "JSON"}) {
         Choose(frame, language);
+        {
+            using enum Scintilla::Message;
+            TestEditor::ResetStream(editor, "/*x*/\n中", 7, 7);
+            editor->Send(AddSelection, 2, 3);
+            editor->Send(Colourise, 0, -1);
+            Toggle(frame);
+            const auto check = [&] {
+                Text(editor, "x\n中", "uncomment only the selected block");
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetAnchor) == 1 && editor->Send(GetCurrentPos) == 0 &&
+                            editor->Send(GetSelectionNCaret, 0) == 5 && editor->Send(GetSelectionNAnchor, 0) == 5,
+                        "removing delimiters repairs a secondary caret inside an untouched character");
+            };
+            check();
+            editor->Send(Undo);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == 7 &&
+                        editor->Send(GetSelectionNAnchor, 0) == 7 && !editor->Send(GetModify),
+                    "Undo restores the secondary byte offset before uncommenting");
+            editor->Send(Redo);
+            check();
+        }
         for (const auto& item : cases) {
             using enum Scintilla::Message;
             TestEditor::ResetStream(editor, item.before, item.anchor, item.caret);

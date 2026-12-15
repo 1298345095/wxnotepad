@@ -94,6 +94,35 @@ void CheckLineCarets(EditorControl* editor) {
             "the line edit repairs both carets without dropping a selection");
 }
 
+void CheckSelectedBlanks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool leading : {false, true}) {
+        const auto input = leading ? " x\n中" : "x \n中";
+        TestEditor::ResetStream(editor, input, 4, 4);
+        editor->Send(AddSelection, 0, 2);
+        if (leading)
+            editor->StripLeadingBlanks();
+        else
+            editor->StripTrailingBlanks();
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "x\n中" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetMainSelection) == 1 && editor->Send(GetAnchor) == 1 &&
+                        editor->Send(GetCurrentPos) == 0,
+                    "selected whitespace removal keeps the reversed main selection");
+            Require(editor->Send(GetSelectionNCaret, 0) == 5 && editor->Send(GetSelectionNAnchor, 0) == 5,
+                    "selected whitespace removal leaves the secondary caret past the complete character");
+        };
+        check();
+        editor->Send(SetSel, 1, 1);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == 4 && editor->Send(GetSelectionNAnchor, 0) == 4,
+                "Undo restores the original byte offset before whitespace removal");
+        editor->Send(Redo);
+        check();
+    }
+}
+
 void CheckGroupedEdits(EditorControl* editor) {
     using enum Scintilla::Message;
     for (bool first : {true, false}) {
@@ -121,6 +150,7 @@ public:
                 Require(ready, "the owned editor is natively presented");
                 CheckGroupedEdits(frame->Editor());
                 CheckLineCarets(frame->Editor());
+                CheckSelectedBlanks(frame->Editor());
                 for (const auto& sample : samples)
                     for (const bool grouped : {false, true})
                         CheckCommand(frame, sample, grouped);
