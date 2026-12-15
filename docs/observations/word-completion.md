@@ -33,6 +33,12 @@ suffix. Case-insensitive insertion replaces the typed prefix. Both paths
 respect protected text and reuse adjacent call delimiters as the popup
 does, while retaining direct insertion's original caret placement.
 
+The pinned core accepts a sole candidate in `AutoCompleteStart` without
+sending `AutoCSelection`. wxnotepad validates the prefix at `SCI_AUTOCSHOW`
+before that shortcut runs. In `SC_MULTIAUTOC_EACH` mode the core inserts
+at each range start, so every prefix must fit on its own line and respect
+character boundaries and protected text before any range is edited.
+
 The collector skips a caret inside a character or CRLF before a single
 choice can insert a partial suffix. Popup confirmation checks both ends
 again because the caret can move while the list is open. Typing and
