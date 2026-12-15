@@ -258,6 +258,10 @@ void CheckMixedRowReplacement(EditorControl* editor) {
 void CheckMixedRowEnter(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto eol = editor->Send(GetEOLMode);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
     const bool indent = editor->AutoIndentEnabled();
     for (const bool autoIndent : {false, true}) {
         editor->SetAutoIndent(autoIndent);
@@ -286,9 +290,53 @@ void CheckMixedRowEnter(EditorControl* editor) {
                         "one Undo restores the directed row and both bookmarks before Enter");
                 editor->Send(Redo);
                 check();
+                constexpr auto original = "a\rb\nc\rd\ne";
+                TestEditor::ResetStream(editor, original, reverse ? 7 : 2, reverse ? 6 : 3);
+                editor->Send(AddSelection, reverse ? 2 : 7, reverse ? 3 : 6);
+                const auto firstRow = editor->Send(MarkerAdd, 1, 0);
+                const auto thirdRow = editor->Send(MarkerAdd, 3, 0);
+                const auto checkMultiple = [&] {
+                    Require(TestEditor::Text(editor) == "a\r\r\n\nc\r\r\n\ne" && editor->Send(GetSelections) == 2 &&
+                                editor->Send(GetSelectionNCaret, 0) == (reverse ? 9 : 4) &&
+                                editor->Send(GetSelectionNCaret, 1) == (reverse ? 4 : 9),
+                            "Enter keeps each caret on its own replacement line");
+                    Require(editor->Send(MarkerLineFromHandle, firstRow) == 2 &&
+                                editor->Send(MarkerLineFromHandle, thirdRow) == 5,
+                            "multi-selection Enter retains both bookmarks on their respective caret lines");
+                };
+                editor->Send(NewLine);
+                checkMultiple();
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(MarkerLineFromHandle, firstRow) == 1 &&
+                            editor->Send(MarkerLineFromHandle, thirdRow) == 3,
+                        "Undo restores both marked rows before multi-selection Enter");
+                editor->Send(Redo);
+                checkMultiple();
             }
         }
     }
+    editor->SetAutoIndent(true);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    TestEditor::ResetStream(editor, "  x\rb\nc", 3, 3);
+    editor->Send(AddSelection, 5, 4);
+    const auto marker = editor->Send(MarkerAdd, 1, 0);
+    const auto checkIndented = [&] {
+        Require(TestEditor::Text(editor) == "  x\n  \r\r\n\nc" && editor->Send(GetSelectionNCaret, 0) == 6 &&
+                    editor->Send(GetSelectionNCaret, 1) == 9 && editor->Send(MarkerLineFromHandle, marker) == 3,
+                "indenting an earlier caret shifts the temporary separator on a later row");
+    };
+    editor->Send(NewLine);
+    checkIndented();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "  x\rb\nc" && !editor->Send(CanUndo) &&
+                editor->Send(MarkerLineFromHandle, marker) == 1,
+            "one Undo removes the indentation and restores the marked row");
+    editor->Send(Redo);
+    checkIndented();
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
     editor->Send(SetEOLMode, eol);
     editor->SetAutoIndent(indent);
 }

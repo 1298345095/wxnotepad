@@ -1804,22 +1804,38 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
             keyInsertion_ = KeyInsertion::NewLine;
             return ScintillaBase::KeyCommand(message);
         };
+        const bool before = pdoc->eolMode == Scintilla::EndOfLine::Cr;
+        std::vector<core::SelectionPosition> separators;
+        if (!ac.Active() && sel.selType == core::Selection::SelTypes::stream && !sel.Empty()) {
+            for (size_t i = 0; i < sel.Count(); ++i) {
+                if (!additionalSelectionTyping && i != sel.Main()) continue;
+                const auto range = sel.Range(i).AsSegment();
+                if (ReplacesMixedRow(*pdoc, range, "\r\n"))
+                    separators.emplace_back(before ? range.start.Position() : range.end.Position());
+            }
+        }
         int result = 0;
-        const auto range = sel.RangeMain().AsSegment();
-        if (!ac.Active() && SingleStreamDestination(sel, additionalSelectionTyping) &&
-            ReplacesMixedRow(*pdoc, range, "\r\n")) {
+        if (!separators.empty()) {
             // Keep the selected line alive through ClearSelection. Leave
             // the side that would join the new EOL untouched so InsertCheck
             // still widens that EOL and the caret follows both bytes.
-            const bool before = pdoc->eolMode == Scintilla::EndOfLine::Cr;
-            const auto start = range.start.Position();
-            const auto end = range.end.Position();
-            const auto suffix = pdoc->LengthNoExcept() - end;
+            std::sort(separators.begin(), separators.end());
             const core::UndoGroup group(pdoc);
-            if (!pdoc->InsertString(before ? start : end, before ? "\n" : "\r")) return 0;
-            RunNativeOperation([&] { result = enter(); });
-            const auto separator = before ? start : pdoc->LengthNoExcept() - suffix - 1;
-            if (pdoc->IsCrLf(before ? separator - 1 : separator)) pdoc->DeleteChars(separator, 1);
+            size_t widened = 0;
+            RunNativeOperation([&] {
+                for (auto& pos : separators) {
+                    pos.Add(static_cast<Sci::Position>(widened));
+                    if (!pdoc->InsertString(pos.Position(), before ? "\n" : "\r")) return;
+                    ++widened;
+                }
+                wxON_BLOCK_EXIT_SET(enterSeparators_, enterSeparators_);
+                enterSeparators_ = separators;
+                result = enter();
+            });
+            while (widened) {
+                const auto pos = separators[--widened].Position();
+                if (pos >= 0 && pdoc->CharAt(pos) == (before ? '\n' : '\r')) pdoc->DeleteChars(pos, 1);
+            }
         } else {
             result = enter();
         }
@@ -3005,6 +3021,15 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
             nativeBytes_.BeforeChange(pdoc->UndoCurrent(), pdoc->IsCollectingUndo(), has(Undo), has(Redo),
                                       has(BeforeInsert), modification.position, modification.length);
         else if (has(InsertText | DeleteText)) {
+            // Enter can remove other selections and auto-indent earlier
+            // lines. Follow the temporary bytes through those changes.
+            for (auto& pos : enterSeparators_) {
+                if (has(DeleteText) && pos.Position() >= modification.position &&
+                    pos.Position() < modification.position + modification.length)
+                    pos.SetPosition(Sci::invalidPosition);
+                else
+                    pos.MoveForInsertDelete(has(InsertText), modification.position, modification.length, true);
+            }
             // BatchUpdate can suppress parent notifications. Publish provenance
             // and invalidate cached document state before any UI callbacks.
             nativeBytes_.AfterChange(has(InsertText), modification.position, modification.length);
