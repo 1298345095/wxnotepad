@@ -238,6 +238,39 @@ void CheckSingleChoiceCalls(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+void CheckKeywordSpacing(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+    WordCompletionSettings settings;
+    bool matched = true;
+    settings.completeOption |= WordCompletionOption::OnlyWordsInDocument;
+    for (const bool direct : {false, true}) {
+        for (const auto* gap : {"", " ", "  ", "\t"}) {
+            const std::string prefix = "if (ready) {} i";
+            const auto before = prefix + gap + "(ok)";
+            const auto expected = prefix + "f" + (*gap ? gap : " ") + "(ok)";
+            TestEditor::ResetStream(editor, before.c_str(), prefix.size(), prefix.size());
+            CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings, direct);
+            if (!direct) {
+                Require(editor->Send(AutoCActive), "a function keyword can be confirmed from the list");
+                editor->Send(AutoCComplete);
+            }
+            if (TestEditor::Text(editor) != expected) {
+                std::println(stderr, "direct={} expected=[{}] actual=[{}]", direct, expected, TestEditor::Text(editor));
+                matched = false;
+            } else if (!direct) {
+                const auto inside = static_cast<intptr_t>(expected.rfind('(') + 1);
+                TestEditor::RequireSelection(editor, inside, inside, "confirmation moves inside the existing call");
+            }
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "one Undo restores spacing");
+        }
+    }
+    Require(matched, "completion reuses existing spaces and tabs before a keyword's opening parenthesis");
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
 void CheckProtectedSingleChoice(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -560,6 +593,7 @@ public:
                 Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
                 CheckSingleChoiceCalls(frame);
+                CheckKeywordSpacing(frame);
                 CheckProtectedSingleChoice(frame);
                 CheckDocumentOnlyRetry(frame);
                 CheckFollowingMacros(frame);

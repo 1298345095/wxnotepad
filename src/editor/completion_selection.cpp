@@ -65,13 +65,18 @@ CompletionText PrepareCompletionText(EditorControl& editor, const char* text, in
     auto ch = editor.Send(Message::GetCharAt, position);
     while (ch == ' ' || ch == '\t')
         ch = editor.Send(Message::GetCharAt, ++position);
-    result.offset = braces + 1;
     const char brace = result.text[braces];
     if (brace == ch) {
         result.text.resize(braces);
-        result.offset += position - caret;
+        // Keep the document's spacing when reusing a keyword's opening brace.
+        if (position > caret) {
+            while (result.text.ends_with(' ') || result.text.ends_with('\t'))
+                result.text.pop_back();
+        }
+        result.offset = static_cast<intptr_t>(result.text.size()) + (position - caret) + 1;
         return result;
     }
+    result.offset = braces + 1;
     const int closing = brace == '(' ? ')' : brace + 2;
     if (ch == closing) {
         // A pending paint can leave an opening brace in a comment or string
