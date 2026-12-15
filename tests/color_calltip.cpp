@@ -702,6 +702,35 @@ void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& e
     NativeSearch::Selection(editor, edit.caret, edit.caret, "Redo restores the replacement caret");
 }
 
+void CheckReplacedPreview(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    NativeSearch::Command(frame, CallTipMenu(frame)->FindItem("RGBA"));
+    struct RejectColorChooser final : wxModalDialogHook {
+        bool opened = false;
+        int Enter(wxDialog* dialog) override {
+            if (!wxDynamicCast(dialog, wxColourDialog)) return wxID_NONE;
+            opened = true;
+            return wxID_CANCEL;
+        }
+    } chooser;
+    chooser.Register();
+    for (const auto message : {ShowNotification, CallTipShow}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
+        editor->Send(SetSel, 1, 3);
+        NativePaint::Complete(editor);
+        Hover(editor, 5);
+        Require(WaitFor([editor] { return VisibleCallTip(editor); }), "show the original color preview");
+        editor->Send(message, 0, reinterpret_cast<intptr_t>("Invalid expression"));
+        auto* popup = VisibleCallTip(editor);
+        Require(popup && editor->Send(CallTipActive), "the new message replaces the color preview");
+        ClickCallTip(popup);
+        wxTheApp->ProcessPendingEvents();
+        Require(!chooser.opened && !editor->Send(CallTipActive),
+                "clicking a replacement message cannot edit the previous color");
+    }
+}
+
 void CheckDeferredEdit(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -963,6 +992,7 @@ public:
 #endif
                 CheckModes(frame);
                 CheckPreview(frame);
+                CheckReplacedPreview(frame);
                 CheckBlockedColorEdit(frame);
                 CheckColorEdit(frame, 8, {"RGBA", "pre 0x12a5ef中", 6, {18, 165, 239}, "pre 0xcdabef中", 6, 12, 12});
                 CheckColorEdit(frame, 9,
