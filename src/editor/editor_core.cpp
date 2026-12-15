@@ -1482,7 +1482,7 @@ void EditorControl::Core::TypeCharacter(std::string_view text) {
 }
 
 bool EditorControl::Core::DeleteColumn(Message message) {
-    if (!sel.IsRectangular() || sel.Count() <= 1 || pdoc->IsReadOnly()) return false;
+    if (!sel.IsRectangular() || pdoc->IsReadOnly()) return false;
     const bool carets = sel.Empty();
     if (message == Message::Cut && carets) return false;
     const bool lineFragment = message == Message::DelLineLeft || message == Message::DelLineRight;
@@ -1492,6 +1492,16 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     const auto deletionEdge = [&](Sci::Position caret, bool left) {
         return CharacterBoundary(caret, left ? 1 : -1, false);
     };
+    // Preserve the core's single-row handling unless it would split a character.
+    if (sel.Count() == 1) {
+        auto range = sel.RangeMain();
+        if (carets || lineFragment) {
+            if (deletionEdge(range.caret.Position(), false) == range.caret.Position()) return false;
+        } else {
+            AlignCharacterRange(range);
+            if (range == sel.RangeMain()) return false;
+        }
+    }
     const auto fragment = [&](Sci::Position caret) {
         caret = deletionEdge(caret, message == Message::DelLineLeft);
         return message == Message::DelLineLeft ? std::pair{pdoc->LineStartPosition(caret), caret}
@@ -1508,7 +1518,9 @@ bool EditorControl::Core::DeleteColumn(Message message) {
         for (size_t i = 0; i < sel.Count(); ++i) {
             const auto caret = sel.Range(i).caret;
             const auto [start, end] = fragment(caret.Position());
-            if (joinsRows(start, end) || (message == Message::DelLineRight && caret.VirtualSpace())) {
+            const auto edge = message == Message::DelLineLeft ? end : start;
+            if (edge != caret.Position() || joinsRows(start, end) ||
+                (message == Message::DelLineRight && caret.VirtualSpace())) {
                 needsColumnEdit = true;
                 break;
             }
@@ -1517,8 +1529,14 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     }
     const bool forward = carets && message == Message::Clear;
 
+    // Check the whole character on every row before widening any range.
+    if (!carets && !lineFragment && vs.ProtectionActive()) {
+        for (size_t i = 0; i < sel.Count(); ++i)
+            if (ClipboardRangeExpansionProtected(sel.Range(i))) return true;
+    }
     const CommandUndoGroup group(*this);
     for (size_t i = 0; i < sel.Count(); ++i) {
+        if (!lineFragment && !carets && sel.Range(i).Length()) AlignCharacterRange(sel.Range(i));
         if (message == Message::DelLineLeft) sel.Range(i).ClearVirtualSpace();
         if (message == Message::DelLineRight) sel.Range(i) = core::SelectionRange(sel.Range(i).caret);
         const auto range = sel.Range(i);
@@ -2422,9 +2440,9 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     if (pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Blocked;
     // Original Cut skips Copy on an empty stream but still filters carets.
     if (sel.Empty() && !lineCopy) return CutStatus::Ready;
-    // Check both bytes before publishing, without moving the selection
+    // Check complete characters before publishing, without moving the selection
     // while clipboard acquisition can still fail or run a callback.
-    if (vs.ProtectionActive() && sel.selType == core::Selection::SelTypes::stream) {
+    if (vs.ProtectionActive() && (sel.selType == core::Selection::SelTypes::stream || sel.IsRectangular())) {
         for (size_t i = 0; i < sel.Count(); ++i) {
             if (ClipboardRangeExpansionProtected(sel.Range(i))) return CutStatus::Blocked;
         }
@@ -3226,7 +3244,7 @@ std::string EditorControl::Core::ClipboardRange(Sci::Position start, Sci::Positi
 }
 
 void EditorControl::Core::ClipboardSelection(core::SelectionText& text, bool wholeCharacters) const {
-    const bool align = wholeCharacters && sel.selType == core::Selection::SelTypes::stream;
+    const bool align = wholeCharacters && (sel.selType == core::Selection::SelTypes::stream || sel.IsRectangular());
     if (sel.Empty() || (!align && (!window_.nativeBufferCodePage_ || nativeBytes_.Snapshot()->empty()))) {
         CopySelectionRange(text);
         return;
