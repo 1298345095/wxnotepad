@@ -132,7 +132,7 @@ size_t CharacterClassEnd(std::string_view query, size_t start) {
     for (; i < query.size(); ++i) {
         if (query[i] == ']') return i;
         if (query[i] == '\\') {
-            ++i;
+            if (++i < query.size() && query[i] == 'c') ++i;
         } else if (query[i] == '[' && i + 1 < query.size() && std::string_view(":.=").contains(query[i + 1])) {
             // POSIX character classes, collating elements and equivalence classes.
             const char delimiter = query[i + 1];
@@ -275,8 +275,19 @@ wxString SingleLineBoostPattern(const wxString& text) {
         const bool comment = modes.extended && token.front() == '#';
         const bool quoted = token.starts_with(R"(\Q)");
         const bool ignored = (modes.extended && token.size() == 1) || token.starts_with("(?#");
+        const bool controlEscapes = token.front() == '[' || token.starts_with(R"(\c)");
         bool escaped = false;
-        for (const char ch : token) {
+        for (size_t i = 0; i < token.size(); ++i) {
+            const char ch = token[i];
+            if (controlEscapes && escaped && ch == 'c' && i + 1 < token.size()) {
+                // Boost consumes one argument modulo 32, even inside a class.
+                // Keep LF and CR as \cJ and \cM instead of escaping the argument.
+                const char argument = token[++i];
+                result += 'c';
+                result += argument == '\n' ? 'J' : argument == '\r' ? 'M' : argument;
+                escaped = false;
+                continue;
+            }
             if (ch != '\r' && ch != '\n') {
                 result += ch;
             } else if (comment || ignored) {
@@ -583,8 +594,8 @@ void SearchSession::Remember(bool replacement, bool seeded) {
         if (text.empty() || length >= SearchLimits::HistoryTextUtf16Units) return;
         // Literal searches never decode escapes. Keep real line endings
         // distinct from typed \r and \n until the INI writer encodes them.
-        const bool boostSyntax =
-            options.regexPattern && request_.options.boostRegex && (text.Contains("\\Q") || text.Contains("(?"));
+        const bool boostSyntax = options.regexPattern && request_.options.boostRegex &&
+                                 (text.Contains("\\Q") || text.Contains("(?") || text.Contains("\\c"));
         const bool verbatim = !options.preserveEscapes || (boostSyntax && text.find_first_of("\r\n") == wxString::npos);
         wxString entry;
         if (verbatim && text.find(wxUniChar(0)) == wxString::npos)

@@ -864,6 +864,16 @@ void CheckHistoryEscapes(EditorControl& editor) {
              std::pair{"(?x)a\\\nb", "a\nb"},
              std::pair{"(?x)a(?-x:\r\n)b", "a\r\nb"},
              std::pair{"(?x)a[\\t\n]b", "a\nb"},
+             std::pair{"a\\c\tb", "a\tb"},
+             std::pair{"a\\c\nb", "a\nb"},
+             std::pair{"a\\c\r\nb", "a\r\nb"},
+             std::pair{"(?x)a\\c\nb", "a\nb"},
+             std::pair{"a[\\c\n]b", "a\nb"},
+             std::pair{"a[\\c]\n]b", "a\nb"},
+             std::pair{"a[\\c\\\n]b", "a\nb"},
+             std::pair{"a[\\\\c\n]b", "a\nb"},
+             std::pair{"a\\\\c\nb", "a\\c\nb"},
+             std::pair{"\\Qa\\c\nb\\E", "a\\c\nb"},
          }) {
         Load(editor, expected);
         search.Configure({wxString::FromUTF8(pattern), "X", regex, false});
@@ -883,7 +893,7 @@ void CheckHistoryEscapes(EditorControl& editor) {
             sameMatch = false;
         }
     }
-    Require(sameMatch, "regex history preserves controls in quoted spans and extended mode");
+    Require(sameMatch, "regex history preserves controls in quoted spans, extended mode and control escapes");
     search.Configure({"(\\d+)\n", "\\1\t", regex, false});
     search.Remember(true);
     Load(editor, "42\n");

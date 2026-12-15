@@ -23,10 +23,12 @@ When escaping regex queries, prefill and history encode literal backspace
 and vertical tab as `\x08` and `\x0B`. This keeps them distinct from Boost's
 word boundary and vertical whitespace expressions. Explicitly typed `\b`
 and `\v` keep their regex meanings. History stores single-line Boost queries
-containing `\Q` or `(?` verbatim. A tab inside `\Q...\E` must stay a tab,
+containing `\Q`, `\c` or `(?` verbatim. A tab inside `\Q...\E` must stay a tab,
 and extended mode can ignore a literal tab where `\t` would require one.
 For multiline Boost patterns, history closes and reopens quoted spans around
-escaped line breaks. In extended mode, ignored line breaks become spaces and
+escaped line breaks. A literal LF or CR used as the argument of `\c` becomes
+`\cJ` or `\cM`, including inside a character class. Boost consumes just one
+character after `\c`. In extended mode, ignored line breaks become spaces and
 line comments end at a form feed, which Boost accepts as a separator. This
 keeps each entry on one INI line without changing what the expression matches.
 
