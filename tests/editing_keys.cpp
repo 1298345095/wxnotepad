@@ -976,6 +976,34 @@ void ProtectedReplacements(EditorControl* editor) {
     Require(Text(editor) == uniform && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 3 &&
                 editor->Send(GetCurrentPos) == 2,
             "a blocked later row preserves the first row's reversed selection");
+    for (const bool direct : {true, false}) {
+        if (!direct) {
+            Reset(editor, "P\n\nQ", 0);
+            editor->Send(SetRectangularSelectionAnchor, 0);
+            editor->Send(SetRectangularSelectionCaret, 4);
+            editor->Send(Copy);
+        }
+        for (const bool padding : {true, false}) {
+            const auto before = padding ? "aXXb\na\naXXb" : "aXXb\naXXb\naXXb";
+            Reset(editor, before, 2);
+            editor->Send(SetSavePoint);
+            editor->Send(StartStyling, padding ? 5 : 6);
+            editor->Send(SetStyling, 2, protectedStyle);
+            if (direct)
+                editor->Send(ReplaceRectangular, 4, reinterpret_cast<intptr_t>("P\n\nQ"));
+            else
+                editor->Send(Paste);
+            if (padding) {
+                Require(Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                        "blank rectangle rows cannot insert padding inside a protected span");
+            } else {
+                Require(Text(editor) == "aXPXb\naXXb\naXQXb",
+                        "blank rectangle rows can pass through protected text without writing");
+                editor->Send(Undo);
+                Require(Text(editor) == before && !editor->Send(CanUndo), "undo a rectangle around a protected row");
+            }
+        }
+    }
     for (const auto command : {Tab, NewLine}) {
         for (const bool column : {false, true}) {
             Reset(editor, input, 0);
