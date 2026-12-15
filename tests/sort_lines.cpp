@@ -329,10 +329,12 @@ void SelectionAndHistory(EditorFrame* frame) {
             const auto after = std::string("p\r") + sorted + "\nq";
             const auto blankLine = merge ? 4 : 3;
             TestEditor::ResetStream(editor, before, merge ? 9 : 6, 2, mode);
+            const auto first = editor->Send(MarkerAdd, 1, 0);
             const auto blank = editor->Send(MarkerAdd, blankLine, 0);
             const auto last = editor->Send(MarkerAdd, blankLine + 1, 0);
             const auto check = [&](const std::string& text, intptr_t line) {
                 Require(TestEditor::Text(editor) == text, "only the selected rows are sorted");
+                Require(editor->Send(MarkerLineFromHandle, first) == 1, "sorted row following CR retains its bookmark");
                 Require(editor->Send(MarkerLineFromHandle, blank) == line &&
                             editor->Send(MarkerLineFromHandle, last) == line + 1,
                         "sorting preserves the bookmarks on both following rows");
@@ -348,6 +350,8 @@ void SelectionAndHistory(EditorFrame* frame) {
             Require(!editor->Send(CanUndo), "one Undo restores the original row order");
             editor->Send(Redo);
             check(after, 3);
+            for (const auto marker : {first, blank, last})
+                editor->Send(MarkerDeleteHandle, marker);
         }
     }
     TestEditor::ResetStream(editor, "中\n中\nx", 9, 0, Scintilla::EndOfLine::Lf);
