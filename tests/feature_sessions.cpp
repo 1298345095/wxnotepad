@@ -394,6 +394,50 @@ void EncodingSelection(EditorControl& editor) {
     std::puts("PASS: session encoding confirmation, retained history and live state after decisions");
 }
 
+void NativeSearchFailures(EditorControl& editor) {
+    using enum Scintilla::Message;
+    SearchSession search(editor);
+    const std::string letters(1024, 'a');
+    // Document::FindText folds the part adjacent to the raw byte separately.
+    constexpr size_t utf8MaxBytes = 4;
+    constexpr size_t maxFoldingExpansion = 3;
+    const auto allocation = (letters.size() + utf8MaxBytes) * maxFoldingExpansion + 1;
+    for (const bool leading : {true, false}) {
+        const auto word = leading ? "\xff" + letters : letters + "\xff";
+        const auto original = word + " " + word;
+        const intptr_t first = leading ? 0 : letters.size();
+        const auto second = first + static_cast<intptr_t>(word.size()) + 1;
+        const NativeByteRanges raw{{first, first + 1}, {second, second + 1}};
+        editor.Send(TargetWholeDocument);
+        editor.ReplaceTargetWithNativeBytes(original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto query = leading ? "\\xFF" + letters : letters + "\\xFF";
+        search.Configure({wxString::FromUTF8(query), "X", {.transformBackslashes = true}, false});
+        const auto reject = [&](const auto& action) {
+            editor.Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            return action() && failure.Injected() &&
+                   editor.Send(GetStatus) == std::to_underlying(Scintilla::Status::BadAlloc);
+        };
+        for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+            const auto start = direction == SearchDirection::Forward ? 0 : editor.Send(GetLength);
+            editor.Send(SetSel, start, start);
+            Require(reject([&] { return search.Find(direction).status == FindStatus::Failed; }) &&
+                        editor.Send(GetSelectionEmpty) && editor.Send(GetCurrentPos) == start,
+                    "a failed adjacent search must not select a later native match");
+        }
+        Require(reject([&] { return search.FindAll().status == FindStatus::Failed; }) && !search.MatchCount(),
+                "a failed adjacent search cannot report a partial count");
+        Require(reject([&] { return search.ReplaceAll().status == ReplaceAllStatus::EditFailed; }) &&
+                    Text(editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                "a failed adjacent search cannot replace a later native match");
+        Require(search.ReplaceAll().count == 2 && Text(editor) == "X X", "both native matches remain retryable");
+        editor.Send(Undo);
+        Require(Text(editor) == original && *editor.RawNativeBytes() == raw, "Undo restores both native matches");
+    }
+}
+
 void SearchPreparationFailures(EditorControl& editor) {
     using enum Scintilla::Message;
     SearchSession search(editor);
@@ -602,6 +646,7 @@ public:
                         "New resets document identity/language while retaining search preferences");
                 std::puts("PASS: independent DocumentSession language transitions and saved bytes");
                 SearchPreparationFailures(*editor);
+                NativeSearchFailures(*editor);
                 EncodingAfterDeletion(*editor);
                 EncodingSelection(*editor);
                 CheckDocumentLoadIntents(*editor);
