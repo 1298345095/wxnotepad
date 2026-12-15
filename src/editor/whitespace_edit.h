@@ -61,10 +61,11 @@ public:
         // ending. Deleting it would merge the next row's markers into this one.
         // A leading break belongs to an empty first row. Keep its edit
         // separate even when joining it to the next row with a space.
-        const bool paragraph = begin < end && (bytes_[begin] == '\r' || bytes_[begin] == '\n') &&
-                               (begin == 0 || whitespace.starts_with('\r') || whitespace.starts_with('\n'));
+        const bool insertsBreak = whitespace.starts_with('\r') || whitespace.starts_with('\n');
+        const bool paragraph =
+            begin < end && (bytes_[begin] == '\r' || bytes_[begin] == '\n') && (begin == 0 || insertsBreak);
         using enum LineChange::Kind;
-        if (changes_.empty() || separate || paragraph || changes_.back().kind == Paragraph)
+        if (changes_.empty() || separate || paragraph || !CanExtend(changes_.back(), insertsBreak))
             changes_.push_back({begin, end, output_.size(), 0, paragraph ? Paragraph : Body});
         // A generated LF must start a separate break after a lone CR,
         // including when that CR lies just outside the replacement.
@@ -83,13 +84,23 @@ public:
     void Apply(bool replaceIdentical = false) {
         if (!consumed_ && !replaceIdentical) return;
         CopyTo(bytes_.size());
-        if (bytes_.find_first_of("\r\n") != bytes_.npos && !editor_.Send(Scintilla::Message::GetReadOnly))
+        if ((bytes_.find_first_of("\r\n") != bytes_.npos || output_.find_first_of("\r\n") != output_.npos) &&
+            !editor_.Send(Scintilla::Message::GetReadOnly))
             return ApplyChanges();
         editor_.ReplaceRangeAndSelect(start_, start_ + static_cast<intptr_t>(bytes_.size()), output_,
                                       std::move(ranges_));
     }
 
 private:
+    bool CanExtend(const LineChange& change, bool insertsBreak) const {
+        if (change.kind == LineChange::Kind::Paragraph) return false;
+        if (change.begin && bytes_[change.begin - 1] != '\r' && bytes_[change.begin - 1] != '\n') return true;
+        // Inserting line breaks at column zero moves markers past all of
+        // them. Keep indentation separate from wraps after the first word.
+        return !insertsBreak && (change.outputBegin == change.outputEnd ||
+                                 (output_[change.outputBegin] != '\r' && output_[change.outputBegin] != '\n'));
+    }
+
     void ApplyChanges();
     static intptr_t SelectionLineStart(EditorControl& editor) {
         using enum Scintilla::Message;
