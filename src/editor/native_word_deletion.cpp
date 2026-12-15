@@ -331,7 +331,7 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
         const auto [start, end] = ranges[--count];
         if (!pdoc->DeleteChars(start, end - start)) break;
     }
-    RepairJoinedCharacters(window_, lines);
+    RepairAfterDeletion(lines);
     RemoveDuplicateCarets(sel);
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();

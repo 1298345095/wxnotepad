@@ -39,8 +39,36 @@ void Load(EditorControl& editor, std::string_view text) {
     editor.Send(SetSavePoint);
     editor.Send(SetSel, 0, 0);
 }
+void CheckJoinedDeletion(EditorControl& editor, std::string_view scalar, intptr_t split) {
+    using enum Message;
+    const auto end = static_cast<intptr_t>(scalar.size());
+    std::string input(scalar);
+    input.insert(split, "X");
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, ReplaceSel, Cut}) {
+        for (const bool selected : {true, false}) {
+            if (!selected && (command == ReplaceSel || command == Cut)) continue;
+            Load(editor, input);
+            const auto caret = command == Clear ? split : split + 1;
+            const auto anchor = selected ? split + 1 : caret;
+            const auto current = selected ? split : caret;
+            editor.Send(SetSel, anchor, current);
+            editor.Send(command, 0, command == ReplaceSel ? reinterpret_cast<intptr_t>("") : 0);
+            Require(Text(editor) == scalar, "deleting one character joins two UTF-8 fragments");
+            TestEditor::RequireSelection(&editor, end, end,
+                                         "deletion leaves the caret after the joined UTF-8 character");
+            editor.Send(Undo);
+            Require(Text(editor) == input && !editor.Send(CanUndo), "one Undo separates the UTF-8 fragments");
+            TestEditor::RequireSelection(&editor, anchor, current, "Undo restores the original byte positions");
+            editor.Send(Redo);
+            TestEditor::RequireSelection(&editor, end, end, "Redo restores the caret after the joined UTF-8 character");
+        }
+    }
+}
 void CheckJoinedCharacters(EditorControl& editor, SearchSession& search) {
     using enum Message;
+    for (const std::string_view scalar : {"é", "中", "😀"})
+        for (intptr_t split = 1; split < static_cast<intptr_t>(scalar.size()); ++split)
+            CheckJoinedDeletion(editor, scalar, split);
     for (const bool single : {true, false}) {
         for (const bool insert : {false, true}) {
             const std::string input = insert ? "\xe4X\xad" : "\xe4X\xb8\xad";
