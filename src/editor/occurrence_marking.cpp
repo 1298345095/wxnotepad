@@ -179,12 +179,9 @@ void OccurrenceMarking::Update(Scintilla::Update updated) {
     const bool changed = Scintilla::FlagSet(updated, Text | Content);
     if ((flags_ & FromFindAll) && documentRevision_ != editor_.DocumentRevision()) Clear();
     if (Scintilla::FlagSet(updated, Selection)) {
-        // Overtype toggles also report Selection. Keep explicit results
-        // until the selection really changes, even across repeated updates.
-        if (ignoredSelection_ == editor_.SelectionRevision()) {
-            if (!(flags_ & FromFindAll)) ignoredSelection_.reset();
-            return;
-        }
+        // Overtype toggles also report Selection. Keep search results and
+        // bookmark navigation marks until the selection or text changes.
+        if (ignoredSelection_ == editor_.SelectionRevision() && documentRevision_ == editor_.DocumentRevision()) return;
         ignoredSelection_.reset();
         if (!(options_ & MarkOccurrenceOption_Enabled)) return;
         if (!editor_.Send(Message::GetSelectionEmpty)) {
