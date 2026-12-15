@@ -7,6 +7,7 @@
 #include <span>
 #include <utility>
 #include <vector>
+struct LineChange;
 namespace EditorClipboard {
 struct ReadResult;
 }
@@ -58,6 +59,8 @@ public:
     };
     enum class ConversionInput { Text, Binary, PreserveNative, ScanAscii };
     ConversionSelection ReadConversionSelection(ConversionInput input, std::optional<unsigned> page = {});
+    void ApplyLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
+                          std::span<const LineChange> changes);
     bool HeaderFollowedByLF();
     std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
     void ClipboardSelection(Scintilla::Internal::SelectionText& text, bool wholeCharacters = false) const;
@@ -142,13 +145,15 @@ public:
     void RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines);
     void SyncEditedColumn();
     bool RealizeCompletionCaret();
-    bool ConvertLineEnding(Sci::Line line, Scintilla::EndOfLine mode);
     void MergeStreamCaretsAfterEdit();
     void UpdateVisualBraceMatching();
 
 private:
     void StripSelectedBlanks(bool leading);
     void JoinTargetLines();
+    void RecordIdenticalConversion();
+    bool NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement);
+    bool ConvertLineEnding(Sci::Line line, Scintilla::EndOfLine mode);
     void ConvertLineEndings(uintptr_t mode);
     bool ConvertEditableLineEndings(Scintilla::EndOfLine mode);
     void SyncColumnCarets();

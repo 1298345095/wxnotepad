@@ -79,6 +79,34 @@ public:
 void SelectionAndHistory(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    for (const auto& [before, after] : {std::pair{"15\rkeep\n16\r\n", "0xf\rkeep\n0x10\r\n"},
+                                        {"abc\rkeep\nxyz\r\n", "abc\rkeep\nxyz\r\n"},
+                                        {"\n\n\r\n", "\n\n\r\n"}}) {
+        const auto length = static_cast<intptr_t>(std::string_view(before).size());
+        const auto converted = static_cast<intptr_t>(std::string_view(after).size());
+        Reset(editor, before, length, 0);
+        const auto middle = editor->Send(MarkerAdd, 1, 0);
+        const auto last = editor->Send(MarkerAdd, 3, 0);
+        const auto check = [&] {
+            Require(editor->Send(MarkerLineFromHandle, middle) == 1 && editor->Send(MarkerLineFromHandle, last) == 3,
+                    "number conversion keeps bookmarks on the untouched row and final empty row");
+        };
+        Menu(frame, "To Hexadecimal");
+        Require(TestEditor::Text(editor) == after, "convert numbers across mixed line endings");
+        TestEditor::RequireSelection(editor, converted, 0, "select the converted rows backwards");
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "one Undo restores all rows even for identical output");
+        TestEditor::RequireSelection(editor, length, 0, "Undo restores the original range");
+        check();
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after && !editor->Send(CanRedo), "Redo restores all converted rows");
+        TestEditor::RequireSelection(editor, 0, 0, "Redo collapses at the original target start");
+        check();
+        editor->Send(MarkerDeleteHandle, middle);
+        editor->Send(MarkerDeleteHandle, last);
+    }
     for (const char* command : {"To Hexadecimal", "To Decimal", "To Binary", "To Octet"}) {
         const int id = frame->GetMenuBar()->FindMenuItem("Edit", command);
         TestEditor::ResetStream(editor, "plain text", 10, 0);

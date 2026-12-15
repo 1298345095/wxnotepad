@@ -2,6 +2,7 @@
 
 #include "editor/editor_control.h"
 #include "editor/character_boundary.h"
+#include "editor/line_body_changes.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
@@ -86,14 +87,6 @@ public:
     }
 
 private:
-    struct Change {
-        size_t begin;
-        size_t end;
-        size_t outputBegin;
-        size_t outputEnd;
-        bool paragraph = false;
-    };
-    bool NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement);
     void ApplyChanges();
     static intptr_t SelectionLineStart(EditorControl& editor) {
         using enum Scintilla::Message;
@@ -120,5 +113,5 @@ private:
     size_t consumed_ = 0;
     std::string output_;
     NativeByteRanges ranges_;
-    std::vector<Change> changes_;
+    std::vector<LineChange> changes_;
 };
