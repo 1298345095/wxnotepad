@@ -355,6 +355,31 @@ void MultipleSelectionDuplication(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     for (const auto label : {"Duplicate", "Duplicate Line"}) {
+        TestEditor::ResetStream(editor, "a中b", 2, 2, Scintilla::EndOfLine::Lf);
+        const auto typing = editor->Send(GetAdditionalSelectionTyping);
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        editor->Send(AddSelection, 4, 4);
+        Menu(frame, label);
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'X';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        Require(TestEditor::Text(editor) == "a中Xb\na中b",
+                "typing after duplication inserts once at a shared character boundary");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 4,
+                "undoing typing restores the aligned caret");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a中b" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetCurrentPos) == 4 &&
+                    !editor->Send(CanUndo),
+                "undoing duplication restores both original byte carets");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "a中b\na中b" && editor->Send(GetSelections) == 1 &&
+                    editor->Send(GetCurrentPos) == 4,
+                "redoing duplication keeps the merged caret");
+        editor->Send(SetAdditionalSelectionTyping, typing);
         for (const bool backwards : {false, true}) {
             constexpr auto before = "ABCD\nEF\nTAIL";
             constexpr auto after = "ABCD\nABCD\nEF\nEF\nTAIL";
