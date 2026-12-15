@@ -113,6 +113,33 @@ void Cases(EditorFrame* frame) {
     std::puts("PASS: empty/reversed/UTF-8 selections, partial/outside ranges, caret/EOF, line/doc styles, innermost "
               "and crossing delimiters, grouped Undo/Redo");
 }
+void PendingStyles(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    bool removed = true;
+    for (const auto* scheme : {"C/C++", "JSON", "Web Source Code"}) {
+        Choose(frame, scheme);
+        const bool html = std::string_view(scheme) == "Web Source Code";
+        const auto before = html ? "<!--a\nbody\nb--> tail" : "/*a\nbody\nb*/ tail";
+        const auto caret = html ? 7 : 5;
+        for (const bool partial : {false, true}) {
+            TestEditor::ResetStream(editor, before, caret, caret);
+            editor->Send(ClearDocumentStyle);
+            if (partial) editor->Send(Colourise, 0, editor->Send(PositionFromLine, 2));
+            Require(editor->Send(GetEndStyled) < editor->Send(GetLength), "closing line is pending");
+            NativeSearch::ActivateCommand(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Toggle Block Comment"));
+            if (TestEditor::Text(editor) != "a\nbody\nb tail") {
+                std::println(stderr, "{} pending block comment (partial={}): [{}]", scheme, partial,
+                             TestEditor::Text(editor));
+                removed = false;
+            }
+            editor->Send(Undo);
+            Text(editor, before, "Undo restores the unpainted comment");
+            TestEditor::RequireSelection(editor, caret, caret, "Undo restores the caret in the unpainted comment");
+        }
+    }
+    Require(removed, "uncomment through a pending closing delimiter before paint");
+}
 void PausedStyles(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -426,6 +453,7 @@ public:
                 TestEditor::RequireSelection(editor, 2, 2, "uncomment uses core selection adjustment");
                 Keys(frame);
                 Cases(frame);
+                PendingStyles(frame);
                 PausedStyles(frame);
                 ProtectedDelimiters(editor);
                 Protection(frame);
