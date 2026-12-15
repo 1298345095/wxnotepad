@@ -1369,12 +1369,40 @@ void UndoMainReplacement(EditorControl* editor) {
                     "Redo restores only the main insertion");
         }
     }
-    editor->Send(SetAdditionalSelectionTyping, 1);
-    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
     Reset(editor, "X\nY", 0);
     editor->Send(SetRectangularSelectionAnchor, 0);
     editor->Send(SetRectangularSelectionCaret, 3);
     editor->Send(Copy);
+    for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
+        editor->Send(SetMultiPaste, std::to_underlying(mode));
+        for (const bool direct : {true, false}) {
+            if (!direct && mode == Scintilla::MultiPaste::Each) continue;
+            Reset(editor, "abc\rb\ncd", 0);
+            editor->Send(SetSel, 0, 1);
+            editor->Send(AddSelection, 4, 5);
+            const auto marker = editor->Send(MarkerAdd, 1, 0);
+            if (direct)
+                editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            else
+                editor->Send(Paste);
+            const auto check = [&] {
+                Require(Text(editor) == "abc\rX\nYcd" && editor->Send(GetCurrentPos) == 4 &&
+                            editor->Send(GetSelections) == 1 && editor->Send(MarkerLineFromHandle, marker) == 1,
+                        "main-only rectangular input keeps the insertion column across mixed line endings");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == "abc\rb\ncd" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNAnchor, 0) == 0 && editor->Send(GetSelectionNCaret, 0) == 1 &&
+                        editor->Send(GetAnchor) == 5 && editor->Send(GetCurrentPos) == 4 &&
+                        editor->Send(MarkerLineFromHandle, marker) == 1,
+                    "Undo restores both stream ranges before the rectangular replacement");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
     for (const bool direct : {false, true}) {
         Reset(editor, "abc\ndef", 5);
         editor->Send(AddSelection, 1, 1);

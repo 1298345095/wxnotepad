@@ -1192,8 +1192,8 @@ std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRan
 }
 
 namespace {
-bool StreamSelectionJoinsCRLF(const core::Selection& selection, const core::Document& document) {
-    if (selection.Count() != 1 || selection.selType != core::Selection::SelTypes::stream) return false;
+bool StreamSelectionJoinsCRLF(const core::Selection& selection, const core::Document& document, bool keepAdditional) {
+    if (!SingleStreamDestination(selection, keepAdditional)) return false;
     const auto range = selection.RangeMain().AsSegment();
     const auto start = range.start.Position();
     return start > 0 && range.Length() > 0 && document.CharAt(start - 1) == '\r' &&
@@ -1211,9 +1211,12 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         // PasteRectangular discards the column before inserting the first byte.
         std::optional<CommandUndoGroup> column;
         if (!sel.IsRectangular() && additionalSelectionTyping && sel.Count() > 1 && sel.Empty()) column.emplace(*this);
-        const bool joins = !rows.empty() && StreamSelectionJoinsCRLF(sel, *pdoc);
+        const bool joins = !rows.empty() && StreamSelectionJoinsCRLF(sel, *pdoc, additionalSelectionTyping);
         if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular() || joins) {
             EditorClipboard::ReadResult text{std::string(rows), true};
+            // Direct replacement uses ClearSelection's default filtering
+            // even when the clipboard preference is Paste Each.
+            if (joins) FilterSelections();
             PasteText(text, std::nullopt, PastePlacement::Selection);
         } else {
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
@@ -2719,6 +2722,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     const bool pasteEach =
         !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each && !pdoc->IsReadOnly();
     const bool pasteEachRow = pasteEach && sel.IsRectangular();
+    const bool keepAdditional = additionalSelectionTyping || multiPasteMode == Scintilla::MultiPaste::Each;
     const auto lineStart = !append && shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
     const auto insert = [&] {
         if (pasteEach && !text.text.empty() &&
@@ -2730,7 +2734,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             // joins CR and LF, the core measures X on the preceding row.
             if (sel.IsRectangular())
                 mixedRows = SelectedRowsBetweenCRAndLF();
-            else if (!text.text.empty() && StreamSelectionJoinsCRLF(sel, *pdoc))
+            else if (!text.text.empty() && StreamSelectionJoinsCRLF(sel, *pdoc, keepAdditional))
                 mixedRows.push_back(pdoc->SciLineFromPosition(sel.Start().Position()));
             for (const auto line : mixedRows)
                 if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
@@ -2796,9 +2800,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                                   ? ReplaceMixedRow(ReplacementRange::Selection, text.text)
                                   : std::nullopt;
         if (!replaced) {
-            if (shape == PasteShape::stream && !text.text.empty())
-                ReserveSelectionReplacement(!additionalSelectionTyping &&
-                                            multiPasteMode != Scintilla::MultiPaste::Each);
+            if (shape == PasteShape::stream && !text.text.empty()) ReserveSelectionReplacement(!keepAdditional);
             insert();
         } else if (!*replaced) {
             return;
