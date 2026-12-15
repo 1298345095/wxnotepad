@@ -232,16 +232,23 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
     const auto result = path.empty() ? OpenResult{OpenStatus::Opened, {}}
                                      : LoadFile(DocumentLoad::Open{path, decoding}, options.changeNotify);
     if (result.status != OpenStatus::Opened) return result;
+    // Original GetRelaunchParameters also emits -s for CSV, so public named
+    // selection, IPC replacement and internal restart all use named sniffing.
+    const auto restoreScheme = [&] {
+        if (options.schemeAlias && previousLanguage == *options.schemeAlias)
+            ChooseLanguage(*options.schemeAlias);
+        else if (language)
+            ChooseLanguage(*language, true);
+    };
+    // An empty file's scheme can set a default encoding. Apply that default
+    // before restoring a Save format passed separately from the disk source.
+    const bool schemeFirst = explicitSource && encoding && !editor_->Send(Scintilla::Message::GetLength);
+    if (schemeFirst) restoreScheme();
     if (selectAfterLoad) {
         const auto error = ApplyRequestedEncoding(document_, *encoding);
         if (!error.empty()) return {OpenStatus::Failed, error};
     }
-    // Original GetRelaunchParameters also emits -s for CSV, so public named
-    // selection, IPC replacement and internal restart all use named sniffing.
-    if (options.schemeAlias && previousLanguage == *options.schemeAlias)
-        ChooseLanguage(*options.schemeAlias);
-    else if (language)
-        ChooseLanguage(*language, true);
+    if (!schemeFirst) restoreScheme();
     if (line > 0 && column > 0) {
         const auto position =
             editor_->Send(Scintilla::Message::FindColumn, static_cast<uintptr_t>(line - 1), column - 1);
