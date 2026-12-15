@@ -1011,6 +1011,53 @@ void PartialCharacterEdits(EditorControl* editor) {
     }
     editor->Send(SetEOLMode, eol);
 }
+void SharedVirtualColumns(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetTabWidth, 4);
+    for (const bool paste : {true, false}) {
+        for (const bool useTabs : {true, false}) {
+            editor->Send(SetUseTabs, useTabs);
+            for (const bool physical : {false, true}) {
+                Reset(editor, "  \nend", physical ? 1 : 2);
+                if (!physical) {
+                    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 1);
+                    editor->Send(SetSelectionNCaretVirtualSpace, 0, 1);
+                }
+                editor->Send(AddSelection, 2, 2);
+                editor->Send(SetSelectionNAnchorVirtualSpace, 1, 3);
+                editor->Send(SetSelectionNCaretVirtualSpace, 1, 3);
+                if (paste) {
+                    editor->Send(Paste);
+                } else {
+                    wxKeyEvent event(wxEVT_CHAR);
+                    event.m_keyCode = event.m_uniChar = 'X';
+                    event.SetEventObject(editor);
+                    editor->GetEventHandler()->ProcessEvent(event);
+                }
+                const auto check = [&] {
+                    Require(Text(editor) == (physical ? " X    X\nend" : "   X  X\nend") &&
+                                editor->Send(GetSelectionNCaret, 0) == (physical ? 2 : 4) &&
+                                editor->Send(GetSelectionNCaret, 1) == 7,
+                            paste ? "Paste preserves both virtual columns on a blank line"
+                                  : "typing preserves both virtual columns on a blank line");
+                };
+                check();
+                editor->Send(Undo);
+                Require(Text(editor) == "  \nend" && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelectionNCaret, 0) == (physical ? 1 : 2) &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 0) == (physical ? 0 : 1) &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 1) == 3,
+                        "Undo restores the initial indentation and both carets");
+                editor->Send(Redo);
+                check();
+            }
+        }
+    }
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(SetTabWidth, width);
+}
 void OverlappingInsertions(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto multiple = editor->Send(GetMultipleSelection);
@@ -1108,6 +1155,7 @@ void OverlappingInsertions(EditorControl* editor) {
         editor->Send(Redo);
         check();
     }
+    SharedVirtualColumns(editor);
     editor->Send(SetVirtualSpaceOptions, options);
     for (const bool reverse : {false, true}) {
         Reset(editor, "abc", 0);

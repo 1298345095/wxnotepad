@@ -1266,11 +1266,39 @@ void EditorControl::Core::CancelStaleCompletion() {
         AutoCompleteCancel();
 }
 
+namespace {
+bool HasVirtualStart(const core::Selection& selection) noexcept {
+    for (size_t i = 0; i < selection.Count(); ++i)
+        if (selection.Range(i).Start().VirtualSpace()) return true;
+    return false;
+}
+
+void PadSharedIndentation(core::Document& document, const std::vector<core::SelectionRange*>& ranges) {
+    // RealizeVirtualSpace can replace all indentation with tabs. When a
+    // second range touches that prefix, append spaces so each intermediate
+    // column remains addressable and the original indentation survives.
+    for (size_t i = ranges.size(); i > 1; --i) {
+        const auto start = ranges[i - 1]->Start();
+        if (!start.VirtualSpace()) continue;
+        const auto line = document.SciLineFromPosition(start.Position());
+        if (ranges[i - 2]->End().Position() < document.LineStart(line) ||
+            document.GetLineIndentPosition(line) != start.Position())
+            continue;
+        document.InsertString(start.Position(), std::string(static_cast<size_t>(start.VirtualSpace()), ' '));
+    }
+}
+} // namespace
+
 void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
     CancelStaleCompletion();
     const auto insert = [&] { ScintillaBase::InsertCharacter(text, source); };
-    if (source == Scintilla::CharacterSource::DirectInput && sel.Count() > 1 && additionalSelectionTyping &&
-        !pdoc->IsReadOnly() && (inOverstrike || !sel.Empty()))
+    if (source != Scintilla::CharacterSource::DirectInput || sel.Count() < 2 || !additionalSelectionTyping ||
+        pdoc->IsReadOnly() || text.empty())
+        return insert();
+    const bool padding = HasVirtualStart(sel);
+    const core::UndoGroup group(pdoc, padding);
+    if (padding) PadSharedIndentation(*pdoc, sel.SortedRanges());
+    if (inOverstrike || !sel.Empty())
         EditWithinRows(inOverstrike, insert);
     else
         insert();
@@ -2647,15 +2675,11 @@ void EditorControl::Core::PasteAtStreamRanges(std::string_view text) {
     // Clearing all ranges first would merge adjacent insertion sites.
     RemoveDuplicateCarets(sel);
     // Distinct physical carets need no extra storage or sorting.
-    if (sel.Empty()) {
-        size_t i = 0;
-        while (i < sel.Count() && !sel.Range(i).caret.VirtualSpace())
-            ++i;
-        if (i == sel.Count()) return InsertPaste(text);
-    }
+    if (sel.Empty() && !HasVirtualStart(sel)) return InsertPaste(text);
     // Like InsertCharacter, visit the rightmost range first so deletion
     // cannot pull a trailing caret back or consume its virtual space.
     const auto ranges = sel.SortedRanges();
+    PadSharedIndentation(*pdoc, ranges);
     for (size_t i = ranges.size(); i > 0; --i) {
         auto& range = *ranges[i - 1];
         if (RangeContainsProtected(range)) continue;
