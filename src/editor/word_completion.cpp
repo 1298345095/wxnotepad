@@ -733,7 +733,10 @@ void CompleteWord(EditorControl& editor, const SyntaxDefinition& definition, con
         editor.SetCompletionSettings(settings);
         if (!Collector(editor, definition, settings).Run(autoInsert, condition, state)) {
             state.previousItemCount = 0;
-            if (condition != WordCompletionCondition::Normal) editor.Send(Message::AutoCCancel);
+            // Retrying Complete Word at a different caret must retire the
+            // previous list even when the new prefix has no candidates.
+            if ((autoInsert || condition != WordCompletionCondition::Normal) && editor.Send(Message::AutoCActive))
+                editor.Send(Message::AutoCCancel);
         }
     } catch (const std::bad_alloc&) {
         // Completion is optional; keep the edit that triggered the native

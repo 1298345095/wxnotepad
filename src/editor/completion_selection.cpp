@@ -115,8 +115,11 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     }
     const auto caret = editor.Send(Message::GetCurrentPos);
     // A popup keeps its original prefix start even if the caret moves.
-    // ReplaceSel would reverse or widen an invalid range into unrelated text.
+    // A word cannot cross rows. ReplaceSel would otherwise delete everything
+    // up to the new caret, reversing or widening invalid byte ranges as well.
     if (notification.position < 0 || notification.position > caret ||
+        editor.Send(Message::LineFromPosition, notification.position) !=
+            editor.Send(Message::LineFromPosition, caret) ||
         SnapToCharacterBoundary(editor, notification.position, BoundaryDirection::Backward) != notification.position ||
         SnapToCharacterBoundary(editor, caret, BoundaryDirection::Forward) != caret ||
         IsProtectedEdit(editor, notification.position, caret)) {
