@@ -1145,6 +1145,42 @@ void OverlappingInsertions(EditorControl* editor) {
             "Paste Each still inserts just once at coincident empty carets");
     editor->Send(Undo);
     Require(Text(editor) == "abc" && !editor->Send(CanUndo), "undo the single coincident insertion");
+    for (const bool paste : {true, false}) {
+        for (const bool selected : {false, true}) {
+            Reset(editor, "abc", 1);
+            if (selected) editor->Send(SetSel, 2, 1);
+            editor->Send(AddSelection, 3, 3);
+            editor->Send(AddSelection, 2, 2);
+            editor->Send(SetSelectionNAnchor, 2, 1);
+            editor->Send(SetSelectionNCaret, 2, 1);
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2,
+                    "the main caret coincides with the first of three ranges");
+            if (paste) {
+                editor->Send(Paste);
+            } else {
+                wxKeyEvent event(wxEVT_CHAR);
+                event.m_keyCode = event.m_uniChar = 'X';
+                event.SetEventObject(editor);
+                editor->GetEventHandler()->ProcessEvent(event);
+            }
+            const auto check = [&] {
+                Require(Text(editor) == (selected ? "aXcX" : "aXbcX") && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetSelectionNCaret, 0) == 2 &&
+                            editor->Send(GetSelectionNCaret, 1) == (selected ? 4 : 5) &&
+                            editor->Send(GetMainSelection) == 0,
+                        paste ? "paste inserts once per distinct caret" : "typing inserts once per distinct caret");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == "abc" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 3 &&
+                        editor->Send(GetSelectionNAnchor, 0) == (selected ? 2 : 1) &&
+                        editor->Send(GetMainSelection) == 2 && editor->Send(GetSelectionNCaret, 0) == 1 &&
+                        editor->Send(GetSelectionNCaret, 1) == 3 && editor->Send(GetSelectionNCaret, 2) == 1,
+                    "Undo restores the three original ranges before merging coincident carets");
+            editor->Send(Redo);
+            check();
+        }
+    }
     const auto options = editor->Send(GetVirtualSpaceOptions);
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
     for (const bool reverse : {false, true}) {

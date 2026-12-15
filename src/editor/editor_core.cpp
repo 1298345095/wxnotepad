@@ -2674,8 +2674,6 @@ void EditorControl::Core::SyncColumnRanges(core::Selection::SelTypes mode) {
 }
 
 void EditorControl::Core::PasteAtRanges(std::string_view text) {
-    // Clearing all ranges first would merge adjacent insertion sites.
-    if (!sel.IsRectangular()) RemoveDuplicateCarets(sel);
     // Distinct physical carets need no extra storage or sorting.
     if (sel.Empty() && !HasVirtualStart(sel)) return InsertPaste(text);
     // Like InsertCharacter, visit the rightmost range first so deletion
