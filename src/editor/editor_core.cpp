@@ -254,6 +254,14 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     if (mode == StreamEdit::MapText && vs.ProtectionActive() && SelectionContainsProtected()) return;
     AdjustedRanges adjusted;
     if (!CollectStreamRanges(mode, adjusted)) return;
+    // A rejected Duplicate must leave the original byte ranges untouched.
+    // Its destinations can change when two ranges share one character.
+    if (mode == StreamEdit::SelectionEach && vs.ProtectionActive()) {
+        for (const auto& range : adjusted.ranges) {
+            const auto pos = range.End().Position();
+            if (range.Length() && IsProtectedEdit(window_, pos, pos)) return;
+        }
+    }
     // Widening, merging and FilterSelections can all change the byte
     // selection before the first edit. Avoid copying ordinary carets.
     const bool filtered = FiltersStreamRanges(mode) && sel.Count() > 1;
