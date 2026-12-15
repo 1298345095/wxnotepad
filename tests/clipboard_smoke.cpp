@@ -483,6 +483,49 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
             Require(Text(editor) == "中文\tXB\n日本\tYC", "a rectangle may start its second row at a protected edge");
             undo(input.data());
         }
+        using enum Scintilla::Message;
+        constexpr auto input = "abc\nabc\nabc";
+        for (const bool reverse : {false, true}) {
+            load(input, 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 2);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 5);
+            style.Protect(8);
+            style.Protect(9);
+            editor->Send(ReplaceRectangular, 5, reinterpret_cast<intptr_t>("X\nY\nZ"));
+            Require(Text(editor) == input && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 2) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 2 : 5),
+                    "rectangle replacement projects the top row's left edge beyond the selected rows");
+        }
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        for (const bool direct : {false, true}) {
+            load(input, 1, 2);
+            editor->Send(AddSelection, 8, 4);
+            editor->Send(SetMainSelection, 0);
+            style.Protect(8);
+            style.Protect(9);
+            if (direct)
+                editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            else
+                paste("shape-rectangle");
+            Require(Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0,
+                    "a removed secondary row shifts the protected destination for rectangular paste");
+        }
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+        Require(Text(editor) == "aXc\naYbc\nabc", "discarded secondary selections do not shift projected rows");
+        undo(input);
+        load(input, 1, 2);
+        editor->Send(AddSelection, 4, 8);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+        style.Protect(9);
+        style.Protect(10);
+        paste("shape-rectangle");
+        Require(Text(editor) == "a中文\tXc\na日本\tYbc", "paste after removing a row may touch a protected edge");
+        undo(input);
     }
     for (const char* offer : {"shape-line", "shape-vsline"}) {
         load("ab12\ncd34", 2, 2);
