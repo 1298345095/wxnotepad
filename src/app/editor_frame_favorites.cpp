@@ -34,11 +34,12 @@ void EditorFrame::ManageFileFavorites() {
 }
 
 void EditorFrame::AddFileFavorite() {
-    if (document_.Path().empty()) return;
-    const auto name = NameFileFavorite(this, FileFavorites::DefaultName(document_.Path()));
-    if (!name) return;
+    const auto path = document_.Path();
+    if (path.empty()) return;
+    const auto name = NameFileFavorite(this, FileFavorites::DefaultName(path));
+    if (!name || path != document_.Path()) return;
     const auto directory = FileFavorites::Directory(Preferences().favoritesDirectory);
-    const auto error = FileFavorites::Add(directory, *name, document_.Path());
+    const auto error = FileFavorites::Add(directory, *name, path);
     if (!error.empty())
         wxMessageBox(error, _("Add to Favorites"), wxOK | wxICON_ERROR, this);
     else
