@@ -327,7 +327,43 @@ void PasteAtColumnCarets(EditorControl* editor) {
                     "Undo restores all rectangle rows and the original line endings");
             editor->Send(Redo);
             Require(Text(editor) == "X\rY\nZ\nTAIL", "Redo preserves each rectangle row");
+            for (const bool multiline : {false, true}) {
+                const auto input = multiline ? "abc\rb\nx\ncd\nTAIL" : "abc\rb\ncd\nTAIL";
+                const auto end = multiline ? 7 : 5;
+                Reset(editor, input, 0);
+                editor->Send(SetSel, reverse ? end : 4, reverse ? 4 : end);
+                const auto marker = editor->Send(MarkerAdd, 1, 0);
+                if (direct)
+                    editor->Send(ReplaceRectangular, 5, reinterpret_cast<intptr_t>("X\nY\nZ"));
+                else
+                    editor->Send(Paste);
+                const auto checkStream = [&] {
+                    Require(Text(editor) == "abc\rX\nYcd\nZTAIL",
+                            "pasting a rectangle over a stream row starts each line at column zero");
+                    Require(editor->Send(GetCurrentPos) == 4 && editor->Send(GetAnchor) == 4 &&
+                                editor->Send(MarkerLineFromHandle, marker) == 1,
+                            "the paste origin and bookmark remain on the replaced row");
+                };
+                checkStream();
+                editor->Send(Undo);
+                Require(Text(editor) == input && !editor->Send(CanUndo) &&
+                            editor->Send(GetAnchor) == (reverse ? end : 4) &&
+                            editor->Send(GetCurrentPos) == (reverse ? 4 : end),
+                        "Undo restores the directed stream selection and its original row");
+                editor->Send(Redo);
+                checkStream();
+            }
         }
+        Reset(editor, "abc\rb\ncd", 0);
+        editor->Send(SetSel, reverse ? 5 : 4, reverse ? 4 : 5);
+        editor->Send(ReplaceRectangular, 2, reinterpret_cast<intptr_t>("\nY"));
+        Require(Text(editor) == "abc\r\n\nYcd" && editor->Send(GetCurrentPos) == 5,
+                "an empty first rectangle row keeps the paste origin on its own blank line");
+        editor->Send(Undo);
+        Require(Text(editor) == "abc\rb\ncd" && !editor->Send(CanUndo),
+                "the extra separator for the blank first row is undone with the paste");
+        editor->Send(Redo);
+        Require(Text(editor) == "abc\r\n\nYcd" && editor->Send(GetCurrentPos) == 5, "Redo retains the blank first row");
         Reset(editor, "a\rb\nc\nTAIL", 0);
         editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 0);
         editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 5);

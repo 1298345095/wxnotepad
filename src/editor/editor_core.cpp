@@ -1173,6 +1173,16 @@ std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRan
     return inserted;
 }
 
+namespace {
+bool StreamSelectionJoinsCRLF(const core::Selection& selection, const core::Document& document) {
+    if (selection.Count() != 1 || selection.selType != core::Selection::SelTypes::stream) return false;
+    const auto range = selection.RangeMain().AsSegment();
+    const auto start = range.start.Position();
+    return start > 0 && range.Length() > 0 && document.CharAt(start - 1) == '\r' &&
+           document.CharAt(range.end.Position()) == '\n';
+}
+} // namespace
+
 void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, intptr_t lParam) {
     // ClearSelection can skip protected ranges after deleting writable rows.
     if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping)) return;
@@ -1183,7 +1193,8 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         // PasteRectangular discards the column before inserting the first byte.
         std::optional<CommandUndoGroup> column;
         if (!sel.IsRectangular() && additionalSelectionTyping && sel.Count() > 1 && sel.Empty()) column.emplace(*this);
-        if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular()) {
+        const bool joins = !rows.empty() && StreamSelectionJoinsCRLF(sel, *pdoc);
+        if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular() || joins) {
             EditorClipboard::ReadResult text{std::string(rows), true};
             PasteText(text, std::nullopt, PastePlacement::Selection);
         } else {
@@ -2555,8 +2566,13 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     const auto lineStart = !append && shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
     const auto insert = [&] {
         std::vector<Sci::Line> mixedRows;
-        if (shape == PasteShape::rectangular && sel.IsRectangular() && !sel.Empty() && !pdoc->IsReadOnly()) {
-            mixedRows = SelectedRowsBetweenCRAndLF();
+        if (shape == PasteShape::rectangular && !sel.Empty() && !pdoc->IsReadOnly()) {
+            // A stream selection can span several rows. If clearing it
+            // joins CR and LF, the core measures X on the preceding row.
+            if (sel.IsRectangular())
+                mixedRows = SelectedRowsBetweenCRAndLF();
+            else if (!text.text.empty() && StreamSelectionJoinsCRLF(sel, *pdoc))
+                mixedRows.push_back(pdoc->SciLineFromPosition(sel.Start().Position()));
             for (const auto line : mixedRows)
                 if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
         }
