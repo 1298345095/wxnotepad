@@ -6,6 +6,7 @@
 #include <wx/translation.h>
 #include "search/search_limits.h"
 #include "editor/editor_control.h"
+#include "editor/platform/clipboard.h"
 #include "search/find_text.h"
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -15,8 +16,6 @@
 #include <wx/textctrl.h>
 #include <wx/msgdlg.h>
 #include <wx/utils.h>
-#include <wx/clipbrd.h>
-#include <wx/dataobj.h>
 #include <wx/hyperlink.h>
 #include <array>
 #include <utility>
@@ -437,13 +436,12 @@ bool FindReplaceDialog::SeedQuery(bool firstTime) {
     if (selectionOptions_ & SelectOption_CopySelectionAsFindText)
         text = search_.SelectionAsFindText(SearchLimits::SelectionBytes).value_or(wxString{});
     const bool selected = !text.empty();
-    if (!selected && firstTime && (selectionOptions_ & SelectOption_CopyPasteBufferAsFindText) &&
-        wxTheClipboard->Open()) {
-        wxTextDataObject data;
-        if (wxTheClipboard->IsSupported(wxDF_UNICODETEXT) && wxTheClipboard->GetData(data)) {
+    if (!selected && firstTime && (selectionOptions_ & SelectOption_CopyPasteBufferAsFindText)) {
+        // Keep real empty rectangle rows but omit GTK's extra shape marker.
+        if (const auto data = EditorClipboard::ReadPlainText(editor_)) {
             // Original EditGetClipboardTextW normalizes clipboard line endings
             // to the document's insertion mode before AddBackslashW.
-            text = data.GetText();
+            text = wxString::FromUTF8(*data);
             text.Replace("\r\n", "\n");
             text.Replace("\r", "\n");
             const auto mode = static_cast<Scintilla::EndOfLine>(editor_.Send(Scintilla::Message::GetEOLMode));
@@ -452,7 +450,6 @@ bool FindReplaceDialog::SeedQuery(bool firstTime) {
             else if (mode == Scintilla::EndOfLine::Cr)
                 text.Replace("\n", "\r");
         }
-        wxTheClipboard->Close();
     }
     if (firstTime && !text.empty()) {
         const bool regex = regularExpression_->GetValue();

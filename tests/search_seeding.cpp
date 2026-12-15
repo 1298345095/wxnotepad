@@ -311,6 +311,20 @@ public:
                 std::puts("PASS: closed-dialog draft and stored-query lifecycle");
                 NativeSearch::Click(dialog, wxID_CANCEL);
                 if (!selectionOnly_) {
+                    for (const bool blank : {false, true}) {
+                        ClipboardGesture(editor);
+                        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(blank ? "abc\n" : "abc\ndef"));
+                        editor->Send(Message::SetRectangularSelectionAnchor, blank ? 2 : 0);
+                        editor->Send(Message::SetRectangularSelectionCaret, blank ? 4 : 6);
+                        editor->Send(Message::Copy);
+                        editor->Send(Message::SetSel, 0, 0);
+                        NativeSearch::Command(frame, wxID_FIND);
+                        Require(query->GetValue() == (blank ? R"(ab\n)" : R"(ab\nde)"),
+                                "Find keeps a real blank row but ignores the clipboard rectangle marker");
+                        NativeSearch::Click(dialog, wxID_CANCEL);
+                    }
+                    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>("中文\\path\r\nnext"));
+                    editor->Send(Message::SetSel, 0, 0);
                     ClipboardGesture(editor);
                     Require(wxTheClipboard->Open(), "test must publish native Unicode clipboard text");
                     Require(wxTheClipboard->SetData(new wxTextDataObject(wxString::FromUTF8("剪贴\\path\ntext"))),
