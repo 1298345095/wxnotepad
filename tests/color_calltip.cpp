@@ -437,6 +437,9 @@ void CheckPreview(EditorFrame* frame, bool typingInteraction = true) {
     NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
 #endif
     const auto* focus = wxWindow::FindFocus();
+    constexpr auto style = std::to_underlying(Scintilla::StylesCommon::CallTip);
+    const auto background = editor->Send(StyleGetBack, style);
+    const auto foreground = editor->Send(StyleGetFore, style);
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
     editor->Send(SetSel, 0, 0);
     NativePaint::Complete(editor);
@@ -459,6 +462,8 @@ void CheckPreview(EditorFrame* frame, bool typingInteraction = true) {
     }
     Require(std::ranges::all_of(sample, [](const wxColour& color) { return color == wxColour(170, 187, 51); }),
             "the native popup paints the RGB independently observed in the original chooser");
+    Require(editor->Send(StyleGetBack, style) == background && editor->Send(StyleGetFore, style) == foreground,
+            "a color preview keeps the configured colors for subsequent notifications");
     const auto display = wxDisplay::GetFromWindow(frame);
     Require(display != wxNOT_FOUND && wxDisplay(display).GetClientArea().Contains(popup->GetScreenRect()),
             "the native popup fits the active monitor's work area");
@@ -724,6 +729,11 @@ void CheckReplacedPreview(EditorFrame* frame) {
         editor->Send(message, 0, reinterpret_cast<intptr_t>("Invalid expression"));
         auto* popup = VisibleCallTip(editor);
         Require(popup && editor->Send(CallTipActive), "the new message replaces the color preview");
+        wxColour background;
+        background.SetRGB(editor->Send(StyleGetBack, std::to_underlying(Scintilla::StylesCommon::CallTip)));
+        const auto pixels = NativePaint::Read(popup, wxRect(3, 3, 2, 2));
+        Require(std::ranges::all_of(pixels, [&](const wxColour& color) { return color == background; }),
+                "the replacement popup paints its configured background");
         ClickCallTip(popup);
         wxTheApp->ProcessPendingEvents();
         Require(!chooser.opened && !editor->Send(CallTipActive),
