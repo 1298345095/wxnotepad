@@ -584,6 +584,10 @@ void EditorControl::QueueStateChange(EditorStateChange change) {
 }
 
 intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam) {
+    // A notification or ordinary tip reuses the color preview's popup.
+    // Only ShowColorCallTip can attach a new editable range to it.
+    if (message == Message::CallTipShow || message == Message::ShowNotification || message == Message::CallTipCancel)
+        colorCallTip_.reset();
     if (message == Message::SetBidirectional && wParam <= std::to_underlying(Scintilla::Bidirectional::R2L))
         bidirectional_ = static_cast<Scintilla::Bidirectional>(wParam);
     const bool switchDocument =
