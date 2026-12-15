@@ -1725,6 +1725,26 @@ void ProtectedReplacements(EditorControl* editor) {
     Require(retained, "stream insertion cannot split a protected span");
     {
         const auto typing = editor->Send(GetAdditionalSelectionTyping);
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, Cut}) {
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+            Reset(editor, "one\r\ntwo", 1);
+            editor->Send(AddSelection, 6, 6);
+            editor->Send(SetMainSelection, 0);
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+            editor->Send(StartStyling, 4);
+            editor->Send(SetStyling, 1, protectedStyle);
+            Require(editor->Send(GetSelections) == 2 && !editor->Send(GetSelectionEmpty),
+                    "prepare two ranges before line deletion filters secondary selections");
+            editor->Send(command);
+            Require(Text(editor) == "one\r\ntwo" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                    "deleting only the main line must respect its protected LF before filtering");
+        }
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+        editor->Send(SetAdditionalSelectionTyping, typing);
+    }
+    {
+        const auto typing = editor->Send(GetAdditionalSelectionTyping);
         editor->Send(SetAdditionalSelectionTyping, 1);
         const auto overtype = editor->Send(GetOvertype);
         const auto checkRejected = [&](const auto& invoke) {
