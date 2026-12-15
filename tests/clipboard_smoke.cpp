@@ -391,6 +391,26 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     SettleClipboard();
     Require(peer.Request("shape-read") == "rectangle", "rectangle Cut publishes native rectangle meaning");
     undo("A\t中文Z\nB\t日本Q");
+    for (const bool board : {false, true}) {
+        const auto append = [&] {
+            const auto result = board ? editor->CapturePasteBoardClipboard() : editor->ImportStartupClipboard();
+            Require(result == StartupClipboardResult::Imported, "append the peer clipboard");
+        };
+        load("seed\r", 1, 1);
+        peer.OfferText("text");
+        append();
+        Require(Text(editor) == "seed\r\r\ntext\n", "the leading separator stays distinct from an existing CR");
+        undo("seed\r");
+        load("seed", 1, 1);
+        Require(peer.Request("shape-rectangle") == "ready", "offer a rectangle for clipboard append");
+        append();
+        const std::string expected = "seed\n中文\tX\n日本\tY\n";
+        Require(Text(editor) == expected, "append the final newline after all clipboard rectangle rows");
+        Require(editor->Send(Message::GetCurrentPos) == editor->Send(Message::GetLength),
+                "a clipboard append leaves the caret at document end");
+        undo("seed");
+        Require(Text(editor) == expected, "Redo restores the complete rectangular append");
+    }
     load("ab12\ncd34", 2, 2);
     paste("shape-rectangle");
     Require(Text(editor) == "ab中文\tX12\ncd日本\tY34", "rectangle inserts each Unicode/tab row at the same column");

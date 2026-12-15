@@ -2329,6 +2329,9 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         ScintillaBase::WndProc(Message::DocumentEnd, 0, 0);
         if (pdoc->Length() != 0) ScintillaBase::WndProc(Message::NewLine, 0, 0);
         insert();
+        // PasteRectangular returns to its starting column. The append
+        // separator belongs after the last pasted row.
+        if (shape == PasteShape::rectangular) SetEmptySelection(pdoc->LengthNoExcept());
         // /c always inserts a final newline; pinned PasteBoardTimer only
         // inserts one when the final document byte is not already an EOL.
         const int last = pdoc->CharAt(pdoc->Length() - 1);
