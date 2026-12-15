@@ -662,7 +662,7 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
             style.Protect(8);
             editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
             Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
-                        editor->Send(GetSelections) == 2 && editor->Send(SelectionIsRectangle) == column &&
+                        editor->Send(GetSelections) == 2 && bool(editor->Send(SelectionIsRectangle)) == column &&
                         editor->Send(GetSelectionNStart, 0) == 2 && editor->Send(GetSelectionNEnd, 0) == 4 &&
                         editor->Send(GetSelectionNStart, 1) == 7 && editor->Send(GetSelectionNEnd, 1) == 9,
                     "a protected selection prevents partial completion even when both prefixes are writable");

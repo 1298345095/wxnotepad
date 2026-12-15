@@ -141,6 +141,7 @@ public:
     void RepairFoldSelection();
     void RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines);
     void SyncEditedColumn();
+    bool RealizeCompletionCaret();
     void MergeStreamCaretsAfterEdit();
     void UpdateVisualBraceMatching();
 

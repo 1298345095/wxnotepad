@@ -309,6 +309,14 @@ void EditorControl::Core::RunPreparedStreamEdit(StreamEdit mode, const AdjustedR
         commit);
 }
 
+bool EditorControl::Core::RealizeCompletionCaret() {
+    // Once and popup confirmation both insert at a physical byte position.
+    // Realize the requested column first, including any tab compression.
+    if (!PrepareVirtualIndentation(sel.RangeMain().caret)) return false;
+    SetEmptySelection(RealizeVirtualSpace(sel.RangeMain().caret));
+    return true;
+}
+
 bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_view label,
                                                std::vector<core::SelectionPosition>& separators) const {
     if (pdoc->IsReadOnly() || label.empty()) return false;
@@ -388,13 +396,12 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 }
                 return ScintillaBase::WndProc(message, wParam, lParam);
             };
-            // With no prefix, Each realizes space at every caret just like
-            // typing, independently of the additional-typing preference.
             const bool each = multiAutoCMode == Scintilla::MultiAutoComplete::Each;
             const bool column = each && sel.IsRectangular();
-            const bool padding = each && !wParam && sel.Empty() && HasVirtualStart(sel);
+            const bool padding =
+                !wParam && (each ? sel.Empty() && HasVirtualStart(sel) : sel.RangeMain().caret.VirtualSpace() != 0);
             const core::UndoGroup group(pdoc, column || padding);
-            if (padding && !PrepareVirtualInsertions(true)) return 0;
+            if (padding && !(each ? PrepareVirtualInsertions(true) : RealizeCompletionCaret())) return 0;
             if (separators.empty()) {
                 show();
             } else {
