@@ -2419,14 +2419,22 @@ void EditorControl::Core::SetVerticalScrollPos() {
 }
 
 void EditorControl::Core::Copy(bool) const {
-    if (!sel.Empty()) WriteClipboardSelection(false, MainSelectsWholeRows(sel));
+    if (!sel.Empty()) WriteClipboardSelection(false, SelectedClipboardRows(false));
 }
 
 void EditorControl::Core::CopyToClipboard(const core::SelectionText& text) const {
     EditorClipboard::Write(window_, text);
 }
 
-std::optional<core::SelectionRange> EditorControl::Core::ClipboardLineRange(bool mainOnly) const noexcept {
+std::optional<core::SelectionRange> EditorControl::Core::SelectedClipboardRows(bool dropAdditional) const noexcept {
+    // An explicitly selected blank row still owns its EOL when the
+    // only selected text is in a range that Cut will discard.
+    if (!MainSelectsWholeRows(sel, dropAdditional) || sel.Empty()) return std::nullopt;
+    const auto& range = sel.RangeMain();
+    return LineSelectionRange(range.caret, range.anchor, true);
+}
+
+std::optional<core::SelectionRange> EditorControl::Core::ReplacementLineRange(bool mainOnly) const noexcept {
     // Match ClearSelection through the last EOL, even when the last selected row is blank.
     if (sel.selType != core::Selection::SelTypes::lines || (sel.Count() != 1 && !mainOnly)) return std::nullopt;
     const auto& range = sel.RangeMain();
@@ -2434,11 +2442,11 @@ std::optional<core::SelectionRange> EditorControl::Core::ClipboardLineRange(bool
     return LineSelectionRange(range.caret, range.anchor, true);
 }
 
-bool EditorControl::Core::WriteClipboardSelection(bool lineCopy, bool mainOnly) const {
+bool EditorControl::Core::WriteClipboardSelection(bool lineCopy,
+                                                  const std::optional<core::SelectionRange>& rows) const {
     core::SelectionText text;
-    const auto lines = ClipboardLineRange(mainOnly);
-    if (lines || lineCopy) {
-        const auto& range = lines ? *lines : sel.RangeMain();
+    if (rows || lineCopy) {
+        const auto& range = rows ? *rows : sel.RangeMain();
         text.Copy(ClipboardRange(range.Start().Position(), range.End().Position()), pdoc->dbcsCodePage, false, true);
     } else {
         ClipboardSelection(text, true);
@@ -2447,15 +2455,8 @@ bool EditorControl::Core::WriteClipboardSelection(bool lineCopy, bool mainOnly) 
 }
 
 bool EditorControl::Core::ReplacementProtected(bool mainOnly) const noexcept {
-    if (mainOnly) return RangeContainsProtected(ClipboardLineRange(true).value_or(sel.RangeMain()));
-    return ClipboardSelectionProtected(false);
-}
-
-bool EditorControl::Core::ClipboardSelectionProtected(bool mainLine) const noexcept {
-    if (const auto lines = ClipboardLineRange(mainLine)) {
-        if (RangeContainsProtected(*lines)) return true;
-        if (sel.Count() == 1) return false;
-    }
+    if (mainOnly || sel.Count() == 1)
+        return RangeContainsProtected(ReplacementLineRange(true).value_or(sel.RangeMain()));
     return SelectionContainsProtected();
 }
 
@@ -2477,21 +2478,25 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy, Cu
     pdoc->CheckReadOnly();
     // Swap replaces all retained ranges through ClearSelection. Cut can
     // remove the complete selected row while keeping unrelated carets.
-    const bool mainLine = !additionalSelectionTyping || (purpose == CutPurpose::Delete && MainSelectsWholeRows(sel));
-    if (pdoc->IsReadOnly() || ClipboardSelectionProtected(mainLine)) return CutStatus::Blocked;
+    const auto rows = purpose == CutPurpose::Delete ? SelectedClipboardRows(!additionalSelectionTyping)
+                                                    : ReplacementLineRange(!additionalSelectionTyping);
+    const auto blocked = [&] {
+        if (pdoc->IsReadOnly()) return true;
+        if (rows) return rows->Empty() || RangeContainsProtected(*rows);
+        return SelectionContainsProtected() ||
+               ((HasStreamRanges() || sel.IsRectangular()) && SelectionExpansionProtected());
+    };
+    if (blocked()) return CutStatus::Blocked;
     // Original Cut skips Copy on an empty stream but still filters carets.
     if (sel.Empty() && !lineCopy) return CutStatus::Ready;
-    // Check complete characters before publishing, without moving the selection
-    // while clipboard acquisition can still fail or run a callback.
-    if ((HasStreamRanges() || sel.IsRectangular()) && SelectionExpansionProtected()) return CutStatus::Blocked;
     // A line offer carries only the main range. If ClearSelection also
     // removes secondary text, publish the entire rectangle or stream.
     if (lineCopy && (sel.IsRectangular() || additionalSelectionTyping) && sel.Length() > sel.RangeMain().Length())
         lineCopy = false;
     const auto target = CaptureEditTarget();
     // Releasing the previous offer can synchronously change the editor.
-    const bool written = WriteClipboardSelection(lineCopy, mainLine);
-    if (!IsCurrent(target) || pdoc->IsReadOnly() || ClipboardSelectionProtected(mainLine)) return CutStatus::Stale;
+    const bool written = WriteClipboardSelection(lineCopy, rows);
+    if (!IsCurrent(target) || blocked()) return CutStatus::Stale;
     return written ? CutStatus::Ready : CutStatus::Blocked;
 }
 
@@ -2554,7 +2559,7 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
     if (DeleteColumn(Message::Cut)) return;
     // Publish the full line first. Only the deletion may need to retain
     // the final LF to avoid consuming an adjacent blank row.
-    if (const auto rows = ClipboardLineRange(MainSelectsWholeRows(sel, !additionalSelectionTyping))) {
+    if (const auto rows = SelectedClipboardRows(!additionalSelectionTyping)) {
         const auto start = rows->Start().Position();
         const auto end = LineDeletionEnd(window_, start, rows->End().Position());
         if (end != rows->End().Position() || sel.Count() > 1) {
@@ -2582,7 +2587,7 @@ void EditorControl::Core::ReserveSelectionReplacement(bool dropAdditional) {
     if (pdoc->IsReadOnly() || (sel.Count() != 1 && !dropAdditional) || sel.IsRectangular() || sel.RangeMain().Empty())
         return;
     // Mirror ClearSelection's single deletion before inserting the replacement.
-    const auto range = ClipboardLineRange(dropAdditional).value_or(sel.RangeMain());
+    const auto range = ReplacementLineRange(dropAdditional).value_or(sel.RangeMain());
     nativeBytes_.ReserveReplacement(range.Start().Position(), range.End().Position(), pdoc->IsCollectingUndo());
 }
 
@@ -2715,7 +2720,7 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
     const auto mainIndex = adjusted.ranges.empty() ? sel.Main() : adjusted.main;
     // ClearSelection includes the final EOL of a single line selection and
     // collapses each rectangle row to its left edge, even for a top-right corner.
-    const auto main = ClipboardLineRange(dropAdditional).value_or(rangeAt(mainIndex));
+    const auto main = ReplacementLineRange(dropAdditional).value_or(rangeAt(mainIndex));
     const auto start = sel.IsRectangular() ? std::min(rangeAt(0).Start(), rangeAt(count - 1).Start()) : main.Start();
     if (IsProtectedEdit(window_, start.Position(), start.Position())) return true;
     auto line = pdoc->SciLineFromPosition(sel.IsRectangular() ? start.Position() : main.End().Position());
