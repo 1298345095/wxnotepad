@@ -209,7 +209,9 @@ void SetField(wxStatusBar& status, int field, const wxString& text) {
 void EditorFrame::UpdateCaretStatus() {
     using enum Scintilla::Message;
     auto& status = *GetStatusBar();
-    const auto caret = editor_->Send(GetCurrentPos);
+    // The two counts must meet at a character boundary, even for a byte-based selection.
+    const auto position = editor_->Send(GetCurrentPos);
+    const auto caret = position < editor_->Send(GetLength) ? editor_->Send(PositionBefore, position + 1) : position;
     const auto line = editor_->Send(LineFromPosition, caret);
     const auto start = editor_->Send(PositionFromLine, line);
     Scintilla::TextToFindFull count{{start, caret}, nullptr, 0, {0, 0}};

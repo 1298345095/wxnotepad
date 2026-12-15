@@ -64,6 +64,21 @@ void Status(EditorFrame* frame, const wxString& expected) {
 }
 void PressRight(EditorControl* editor, bool shift = false);
 void Mouse(EditorControl* editor, intptr_t position, bool shift = false);
+void PartialCaretStatus(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "a😀z\r\n", 2, 2);
+    for (const auto offset : {2, 3, 4, 7, 6}) {
+        editor->Send(SetSel, offset, offset);
+        const bool emoji = offset < editor->Send(GetLineEndPosition, 0);
+        Status(frame, emoji ? "Ln 1, Col 2" : "Ln 1, Col 4");
+        auto* status = frame->GetStatusBar();
+        Require(status->GetStatusText(StatusField::Character) == (emoji ? "Ch 2 / 3" : "Ch 4 / 3") &&
+                    status->GetStatusText(StatusField::Column) == (emoji ? "Col 2 / 3" : "Col 4 / 3"),
+                "split UTF-8 and CRLF offsets cannot inflate cached line totals");
+        TestEditor::RequireSelection(editor, offset, offset, "position reporting preserves the requested byte offset");
+    }
+}
 void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
     using enum Scintilla::Message;
     const auto original = TestEditor::Text(editor);
@@ -956,6 +971,7 @@ public:
 #endif
                     Status(frame, "Ln 1, Col 1");
                 }
+                PartialCaretStatus(frame);
                 editor->Send(Message::SetText, 0,
                              reinterpret_cast<intptr_t>("one\r\n\t\x{E4}\x{B8}\x{AD}\x{F0}\x{9F}\x{98}\x{80}"));
                 editor->Send(Message::SetTabWidth, 4);
