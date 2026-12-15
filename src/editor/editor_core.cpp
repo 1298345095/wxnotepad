@@ -800,14 +800,16 @@ bool EditorControl::Core::ConvertEditableLineEndings(Scintilla::EndOfLine mode) 
         if ((mode == Lf && start && pdoc->CharAt(start - 1) == '\r') || (mode == Cr && pdoc->CharAt(end) == '\n'))
             continue;
 
-        // Use the same single-byte edits as Document::ConvertLineEnds so
-        // selections and line markers follow the surviving separator.
+        // Replace a single CR or LF through a temporary CRLF. Inserting
+        // LF before CR instead would create a row and move its markers.
         if (end - start == 2) {
             if (mode != CrLf && !pdoc->DeleteChars(mode == Cr ? start + 1 : start, 1)) return false;
         } else if (mode == CrLf) {
             if (!pdoc->InsertString(ch == '\r' ? end : start, ch == '\r' ? "\n" : "\r")) return false;
-        } else if (ch != (mode == Cr ? '\r' : '\n')) {
-            if (!pdoc->InsertString(start, mode == Cr ? "\r" : "\n") || !pdoc->DeleteChars(start + 1, 1)) return false;
+        } else if (mode == Lf && ch == '\r') {
+            if (!pdoc->InsertString(end, "\n") || !pdoc->DeleteChars(start, 1)) return false;
+        } else if (mode == Cr && ch == '\n') {
+            if (!pdoc->InsertString(start, "\r") || !pdoc->DeleteChars(start + 1, 1)) return false;
         }
     }
     SetSelection(sel.MainCaret(), sel.MainAnchor());
@@ -831,22 +833,29 @@ void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
     // The core expands whole-line ranges again before boundary repair.
     // An empty row just after a lone CR can then select the preceding row.
     const bool preserveRows = rectangle || sel.selType == core::Selection::SelTypes::lines;
+    const bool toLF = mode == std::to_underlying(Scintilla::EndOfLine::Lf);
     const size_t count = rectangle ? 1 : sel.Count();
     for (size_t i = 0; i < count; ++i) {
         const auto& range = rectangle ? sel.Rectangular() : sel.Range(i);
-        if (!preserveRows && range.Empty() && !range.caret.VirtualSpace()) continue;
+        if (!preserveRows && !toLF && range.Empty() && !range.caret.VirtualSpace()) continue;
         for (const bool caret : {false, true}) {
             const auto endpoint = caret ? range.caret : range.anchor;
             const auto position = endpoint.Position();
             const auto ch = pdoc->CharAt(position);
-            if (!preserveRows && !endpoint.VirtualSpace() && ch != '\r' && ch != '\n') continue;
+            // Replacing CR through CRLF inserts at the next line's start.
+            // A caret there would otherwise move back when CR is removed.
+            const bool afterCR = toLF && position > 0 && pdoc->CharAt(position - 1) == '\r' && ch != '\n';
+            if (!preserveRows && !afterCR && !endpoint.VirtualSpace() && ch != '\r' && ch != '\n') continue;
             const auto line = pdoc->SciLineFromPosition(position);
-            if (preserveRows || position == pdoc->LineEnd(line))
+            if (preserveRows || afterCR || position == pdoc->LineEnd(line))
                 endpoints.push_back({i, caret, line, position - pdoc->LineStart(line), endpoint.VirtualSpace()});
         }
     }
     const core::UndoGroup group(pdoc);
-    if (vs.ProtectionActive()) {
+    // Converting consecutive LFs forwards temporarily creates a CRLF,
+    // merging the empty row's markers into the previous row. Convert to
+    // CR from the end so each logical line survives both edits and Undo.
+    if (vs.ProtectionActive() || mode != std::to_underlying(Scintilla::EndOfLine::CrLf)) {
         if (!ConvertEditableLineEndings(static_cast<Scintilla::EndOfLine>(mode)))
             errorStatus = Scintilla::Status::Failure;
     } else {

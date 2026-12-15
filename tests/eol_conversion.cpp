@@ -191,6 +191,41 @@ void EmptyLineConversions(EditorFrame* frame) {
                 "a whole-line selection still includes the empty last row in both directions");
     }
 }
+void BookmarkRows(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    for (const auto& [mode, separator] : {std::pair{Cr, "\r"}, std::pair{Lf, "\n"}, std::pair{CrLf, "\r\n"}}) {
+        for (const std::string source :
+             {"a\n\nb", "a\n\rb", "a\n\r\nb", "a\r\rb", "a\r\r\nb", "a\r\n\nb", "a\r\n\rb", "a\r\n\r\nb"}) {
+            const auto converted = std::string("a") + separator + separator + "b";
+            if (source == converted) continue;
+            Load(editor, source.c_str());
+            editor->Send(MarkerDeleteAll, 0);
+            const auto blank = editor->Send(MarkerAdd, 1, 0);
+            const auto last = editor->Send(MarkerAdd, 2, 0);
+            const auto caret = editor->Send(PositionFromLine, 2);
+            editor->Send(SetSel, caret, caret);
+            const auto check = [&](const std::string& expected, const char* phase) {
+                const auto middle = editor->Send(MarkerLineFromHandle, blank);
+                const auto bottom = editor->Send(MarkerLineFromHandle, last);
+                if (middle != 1 || bottom != 2)
+                    std::println(stderr, "{} mode={} source={:?} rows={}/{}", phase, std::to_underlying(mode), source,
+                                 middle, bottom);
+                Require(NativeSearch::Text(editor) == expected && middle == 1 && bottom == 2,
+                        "line ending conversion keeps bookmarks on their original rows");
+                Require(editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 2),
+                        "the caret remains at the start of the bookmarked last line");
+            };
+            editor->Send(ConvertEOLs, std::to_underlying(mode));
+            check(converted, "conversion");
+            editor->Send(Undo);
+            check(source, "undo");
+            editor->Send(Redo);
+            check(converted, "redo");
+        }
+    }
+    editor->Send(MarkerDeleteAll, 0);
+}
 void History(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -474,6 +509,7 @@ public:
                 }
                 ReadOnlyConversions(frame);
                 ProtectedEndings(frame);
+                BookmarkRows(editor);
                 History(frame);
                 ColumnConversions(frame);
                 ShortRows(frame);
