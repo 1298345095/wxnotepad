@@ -199,33 +199,51 @@ void CheckJoinedCarets(EditorControl* editor) {
 
 void CheckMixedRowReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
+    const auto eol = editor->Send(GetEOLMode);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    struct Replacement {
+        const char* original;
+        const char* replacement;
+        const char* expected;
+        intptr_t lastLine;
+    };
+    // Inserting lines at column zero moves the bookmark with the original
+    // line. The mixed-ending case must behave like the plain LF control.
+    constexpr std::array cases = {
+        Replacement{"a\rXY\nb", "abc", "a\rabc\nb", 2},
+        Replacement{"a\nXY\nb", "a\nc", "a\na\nc\nb", 3},
+        Replacement{"a\rXY\nb", "a\nc", "a\ra\nc\nb", 3},
+    };
     for (const auto command : {Paste, ReplaceSel}) {
         for (const bool reverse : {false, true}) {
-            TestEditor::ResetStream(editor, "a\rXY\nb", reverse ? 4 : 2, reverse ? 2 : 4);
-            const auto middle = editor->Send(MarkerAdd, 1, 0);
-            const auto last = editor->Send(MarkerAdd, 2, 0);
-            const auto check = [&](const char* text, intptr_t anchor, intptr_t caret) {
-                Require(TestEditor::Text(editor) == text, "replacement edits the text on the middle row");
-                TestEditor::RequireSelection(editor, anchor, caret, "replacement keeps the expected selection");
-                Require(editor->Send(MarkerLineFromHandle, middle) == 1 &&
-                            editor->Send(MarkerLineFromHandle, last) == 2,
-                        command == Paste ? "Paste keeps bookmarks on their mixed-ending rows"
-                                         : "ReplaceSel keeps bookmarks on their mixed-ending rows");
-            };
-            if (command == Paste) {
-                editor->Send(CopyText, 3, reinterpret_cast<intptr_t>("abc"));
-                editor->Send(Paste);
-            } else {
-                editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("abc"));
+            for (const auto& [original, replacement, expected, last] : cases) {
+                TestEditor::ResetStream(editor, original, reverse ? 4 : 2, reverse ? 2 : 4);
+                const auto middle = editor->Send(MarkerAdd, 1, 0);
+                const auto following = editor->Send(MarkerAdd, 2, 0);
+                const auto check = [&](const char* text, intptr_t anchor, intptr_t caret, intptr_t lastLine) {
+                    Require(TestEditor::Text(editor) == text, "replacement edits the text on the middle row");
+                    TestEditor::RequireSelection(editor, anchor, caret, "replacement keeps the expected selection");
+                    Require(editor->Send(MarkerLineFromHandle, middle) == lastLine - 1 &&
+                                editor->Send(MarkerLineFromHandle, following) == lastLine,
+                            command == Paste ? "Paste keeps bookmarks on their mixed-ending rows"
+                                             : "ReplaceSel keeps bookmarks on their mixed-ending rows");
+                };
+                if (command == Paste) {
+                    editor->Send(CopyText, 3, reinterpret_cast<intptr_t>(replacement));
+                    editor->Send(Paste);
+                } else {
+                    editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>(replacement));
+                }
+                check(expected, 5, 5, last);
+                editor->Send(Undo);
+                check(original, reverse ? 4 : 2, reverse ? 2 : 4, 2);
+                Require(!editor->Send(CanUndo), "one Undo restores the selected row");
+                editor->Send(Redo);
+                check(expected, 5, 5, last);
             }
-            check("a\rabc\nb", 5, 5);
-            editor->Send(Undo);
-            check("a\rXY\nb", reverse ? 4 : 2, reverse ? 2 : 4);
-            Require(!editor->Send(CanUndo), "one Undo restores the selected row");
-            editor->Send(Redo);
-            check("a\rabc\nb", 5, 5);
         }
     }
+    editor->Send(SetEOLMode, eol);
 }
 
 void CheckRectangleAtEnd(EditorControl* editor) {
