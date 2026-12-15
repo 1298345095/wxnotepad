@@ -19,7 +19,10 @@ selection covering exactly the destination. A partial selection still opens
 only the chosen text.
 Surrounding spaces, tabs and a separate quoted or parenthesized link title are
 excluded from the target. Angle brackets keep a filename with spaces together
-as in `[label](<selected target.txt>)`. Outside these brackets, a filename with
+as in `[label](<selected target.txt>)`. A backslash can escape angle
+brackets in a bracketed destination or parentheses in a bare destination.
+Other path separators and doubled backslashes are preserved.
+Outside these brackets, a filename with
 spaces needs an explicit selection or a hotspot. Existing
 filenames and exact local fragments take precedence over trimming leading and
 trailing punctuation. After checking the raw selection, the command tries
