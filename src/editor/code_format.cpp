@@ -1012,11 +1012,13 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         AlignFormattingRange(*this, start, end);
     }
     try {
-        // CSS needs the next token's style to distinguish a pseudo-class
-        // from a property colon, including before the first paint.
+        // Include the first unselected byte even when it starts a new line.
+        // Compress checks for a continuing block comment there, and CSS
+        // distinguishes a pseudo-class from a property colon.
         const bool hasSuffix = end < Send(GetLength);
+        const bool needNextStyle = command == CodeFormatting::Compress || syntax.lexer == SCLEX_CSS;
         const auto styleEnd =
-            syntax.lexer == SCLEX_CSS && hasSuffix ? Send(PositionFromLine, Send(LineFromPosition, end) + 1) : end;
+            needNextStyle && hasSuffix ? Send(PositionFromLine, Send(LineFromPosition, end) + 1) : end;
         Send(Colourise, 0, styleEnd);
         if (syntax.lexer == SCLEX_JAVASCRIPT && start) {
             const auto* bytes = reinterpret_cast<const char*>(Send(GetRangePointer, 0, start));
