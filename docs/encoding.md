@@ -322,7 +322,9 @@ Neither change adds an automatic encoding guess.
 Internal Restart/New Window handoff now carries the last successful disk
 read/write encoding separately when either that source or the current Save
 format is UTF-7, HZ or one of the six ISO-2022 variants. It decodes with that
-source, then applies the current encoding as the Save format. Handoffs involving
+source, then applies the current encoding as the Save format. When Save Copy
+replaces the open file, it updates this disk encoding without moving the
+editor's save point. A copy to a separate file leaves it unchanged. Handoffs involving
 neither a seven-bit source nor a seven-bit
 current encoding retain their documented original behavior, including the
 earlier multibyte cases. Public `-e` continues to select only the source encoding.

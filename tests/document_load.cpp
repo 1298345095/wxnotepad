@@ -269,6 +269,41 @@ void RelativeSaveDestinations(EditorControl& editor) {
     Require(retained && saveAs && copy, "a working directory change must not redirect a save");
 }
 
+void CopySourceEncoding(EditorControl& editor) {
+    const TestFiles::TemporaryRoot root;
+    const auto source = root.Path() / "source.txt";
+    const auto copy = root.Path() / "copy.txt";
+    const auto path = TestFiles::Filename(source);
+    const EncodingChoice utf7(FileEncoding::Utf7);
+    DocumentSession document(editor);
+    OpenFixture(document, source, "中文");
+    Append(editor, "!");
+    Require(document.SelectEncoding(utf7), "select a seven-bit Save format");
+    const State before(document, editor);
+#ifndef __WXMSW__
+    std::filesystem::create_hard_link(source, copy);
+#endif
+    Require(document.SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
+                document.DiskSourceEncoding() == EncodingChoice(FileEncoding::Utf8) &&
+                TestFiles::Bytes(source) == "中文" && State(document, editor) == before,
+            "a separate copy leaves the relaunch source and live document unchanged");
+    Require(document.SaveCopy(path).status == SaveStatus::Saved && State(document, editor) == before &&
+                TestFiles::Bytes(source) == TestFiles::Bytes(copy),
+            "copy over the source writes the selected format without changing the save point");
+    const auto disk = document.DiskSourceEncoding();
+    Require(disk && document.Load(DocumentLoad::Open{path, *disk}).status == OpenStatus::Opened &&
+                Text(editor) == "中文!" && *disk == utf7,
+            "a relaunch after copying over the source must decode the bytes just written");
+#ifndef __WXMSW__
+    const auto link = root.Path() / "alias.txt";
+    std::filesystem::create_symlink(source, link);
+    const EncodingChoice utf8(FileEncoding::Utf8);
+    Require(document.SelectEncoding(utf8) && document.SaveCopy(TestFiles::Filename(link)).status == SaveStatus::Saved &&
+                document.DiskSourceEncoding() == utf8 && TestFiles::Bytes(source) == "中文!",
+            "copying through a symbolic link also changes the source format");
+#endif
+}
+
 void PathlessIntents(EditorControl& editor) {
     DocumentSession document(editor);
     document.New();
@@ -542,6 +577,7 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
     LargeFileTransfers(editor);
     DocumentBufferFailures(editor);
     RelativeSaveDestinations(editor);
+    CopySourceEncoding(editor);
     PathlessIntents(editor);
     SourceIdentity(editor);
     DecisionOrder(editor);

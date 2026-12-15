@@ -61,10 +61,7 @@ void FileChangeMonitor::Reconfigure(const wxString& path, const FileWatchingOpti
 }
 
 void FileChangeMonitor::AcknowledgeCopy(const wxString& destination, const DocumentFiles::FileVersion& saved) {
-    if (path_.empty() || !saved.exists) return;
-    // Compare after the safe write. Replacing one hard link may have
-    // separated it from the watched file, while a symbolic link still follows it.
-    if (destination == path_ || saved == DocumentFiles::ReadVersion(path_)) baseline_ = saved;
+    if (DocumentFiles::CopyReplacedSource(path_, destination, saved)) baseline_ = saved;
 }
 
 void FileChangeMonitor::AcknowledgeWriteTime(const DocumentFiles::WriteTimeUpdate& update) {

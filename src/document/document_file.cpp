@@ -372,6 +372,12 @@ std::optional<FileVersion> ReadVersion(const wxString& path) {
     return PathVersion(path, true);
 }
 
+bool CopyReplacedSource(const wxString& source, const wxString& destination, const FileVersion& saved) {
+    // Compare after the safe write. Replacing one hard link may have
+    // separated it from the source, while a symbolic link still follows it.
+    return !source.empty() && saved.exists && (destination == source || saved == ReadVersion(source));
+}
+
 std::optional<FileVersion> ReadEntryVersion(const wxString& path) {
     return PathVersion(path, false);
 }
