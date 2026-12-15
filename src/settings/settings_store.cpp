@@ -447,6 +447,7 @@ bool SettingsStore::Save(bool explicitSave, SearchHistoryEdits edits) {
     // Merge the implemented fields into the current file, retaining other fields
     // and sections, including settings added by subsequent parity slices.
     bool writePreferences = false;
+    bool pendingFileTrim = false;
     std::optional<HistoryEntries> mergedFiles;
     const bool saved = document_.Update(update, [&] {
         // Retain a peer's exit policy unless the user changed it locally or explicitly saved.
@@ -470,6 +471,11 @@ bool SettingsStore::Save(bool explicitSave, SearchHistoryEdits edits) {
             MergeHistory(recentFind_, saveSearch, edits.find);
             MergeHistory(recentReplace_, saveSearch, edits.replace);
             mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles, promotedFileCount_);
+        } else if (history.saveFiles) {
+            // F7 leaves the MRU section untouched. Even after repeated explicit
+            // saves, exit must still apply a smaller limit to the stored list.
+            const size_t limit = RecentFiles::ClampCapacity(history.capacity);
+            pendingFileTrim = document_.ReadHistory(recentFiles_.name, limit + 1, true).size() > limit;
         }
         return true;
     });
@@ -490,7 +496,7 @@ bool SettingsStore::Save(bool explicitSave, SearchHistoryEdits edits) {
             ConfirmHistoryRemovals(recentReplace_);
         }
         RememberSavedValues(explicitSave);
-        savePending_ = false;
+        savePending_ = pendingFileTrim;
     }
     return saved;
 }

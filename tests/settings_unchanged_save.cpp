@@ -987,6 +987,37 @@ void ResizeFileHistory(const std::filesystem::path& directory) {
     expand.values.maxRecentFiles = originalCapacity;
     Require(expand.Save(false) && SettingsStore(path).values.recentFiles == expected,
             "an empty window must also persist the eviction of the oldest peer entries");
+
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore explicitShrink(path);
+    explicitShrink.values.maxRecentFiles = reducedCapacity;
+    IniDocument stored(path);
+    Require(explicitShrink.Save(true) && explicitShrink.Save(true) && stored.Load() &&
+                stored.ReadHistory("Recent Files", originalCapacity).size() == originalCapacity,
+            "Save Settings Now updates only the capacity and leaves file history for exit");
+    Require(explicitShrink.Save(false) && stored.Load() &&
+                stored.ReadHistory("Recent Files", originalCapacity).size() == reducedCapacity,
+            "exit still evicts old files after an explicit capacity save");
+    SettingsStore regrow(path);
+    regrow.values.maxRecentFiles = originalCapacity;
+    Require(regrow.Save(false) && SettingsStore(path).values.recentFiles.size() == reducedCapacity,
+            "growing the limit after F7 and exit cannot restore evicted paths");
+
+    regrow.ClearRecentFiles({});
+    TestFiles::WriteBytes(file, ini);
+    regrow.values.maxRecentFiles = reducedCapacity;
+    Require(regrow.Save(true), "save a smaller limit after a peer fills the empty history");
+    {
+        const DenyIniAccess denied(path);
+        Require(!regrow.Save(false), "an inaccessible history leaves the trim pending");
+    }
+    Require(regrow.Save(false) && regrow.values.recentFiles.empty() && stored.Load() &&
+                stored.ReadHistory("Recent Files", originalCapacity).size() == reducedCapacity,
+            "retry trims the peer's stored list without populating this window");
+    {
+        const DenyIniAccess denied(path);
+        Require(regrow.Save(false), "a completed trim no longer needs to reopen the INI");
+    }
 }
 
 void ConcurrentHistoryOptions(const std::filesystem::path& directory) {
