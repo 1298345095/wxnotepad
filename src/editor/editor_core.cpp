@@ -375,6 +375,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 return 0;
             }
             window_.CompletionState().prefixEnd = sel.MainCaret();
+            if (!single) return ScintillaBase::WndProc(message, wParam, lParam);
             const auto show = [&] {
                 // WxListBox strips the last type suffix. AutoCompleteStart
                 // would strip everything from the first marker instead.
@@ -388,15 +389,20 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             };
             // With no prefix, Each realizes space at every caret just like
             // typing, independently of the additional-typing preference.
-            if (single && !wParam && multiAutoCMode == Scintilla::MultiAutoComplete::Each && sel.Empty() &&
-                HasVirtualStart(sel)) {
-                const core::UndoGroup group(pdoc);
-                if (!PrepareVirtualInsertions(true)) return 0;
-                return show();
+            const bool each = multiAutoCMode == Scintilla::MultiAutoComplete::Each;
+            const bool column = each && sel.IsRectangular();
+            const bool padding = each && !wParam && sel.Empty() && HasVirtualStart(sel);
+            const core::UndoGroup group(pdoc, column || padding);
+            if (padding && !PrepareVirtualInsertions(true)) return 0;
+            if (separators.empty()) {
+                show();
+            } else {
+                std::ranges::sort(separators);
+                WithTrackedSeparators(separators, '\r', show);
             }
-            if (separators.empty()) return show();
-            std::ranges::sort(separators);
-            WithTrackedSeparators(separators, '\r', show);
+            // AutoCompleteInsert moves each row independently. Rebuild the
+            // corners from the actual insertion ends before recording Redo.
+            if (column && sel.Empty()) SyncColumnCarets();
             return 0;
         }
 #ifdef __WXGTK__
