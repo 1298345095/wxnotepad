@@ -200,6 +200,23 @@ void CheckOrderedCarets(EditorControl* editor) {
             "undo restores the two neighboring carets and the original main index");
     editor->Send(Redo);
     check();
+    editor->Send(Undo);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMainSelection, count - 1);
+    const auto deletion = Clock::now();
+    editor->Send(DelLineRight);
+    std::println(stderr, "deleting to line end with {} carets took {} ms", count,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - deletion).count());
+    Require(!editor->Send(GetLength) && editor->Send(GetSelections) == 1 && !editor->Send(GetCurrentPos),
+            "overlapping deletions merge every caret into the first one");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == text && editor->Send(GetSelections) == count &&
+                editor->Send(GetMainSelection) == count - 1 && !editor->Send(CanUndo),
+            "undo restores the last main caret and all preceding positions");
+    editor->Send(Redo);
+    Require(!editor->Send(GetLength) && editor->Send(GetSelections) == 1, "redo retains one caret");
+    editor->Send(SetAdditionalSelectionTyping, typing);
     editor->Send(ClearSelections);
 }
 

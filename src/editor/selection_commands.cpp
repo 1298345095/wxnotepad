@@ -3,6 +3,7 @@
 #include "editor/fold_levels.h"
 #include "editor/character_boundary.h"
 #include "editor/target_edit.h"
+#include "editor/stream_carets.h"
 #include <algorithm>
 #include <utility>
 
@@ -47,31 +48,6 @@ void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t care
 }
 
 namespace {
-void MergeStreamCarets(Scintilla::Internal::Selection& selection) noexcept {
-    // Collapsing ordered search results leaves ordered carets. Compact
-    // equal neighbors in place instead of comparing every pair.
-    const auto count = selection.Count();
-    for (size_t i = 0; i < count; ++i) {
-        const auto& range = selection.Range(i);
-        if (!range.Empty() || (i && range.caret < selection.Range(i - 1).caret)) {
-            selection.RemoveDuplicates();
-            return;
-        }
-    }
-    size_t last = 0;
-    auto main = selection.Main();
-    for (size_t i = 1; i < count; ++i) {
-        if (selection.Range(i) != selection.Range(last)) {
-            ++last;
-            if (last != i) selection.Range(last) = selection.Range(i);
-        }
-        if (i == main) main = last;
-    }
-    while (selection.Count() > last + 1)
-        selection.DropSelection(selection.Count() - 1);
-    selection.SetMain(main);
-}
-
 void AdjustSelections(EditorControl& editor, const auto& adjust) {
     using enum Scintilla::Message;
     if (editor.Send(SelectionIsRectangle)) {
@@ -118,7 +94,7 @@ void EditorControl::Core::RepairLineEditSelections(uint64_t previousRevision, bo
     // insertion point. Merge before EndUndoAction records the redo ranges.
     if (stream && sel.Count() > 1) {
         const auto count = sel.Count();
-        MergeStreamCarets(sel);
+        RemoveDuplicateCarets(sel);
         if (sel.Count() != count) InvalidateWholeSelection();
     }
 }
