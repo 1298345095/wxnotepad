@@ -629,6 +629,8 @@ public:
         return text;
     }
     bool Run(bool autoInsert, WordCompletionCondition condition, WordCompletionState& state) {
+        // The byte position alone would pick up a word several columns to the left.
+        if (Call(Message::GetSelectionNCaretVirtualSpace, Call(Message::GetMainSelection))) return false;
         const Sci_Position iCurrentPos = Call(Message::GetCurrentPos);
         // A single choice can insert the remaining bytes of a partial UTF-8
         // character directly, bypassing the popup's range validation.

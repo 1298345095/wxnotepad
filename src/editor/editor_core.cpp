@@ -285,7 +285,8 @@ bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::stri
     // AutoCompleteInsert uses the start of each range in Each mode.
     // Check every destination before the first write.
     for (size_t i = 0; i < sel.Count(); ++i) {
-        if (!valid(sel.Range(i).Start().Position())) return false;
+        const auto& range = sel.Range(i);
+        if ((entered && range.caret.VirtualSpace()) || !valid(range.Start().Position())) return false;
     }
     return true;
 }
@@ -299,8 +300,9 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
     try {
         if (message == Message::AutoCShow) {
             const auto* list = reinterpret_cast<const char*>(lParam);
-            if (ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator()) &&
-                !CanInsertSingleCompletion(wParam, list)) {
+            if ((wParam && sel.RangeMain().caret.VirtualSpace()) ||
+                (ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator()) &&
+                 !CanInsertSingleCompletion(wParam, list))) {
                 ac.Cancel();
                 window_.typing_.ResetCompletionState();
                 return 0;
@@ -1127,7 +1129,9 @@ void EditorControl::Core::Character(std::string_view text) {
 void EditorControl::Core::CancelStaleCompletion() {
     // CharAdded and AutoCCharDeleted advance the prefix end after the edit.
     // Only let them renew a list that was still valid before the keystroke.
-    if (ac.Active() && sel.MainCaret() != window_.CompletionState().prefixEnd) AutoCompleteCancel();
+    if (ac.Active() && (sel.MainCaret() != window_.CompletionState().prefixEnd ||
+                        (sel.RangeMain().caret.VirtualSpace() && ac.posStart - ac.startLen < sel.MainCaret())))
+        AutoCompleteCancel();
 }
 
 void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
@@ -2878,8 +2882,10 @@ void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification
     RecordNotificationChanges(notification);
     try {
         const bool confirming = notification.nmhdr.code == Scintilla::Notification::AutoCSelection;
-        // The document can become read-only while the popup is open.
-        if (confirming && pdoc->IsReadOnly()) {
+        // The document can become read-only or the caret can move into
+        // virtual space without changing the byte offset of the prefix.
+        if (confirming &&
+            (pdoc->IsReadOnly() || (sel.RangeMain().caret.VirtualSpace() && notification.position < sel.MainCaret()))) {
             window_.Send(Message::AutoCCancel);
             window_.typing_.ResetCompletionState();
             return;

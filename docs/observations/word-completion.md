@@ -40,7 +40,10 @@ at each range start, so every prefix must fit on its own line and respect
 character boundaries and protected text before any range is edited.
 
 The collector skips a caret inside a character or CRLF before a single
-choice can insert a partial suffix. Popup confirmation checks both ends
+choice can insert a partial suffix. A caret in virtual space has no
+adjacent word prefix, even though its byte offset is at the line end.
+Moving there also invalidates a pending nonempty prefix.
+Popup confirmation checks both ends
 again because the caret can move while the list is open. Typing and
 Backspace update the end of the prefix. Confirmation dismisses a stale
 list if the caret moved independently, the range crosses a line ending,
