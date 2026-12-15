@@ -134,6 +134,20 @@ void CheckWithoutPopup(EditorFrame* frame) {
                 "one Undo restores the pasted sequence");
         TestEditor::RequireSelection(editor, caret, caret, "Undo restores the pasted sequence caret");
     }
+    const auto options = editor->Send(Message::GetVirtualSpaceOptions);
+    editor->Send(Message::SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    Reset(editor, "\\alpha", 6);
+    constexpr intptr_t gap = 3;
+    editor->Send(Message::SetSelectionNAnchorVirtualSpace, 0, gap);
+    editor->Send(Message::SetSelectionNCaretVirtualSpace, 0, gap);
+    Tab(frame);
+    Require(TestEditor::Text(editor) == "\\alpha   \t", "Tab in virtual space leaves the earlier command intact");
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "\\alpha" && !editor->Send(Message::CanUndo) &&
+                editor->Send(Message::GetSelectionNAnchorVirtualSpace, 0) == gap &&
+                editor->Send(Message::GetSelectionNCaretVirtualSpace, 0) == gap,
+            "one Undo restores the command and its virtual caret");
+    editor->Send(Message::SetVirtualSpaceOptions, options);
     editor->SetCompletionSettings(saved);
 }
 
@@ -153,6 +167,17 @@ void CheckExactCompletion(EditorFrame* frame) {
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == "\\alpha" && !editor->Send(CanUndo) && !editor->Send(GetModify),
             "one Undo restores the original command and save point");
+    Reset(editor, "\\al!", 3);
+    editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+    Require(editor->Send(AutoCActive), "show a longer LaTeX command before Tab");
+    ::Tab(frame);
+    Require(TestEditor::Text(editor) == "α!" && !editor->Send(AutoCActive) && !editor->Send(GetUndoSequence),
+            "one Tab completes and converts a partial LaTeX command");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "\\al!" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "one Undo restores the typed prefix before both completion and conversion");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "α!" && !editor->Send(CanRedo), "one Redo repeats the whole LaTeX completion");
     editor->SetCompletionSettings(saved);
 }
 

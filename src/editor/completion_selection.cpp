@@ -13,7 +13,7 @@ using Scintilla::Message;
 bool CompleteLatex(EditorControl& editor) {
     using enum Scintilla::Message;
     if (editor.Send(AutoCActive) || editor.Send(GetSelections) > 1 || !editor.Send(GetSelectionEmpty) ||
-        editor.Send(GetReadOnly))
+        editor.Send(GetReadOnly) || editor.Send(GetSelectionNCaretVirtualSpace, 0))
         return false;
     const auto caret = editor.Send(GetCurrentPos);
     if (caret <= MinLaTeXInputSequenceLength) return false;
@@ -142,7 +142,9 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     const auto revision = editor.DocumentRevision();
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
     editor.Send(Message::SetStatus, ok);
-    editor.Send(Message::BeginUndoAction);
+    // One Tab can both finish a command and convert it to a symbol.
+    // Keep the conversion in the same undo action as the prefix edit.
+    const TargetEditGroup group(editor);
     editor.Send(Message::SetSel, notification.position, caret);
     if (editor.Send(Message::GetStatus) == ok)
         editor.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(completion.text.c_str()));
@@ -158,7 +160,6 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
         if (completion.closeBrace && editor.IsOpenBraceMatched(newPosition - 1, newPosition + 1))
             editor.Send(Message::Clear);
     }
-    editor.Send(Message::EndUndoAction);
     editor.Send(Message::AutoCCancel);
     if (!rejected && convertLatex) CompleteLatex(editor);
 }
