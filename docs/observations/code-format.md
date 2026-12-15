@@ -83,6 +83,9 @@ Pretty preserves the difference between `&[hidden]` and `& [hidden]`,
 even when the selection ends immediately after `&`. To distinguish a nested
 pseudo-class from a declaration, both commands check the next rule boundary
 across line breaks and ignore punctuation in comments and strings.
+Inside selector functions such as `:is()` and `:not()`, both commands
+keep a descendant space before a pseudo-class and keep the colon
+attached to its name. Media conditions still use property spacing.
 Both commands preserve escaped spaces and punctuation in CSS selectors,
 including when a selection starts just before or after the escaped byte.
 After a hexadecimal escape, the first space terminates the escape.

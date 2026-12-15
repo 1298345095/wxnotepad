@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 enum {
@@ -242,6 +243,16 @@ intptr_t CssRuleEnd(EditorControl& editor, intptr_t start) {
     return length;
 }
 
+bool CssSelectorFunction(std::string_view before) {
+    auto start = before.size();
+    while (start && (IsDefaultWordCharacter(static_cast<uint8_t>(before[start - 1])) || before[start - 1] == '-'))
+        --start;
+    if (start == before.size()) return false;
+    if (start && before[start - 1] == ':') return true;
+    return std::ranges::equal(before.substr(start), std::string_view("selector"),
+                              [](char ch, char lower) { return ch == lower || ch == lower - ('a' - 'A'); });
+}
+
 // Inside a block the CSS lexer can classify "a:hover" as a property and
 // value. A following rule block distinguishes this from a declaration.
 void RestoreCssPseudoClasses(EditorControl& editor, intptr_t end, std::string& packed, size_t length,
@@ -251,17 +262,44 @@ void RestoreCssPseudoClasses(EditorControl& editor, intptr_t end, std::string& p
     if (edges.after != ':' && !text.contains(':')) return;
     bool selector = false;
     size_t parentheses = 0;
-    const auto inspect = [&](int ch, int style, int next) {
+    const auto start = end - static_cast<intptr_t>(length);
+    // In the backwards scan, wait for '(' to distinguish :is(a:hover)
+    // from a media feature like (orientation:landscape).
+    struct PendingColon {
+        size_t depth;
+        size_t offset;
+    };
+    std::vector<PendingColon> pending;
+    std::string_view prefix;
+    const auto inspect = [&](int ch, int style, int next, intptr_t position) {
         if (style != SCE_CSS_OPERATOR) return style;
         if (ch == '{' || ch == '}' || ch == ';') {
             selector = ch == '{';
             parentheses = 0;
+            pending.clear();
         } else if (ch == ')') {
             ++parentheses;
         } else if (ch == '(' && parentheses) {
+            if (!pending.empty() && pending.back().depth == parentheses) {
+                const bool inSelector = CssSelectorFunction(prefix.substr(0, position));
+                do {
+                    const auto offset = pending.back().offset;
+                    pending.pop_back();
+                    if (inSelector) {
+                        if (offset == length)
+                            edges.afterStyle = SCE_CSS_PSEUDOCLASS;
+                        else
+                            packed[offset] = SCE_CSS_PSEUDOCLASS;
+                    }
+                } while (!pending.empty() && pending.back().depth == parentheses);
+            }
             --parentheses;
-        } else if (ch == ':' && selector && !parentheses && (IsDefaultWordCharacter(next) || next == '-')) {
-            return SCE_CSS_PSEUDOCLASS;
+        } else if (ch == ':' && selector && (IsDefaultWordCharacter(next) || next == '-' || next == '\\')) {
+            if (!parentheses) return SCE_CSS_PSEUDOCLASS;
+            if (prefix.empty())
+                prefix = {reinterpret_cast<const char*>(editor.Send(GetRangePointer, 0, end)),
+                          static_cast<size_t>(end)};
+            pending.push_back({parentheses, static_cast<size_t>(position - start)});
         }
         return style;
     };
@@ -275,18 +313,27 @@ void RestoreCssPseudoClasses(EditorControl& editor, intptr_t end, std::string& p
             while (!suffix.empty()) {
                 const auto pos = suffix.find_last_of("{};()");
                 if (pos == suffix.npos) break;
-                inspect(suffix[pos], static_cast<int>(editor.Send(GetStyleIndexAt, end + 1 + pos)), 0);
+                inspect(suffix[pos], static_cast<int>(editor.Send(GetStyleIndexAt, end + 1 + pos)), 0, end + 1 + pos);
                 suffix = suffix.substr(0, pos);
             }
         }
-        edges.afterStyle = inspect(edges.after, edges.afterStyle, static_cast<int>(editor.Send(GetCharAt, end + 1)));
+        edges.afterStyle =
+            inspect(edges.after, edges.afterStyle, static_cast<int>(editor.Send(GetCharAt, end + 1)), end);
     }
     int next = edges.after;
     for (size_t pos = length; pos > 0;) {
         --pos;
         const auto ch = static_cast<unsigned char>(text[pos]);
-        packed[pos] = static_cast<char>(inspect(ch, packed[pos], next));
+        packed[pos] = static_cast<char>(inspect(ch, packed[pos], next, start + pos));
         next = ch;
+    }
+    // The function name can be outside the selection.
+    auto left = prefix.substr(0, start);
+    while (!pending.empty()) {
+        const auto pos = left.find_last_of("{};()");
+        if (pos == left.npos) break;
+        inspect(left[pos], static_cast<int>(editor.Send(GetStyleIndexAt, pos)), 0, pos);
+        left = left.substr(0, pos);
     }
 }
 

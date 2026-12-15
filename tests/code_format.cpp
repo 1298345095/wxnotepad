@@ -151,6 +151,44 @@ void CssEscapedCharacters(EditorFrame* frame) {
     }
     Require(correct, "CSS escaped characters remain part of the selector");
 }
+void CssNestedSelectors(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::Css);
+    bool correct = true;
+    for (const std::string selector :
+         {"a::before", "button::after", "a ::before", "a:not(button:hover)", "div:is(a:focus)", "a:has(span:hover)",
+          ":where(a:hover)", "a:\\68 over", "a :is(b :focus)", "a:hover::before", ":is(a:not(b:hover):focus)"}) {
+        const std::string prefix = "@media print {    ";
+        const auto input = prefix + selector + " { color : red; } }";
+        for (const bool pretty : {false, true}) {
+            for (const auto end :
+                 {size_t{0}, prefix.size() + selector.find(':') + 1, prefix.size() + selector.size()}) {
+                TestEditor::ResetStream(editor, input.c_str(), end, 0);
+                NativeSearch::Command(frame, Command(frame, pretty));
+                const auto actual = TestEditor::Text(editor);
+                if (!actual.contains(selector)) {
+                    std::println(stderr, "Nested CSS {} {} changed <{}> to <{}>", pretty, end, selector, actual);
+                    correct = false;
+                }
+                if (actual != input) editor->Send(Undo);
+                Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "undo restores the CSS selector");
+            }
+        }
+    }
+    Require(correct, "nested CSS pseudo selectors keep their colons");
+    CheckCssSpacing(frame, "@media print { a:is(b   :focus) { color:red; } }", [](const std::string& text) {
+        return text.contains("a:is(b :focus)") || text.contains("a:is(b   :focus)");
+    });
+    for (const auto function : {"selector", "SELECTOR"}) {
+        const auto input = std::string("@supports ") + function + "(a:hover) { a { color:red; } }";
+        CheckCssSpacing(frame, input, [](const std::string& text) { return text.contains("(a:hover)"); });
+    }
+    TestEditor::ResetStream(editor, "@media (orientation:landscape) and (width:40em) { a { color:red; } }");
+    NativeSearch::Command(frame, Command(frame, true));
+    const auto media = TestEditor::Text(editor);
+    Require(media.contains("orientation: landscape") && media.contains("width: 40em"),
+            "media conditions retain property spacing");
+}
 void PrettyAfterLineComment(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
@@ -723,6 +761,7 @@ public:
                 PrettyPartialTemplates(frame);
                 TemplateContinuations(frame);
                 PartialComments(frame);
+                CssNestedSelectors(frame);
                 PrettyAfterLineComment(frame);
                 CssSlashBeforeLineComment(frame);
                 CssEscapedCharacters(frame);
