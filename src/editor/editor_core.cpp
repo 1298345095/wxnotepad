@@ -9,6 +9,7 @@
 #include "editor/command_undo_group.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
+#include "editor/stream_carets.h"
 #include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
 #include "editor/fold_levels.h"
@@ -1465,7 +1466,7 @@ int EditorControl::Core::RunPreparedKeyCommand(Message message) {
         // Even a rejected indent can move carets to the same stop. Do not
         // let the first edit after unlocking run twice at that position.
         const auto result = ApplyKeyCommand(message);
-        sel.RemoveDuplicates();
+        RemoveDuplicateCarets(sel);
         return result;
     }
     // Single-line Tab replaces the selection, multi-line Tab indents a block.

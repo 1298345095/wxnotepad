@@ -4,6 +4,7 @@
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/target_edit.h"
+#include "editor/stream_carets.h"
 #include <algorithm>
 #include <iterator>
 #include <limits>
@@ -393,7 +394,7 @@ void EditorControl::Core::ApplyStreamRanges(const AdjustedRanges& adjusted) {
     InvalidateWholeSelection();
     sel.SetRanges(adjusted.ranges);
     sel.SetMain(adjusted.main);
-    if (adjusted.removeDuplicates) sel.RemoveDuplicates();
+    if (adjusted.removeDuplicates) RemoveDuplicateCarets(sel);
     MovedCaret(sel.RangeMain().caret, previous, false, caretPolicies);
     InvalidateWholeSelection();
 }
@@ -411,7 +412,7 @@ void EditorControl::Core::AlignStreamRanges(bool ensureVisible) {
         changed = true;
     }
     if (changed) {
-        sel.RemoveDuplicates();
+        RemoveDuplicateCarets(sel);
         MovedCaret(sel.RangeMain().caret, previous, ensureVisible, caretPolicies);
         InvalidateWholeSelection();
     }
@@ -500,7 +501,7 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
             sel.TrimOtherSelections(index, range);
         }
     }
-    sel.RemoveDuplicates();
+    RemoveDuplicateCarets(sel);
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();
     SetLastXChosen();

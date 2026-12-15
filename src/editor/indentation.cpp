@@ -2,6 +2,7 @@
 #include "editor/command_undo_group.h"
 #include "editor/character_boundary.h"
 #include "editor/target_edit.h"
+#include "editor/stream_carets.h"
 #include "editor/bookmarks.h"
 #include "editor/ascii_character.h"
 #include "editor/generated/completion_constants.h"
@@ -191,7 +192,7 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
     if (!reorder && blocks.size() == sel.Count()) {
         const core::UndoGroup group(pdoc, message == Message::BackTab);
         const auto result = ApplyKeyCommand(message);
-        if (message == Message::BackTab) sel.RemoveDuplicates();
+        if (message == Message::BackTab) RemoveDuplicateCarets(sel);
         return result;
     }
     std::vector<size_t> order;
@@ -228,7 +229,7 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
             sel.SetRanges(ranges);
             sel.SetMain(order[main]);
         }
-        if (message == Message::BackTab) sel.RemoveDuplicates();
+        if (message == Message::BackTab) RemoveDuplicateCarets(sel);
     });
     return result;
 }

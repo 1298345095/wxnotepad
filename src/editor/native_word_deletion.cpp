@@ -4,6 +4,7 @@
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/target_edit.h"
+#include "editor/stream_carets.h"
 #include <algorithm>
 #include <vector>
 
@@ -202,7 +203,7 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
             sel.TrimOtherSelections(index, range);
         }
     }
-    sel.RemoveDuplicates();
+    RemoveDuplicateCarets(sel);
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();
     SetLastXChosen();
@@ -331,7 +332,7 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
         if (!pdoc->DeleteChars(start, end - start)) break;
     }
     RepairJoinedCharacters(window_, lines);
-    sel.RemoveDuplicates();
+    RemoveDuplicateCarets(sel);
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();
     SetLastXChosen();
@@ -369,7 +370,7 @@ bool EditorControl::Core::DeleteNativeWordOrLine(Scintilla::Message message) {
         const auto end = left ? caret : boundary;
         if (!RangeContainsProtected(start, end)) pdoc->DeleteChars(start, end - start);
     }
-    sel.RemoveDuplicates();
+    RemoveDuplicateCarets(sel);
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition{}, true, caretPolicies);
     InvalidateWholeSelection();
     SetLastXChosen();
