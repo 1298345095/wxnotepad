@@ -151,23 +151,34 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
     const auto selectionEnd = Send(Message::GetSelectionEnd);
     auto [start, end] = core_->BlockCommentRange(selectionStart, commentStyleLast);
     if (start == end || end < selectionEnd) return enclose();
-    // Adjacent comments can share one uninterrupted style run. Include a
-    // delimiter overlapping the selection or under the caret. Identical
-    // markers (SGML) still need separate forward and backward searches.
+    // Adjacent comments can share one uninterrupted style run.
     const auto openLength = static_cast<Scintilla::Position>(std::strlen(open));
     const auto closeLength = static_cast<Scintilla::Position>(std::strlen(close));
-    auto closeFrom = selectionStart;
-    auto openFrom = selectionEnd;
-    if (std::strcmp(open, close) != 0) {
+    Scintilla::TextToFindFull opening{{start, end}, open, openLength, {0, 0}};
+    Scintilla::TextToFindFull closing{{start, end}, close, closeLength, {0, 0}};
+    if (std::strcmp(open, close) == 0) {
+        // SGML uses -- at both ends. Consume non-overlapping pairs from
+        // the start of the style run, including either marker in its pair.
+        if (!openLength) return enclose();
+        for (;;) {
+            start = FindDelimiter(*this, opening, newLine);
+            if (start < 0 || start > selectionStart) return enclose();
+            closing.chrg.cpMin = opening.chrgText.cpMax;
+            end = FindDelimiter(*this, closing, newLine);
+            if (end < 0) return enclose();
+            if (selectionStart < closing.chrgText.cpMax) break;
+            opening.chrg.cpMin = closing.chrgText.cpMax;
+        }
+        if (selectionEnd > closing.chrgText.cpMax) return enclose();
+    } else {
+        // Include a delimiter overlapping the selection or under the caret.
         const auto lastSelected = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
-        closeFrom = std::max(start, selectionStart - closeLength + 1);
-        openFrom = std::min(end, lastSelected + openLength);
+        closing.chrg.cpMin = std::max(start, selectionStart - closeLength + 1);
+        opening.chrg = {std::min(end, lastSelected + openLength), start};
+        end = FindDelimiter(*this, closing, newLine);
+        if (end < 0) return enclose();
+        start = FindDelimiter(*this, opening, newLine);
     }
-    Scintilla::TextToFindFull closing{{closeFrom, end}, close, closeLength, {0, 0}};
-    end = FindDelimiter(*this, closing, newLine);
-    if (end < 0) return enclose();
-    Scintilla::TextToFindFull opening{{openFrom, start}, open, openLength, {0, 0}};
-    start = FindDelimiter(*this, opening, newLine);
     if (start >= 0 && opening.chrgText.cpMax <= end) {
         if (newLine) {
             const auto firstLine = Send(Message::LineFromPosition, start);

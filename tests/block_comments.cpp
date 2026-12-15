@@ -131,6 +131,22 @@ void Cases(EditorFrame* frame) {
         Text(editor, "<!--a--><!--b-->", "Undo restores both adjacent HTML comments");
         TestEditor::RequireSelection(editor, caret, caret, "Undo restores the caret inside the HTML delimiter");
     }
+    constexpr std::string_view declaration = "<!DOCTYPE html --alpha-->";
+    constexpr auto start = static_cast<intptr_t>(declaration.find("--"));
+    constexpr auto end = static_cast<intptr_t>(declaration.rfind('>'));
+    for (auto caret = start; caret < end; ++caret) {
+        using enum Scintilla::Message;
+        TestEditor::ResetStream(editor, declaration.data(), caret, caret);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame);
+        constexpr auto expected = "<!DOCTYPE html alpha>";
+        Text(editor, expected, "identical SGML delimiters are paired within the comment under the caret");
+        editor->Send(Undo);
+        Text(editor, declaration.data(), "Undo restores the SGML comment");
+        TestEditor::RequireSelection(editor, caret, caret, "Undo restores the SGML caret");
+        editor->Send(Redo);
+        Text(editor, expected, "Redo strips only the original SGML pair");
+    }
     std::puts("PASS: empty/reversed/UTF-8 selections, partial/outside ranges, caret/EOF, line/doc styles, innermost "
               "and crossing delimiters, grouped Undo/Redo");
 }
@@ -188,11 +204,16 @@ void PausedStyles(EditorFrame* frame) {
     Require(editor->ToggleBlockComments(syntax.blockCommentOpen, syntax.blockCommentClose, syntax.commentStyleLast),
             "public block-comment operation accepts retained styles");
     Text(editor, "alpha", "paused lexer still removes delimiters when current styles classify comment");
-    TestEditor::ResetStream(editor, "--alpha--", 7, 7);
-    editor->Send(StartStyling, 0);
-    editor->Send(SetStyling, 9, 1);
-    editor->ToggleBlockComments("--", "--", 1);
-    Text(editor, "alpha", "an identical closing delimiter under the caret is not another opening delimiter");
+    constexpr std::string_view adjacent = "--a----b--";
+    constexpr auto second = static_cast<intptr_t>(adjacent.find("--b"));
+    for (intptr_t caret = 0; caret < static_cast<intptr_t>(adjacent.size()); ++caret) {
+        TestEditor::ResetStream(editor, adjacent.data(), caret, caret);
+        editor->Send(StartStyling, 0);
+        editor->Send(SetStyling, adjacent.size(), 1);
+        editor->ToggleBlockComments("--", "--", 1);
+        Text(editor, caret < second ? "a--b--" : "--a--b",
+             "one style run can contain multiple non-overlapping pairs of identical markers");
+    }
     TestEditor::ResetStream(editor, "/*alpha*/", 4, 4);
     editor->Send(ClearDocumentStyle);
     Require(editor->Send(GetStyleIndexAt, 4) == 0, "paused unstyled fixture has default style");
