@@ -10,10 +10,6 @@ std::pair<intptr_t, intptr_t> AlignedSelectionRange(EditorControl& editor);
 void EncloseTextRange(EditorControl& editor, intptr_t start, intptr_t end, std::string_view prefix,
                       std::string_view suffix);
 void RepairJoinedCharacters(EditorControl& editor);
-inline void RepairJoinedCharacters(EditorControl& editor, intptr_t previousLineCount) {
-    if (editor.Send(Scintilla::Message::GetLineCount) < previousLineCount || editor.UsesNativeCharacterBoundaries())
-        RepairJoinedCharacters(editor);
-}
 
 inline bool IsProtectedEdit(EditorControl& editor, intptr_t start, intptr_t end) {
     if (start != end) return editor.RangeContainsProtected(start, end);

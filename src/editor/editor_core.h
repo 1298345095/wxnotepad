@@ -158,6 +158,7 @@ private:
         return !additionalSelectionTyping && !sel.IsRectangular() ? sel.RangeMain().Empty() : sel.Empty();
     }
     bool DeletionMayJoinCharacters(Scintilla::Message message);
+    void RepairAfterDeletion(Sci::Line previousLineCount);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);
     bool MoveNativeCharacter(Scintilla::Message message);

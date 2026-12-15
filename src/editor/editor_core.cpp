@@ -495,7 +495,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             const core::UndoGroup group(pdoc);
             RunStreamEdit(StreamEdit::Selection, [&] {
                 ScintillaBase::WndProc(message, wParam, lParam);
-                RepairJoinedCharacters(window_, lines);
+                RepairAfterDeletion(lines);
             });
             return 0;
         }
@@ -1208,8 +1208,9 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     // empty replacement can put that caret before a joined LF.
     const bool inserting = *reinterpret_cast<const char*>(lParam) != 0;
     if (inserting && vs.ProtectionActive() && ColumnInsertionProtected(window_, sel, ColumnInsertion::Main)) return;
-    const bool mayJoin = sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines ||
-                         pdoc->CharAt(SelectionEnd().Position()) == '\n' ||
+    const auto following = pdoc->UCharAt(SelectionEnd().Position());
+    const bool mayJoin = sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines || following == '\n' ||
+                         core::UTF8IsTrailByte(following) ||
                          (!inserting && !sel.Empty() && window_.UsesNativeCharacterBoundaries());
     const core::UndoGroup group(pdoc, mayJoin);
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
@@ -1424,6 +1425,23 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     return true;
 }
 
+void EditorControl::Core::RepairAfterDeletion(Sci::Line previousLineCount) {
+    if (pdoc->LinesTotal() < previousLineCount || window_.UsesNativeCharacterBoundaries()) {
+        RepairJoinedCharacters(window_);
+        return;
+    }
+    // Removing bytes between UTF-8 fragments can complete a character
+    // without removing a line break or touching a native byte run.
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto& range = sel.Range(i);
+        if (core::UTF8IsTrailByte(pdoc->UCharAt(range.caret.Position())) ||
+            core::UTF8IsTrailByte(pdoc->UCharAt(range.anchor.Position()))) {
+            RepairJoinedCharacters(window_);
+            return;
+        }
+    }
+}
+
 bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
     using enum Scintilla::Message;
     auto caret = sel.MainCaret();
@@ -1434,6 +1452,12 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
     } else if (message == DeleteBack || message == DeleteBackNotLine || message == DelWordLeft ||
                message == DelLineLeft) {
         caret = window_.NativeCharacterBoundary(caret, 1);
+    }
+    if (message == DeleteBack || message == DeleteBackNotLine || message == DelWordLeft) {
+        if (core::UTF8IsTrailByte(pdoc->UCharAt(caret))) return true;
+    } else if (message == Clear || message == DelWordRight || message == DelWordRightEnd) {
+        // A complete multibyte character before the caret cannot join a suffix.
+        if (caret > 0 && pdoc->UCharAt(caret - 1) >= 0x80 && pdoc->NextPosition(caret, -1) == caret - 1) return true;
     }
     switch (message) {
     case DelLineLeft:
@@ -1698,7 +1722,7 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
     // LineScroll calls MoveCaretInsideView(false). Preserve the requested
     // viewport even when the caret now sits at its top or bottom edge.
     if (message == Message::LineScrollUp || message == Message::LineScrollDown) AlignStreamRanges(false);
-    if (deleting) RepairJoinedCharacters(window_, lines);
+    if (deleting) RepairAfterDeletion(lines);
     if (duplicateColumn && pdoc->LengthNoExcept() > before) {
         // A virtual caret can consume the inserted EOL and land on the copy
         // before Duplicate advances it again. Keep the original virtual
@@ -2180,7 +2204,7 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
             if (limit != end) SetSelection(start, limit);
         }
         ClearSelection();
-        RepairJoinedCharacters(window_, lines);
+        RepairAfterDeletion(lines);
     });
 }
 
