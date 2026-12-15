@@ -520,13 +520,13 @@ std::vector<Sci::Line> EditorControl::Core::SelectedRowsBetweenCRAndLF(bool over
         const auto start = range.Start().Position();
         if (!start || pdoc->CharAt(start - 1) != '\r') continue;
         auto end = range.End().Position();
-        if (overtype && range.Empty() && !pdoc->IsPositionInLineEnd(start)) {
+        if (overtype && range.Empty() && !pdoc->IsPositionInLineEnd(start))
             end = window_.Send(Message::PositionAfter, start);
-            if (RangeContainsProtected(start, end)) continue;
-        }
         if (start == end || pdoc->CharAt(end) != '\n') continue;
         const auto line = pdoc->SciLineFromPosition(start);
-        if (end == pdoc->LineEnd(line)) rows.push_back(line);
+        // InsertCharacter skips protected ranges individually. Other
+        // selections can still replace all the text on their rows.
+        if (end == pdoc->LineEnd(line) && !RangeContainsProtected(start, end)) rows.push_back(line);
     }
     return rows;
 }
