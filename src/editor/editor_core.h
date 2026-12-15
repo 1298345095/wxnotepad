@@ -121,7 +121,7 @@ public:
     void TickWiden();
     void TickDwell();
     void Scroll(const wxScrollWinEvent& event);
-    void Wheel(const wxMouseEvent& event);
+    void Wheel(wxMouseEvent& event);
     void Mouse(const wxMouseEvent& event);
     void MouseDeparted();
     void CaptureLost();
