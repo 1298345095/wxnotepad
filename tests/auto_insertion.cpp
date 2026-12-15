@@ -84,6 +84,49 @@ void CheckMixedRowTyping(EditorControl* editor) {
     editor->Send(Redo);
     TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret after the overtyped character");
 }
+void CheckMixedRowMultiTyping(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const bool rectangle : {false, true}) {
+        for (const bool reverse : {false, true}) {
+            constexpr auto before = "a\rb\nc\rd\ne";
+            TestEditor::ResetStream(editor, before, 0, 0);
+            if (rectangle) {
+                editor->Send(SetRectangularSelectionAnchor, reverse ? 7 : 2);
+                editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 7);
+            } else {
+                editor->Send(SetSel, reverse ? 7 : 2, reverse ? 6 : 3);
+                editor->Send(AddSelection, reverse ? 2 : 7, reverse ? 3 : 6);
+            }
+            const auto first = editor->Send(MarkerAdd, 1, 0);
+            const auto third = editor->Send(MarkerAdd, 3, 0);
+            const auto check = [&] {
+                if (NativeSearch::Text(editor) != (rectangle ? "a\rX\nX\rX\ne" : "a\rX\nc\rX\ne") ||
+                    editor->Send(GetSelections) != (rectangle ? 3 : 2) ||
+                    editor->Send(GetSelectionNCaret, 0) != (reverse ? 7 : 3) ||
+                    editor->Send(GetSelectionNCaret, rectangle ? 2 : 1) != (reverse ? 3 : 7))
+                    throw std::runtime_error("typing follows each original row in creation order");
+                if (editor->Send(MarkerLineFromHandle, first) != 1 || editor->Send(MarkerLineFromHandle, third) != 3)
+                    throw std::runtime_error("multi-selection typing preserves the bookmarks on both mixed rows");
+            };
+            Character(editor, 'X');
+            check();
+            editor->Send(Undo);
+            if (NativeSearch::Text(editor) != before || editor->Send(CanUndo) ||
+                bool(editor->Send(SelectionIsRectangle)) != rectangle || editor->Send(GetSelectionEmpty))
+                throw std::runtime_error("one Undo restores the original mixed rows and selection shape");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 void CheckNativeEnclosure(EditorControl* editor) {
     using enum Scintilla::Message;
     ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
@@ -259,6 +302,7 @@ private:
             if (!next_) {
                 CheckBeforePaint(editor);
                 CheckMixedRowTyping(editor);
+                CheckMixedRowMultiTyping(editor);
                 CheckQuoteEscapes(editor);
                 CheckSingleQuotePrefixes(editor);
                 CheckNativeBraceInsertion(editor);
