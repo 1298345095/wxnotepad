@@ -230,6 +230,49 @@ void CheckSplitColumnDeletion(EditorControl* editor) {
     }
 }
 
+void CheckOverlappingClipboard(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const bool reverse : {false, true}) {
+        for (const auto command : {Copy, Cut}) {
+            TestEditor::ResetStream(editor, "0123456789", 1, 2, Scintilla::EndOfLine::Lf);
+            editor->Send(AddSelection, 5, 3);
+            editor->Send(SetSelectionNAnchor, 0, reverse ? 8 : 1);
+            editor->Send(SetSelectionNCaret, 0, reverse ? 1 : 8);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNStart, 0) == 1 &&
+                        editor->Send(GetSelectionNEnd, 0) == 8 && editor->Send(GetSelectionNStart, 1) == 3,
+                    "the first selection contains the second");
+            editor->Send(command);
+            const auto clip = EditorClipboard::ReadPlainText(*editor);
+            if (clip != "1234567") std::println(stderr, "nested clipboard={:?}", clip.value_or("<empty>"));
+            Require(clip == "1234567", "the clipboard includes every selected byte exactly once in document order");
+            if (command == Cut) {
+                Require(TestEditor::Text(editor) == "089", "Cut removes the union of the two ranges");
+                editor->Send(Undo);
+            }
+            Require(TestEditor::Text(editor) == "0123456789" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == (reverse ? 1 : 8) &&
+                        editor->Send(GetSelectionNStart, 1) == 3 && editor->Send(GetSelectionNEnd, 1) == 5,
+                    "Copy and undoing Cut preserve both directed selections");
+        }
+    }
+    TestEditor::ResetStream(editor, "0123456789", 1, 2, Scintilla::EndOfLine::Lf);
+    editor->Send(AddSelection, 3, 8);
+    editor->Send(AddSelection, 10, 9);
+    editor->Send(SetSelectionNCaret, 0, 6);
+    editor->Send(Cut);
+    Require(EditorClipboard::ReadPlainText(*editor) == "1234567\n9" && TestEditor::Text(editor) == "08",
+            "crossing selections share one clipboard segment and a separate range keeps its separator");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "0123456789" && editor->Send(GetSelections) == 3 && !editor->Send(CanUndo),
+            "one Undo restores all three selections");
+    editor->Send(SetMultipleSelection, multiple);
+    editor->Send(SetAdditionalSelectionTyping, typing);
+}
+
 void CheckPartialColumnText(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto select = [&] {
@@ -901,6 +944,7 @@ public:
                 CheckJoinedCarets(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckPartialColumnText(frame->Editor());
+                CheckOverlappingClipboard(frame->Editor());
                 CheckPartialColumnReplacement(frame->Editor());
                 CheckPartialColumnTransform(frame->Editor());
                 CheckStaleReplacement(frame->Editor());

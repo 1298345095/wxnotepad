@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/editor_core.h"
+#include "editor/stream_carets.h"
 #include <algorithm>
 #include <utility>
 #include "syntax/syntax_catalog.h"
@@ -59,7 +60,7 @@ bool EditorControl::Core::HeaderFollowedByLF() {
         return pdoc->CharAt(align ? CharacterBoundary(end, 1) : end) == '\n';
     }
     Sci::Position end = 0;
-    for (const auto* selected : sel.SortedRanges()) {
+    for (const auto* selected : OrderedSelectionRanges(sel, SelectionOrder::Start)) {
         if (!selected->Length()) continue;
         auto range = *selected;
         if (align) AlignCharacterRange(range);

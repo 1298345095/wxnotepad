@@ -3212,8 +3212,7 @@ std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCod
 }
 
 void EditorControl::Core::ForEachSelectedRange(const auto& append, bool wholeCharacters) const {
-    // As in Editor::CopySelectionRange, sorting only reorders the returned pointers.
-    const auto ranges = const_cast<core::Selection&>(sel).SortedRanges();
+    const auto ranges = OrderedSelectionRanges(sel, wholeCharacters ? SelectionOrder::Start : SelectionOrder::Caret);
     const auto separator = SelectionSeparator();
     for (size_t index = 0; index < ranges.size(); ++index) {
         auto start = ranges[index]->Start().Position();
