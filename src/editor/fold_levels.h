@@ -48,3 +48,26 @@ inline intptr_t EnsureFoldLevels(EditorControl& editor, intptr_t line, bool inde
     } while (next < lineCount);
     return next - 1;
 }
+
+inline intptr_t LastFoldChild(EditorControl& editor, intptr_t header, bool indentation, intptr_t level = -1) {
+    using enum Scintilla::Message;
+    auto last = editor.Send(GetLastChild, header, level);
+    if (!indentation) return last;
+    const auto length = editor.Send(GetLength);
+    const auto count = editor.Send(GetLineCount);
+    // GetLastChild can stop in a run of comments or blanks before the
+    // indentation of the next statement is known. Recheck that boundary.
+    while (last + 1 < count && editor.Send(GetEndStyled) < length) {
+        const auto next = last + 1;
+        if (editor.Send(GetLineIndentPosition, next) != editor.Send(GetLineEndPosition, next) &&
+            !IndentationCommentLine(editor.Send(GetLineState, next)))
+            break;
+        // Grow the covered span geometrically if the block has many gaps.
+        const auto through = next + std::min(next - header, count - 1 - next);
+        EnsureFoldLevels(editor, through, true);
+        const auto updated = editor.Send(GetLastChild, header, level);
+        if (updated <= last) return updated;
+        last = updated;
+    }
+    return last;
+}

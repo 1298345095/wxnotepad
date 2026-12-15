@@ -167,7 +167,8 @@ void EditorControl::SelectLines(bool currentBlock) {
     if (currentBlock) {
         constexpr auto FoldHeader = static_cast<intptr_t>(std::to_underlying(Scintilla::FoldLevel::HeaderFlag));
         auto start = caretLine;
-        EnsureFoldLevels(*this, start, NeedsFoldIndentation(*this, styleLanguage_));
+        const bool indentation = NeedsFoldIndentation(*this, styleLanguage_);
+        EnsureFoldLevels(*this, start, indentation);
         if (!(Send(GetFoldLevel, start) & FoldHeader)) {
             start = Send(GetFoldParent, start);
             if (start < 0) {
@@ -175,7 +176,7 @@ void EditorControl::SelectLines(bool currentBlock) {
                 return;
             }
         }
-        const auto end = Send(GetLastChild, start, -1);
+        const auto end = LastFoldChild(*this, start, indentation);
         backward = backward || (caret == anchor && end - caretLine > caretLine - start);
         anchorLine = backward ? end : start;
         caretLine = backward ? start : end;
