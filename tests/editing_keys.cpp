@@ -1142,15 +1142,18 @@ void PasteEachMixedRows(EditorControl* editor) {
     for (const bool multiline : {true, false}) {
         editor->Send(CopyText, multiline ? 3 : 1, reinterpret_cast<intptr_t>(multiline ? "X\nY" : "X"));
         for (const bool reverse : {false, true}) {
-            for (const bool rectangle : {false, true}) {
+            using Mode = Scintilla::SelectionMode;
+            for (const auto mode : {Mode::Stream, Mode::Lines, Mode::Rectangle}) {
                 constexpr auto original = "a\rb\nc\rd\ne";
                 Reset(editor, original, 0);
+                const bool rectangle = mode == Mode::Rectangle;
                 if (rectangle) {
                     editor->Send(SetRectangularSelectionAnchor, reverse ? 7 : 2);
                     editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 7);
                 } else {
                     editor->Send(SetSel, reverse ? 7 : 2, reverse ? 6 : 3);
                     editor->Send(AddSelection, reverse ? 2 : 7, reverse ? 3 : 6);
+                    if (mode == Mode::Lines) editor->Send(SetSelectionMode, std::to_underlying(mode));
                 }
                 const auto first = editor->Send(MarkerAdd, 1, 0);
                 const auto third = editor->Send(MarkerAdd, 3, 0);
@@ -1166,12 +1169,16 @@ void PasteEachMixedRows(EditorControl* editor) {
                     Require(editor->Send(MarkerLineFromHandle, first) == (multiline ? 2 : 1) &&
                                 editor->Send(MarkerLineFromHandle, third) == (multiline ? (rectangle ? 6 : 5) : 3),
                             "Paste Each leaves both bookmarks on the replaced rows");
+                    if (mode == Mode::Lines)
+                        Require(editor->Send(GetSelectionMode) == std::to_underlying(Mode::Stream) &&
+                                    !editor->Send(GetMoveExtendsSelection),
+                                "Paste Each releases the replaced rows and leaves ordinary carets");
                 };
                 editor->Send(Paste);
                 checkRows();
                 editor->Send(Undo);
                 Require(Text(editor) == original && !editor->Send(CanUndo) &&
-                            bool(editor->Send(SelectionIsRectangle)) == rectangle &&
+                            editor->Send(GetSelectionMode) == std::to_underlying(mode) &&
                             editor->Send(MarkerLineFromHandle, first) == 1 &&
                             editor->Send(MarkerLineFromHandle, third) == 3,
                         "one Undo restores the selections and bookmarks between CR and LF");

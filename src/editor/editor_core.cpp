@@ -3004,9 +3004,14 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     const bool keepAdditional = additionalSelectionTyping || multiPasteMode == Scintilla::MultiPaste::Each;
     const auto lineStart = !append && shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
     const auto insert = [&] {
-        if (pasteEach && !text.text.empty() &&
-            (pasteEachRow || (sel.selType == core::Selection::SelTypes::stream && sel.Count() > 1)))
-            return PasteAtRanges(text.text);
+        if (pasteEach && !text.text.empty() && (pasteEachRow || sel.Count() > 1)) {
+            // With multiple ranges even line mode replaces only the stored
+            // bytes. Keep each row intact until its replacement is ready.
+            PasteAtRanges(text.text);
+            // ClearSelection normally releases line mode via RemoveDuplicates.
+            sel.Reset();
+            return;
+        }
         std::vector<Sci::Line> mixedRows;
         if (shape == PasteShape::rectangular && !sel.Empty() && !pdoc->IsReadOnly()) {
             // A stream selection can span several rows. If clearing it
