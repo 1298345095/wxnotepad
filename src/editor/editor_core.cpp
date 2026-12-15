@@ -1192,6 +1192,19 @@ std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRan
 }
 
 namespace {
+void NormalizeRectangleRows(std::string& rows) {
+    // PasteRectangular advances one row for CRLF but calculates padding
+    // on both bytes. Use one separator per row. Newly created document
+    // lines still use the document EOL, and counted input can contain NUL.
+    size_t out = 0;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const char ch = rows[i];
+        if (ch == '\r' && i + 1 < rows.size() && rows[i + 1] == '\n') ++i;
+        rows[out++] = ch == '\r' ? '\n' : ch;
+    }
+    rows.resize(out);
+}
+
 std::optional<Sci::Line> MixedStreamRow(const core::Selection& selection, const core::Document& document,
                                         bool keepAdditional) {
     if (selection.selType != core::Selection::SelTypes::stream) return std::nullopt;
@@ -1245,6 +1258,15 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
             if (joins) FilterSelections();
             PasteText(text, std::nullopt, PastePlacement::Selection);
         } else {
+            std::string normalized;
+            if (rows.find("\r\n") != rows.npos) {
+                normalized.assign(rows);
+                NormalizeRectangleRows(normalized);
+                wParam = normalized.size();
+                lParam = reinterpret_cast<intptr_t>(normalized.data());
+            }
+            wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
+            convertPastes = false;
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
             keyInsertion_ = KeyInsertion::NewLine;
             // PasteRectangular returns to the original start byte, which
@@ -2740,7 +2762,10 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         text.text = NativeDefaultEncodingText(wxString::FromUTF8(text.text), *nativeCodePage).ToStdString(wxConvUTF8);
     // Convert before removing the selection or appending a separator. The
     // pinned InsertPasteShape otherwise allocates after these edits.
-    if (convertPastes) text.text = core::Document::TransformLineEnds(text.text, pdoc->eolMode);
+    if (text.rectangular)
+        NormalizeRectangleRows(text.text);
+    else if (convertPastes)
+        text.text = core::Document::TransformLineEnds(text.text, pdoc->eolMode);
     const auto shape = text.rectangular ? PasteShape::rectangular
                        : text.lineCopy  ? PasteShape::line
                                         : PasteShape::stream;
