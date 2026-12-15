@@ -362,6 +362,38 @@ void Commands(EditorFrame* frame) {
         TestSyntax::Command(frame, wxID_UNDO);
         Require(TestEditor::Text(editor) == fixture.before, "embedded line comment is one Undo action");
     }
+    struct Boundary {
+        const char* scheme;
+        const char* before;
+        const char* selection;
+        const char* after;
+        bool block;
+    };
+    for (const auto& fixture : {
+             Boundary{"Web Source Code", "<script>run()</script>", "run()", "<script>/*run()*/</script>", true},
+             Boundary{"Web Source Code", "<style>p{}</style>", "p{}", "<style>/*p{}*/</style>", true},
+             Boundary{"Web Source Code", "<script>\nrun()\n</script>", "run()\n", "<script>\n// run()\n</script>",
+                      false},
+             Boundary{"Web Source Code", "<style>\r\np{}\r\n</style>", "p{}\r\n", "<style>\r\n/*p{}*/\r\n</style>",
+                      false},
+             Boundary{"ASP VBScript", "<%\nvalue = 1\n%>", "value = 1\n", "<%\n' value = 1\n%>", false},
+         }) {
+        TestSyntax::SelectScheme(frame, fixture.scheme, TestSyntax::Command);
+        const auto start = std::string_view(fixture.before).find(fixture.selection);
+        const auto end = start + std::strlen(fixture.selection);
+        const auto command = fixture.block ? "Toggle Block Comment" : "Toggle Line Comment";
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, fixture.before, reverse ? end : start, reverse ? start : end);
+            editor->Send(Colourise, 0, -1);
+            TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", command));
+            if (TestEditor::Text(editor) != fixture.after)
+                std::println(stderr, "Unexpected {} at embedded boundary: {}", command, TestEditor::Text(editor));
+            Require(TestEditor::Text(editor) == fixture.after,
+                    "the closing tag cannot determine the comment style for selected code");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == fixture.before, "Undo restores the embedded text and markup");
+        }
+    }
     const std::string braces = "<script>\nconst value = (1);\n</script>\n";
     TestEditor::ResetStream(editor, braces.c_str(), 0, 0);
     TestSyntax::SelectScheme(frame, "Web Source Code", TestSyntax::Command);
