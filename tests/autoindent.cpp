@@ -67,6 +67,44 @@ void MultipleCarets(EditorControl* editor) {
                     "Undo restores both original carets and unindented lines");
             editor->Send(Redo);
             check();
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>("  abc"));
+            editor->Send(SetSel, reverse ? 4 : 3, reverse ? 4 : 3);
+            editor->Send(AddSelection, reverse ? 3 : 4, reverse ? 3 : 4);
+            editor->Send(EmptyUndoBuffer);
+            const auto checkSplit = [&] {
+                Require(NativeSearch::Text(editor) == (windows ? "  a\r\n  b\r\n  c" : "  a\n  b\n  c"),
+                        "each fragment inherits the same indentation regardless of caret creation order");
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetSelectionNCaret, reverse) == (windows ? 7 : 6) &&
+                            editor->Send(GetSelectionNCaret, !reverse) == (windows ? 12 : 10),
+                        "indentation keeps both same-line carets in creation order");
+            };
+            editor->Send(NewLine);
+            checkSplit();
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == "  abc" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNCaret, reverse) == 3 &&
+                        editor->Send(GetSelectionNCaret, !reverse) == 4,
+                    "one Undo restores both carets on the original line");
+            editor->Send(Redo);
+            checkSplit();
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>("  aXYb"));
+            editor->Send(SetSel, reverse ? 5 : 3, 4);
+            editor->Send(AddSelection, 4, reverse ? 3 : 5);
+            editor->Send(EmptyUndoBuffer);
+            const auto checkAdjacentIndent = [&] {
+                Require(NativeSearch::Text(editor) == (windows ? "  a\r\n  \r\n  b" : "  a\n  \n  b") &&
+                            editor->Send(GetSelectionNCaret, reverse) == (windows ? 7 : 6) &&
+                            editor->Send(GetSelectionNCaret, !reverse) == (windows ? 11 : 9),
+                        "adjacent replacements inherit indentation through the newly created blank line");
+            };
+            editor->Send(NewLine);
+            checkAdjacentIndent();
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == "  aXYb" && !editor->Send(CanUndo),
+                    "Undo removes indentation and both adjacent line breaks");
+            editor->Send(Redo);
+            checkAdjacentIndent();
             for (const bool trailingCaret : {false, true}) {
                 if (reverse && trailingCaret) continue;
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>("aabb"));

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <utility>
+#include <vector>
 
 class EditorControl;
 namespace Scintilla {
@@ -50,5 +51,6 @@ private:
     CompletionStyles styles_;
     int autoInsertMask_ = AutoInsertMask_Default;
     bool autoIndent_ = true;
-    intptr_t nextIndentSelection_ = 0;
+    size_t nextIndentSelection_ = 0;
+    std::vector<std::pair<intptr_t, intptr_t>> indentOrder_;
 };
