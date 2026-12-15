@@ -1826,6 +1826,8 @@ bool EditorControl::Core::ModifyScrollBars(Sci::Line maximum, Sci::Line page) {
 }
 
 void EditorControl::Core::SetVerticalScrollPos() {
+    // Let the core cancel stale deferred scrolls unless wrapping itself moved the viewport.
+    ScintillaBase::SetVerticalScrollPos();
     if (verticalScrollBarVisible) window_.SetScrollPos(wxVERTICAL, static_cast<int>(topLine));
     UpdateSystemCaret();
 }
