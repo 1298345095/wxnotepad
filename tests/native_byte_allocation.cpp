@@ -289,6 +289,33 @@ void TypeCharacter(EditorControl& editor, int ch) {
     editor.GetEventHandler()->ProcessEvent(event);
 }
 
+void CheckCaretMergeFallback(EditorControl& editor) {
+    // Pick a non-power-of-two count to isolate the sorted index allocation.
+    constexpr intptr_t count = 37;
+    const std::string text(count, 'a');
+    const auto multiple = editor.Send(GetMultipleSelection);
+    editor.Send(SetMultipleSelection, 1);
+    TestEditor::ResetStream(&editor, text.c_str(), 1, 1);
+    for (intptr_t pos = 2; pos < count; ++pos)
+        editor.Send(AddSelection, pos, pos);
+    editor.Send(AddSelection, 0, 0);
+    const auto size = CompletionAllocationFault::ByteVectorAllocationSize(count * sizeof(size_t));
+    {
+        const CompletionAllocationFault::ScopedFailure failure(size);
+        editor.StripFirstCharacter();
+        Require(failure.Injected(), "the unordered caret index allocation was rejected");
+    }
+    Require(editor.Send(GetStatus) == Ok && editor.Send(GetLength) == count - 1 &&
+                editor.Send(GetSelections) == count - 1 && !editor.Send(GetMainSelection),
+            "the allocation-free fallback keeps the earliest equivalent caret");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == text && editor.Send(GetSelections) == count &&
+                editor.Send(GetMainSelection) == count - 1 && !editor.Send(CanUndo),
+            "Undo restores the original caret order after the fallback");
+    editor.Send(ClearSelections);
+    editor.Send(SetMultipleSelection, multiple);
+}
+
 void CheckMixedRowReplacement(EditorControl& editor) {
     const std::string original = "a\ré\nb";
     const NativeByteRanges raw{{2, 4}, {5, 6}};
@@ -1224,6 +1251,7 @@ public:
             try {
                 Require(presented, "native compositor presents the provenance allocation fixture");
                 CheckRejectedSearches(*frame->Editor());
+                CheckCaretMergeFallback(*frame->Editor());
                 CheckRejectedReplacements(*frame->Editor());
                 CheckMixedRowReplacement(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());

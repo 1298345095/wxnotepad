@@ -5,6 +5,7 @@
 #include "editor/target_edit.h"
 #include "editor/stream_carets.h"
 #include <algorithm>
+#include <numeric>
 #include <utility>
 
 namespace {
@@ -94,6 +95,99 @@ void EditorControl::Core::RepairLineEditSelections(uint64_t previousRevision, bo
         return mayJoin ? OutsideJoinedCharacters(editor, anchor, caret) : std::pair{anchor, caret};
     });
     MergeStreamCaretsAfterEdit();
+}
+
+namespace {
+void MergeUnorderedCarets(Scintilla::Internal::Selection& selection) noexcept try {
+    // Sort indices only. Among identical carets the earliest selection
+    // survives, including when a later duplicate was the main caret.
+    const auto count = selection.Count();
+    std::vector<size_t> order(count);
+    std::iota(order.begin(), order.end(), size_t{});
+    std::ranges::sort(order, [&](size_t i, size_t j) {
+        const auto& a = selection.Range(i);
+        const auto& b = selection.Range(j);
+        return a == b ? i < j : a < b;
+    });
+    auto main = selection.Main();
+    size_t kept = 0;
+    for (const size_t i : order) {
+        const auto& range = selection.Range(i);
+        if (kept && range.Empty() && range == selection.Range(order[kept - 1])) {
+            if (main == i) main = order[kept - 1];
+        } else {
+            order[kept++] = i;
+        }
+    }
+    if (kept == count) return;
+    order.resize(kept);
+    std::ranges::sort(order);
+    for (size_t i = 0; i < kept; ++i) {
+        if (order[i] == main) main = i;
+        if (order[i] != i) selection.Range(i) = selection.Range(order[i]);
+    }
+    while (selection.Count() > kept)
+        selection.DropSelection(selection.Count() - 1);
+    selection.SetMain(main);
+} catch (const std::bad_alloc&) {
+    // The original selection is intact if the index allocation fails.
+    selection.RemoveDuplicates();
+}
+} // namespace
+
+void RemoveDuplicateCarets(Scintilla::Internal::Selection& selection) noexcept {
+    if (selection.selType != Scintilla::Internal::Selection::SelTypes::stream) {
+        selection.RemoveDuplicates();
+        return;
+    }
+    // Only empty ranges can merge. Ignore text selections when checking
+    // whether the carets are ordered in either direction.
+    const auto count = selection.Count();
+    if (count < 2) return;
+    bool ascending = true;
+    bool descending = true;
+    bool duplicates = false;
+    size_t previous = count;
+    for (size_t i = 0; i < count; ++i) {
+        const auto& range = selection.Range(i);
+        if (!range.Empty()) continue;
+        if (previous != count) {
+            const auto before = selection.Range(previous).caret;
+            if (range.caret < before)
+                ascending = false;
+            else if (before < range.caret)
+                descending = false;
+            else
+                duplicates = true;
+            if (!ascending && !descending) {
+                MergeUnorderedCarets(selection);
+                return;
+            }
+        }
+        previous = i;
+    }
+    if (!duplicates) return;
+    // Compact in creation order, transferring the main index to the
+    // retained caret even when text selections lie between equal carets.
+    previous = count;
+    size_t kept = 0;
+    auto main = selection.Main();
+    for (size_t i = 0; i < count; ++i) {
+        const auto& range = selection.Range(i);
+        if (range.Empty()) {
+            if (previous != count && range == selection.Range(previous)) {
+                if (i == main) main = previous;
+                continue;
+            }
+            previous = kept;
+        }
+        if (i == main) main = kept;
+        if (kept != i) selection.Range(kept) = range;
+        ++kept;
+    }
+    while (selection.Count() > kept)
+        selection.DropSelection(selection.Count() - 1);
+    selection.SetMain(main);
 }
 
 void EditorControl::Core::MergeStreamCaretsAfterEdit() {
