@@ -458,7 +458,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&
             !pdoc->IsReadOnly()) {
-            RunStreamEdit(StreamEdit::Insert, [&] { ReplaceSelection(message, wParam, lParam); });
+            RunStreamEdit(StreamEdit::InsertMain, [&] { ReplaceSelection(message, wParam, lParam); });
             return 0;
         }
         switch (message) {
@@ -1950,14 +1950,14 @@ void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replac
     // before that can overwrite the clipboard, then recheck after callbacks.
     if (vs.ProtectionActive() && !pdoc->IsReadOnly()) {
         AdjustedRanges checked;
-        if (!CollectStreamRanges(StreamEdit::Insert, checked)) return;
+        if (!CollectStreamRanges(StreamEdit::InsertMain, checked)) return;
     }
     // Publish before starting the undo group so a nested edit cannot become
     // part of the swap. A protected Swap still repairs the original selection.
     if (!pdoc->IsReadOnly() && PrepareCut(false) != CutStatus::Ready) return;
     // A secondary selection can trigger Cut while the main range is
     // an empty insertion point inside a character.
-    RunStreamEdit(StreamEdit::Insert, [&] { ApplySwap(text, replacementLength); });
+    RunStreamEdit(StreamEdit::InsertMain, [&] { ApplySwap(text, replacementLength); });
 }
 
 void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacementLength) {
@@ -2089,7 +2089,8 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected(multiPasteMode))) return false;
     AdjustedRanges adjusted;
     if (text) {
-        const auto edit = multiPasteMode == Scintilla::MultiPaste::Each ? StreamEdit::InsertEach : StreamEdit::Insert;
+        const auto edit =
+            multiPasteMode == Scintilla::MultiPaste::Each ? StreamEdit::InsertEach : StreamEdit::InsertMain;
         const bool linePaste = text->lineCopy && !text->rectangular;
         if (!CollectStreamRanges(linePaste ? StreamEdit::Selection : edit, adjusted)) return false;
         if (!target.readOnly && PasteShapeProtected(*text, adjusted)) return false;

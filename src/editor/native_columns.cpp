@@ -223,7 +223,8 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
 
 bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
     if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return true;
-    const bool inserting = edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
+    const bool inserting =
+        edit == StreamEdit::Insert || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
     const bool mainOnly = FiltersStreamRanges(edit) && !(inserting && sel.Empty());
@@ -232,6 +233,9 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;
         auto range = sel.Range(i);
+        // ReplaceSel and Paste Once can clear secondary selections, but
+        // never insert at a secondary caret.
+        if (edit == StreamEdit::InsertMain && i != sel.Main() && range.Empty()) continue;
         if (deleting && range.Empty()) {
             // Resolve carets on the same character before the first edit
             // exposes its neighbor. Backspace uses the far edge, overtype the near one.

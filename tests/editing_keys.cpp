@@ -851,6 +851,32 @@ void ProtectedReplacements(EditorControl* editor) {
             "a protected Swap insertion cannot publish the secondary selection over the clipboard");
     Require(!pasteOffered, "Paste is unavailable inside protected text");
     const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    const auto pasteMode = editor->Send(GetMultiPaste);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    for (const auto command : {Paste, ReplaceSel, ReplaceRectangular, Null}) {
+        Reset(editor, "aXXb 12", 2);
+        editor->Send(AddSelection, 7, 5);
+        editor->Send(StartStyling, 1);
+        editor->Send(SetStyling, 2, protectedStyle);
+        Require(editor->CanPasteText(true), "Paste Once is available at the writable main selection");
+        if (command == Null)
+            editor->SwapClipboard();
+        else if (command == Paste)
+            editor->Send(Paste);
+        else
+            editor->Send(command, 1, reinterpret_cast<intptr_t>("Y"));
+        if (Text(editor) != "aXXb Y" || !editor->Send(CanUndo)) {
+            std::println(stderr, "Unused protected caret blocked command {}: <{}>", std::to_underlying(command),
+                         Text(editor));
+            retained = false;
+        } else {
+            editor->Send(Undo);
+            Require(Text(editor) == "aXXb 12" && !editor->Send(CanUndo), "Undo restores the main replacement");
+        }
+    }
+    editor->Send(SetMultiPaste, pasteMode);
+    Require(retained, "a protected secondary caret is not a destination for a main-only insertion");
     for (const bool each : {false, true}) {
         Reset(editor, "aXXb", 2);
         editor->Send(AddSelection, 4, 4);
@@ -913,7 +939,6 @@ void ProtectedReplacements(EditorControl* editor) {
             retained = false;
         }
     };
-    const auto pasteMode = editor->Send(GetMultiPaste);
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Z"));
     for (const bool main : {false, true}) {
         columnInsertion("typing", main, true, type);

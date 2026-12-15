@@ -163,10 +163,11 @@ private:
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
     void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
-    enum class StreamEdit { Selection, SelectionEach, Insert, InsertEach, MapText, Backspace, Overtype };
+    enum class StreamEdit { Selection, SelectionEach, Insert, InsertMain, InsertEach, MapText, Backspace, Overtype };
     bool FiltersStreamRanges(StreamEdit edit) const noexcept {
-        return !additionalSelectionTyping && (edit == StreamEdit::Selection || edit == StreamEdit::Insert ||
-                                              edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
+        return !additionalSelectionTyping &&
+               (edit == StreamEdit::Selection || edit == StreamEdit::Insert || edit == StreamEdit::InsertMain ||
+                edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
     }
     struct AdjustedRanges {
         std::vector<Scintilla::Internal::SelectionRange> ranges;
