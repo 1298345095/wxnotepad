@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "settings/settings_store.h"
 #include "file_helpers.h"
 #include "encoded_file_helpers.h"
@@ -53,6 +54,31 @@ void ResultBoundaries(EditorFrame* frame, int id) {
     TestEditor::RequireSelection(editor, 3, 3, "a rejected result cannot select half of the next character");
     editor->Send(SetReadOnly, 0);
     Require(TestEditor::Text(editor) == "1+2中" && !editor->Send(CanUndo), "read-only evaluation preserves text");
+}
+void ProtectedResults(EditorFrame* frame, int id) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ProtectedStyle style(editor);
+    for (const bool split : {false, true}) {
+        const auto* text = split ? "1+2\r\nnext" : "1+2next";
+        const intptr_t anchor = split ? 4 : 3;
+        const intptr_t end = split ? 5 : 3;
+        TestEditor::ResetStream(editor, text, anchor, 0);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Undo);
+        editor->Send(SetSel, anchor, 0);
+        style.Protect(end - 1);
+        style.Protect(end);
+        NativeSearch::Command(frame, id);
+        Require(TestEditor::Text(editor) == text && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                    editor->Send(CanRedo),
+                "a calculated result cannot split a protected span at the resolved insertion point");
+        TestEditor::RequireSelection(editor, anchor, 0, "a blocked calculation retains its original selection");
+    }
+    TestEditor::ResetStream(editor, "1+2next", 0, 3);
+    style.Protect(3);
+    NativeSearch::Command(frame, id);
+    Require(TestEditor::Text(editor) == "1+2 3next", "a calculated result can precede a protected suffix");
 }
 void SelectionModes(EditorFrame* frame, int id) {
     using enum Scintilla::Message;
@@ -389,6 +415,8 @@ void ExerciseCalculationCommands(EditorFrame* frame) {
     SelectionModes(frame, evaluate);
     ResultBoundaries(frame, id);
     ResultBoundaries(frame, evaluate);
+    ProtectedResults(frame, id);
+    ProtectedResults(frame, evaluate);
 #ifndef __WXMSW__
     ErrorPlacement(frame, id);
     ErrorPlacement(frame, evaluate);

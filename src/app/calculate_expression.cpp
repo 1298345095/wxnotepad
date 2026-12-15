@@ -97,6 +97,7 @@ void EditorFrame::CalculateExpression(ExpressionScope scope) {
         // Evaluation still reads the original ranges. Only the insertion
         // point moves when the main endpoint splits a character or CRLF.
         const auto end = AlignedSelectionRange(*editor_).second;
+        if (IsProtectedEdit(*editor_, end, end)) return;
         const auto revision = editor_->DocumentRevision();
         const TargetEditGroup group(*editor_);
         editor_->Send(Message::InsertText, end, reinterpret_cast<intptr_t>(inserted.c_str()));
