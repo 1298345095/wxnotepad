@@ -145,6 +145,11 @@ void History(EditorFrame* frame) {
                     !editor->Send(GetModify),
                 "uncased selection preserves clean history and pending redo");
         TestEditor::RequireSelection(editor, 0, 9, "unchanged mapping retains selection");
+        editor->Send(SetSel, 6, 2);
+        editor->Send(mapping == CustomCaseCommand::Upper ? UpperCase : LowerCase);
+        TestEditor::RequireSelection(editor, 6, 2, "an unchanged mapping restores both partial character endpoints");
+        Require(!editor->Send(CanUndo) && editor->Send(CanRedo) && !editor->Send(GetModify),
+                "temporary character alignment leaves the pending redo intact");
         editor->Send(SetSel, 3, 3);
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
         Require(!frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Edit", "Upper Case")) &&
