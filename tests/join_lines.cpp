@@ -173,6 +173,48 @@ void PendingRedo(EditorControl* editor) {
     Require(!editor->Send(CanUndo) && editor->Send(CanRedo) && !editor->Send(GetModify),
             "fixture has pending redo at original save point");
 }
+void JoinEmptyRows(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const char preceding : {'\n', '\r'}) {
+        const std::string prefix{'p', preceding};
+        const auto before = prefix + "\r\n\nq";
+        for (const auto& [anchor, caret] : {std::pair{2, 4}, {4, 2}, {2, 3}, {4, 3}, {2, 5}}) {
+            const bool joinBoth = caret == 5;
+            Set(editor, before.c_str(), anchor, caret);
+            const auto empty = editor->Send(MarkerAdd, 1, 1);
+            const auto tail = editor->Send(MarkerAdd, 3, 1);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == prefix + (joinBoth ? " q" : " \nq"),
+                        "join inserts one space at the selected empty row");
+                const auto position = joinBoth ? 3 : 2;
+                Range(editor, position, position);
+                Require(editor->Send(MarkerLineFromHandle, empty) == 1 &&
+                            editor->Send(MarkerLineFromHandle, tail) == (joinBoth ? 1 : 2),
+                        "joining empty rows keeps bookmarks off the preceding row");
+            };
+            Join(frame, false);
+            check();
+            Require(editor->Send(GetTargetStart) == 2 && editor->Send(GetTargetEnd) == 3,
+                    "joined target includes the new space");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(MarkerLineFromHandle, empty) == 1,
+                    "Undo restores all three separators and the empty row bookmark");
+            Range(editor, anchor, caret);
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, empty);
+            editor->Send(MarkerDeleteHandle, tail);
+        }
+        TestEditor::ProtectedStyle style(editor);
+        Set(editor, before.c_str(), 2, 5);
+        style.Protect(4);
+        editor->JoinLines();
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                "a protected later break prevents the entire join");
+    }
+}
 void JoinBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -409,6 +451,7 @@ public:
                 std::puts("PASS: original native Join Paragraphs command");
                 Fixtures(frame);
                 Shortcuts(frame);
+                JoinEmptyRows(frame);
                 JoinBoundaries(frame);
                 Protection(frame);
                 SavedBytes(frame);

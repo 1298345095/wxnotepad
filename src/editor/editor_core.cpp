@@ -511,7 +511,9 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             const bool track = sel.IsRectangular() || (join && sel.Count() > 1);
             const core::UndoGroup group(pdoc, track);
             const auto revision = window_.DocumentRevision();
-            if (!join && window_.UsesNativeCharacterBoundaries())
+            if (join)
+                JoinTargetLines();
+            else if (window_.UsesNativeCharacterBoundaries())
                 SplitNativeLines(static_cast<int>(wParam));
             else
                 ScintillaBase::WndProc(message, wParam, lParam);
@@ -934,6 +936,23 @@ EditorControl::Core::~Core() {
     gtkDragDrop_.reset();
 #endif
     Finalise();
+}
+
+void EditorControl::Core::JoinTargetLines() {
+    const auto start = targetRange.start.Position();
+    const auto line = pdoc->SciLineFromPosition(start);
+    if (start != pdoc->LineStart(line) || start != pdoc->LineEnd(line)) return LinesJoin();
+    if (RangeContainsProtected(start, targetRange.end.Position())) return;
+
+    // At an empty first row, deleting its break first can pair the adjacent
+    // CR and LF. Undo would also reinsert the break at column zero and move
+    // the row's markers down. Keep the joining space in place for both edits.
+    const core::UndoGroup group(pdoc);
+    const auto next = pdoc->LineStart(line + 1);
+    const auto inserted = InsertBeforeRemoving(start, next, " ", ReplacementRange::Target);
+    if (!inserted) return;
+    targetRange.end.Add(inserted - (next - start));
+    if (targetRange.end.Position() > start + inserted) LinesJoin();
 }
 
 bool EditorControl::Core::ConvertEditableLineEndings(Scintilla::EndOfLine mode) {
