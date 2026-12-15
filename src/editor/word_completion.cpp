@@ -478,24 +478,17 @@ class Collector final {
         }
     }
 
-    bool CompletionScopeEnabled(int iCurrentStyle, bool bScanWordsInDocument) {
-        if (definition_.lexer == SCLEX_NULL ||
-            (definition_.original.lexerAttributes & SyntaxLexerAttribute::PlainTextFile)) {
-            if (!bScanWordsInDocument || !(settings_.completeScope & WordCompletionScope::PlainText) ||
-                !(settings_.scanWordScope & WordCompletionScope::PlainText)) {
-                return false;
-            }
-        } else {
-            if ((!(settings_.completeScope & WordCompletionScope::Comment) && IsCommentStyle(iCurrentStyle)) ||
-                (!(settings_.completeScope & WordCompletionScope::String) &&
-                 CompletionStyleContains(styles_.strings, iCurrentStyle)) ||
-                (!(settings_.completeScope & WordCompletionScope::PlainText) &&
-                 CompletionStyleContains(styles_.plainText, iCurrentStyle))) {
-                return false;
-            }
-        }
+    bool IsPlainTextFile() const {
+        return definition_.lexer == SCLEX_NULL ||
+               (definition_.original.lexerAttributes & SyntaxLexerAttribute::PlainTextFile);
+    }
 
-        return true;
+    bool CompletionScopeEnabled(int style) const {
+        const auto scope = settings_.completeScope;
+        if (IsPlainTextFile()) return scope & WordCompletionScope::PlainText;
+        return ((scope & WordCompletionScope::Comment) || !IsCommentStyle(style)) &&
+               ((scope & WordCompletionScope::String) || !CompletionStyleContains(styles_.strings, style)) &&
+               ((scope & WordCompletionScope::PlainText) || !CompletionStyleContains(styles_.plainText, style));
     }
 
     std::array<uint32_t, 8> IgnoredDocumentStyles(int iCurrentStyle, bool bScanWordsInDocument) {
@@ -527,12 +520,11 @@ class Collector final {
                            char prefix) {
         const bool bScanWordsInDocument = (settings_.completeOption & WordCompletionOption::ScanWordsInDocument) != 0;
         const bool bIgnoreCase = pWList.IgnoreCase();
-        bool retry = CompletionScopeEnabled(iCurrentStyle, bScanWordsInDocument);
-        const auto ignoredStyleMask = definition_.lexer == SCLEX_NULL || (definition_.original.lexerAttributes &
-                                                                          SyntaxLexerAttribute::PlainTextFile)
-                                          ? std::array<uint32_t, 8>{}
-                                          : IgnoredDocumentStyles(iCurrentStyle, retry && bScanWordsInDocument);
+        const bool plain = IsPlainTextFile();
+        if (plain && (!bScanWordsInDocument || !(settings_.scanWordScope & WordCompletionScope::PlainText))) return;
+        const auto ignoredStyleMask = IgnoredDocumentStyles(iCurrentStyle, !plain && bScanWordsInDocument);
 
+        bool retry = true;
         while (retry) {
             if (!bIgnoreLexer) {
                 // keywords
@@ -551,7 +543,8 @@ class Collector final {
             retry = false;
             if (pWList.RetrySubRoot()) {
                 retry = true;
-                bIgnoreLexer = false;
+                // A suffix retry drops the special prefix, not the user's source restriction.
+                bIgnoreLexer = (settings_.completeOption & WordCompletionOption::OnlyWordsInDocument) != 0;
                 bIgnoreDoc = false;
                 prefix = 0;
             }
@@ -669,14 +662,12 @@ public:
         const bool bIgnoreCase = bIgnoreLexer || settings_.ignoreCase;
         CompletionCandidates pWList({pRoot.data(), static_cast<size_t>(iRootLen)}, bIgnoreCase);
 
-        int iCurrentStyle = Call(Message::GetStyleIndexAt, iCurrentPos);
-        const auto sources = PrepareSpecialSources(pWList, iCurrentStyle, iStartWordPos, ch, chPrev, bIgnoreLexer);
-
-        if (iCurrentStyle == 0) {
-            // word not yet styled, or is plain text
-            iCurrentStyle = Call(Message::GetStyleIndexAt, iStartWordPos);
-        }
-
+        // Special sources can add candidates directly. Check the scope first,
+        // but keep the original caret style for the language-specific rules.
+        const int caretStyle = Call(Message::GetStyleIndexAt, iCurrentPos);
+        const int iCurrentStyle = caretStyle ? caretStyle : StyleIndexAt(iStartWordPos);
+        if (!CompletionScopeEnabled(iCurrentStyle)) return false;
+        const auto sources = PrepareSpecialSources(pWList, caretStyle, iStartWordPos, ch, chPrev, bIgnoreLexer);
         CollectCandidates(pWList, iCurrentStyle, sources.ignoreLexer, sources.ignoreDocument, sources.prefix);
 
         const bool bShow = pWList.HasCompletion();

@@ -27,6 +27,11 @@ pinned algorithm and tables.
 
 ## Local input and encoding rules
 
+Completion scope applies before special sources such as Doxygen commands
+can supply candidates. Retrying a shorter suffix of a hyphenated word
+keeps the Only words in document setting. For example, `site-backgro`
+can use a matching document word without offering built-in CSS properties.
+
 Quote pairing and word completion count consecutive literal escape characters.
 An odd count escapes the next character. A backslash inside a native GBK pair
 cannot start a LaTeX command or escape a quote. Deleting the lead byte makes
