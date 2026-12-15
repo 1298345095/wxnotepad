@@ -216,7 +216,44 @@ void ColumnFixture(EditorFrame* frame) {
     Require(driver.observed && TestEditor::Text(editor) == "one\ntwo", "native boundary wraps original words");
     TestEditor::RequireSelection(editor, 0, 7, "column wrap replacement endpoints");
 }
+void WrapBookmarks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    struct Fixture {
+        const char* before;
+        const char* after;
+        int firstWordLine;
+    };
+    const Fixture cases[] = {
+        {"one two three", "one\ntwo\nthree", 0},
+        {"  one two three ", "one\ntwo\nthree", 0},
+        {" longword end", "\nlongword\nend", 1},
+        {" longword ", "\nlongword", 1},
+        {"p\n  one two three \nq", "p\none\ntwo\nthree\nq", 1},
+    };
+    for (const auto& [before, after, row] : cases) {
+        const auto length = static_cast<intptr_t>(std::string_view(before).size());
+        TestEditor::ResetStream(editor, before, length, 0, Scintilla::EndOfLine::Lf);
+        const auto original = editor->Send(GetLineCount) == 1 ? 0 : 1;
+        const auto marker = editor->Send(MarkerAdd, original, 0);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == after, "column wrap splits the expected words");
+            Require(editor->Send(MarkerLineFromHandle, marker) == row, "the bookmark follows the first wrapped word");
+        };
+        Require(editor->WrapToColumn(5), "wrap the bookmarked row");
+        check();
+        TestEditor::RequireSelection(editor, std::string_view(after).size(), 0, "wrap retains the reversed selection");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, marker) == original,
+                "one Undo restores the original row and bookmark");
+        TestEditor::RequireSelection(editor, length, 0, "Undo restores the exact wrap selection");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+}
 void ColumnCases(EditorControl* editor) {
+    WrapBookmarks(editor);
     using enum Scintilla::Message;
     struct Fixture {
         const char* before;
