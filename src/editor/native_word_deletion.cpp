@@ -232,7 +232,9 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     const auto split = [&](Sci::Position pos) { return CharacterBoundary(pos, -1) != pos; };
     if (sel.Count() == 1 || (!additionalSelectionTyping && message != Clear)) {
         const auto caret = sel.RangeMain().caret;
-        if (split(caret.Position())) return erase();
+        // Dropping rectangle rows also requires dropping their corners.
+        // Otherwise Redo reconstructs the original column around the edit.
+        if ((sel.IsRectangular() && !additionalSelectionTyping) || split(caret.Position())) return erase();
         if (!stream || !sel.RangeMain().Empty() || !caret.VirtualSpace()) return false;
         // A single Delete can join the following line, but never beyond EOF.
         return message == DelLineRight ||

@@ -285,6 +285,33 @@ void CheckSplitCaretDeletion(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckFilteredColumnDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const auto command : {DelWordLeft, DelWordRight, DelWordRightEnd, DelLineLeft, DelLineRight}) {
+        const bool left = command == DelWordLeft || command == DelLineLeft;
+        TestEditor::ResetStream(editor, "ABC\nXYZ", 0, 0);
+        editor->Send(SetRectangularSelectionAnchor, 1);
+        editor->Send(SetRectangularSelectionCaret, 5);
+        editor->Send(command);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == (left ? "ABC\nYZ" : "ABC\nX") && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetCurrentPos) == (left ? 4 : 5),
+                    "a main-only deletion leaves exactly one caret on the edited row");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABC\nXYZ" && !editor->Send(CanUndo) &&
+                    editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == 2,
+                "Undo restores both rows of the filtered rectangle");
+        editor->Send(Redo);
+        check();
+        Require(!editor->Send(SelectionIsRectangle), "Redo cannot restore the discarded corner");
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+}
+
 void CheckSplitColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
@@ -1415,6 +1442,7 @@ public:
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
                 CheckSplitCaretDeletion(frame->Editor());
+                CheckFilteredColumnDeletion(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckSecondaryLineCharacters(frame->Editor());
                 CheckColumnLineDeletion(frame->Editor());
