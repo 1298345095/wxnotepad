@@ -137,6 +137,25 @@ void CheckWithoutPopup(EditorFrame* frame) {
     editor->SetCompletionSettings(saved);
 }
 
+void CheckExactCompletion(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto saved = editor->GetCompletionSettings();
+    auto settings = saved;
+    settings.fillUpMask |= CompletionFillUp::Tab;
+    editor->SetCompletionSettings(settings);
+    Reset(editor, "\\alpha", 6);
+    editor->Send(AutoCShow, 5, reinterpret_cast<intptr_t>("alpha"));
+    Require(editor->Send(AutoCActive), "show the exact LaTeX command before Tab");
+    ::Tab(frame);
+    Require(TestEditor::Text(editor) == "α" && !editor->Send(AutoCActive),
+            "accepting an exact candidate with Tab still converts LaTeX");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "\\alpha" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "one Undo restores the original command and save point");
+    editor->SetCompletionSettings(saved);
+}
+
 void CheckProtectedCompletion(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -310,6 +329,7 @@ public:
                 Toggle(frame, id, true);
                 Check(frame, true);
                 CheckWithoutPopup(frame);
+                CheckExactCompletion(frame);
                 CheckProtectedCompletion(frame);
                 CheckNativeBackslash(frame);
                 Require(TestFiles::Bytes(config) == OriginalSettings,

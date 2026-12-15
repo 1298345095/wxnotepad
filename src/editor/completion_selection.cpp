@@ -119,12 +119,13 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     }
     const auto completion = PrepareCompletionText(editor, notification.text, caret);
     const auto newPosition = notification.position + completion.offset;
-    // Reusing an opening delimiter may require only a caret move.
+    const bool convertLatex = method == CompletionMethods::Tab && settings.latexInputMethod;
+    // Replacing identical bytes loses Redo and adds a spurious Undo before LaTeX conversion.
     const auto length = static_cast<intptr_t>(completion.text.size());
-    if (completion.offset > length && caret - notification.position == length &&
-        editor.RangeUtf8(notification.position, caret) == completion.text) {
+    if (caret - notification.position == length && editor.RangeUtf8(notification.position, caret) == completion.text) {
         editor.Send(Message::SetSel, newPosition, newPosition);
         editor.Send(Message::AutoCCancel);
+        if (convertLatex) CompleteLatex(editor);
         return;
     }
     const auto anchor = editor.Send(Message::GetAnchor);
@@ -149,5 +150,5 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     }
     editor.Send(Message::EndUndoAction);
     editor.Send(Message::AutoCCancel);
-    if (!rejected && method == CompletionMethods::Tab && settings.latexInputMethod) CompleteLatex(editor);
+    if (!rejected && convertLatex) CompleteLatex(editor);
 }
