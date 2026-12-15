@@ -44,15 +44,16 @@ void CheckJoinedDeletion(EditorControl& editor, std::string_view scalar, intptr_
     const auto end = static_cast<intptr_t>(scalar.size());
     std::string input(scalar);
     input.insert(split, "X");
-    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, ReplaceSel, Cut}) {
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, ReplaceSel, ReplaceRectangular, Cut}) {
+        const bool replace = command == ReplaceSel || command == ReplaceRectangular;
         for (const bool selected : {true, false}) {
-            if (!selected && (command == ReplaceSel || command == Cut)) continue;
+            if (!selected && (replace || command == Cut)) continue;
             Load(editor, input);
             const auto caret = command == Clear ? split : split + 1;
             const auto anchor = selected ? split + 1 : caret;
             const auto current = selected ? split : caret;
             editor.Send(SetSel, anchor, current);
-            editor.Send(command, 0, command == ReplaceSel ? reinterpret_cast<intptr_t>("") : 0);
+            editor.Send(command, 0, replace ? reinterpret_cast<intptr_t>("") : 0);
             Require(Text(editor) == scalar, "deleting one character joins two UTF-8 fragments");
             TestEditor::RequireSelection(&editor, end, end,
                                          "deletion leaves the caret after the joined UTF-8 character");
@@ -102,6 +103,15 @@ void CheckJoinedCharacters(EditorControl& editor, SearchSession& search) {
     for (const std::string_view scalar : {"é", "中", "😀"})
         for (intptr_t split = 1; split < static_cast<intptr_t>(scalar.size()); ++split)
             CheckJoinedDeletion(editor, scalar, split);
+    Load(editor, "a\rX\nb");
+    editor.Send(SetSel, 3, 2);
+    editor.Send(ReplaceRectangular, 0, reinterpret_cast<intptr_t>(""));
+    Require(Text(editor) == "a\r\nb", "empty rectangular replacement joins the two line endings");
+    TestEditor::RequireSelection(&editor, 3, 3, "the rectangle origin moves past the newly formed CRLF");
+    editor.Send(Undo);
+    TestEditor::RequireSelection(&editor, 3, 2, "Undo restores the text selected between CR and LF");
+    editor.Send(Redo);
+    TestEditor::RequireSelection(&editor, 3, 3, "Redo keeps the rectangle origin outside CRLF");
     for (const bool single : {true, false}) {
         for (const bool insert : {false, true}) {
             const std::string input = insert ? "\xe4X\xad" : "\xe4X\xb8\xad";
@@ -274,13 +284,14 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
         editor.Send(Redo);
         TestEditor::RequireSelection(&editor, 2, 2, "Redo keeps the caret outside the joined GBK pair");
     }
-    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, ReplaceSel}) {
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, ReplaceSel, ReplaceRectangular}) {
         const std::string separated = "\x81中\x81";
         EditorCoreObservation::SetNativeText(editor, separated, {{0, 1}, {4, 5}});
         editor.Send(EmptyUndoBuffer);
         const auto caret = command == Clear ? 1 : 4;
-        editor.Send(SetSel, caret, command == ReplaceSel ? 1 : caret);
-        editor.Send(command, 0, command == ReplaceSel ? reinterpret_cast<intptr_t>("") : 0);
+        const bool replace = command == ReplaceSel || command == ReplaceRectangular;
+        editor.Send(SetSel, caret, replace ? 1 : caret);
+        editor.Send(command, 0, replace ? reinterpret_cast<intptr_t>("") : 0);
         Require(Text(editor) == "\x81\x81" && editor.IsNativeTrailByte(1),
                 "deleting one character joins the surrounding native bytes");
         TestEditor::RequireSelection(&editor, 2, 2, "deletion leaves the caret after a new native pair");
