@@ -8,6 +8,7 @@ using Scintilla::Message;
 
 namespace {
 constexpr std::string_view BracePairs = "()[]{}<>";
+constexpr intptr_t BraceStyleChunkBytes = 4096;
 
 intptr_t AdjacentBrace(EditorControl& editor, intptr_t caret) {
     const auto isBrace = [&](intptr_t position) {
@@ -24,7 +25,7 @@ intptr_t AdjacentBrace(EditorControl& editor, intptr_t caret) {
 intptr_t NextClosingByte(EditorControl& editor, intptr_t start, intptr_t length, char closer) {
     const auto gap = editor.Send(Message::GetGapPosition);
     while (start < length) {
-        const auto end = gap > start ? gap : length;
+        const auto end = gap > start ? std::min(gap, length) : length;
         const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, start, end - start));
         const std::string_view text(bytes, static_cast<size_t>(end - start));
         if (const auto pos = text.find(closer); pos != text.npos) return start + static_cast<intptr_t>(pos);
@@ -81,7 +82,23 @@ void EditorControl::Core::UpdateVisualBraceMatching() {
         WndProc(Message::SetHighlightGuide, 0, 0);
         return;
     }
-    const auto match = WndProc(Message::BraceMatch, position, -1);
+    auto match = WndProc(Message::BraceMatch, position, -1);
+    const auto styled = pdoc->GetEndStyled();
+    const auto length = pdoc->LengthNoExcept();
+    if (position < styled && styled < length && (match < 0 || match >= styled)) {
+        // A provisional match outside the viewport can be inside a comment
+        // or string. Limit automatic work to complete lines near the caret,
+        // leaving longer ranges to idle styling or explicit navigation.
+        const auto index = BracePairs.find(pdoc->CharAt(position));
+        if (index != BracePairs.npos && index % 2 == 0) {
+            auto limit = position + std::min(BraceStyleChunkBytes, length - position);
+            if (limit < length) limit = pdoc->LineStartPosition(limit);
+            if (limit > styled && NextClosingByte(window_, styled, limit, BracePairs[index + 1]) >= 0) {
+                WndProc(Message::Colourise, 0, limit);
+                match = WndProc(Message::BraceMatch, position, -1);
+            }
+        }
+    }
     if (match >= 0) {
         WndProc(Message::BraceHighlight, position, match);
         const auto column = std::min(WndProc(Message::GetColumn, position, -1), WndProc(Message::GetColumn, match, -1));
@@ -108,11 +125,10 @@ void EditorControl::MatchBrace(bool select) {
         // A quoted opener can hide a real match just as a quoted closer
         // can create a false one. Grow the styled prefix geometrically
         // until the core finds a match inside it or reaches the end.
-        constexpr intptr_t minStyleBytes = 4096;
         const auto length = Send(Message::GetLength);
         auto styled = Send(Message::GetEndStyled);
         while (styled < length && (match < 0 || match >= styled)) {
-            const auto chunk = std::max(minStyleBytes, styled - position);
+            const auto chunk = std::max(BraceStyleChunkBytes, styled - position);
             auto through = styled + std::min(chunk, length - styled);
             if (match < 0) {
                 const auto closer = NextClosingByte(*this, styled, length, BracePairs[index + 1]);
