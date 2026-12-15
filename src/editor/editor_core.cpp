@@ -79,6 +79,15 @@ std::optional<Scintilla::Keys> CoreKeyCode(int code) {
     }
 }
 
+// In line mode only the main range is expanded to whole rows. For
+// Copy and Duplicate, unrelated carets contribute no text of their own.
+bool MainSelectsWholeRows(const core::Selection& selection) noexcept {
+    if (selection.selType != core::Selection::SelTypes::lines) return false;
+    if (selection.Count() == 1) return true;
+    const auto length = selection.RangeMain().Length();
+    return length && selection.Length() == length;
+}
+
 // Empty carets and virtual-only ranges have no bytes for RangeContainsProtected.
 // Enter and ReplaceSel use the main row, while Paste Once uses the top corner.
 enum class ColumnInsertion { Main, Each, Start };
@@ -2012,11 +2021,7 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
     auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
     const bool reverse = message == Message::LineReverse && !pdoc->IsReadOnly();
-    // Duplicate reads only nonempty ranges when there is selected text.
-    // A secondary caret does not change the main row's missing terminator.
-    const bool duplicateRows =
-        duplicate && message == Message::SelectionDuplicate && sel.selType == core::Selection::SelTypes::lines &&
-        (sel.Count() == 1 || (sel.RangeMain().Length() && sel.Length() == sel.RangeMain().Length()));
+    const bool duplicateRows = duplicate && message == Message::SelectionDuplicate && MainSelectsWholeRows(sel);
     if (reverse) ReverseSelectedLines();
     if (duplicateRows) DuplicateSelectedLines();
     const bool handled = reverse || duplicateRows ||
@@ -2415,7 +2420,7 @@ void EditorControl::Core::SetVerticalScrollPos() {
 }
 
 void EditorControl::Core::Copy(bool) const {
-    if (!sel.Empty()) WriteClipboardSelection(false);
+    if (!sel.Empty()) WriteClipboardSelection(false, MainSelectsWholeRows(sel));
 }
 
 void EditorControl::Core::CopyToClipboard(const core::SelectionText& text) const {
