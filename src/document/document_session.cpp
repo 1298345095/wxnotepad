@@ -287,8 +287,8 @@ struct ReloadView {
     intptr_t anchor;
     intptr_t line;
     intptr_t column;
-    intptr_t visibleTop;
     intptr_t documentTop;
+    intptr_t subLine;
     intptr_t xOffset;
     intptr_t scrollWidth;
 };
@@ -300,8 +300,12 @@ ReloadView CaptureReloadView(EditorControl& editor) {
     const auto line = editor.Send(LineFromPosition, caret);
     const auto column = editor.Send(GetColumn, caret, line);
     const auto visibleTop = editor.Send(GetFirstVisibleLine);
-    const auto documentTop = editor.Send(DocLineFromVisible, visibleTop);
-    return {caret, anchor, line, column, visibleTop, documentTop, editor.Send(GetXOffset), editor.Send(GetScrollWidth)};
+    // Immediately after wrapping is disabled the core can still report old
+    // row heights until paint. Unfolded plain rows already use document lines.
+    const bool mapped = editor.Send(GetWrapMode) || !editor.Send(GetAllLinesVisible);
+    const auto documentTop = mapped ? editor.Send(DocLineFromVisible, visibleTop) : visibleTop;
+    const auto subLine = mapped ? visibleTop - editor.Send(VisibleFromDocLine, documentTop) : 0;
+    return {caret, anchor, line, column, documentTop, subLine, editor.Send(GetXOffset), editor.Send(GetScrollWidth)};
 }
 
 void RestoreReloadView(EditorControl& editor, const ReloadView& view, bool largeModeReload) {
@@ -322,8 +326,11 @@ void RestoreReloadView(EditorControl& editor, const ReloadView& view, bool large
                                                                      : editor.Send(FindColumn, view.line, view.column);
         editor.JumpToPosition(position);
     } else {
-        editor.Send(EnsureVisible, view.documentTop);
-        editor.Send(LineScroll, 0, view.visibleTop - editor.Send(GetFirstVisibleLine));
+        // Reload can expand folds and reflow earlier lines. Restore the row
+        // within the saved document line, clipped to the new layout.
+        const auto top = std::min(view.documentTop, editor.Send(GetLineCount) - 1);
+        editor.Send(EnsureVisible, top);
+        editor.Send(ScrollVertical, top, view.subLine);
         editor.Send(SetXOffset, view.xOffset);
     }
 }
