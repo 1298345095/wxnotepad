@@ -1723,6 +1723,34 @@ void ProtectedReplacements(EditorControl* editor) {
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Y"));
     checkInsertion("Paste", false, [&] { editor->Send(Paste); });
     Require(retained, "stream insertion cannot split a protected span");
+    {
+        const auto typing = editor->Send(GetAdditionalSelectionTyping);
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        const auto overtype = editor->Send(GetOvertype);
+        const auto checkRejected = [&](const auto& invoke) {
+            Reset(editor, "abcdefgh", 0);
+            editor->Send(SetSel, 5, 3);
+            editor->Send(AddSelection, 2, 1);
+            editor->Send(SetSelectionNCaret, 1, 6);
+            editor->Send(SetMainSelection, 0);
+            editor->Send(StartStyling, 3);
+            editor->Send(SetStyling, 1, protectedStyle);
+            invoke();
+            Require(Text(editor) == "abcdefgh" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetMainSelection) == 0 && editor->Send(GetAnchor) == 5 &&
+                        editor->Send(GetCurrentPos) == 3 && editor->Send(GetSelectionNAnchor, 1) == 1 &&
+                        editor->Send(GetSelectionNCaret, 1) == 6,
+                    "a rejected insertion retains both overlapping ranges and their directions");
+        };
+        for (const auto command : {NewLine, Tab, FormFeed})
+            checkRejected([&] { editor->Send(command); });
+        for (const bool overwrite : {false, true}) {
+            editor->Send(SetOvertype, overwrite);
+            checkRejected(type);
+        }
+        editor->Send(SetOvertype, overtype);
+        editor->Send(SetAdditionalSelectionTyping, typing);
+    }
     for (const auto input : {"aéz", "a\r\nz"}) {
         for (const bool first : {false, true}) {
             Reset(editor, input, 0);
