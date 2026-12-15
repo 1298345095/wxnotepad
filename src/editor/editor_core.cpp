@@ -3926,9 +3926,9 @@ bool EditorControl::Core::MapSelectionText(CaseMapping mapping, std::span<Native
     if (pdoc->IsReadOnly()) return false;
     const auto command = std::to_underlying(mapping);
     const bool letterCase = mapping == CaseMapping::upper || mapping == CaseMapping::lower;
-    const bool encodeHex = command == CustomCaseCommand::CharacterToHex && window_.nativeBufferCodePage_;
-    if (prepared.empty() && !letterCase && !encodeHex &&
-        !(command >= CustomCaseCommand::HexToCharacter && command <= CustomCaseCommand::Katakana))
+    const bool encodeHex = command == CustomCaseCommand::CharacterToHex;
+    if (prepared.empty() && !letterCase &&
+        !(command >= CustomCaseCommand::CharacterToHex && command <= CustomCaseCommand::Katakana))
         return false;
 
     // Adapt Editor::ChangeCaseOfSelection for stable line starts and native bytes.
@@ -3946,7 +3946,7 @@ bool EditorControl::Core::MapSelectionText(CaseMapping mapping, std::span<Native
         if (!prepared.empty()) {
             result = std::move(prepared.front());
             prepared = prepared.subspan(1);
-        } else if (source.raw.empty()) {
+        } else if (source.raw.empty() || (encodeHex && !window_.nativeBufferCodePage_)) {
             result.bytes = CaseMapString(source.bytes, mapping);
         } else if (encodeHex) {
             // Character to Hex consumes every character, including marked

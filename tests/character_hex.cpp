@@ -28,6 +28,30 @@ void CharacterToHex(EditorFrame* frame) {
     editor->Send(Message::Undo);
     Require(TestEditor::Text(editor) == "A" && !editor->Send(Message::GetModify),
             "one Undo restores original bytes and save point");
+    using enum Scintilla::Message;
+    for (const auto& [before, after] :
+         {std::pair{"a\rB\nc", "a\r\\x42\nc"}, {"a\r😀\nc", "a\r\\uD83D\\uDE00 U+01F600\nc"}}) {
+        const auto end = static_cast<intptr_t>(std::string_view(before).size()) - 2;
+        const auto resultEnd = static_cast<intptr_t>(std::string_view(after).size()) - 2;
+        TestEditor::ResetStream(editor, before, end, 2);
+        const auto selected = editor->Send(MarkerAdd, 1, 0);
+        const auto following = editor->Send(MarkerAdd, 2, 0);
+        const auto check = [&](const char* text, intptr_t limit) {
+            Require(TestEditor::Text(editor) == text && editor->Send(MarkerLineFromHandle, selected) == 1 &&
+                        editor->Send(MarkerLineFromHandle, following) == 2,
+                    "Character to Hex preserves both bookmarks across mixed separators");
+            TestEditor::RequireSelection(editor, limit, 2, "the whole character or escape remains selected backwards");
+        };
+        NativeSearch::Command(frame, id);
+        check(after, resultEnd);
+        editor->Send(Undo);
+        check(before, end);
+        Require(!editor->Send(CanUndo), "hex encoding is one Undo action");
+        editor->Send(Redo);
+        check(after, resultEnd);
+        editor->Send(MarkerDeleteHandle, selected);
+        editor->Send(MarkerDeleteHandle, following);
+    }
 }
 void ReferenceFixtures(EditorFrame* frame) {
     auto* editor = frame->Editor();
