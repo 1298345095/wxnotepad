@@ -185,6 +185,24 @@ void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range, bool 
 
 namespace {
 enum class RangeMerge { Text, Insertion, Fold };
+bool OrderedInsertionSites(const core::Selection& selection) noexcept {
+    // A caret at the start of a selection shares its insertion point.
+    // A caret at the end and two adjoining text ranges remain distinct.
+    const auto before = [](const auto& left, const auto& right) {
+        return left.Empty() ? left.caret < right.Start() : left.End() <= right.Start();
+    };
+    bool ascending = true;
+    bool descending = true;
+    for (size_t i = 1; i < selection.Count(); ++i) {
+        const auto& previous = selection.Range(i - 1);
+        const auto& current = selection.Range(i);
+        ascending = ascending && before(previous, current);
+        descending = descending && before(current, previous);
+        if (!ascending && !descending) return false;
+    }
+    return true;
+}
+
 // Adjacent selections can share a character after expansion. Keep the
 // primary range's direction and the original order of unrelated ranges.
 size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main, RangeMerge mode) {
@@ -198,8 +216,7 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
     size_t previous = order.front();
     for (size_t i = 1; i < order.size(); ++i) {
         const auto next = order[i];
-        const bool duplicateCaret =
-            mode == RangeMerge::Fold && ranges[next].Empty() && ranges[previous] == ranges[next];
+        const bool duplicateCaret = ranges[next].Empty() && ranges[previous] == ranges[next];
         if (!duplicateCaret && ranges[previous].End() <= ranges[next].Start()) {
             previous = next;
             continue;
@@ -325,6 +342,11 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
     const bool mainOnly = FiltersStreamRanges(edit) && !(inserting && sel.Empty());
     const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && BackspaceAtCarets());
     auto& ranges = adjusted.ranges;
+    const auto copyRanges = [&] {
+        ranges.reserve(sel.Count());
+        for (size_t j = 0; j < sel.Count(); ++j)
+            ranges.push_back(sel.Range(j));
+    };
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;
         auto range = sel.Range(i);
@@ -368,17 +390,21 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         if (range == sel.Range(i)) continue;
         // Check the newly included byte before changing any selection.
         if (RangeContainsProtected(range)) return false;
-        if (ranges.empty()) {
-            ranges.reserve(sel.Count());
-            for (size_t j = 0; j < sel.Count(); ++j)
-                ranges.push_back(sel.Range(j));
-        }
+        if (ranges.empty()) copyRanges();
         ranges[i] = range;
+    }
+    const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
+    // Independently moved endpoints can already coincide before character
+    // alignment. Merge before the first edit, inside the selection snapshot.
+    if (ranges.empty() && each && !FiltersStreamRanges(edit) && !OrderedInsertionSites(sel)) {
+        copyRanges();
+        adjusted.main = MergeExpandedRanges(ranges, sel.Main(), RangeMerge::Insertion);
+        if (ranges.size() == sel.Count()) ranges.clear();
+        return true;
     }
     if (ranges.size() > 1) {
         // Typing and Paste Each write at every caret. A partial selection
         // widened to a full character can now cover another insertion point.
-        const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
         const auto mode = each ? RangeMerge::Insertion : RangeMerge::Text;
         adjusted.main = mainOnly || sel.Empty() ? sel.Main() : MergeExpandedRanges(ranges, sel.Main(), mode);
         if (inserting && !mainOnly) adjusted.removeDuplicates = true;
