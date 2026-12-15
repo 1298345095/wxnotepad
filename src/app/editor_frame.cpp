@@ -992,21 +992,19 @@ SaveResult EditorFrame::SaveCopy() {
 }
 
 OpenResult EditorFrame::Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding) {
-    return Open(source, encoding, true);
+    return Open(source, encoding, DocumentLoad::PathOrigin::Explicit);
 }
 
 OpenResult EditorFrame::Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding,
-                             bool preserveReadOnly) {
+                             DocumentLoad::PathOrigin origin) {
     const DocumentLoad::SourceDecoding decoding =
         encoding ? DocumentLoad::SourceDecoding(*encoding) : DocumentLoad::SourceDecoding{};
     return LoadFile(DocumentLoad::Open{
         source, decoding,
-        [this] { return ConfirmDiscardChanges(_("Save changes to %s before opening another file?")); },
-        preserveReadOnly});
+        [this] { return ConfirmDiscardChanges(_("Save changes to %s before opening another file?")); }, origin});
 }
 
 OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent, std::optional<bool> changeNotify) {
-    const wxFileName previous(document_.Path());
     wordWrap_.RememberBeforeLoad(document_.FileVariables().wordWrap);
     const auto result = document_.Load(intent, [this] {
         indentation_.Load(*editor_, document_.Language(), document_.FileVariables());
@@ -1020,7 +1018,7 @@ OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent, std::option
     });
     if (result.status == OpenStatus::Opened) {
         SetStatusText({}, StatusField::Feedback);
-        if (!previous.SameAs(wxFileName(document_.Path()))) titleExcerpt_.clear();
+        if (!result.explicitSamePath) titleExcerpt_.clear();
         // Install startup and forwarded overrides against the version we read.
         // A later stat could acknowledge a write made during the Open UI update.
         if (changeNotify.has_value()) {
@@ -1167,14 +1165,7 @@ OpenResult EditorFrame::Open() {
     OpenFileDialog dialog(this, document_.Language(), document_.Path(), Preferences().favoriteSchemes,
                           Preferences().schemeExtensions);
     dialog.SetDirectory(InitialFileDialogDirectory());
-    const auto result = Open(dialog.Choose(), std::nullopt, false);
-    // Original FileLoad determines excerpt retention before the chooser supplies
-    // its path. A successful chooser clears it even for the current file.
-    if (result.status == OpenStatus::Opened) {
-        titleExcerpt_.clear();
-        UpdateDocumentState();
-    }
-    return result;
+    return Open(dialog.Choose(), std::nullopt, DocumentLoad::PathOrigin::Chooser);
 }
 
 void EditorFrame::OnDropFiles(wxDropFilesEvent& event) {
@@ -1202,7 +1193,7 @@ OpenResult EditorFrame::OpenAs(FileEncoding encoding) {
     OpenFileDialog dialog(this, document_.Language(), document_.Path(), Preferences().favoriteSchemes,
                           Preferences().schemeExtensions);
     dialog.SetDirectory(InitialFileDialogDirectory());
-    return Open(dialog.Choose(), encoding, false);
+    return Open(dialog.Choose(), encoding, DocumentLoad::PathOrigin::Chooser);
 }
 
 bool EditorFrame::NewDocument() {

@@ -214,6 +214,35 @@ void Lifecycle(EditorFrame* frame) {
     Require(frame->SaveAs(saved).status == SaveStatus::Saved && !NativeTitle(frame).StartsWith("\""),
             "Save As clears the captured excerpt after success");
 }
+void LiteralPaths(EditorFrame* frame) {
+    const TestFiles::TemporaryRoot root;
+    Require(wxSetEnv("WXNOTEPAD_TITLE_TOKEN", "expanded"), "set title fixture variable");
+#ifdef __WXMSW__
+    const auto literal = root.Path() / "%WXNOTEPAD_TITLE_TOKEN%.txt";
+#else
+    const auto literal = root.Path() / "$WXNOTEPAD_TITLE_TOKEN.txt";
+#endif
+    const auto other = root.Path() / "expanded.txt";
+    TestFiles::WriteBytes(literal, "first");
+    TestFiles::WriteBytes(other, "second");
+    Require(frame->Open(TestFiles::Filename(literal)).status == OpenStatus::Opened, "open a literal variable name");
+    frame->SetStartupTitleExcerpt("first");
+    Require(frame->Open(TestFiles::Filename(other)).status == OpenStatus::Opened &&
+                TestEditor::Text(frame) == "second" && NativeTitle(frame).StartsWith("expanded.txt"),
+            "a different file must clear the excerpt even if environment expansion would equate the paths");
+}
+void ChooserExcerpt(EditorFrame* frame) {
+    const TestFiles::TemporaryRoot root;
+    const auto file = root.Path() / "chooser.txt";
+    TestFiles::WriteBytes(file, "text");
+    const auto path = TestFiles::Filename(file);
+    Require(frame->Open(path).status == OpenStatus::Opened, "open the Open As fixture");
+    frame->SetStartupTitleExcerpt("first");
+    NativeDialogs::FileCommandDriver chooser(NativeDialogs::FileDialogProfile::Open, wxID_OK, path);
+    Require(frame->OpenAs(FileEncoding::Utf8).status == OpenStatus::Opened && chooser.choosers == 1 &&
+                NativeTitle(frame).StartsWith("chooser.txt"),
+            "the Open As chooser clears the excerpt even when choosing the same file");
+}
 void Localized(EditorFrame* frame, bool traditional) {
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     const auto caption = wxString::FromUTF8(traditional ? "視窗標題顯示(&Y)" : "窗口标题显示(&Y)");
@@ -313,6 +342,8 @@ public:
                     Modes(frame);
                     Excerpts(frame);
                     Lifecycle(frame);
+                    LiteralPaths(frame);
+                    ChooserExcerpt(frame);
                 }
                 std::puts("PASS: native original window title modes");
             } catch (const std::exception& error) {

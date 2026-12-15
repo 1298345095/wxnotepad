@@ -47,14 +47,14 @@ struct NativeAnsiSource {};
 // command's source. Detection supplies the loaded document's BOM.
 using SourceDecoding =
     std::variant<std::monostate, FileEncoding, EncodingChoice, QuickReloadEncoding, NativeAnsiSource>;
+enum class PathOrigin { Explicit, Chooser };
 struct Open {
     std::optional<wxString> source;
     SourceDecoding decoding{};
     // Asked after a successful read. Omission means replacement is already approved.
     std::function<bool()> beforeReplace{};
-    // Original FileLoad captures the current mode before a chooser supplies its
-    // path. An explicit same-path request, unlike a chooser, retains that mode.
-    bool preserveReadOnly = true;
+    // FileLoad captures read-only mode and the title excerpt before the chooser supplies its path.
+    PathOrigin origin = PathOrigin::Explicit;
 };
 struct Reload {};
 // Re-detect with this load's file variables and encoding tags enabled.
@@ -93,6 +93,7 @@ struct OpenResult {
     LineEndingCounts lineEndings;
     bool unknownLanguage = false;
     std::optional<DocumentFiles::FileVersion> sourceVersion;
+    bool explicitSamePath = false;
 };
 
 // File identity belongs to the session; the original core owns text and history.
