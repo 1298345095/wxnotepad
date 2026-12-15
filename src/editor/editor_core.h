@@ -205,6 +205,7 @@ private:
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
     void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
+    intptr_t ShowCompletion(uintptr_t entered, intptr_t listParam);
     bool PlanSingleCompletion(uintptr_t entered, std::string_view label,
                               std::vector<Scintilla::Internal::SelectionPosition>& separators) const;
     enum class StreamEdit {

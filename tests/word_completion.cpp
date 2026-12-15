@@ -520,6 +520,53 @@ void CheckVirtualChoice(EditorControl* editor) {
         check();
         editor->Send(MarkerDeleteHandle, marker);
     }
+    bool matched = true;
+    for (const bool reverse : {false, true}) {
+        for (const bool virtualOnly : {false, true}) {
+            constexpr auto original = "ab\r  \nx";
+            const auto left = virtualOnly ? 2 : 1;
+            const auto leftSpace = virtualOnly ? 1 : 0;
+            const auto anchorSpace = reverse ? 3 : leftSpace;
+            const auto caretSpace = reverse ? leftSpace : 3;
+            TestEditor::ResetStream(editor, original, reverse ? 2 : left, reverse ? left : 2);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, anchorSpace);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, caretSpace);
+            editor->Send(AddSelection, 5, 5);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 1, 3);
+            editor->Send(SetSelectionNCaretVirtualSpace, 1, 3);
+            const auto marker = editor->Send(MarkerAdd, 1, 0);
+            editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("X"));
+            const auto completed = [&] {
+                return TestEditor::Text(editor) == (virtualOnly ? "ab X\r\t X\nx" : "aXb\r\t X\nx") &&
+                       editor->Send(GetSelectionNCaret, 0) == (virtualOnly ? 4 : 2) &&
+                       editor->Send(GetCurrentPos) == (virtualOnly ? 8 : 7) &&
+                       editor->Send(MarkerLineFromHandle, marker) == 1;
+            };
+            if (!completed()) {
+                std::println(stderr, "each reverse={} virtualOnly={} got [{}], marker={}", reverse, virtualOnly,
+                             TestEditor::Text(editor), editor->Send(MarkerLineFromHandle, marker));
+                matched = false;
+            }
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNAnchorVirtualSpace, 0) == anchorSpace &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == caretSpace,
+                    "Undo restores both ends of the original virtual range");
+            editor->Send(Redo);
+            if (!completed()) matched = false;
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+    Require(matched, "Each uses the same start column in both directions and preserves the other row's bookmark");
+    for (const bool reverse : {false, true}) {
+        constexpr auto original = "al\nXY\nal";
+        TestEditor::ResetStream(editor, original, reverse ? 5 : 2, reverse ? 2 : 5);
+        editor->Send(reverse ? SetSelectionNCaretVirtualSpace : SetSelectionNAnchorVirtualSpace, 0, 3);
+        editor->Send(AddSelection, 8, 8);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                "Each cannot replace a physical prefix before a virtual range start");
+    }
     editor->Send(SetTabWidth, width);
     editor->Send(SetUseTabs, tabs);
     editor->Send(SetVirtualSpaceOptions, options);
