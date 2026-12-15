@@ -1903,6 +1903,12 @@ void EditorControl::Core::ReserveSelectionReplacement(bool dropAdditional) {
 }
 
 void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replacementLength) {
+    // PrepareCut publishes the selection. Reject a blocked insertion
+    // before that can overwrite the clipboard, then recheck after callbacks.
+    if (vs.ProtectionActive() && !pdoc->IsReadOnly()) {
+        AdjustedRanges checked;
+        if (!CollectStreamRanges(StreamEdit::Insert, checked)) return;
+    }
     // Publish before starting the undo group so a nested edit cannot become
     // part of the swap. A protected Swap still repairs the original selection.
     if (!pdoc->IsReadOnly() && PrepareCut(false) != CutStatus::Ready) return;
@@ -1940,11 +1946,21 @@ void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacemen
 }
 
 bool EditorControl::Core::CanPaste() const noexcept {
-    return !pdoc->IsReadOnly() && !ClipboardSelectionProtected(multiPasteMode) && EditorClipboard::HasText();
+    return CanPasteText(true) && EditorClipboard::HasText();
 }
 
 bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
-    return clipboardHasText && !pdoc->IsReadOnly() && !ClipboardSelectionProtected(multiPasteMode);
+    if (!clipboardHasText || pdoc->IsReadOnly() || ClipboardSelectionProtected(multiPasteMode)) return false;
+    if (vs.ProtectionActive() && sel.selType == core::Selection::SelTypes::stream) {
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            if (i != sel.Main() && multiPasteMode != Scintilla::MultiPaste::Each) continue;
+            const auto& range = sel.Range(i);
+            if (!range.Empty()) continue;
+            const auto pos = CharacterBoundary(range.caret.Position(), 1);
+            if (IsProtectedEdit(window_, pos, pos)) return false;
+        }
+    }
+    return true;
 }
 
 void EditorControl::Core::Paste(bool) {
