@@ -1681,6 +1681,13 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
         ButtonDownWithModifiers(point, MouseTime(), KeyModifiers(event));
         RepairFoldSelection();
     } else if (event.GetEventType() == wxEVT_LEFT_UP) {
+        // ButtonUp uses the last motion for rectangular, word and line selections.
+        // Finish those gestures even if motion was throttled or coalesced.
+        if (HaveMouseCapture() && inDragDrop == DragDrop::none &&
+            (sel.IsRectangular() || selectionUnit != TextUnit::character)) {
+            autoScrollTimer.ticksToWait = 0;
+            ButtonMoveWithModifiers(point, MouseTime(), KeyModifiers(event));
+        }
         ButtonUpWithModifiers(point, MouseTime(), KeyModifiers(event));
     } else {
         ButtonMoveWithModifiers(point, MouseTime(), KeyModifiers(event));
