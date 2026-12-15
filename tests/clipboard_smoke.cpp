@@ -2047,8 +2047,11 @@ void SwapSelectedRectangles(EditorControl* editor, Peer& peer) {
         SwapNow(editor);
         Require(Text(editor) == (reverse ? "aQ\r\nRcd\r\nacd\r\nacd" : "acd\r\nacd\r\naQ\r\nRcd"),
                 "selected rectangle Swap retains original main-range insertion site");
-        TestEditor::RequireSelection(editor, reverse ? 5 : 1, reverse ? 1 : 5,
-                                     "rectangle Swap uses original rectangle endpoint direction and becomes stream");
+        const auto check = [&] {
+            TestEditor::RequireSelection(editor, reverse ? 5 : 11, reverse ? 1 : 15,
+                                         "rectangle Swap selects the actual replacement in the original direction");
+        };
+        check();
         Require(!editor->Send(SelectionIsRectangle) && peer.Request("utility-read") == "rectangle",
                 "selected rectangle Swap independently publishes original rectangular Cut metadata");
 #ifdef __WXGTK__
@@ -2057,6 +2060,13 @@ void SwapSelectedRectangles(EditorControl* editor, Peer& peer) {
         Require(peer.SavedText() == "b\r\nb\r\nb", "Windows native rectangle retains original cut text bytes");
 #endif
         peer.PreserveSavedText("clipboard-swap-rectangle-peer.txt");
+        editor->Send(Undo);
+        Require(Text(editor) == "abcd\r\nabcd\r\nabcd" && !editor->Send(CanUndo),
+                "one Undo restores the rectangle before Swap");
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(Text(editor) == "acd\r\nacd\r\nacd", "Delete after rectangle Swap only removes the replacement");
     }
 }
 void SwapRectanglePlainText(EditorControl* editor) {
@@ -2150,10 +2160,18 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
         SwapNow(editor);
         Require(Text(editor) == (additional ? "ad eQQQh ijkl" : "abcd eQQQh ijkl"),
                 "Swap retains original selected-range filtering and main insertion");
-        TestEditor::RequireSelection(editor, 6, 9, "multiple-selection Swap retains recorded original endpoints");
+        const auto start = additional ? 4 : 6;
+        TestEditor::RequireSelection(editor, start, start + 3, "Swap follows the main range after earlier deletions");
         Require(editor->Send(GetSelections) == 1 && peer.Request("utility-read") == "stream" &&
                     peer.SavedText() == "bc\r\nfg",
                 "Cut extracts every original range before selection filtering");
+        editor->Send(Undo);
+        Require(Text(editor) == "abcd efgh ijkl" && !editor->Send(CanUndo), "one Undo restores both swapped ranges");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, start, start + 3, "Redo selects the shifted ASCII replacement");
+        editor->Send(Clear);
+        Require(Text(editor) == (additional ? "ad eh ijkl" : "abcd eh ijkl"),
+                "Delete after Swap keeps all neighboring ASCII characters");
     }
     for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
         TestEditor::ResetStream(editor, "abcd efgh", 1, 1);

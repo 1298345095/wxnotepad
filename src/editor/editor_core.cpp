@@ -2038,18 +2038,12 @@ void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacemen
     // Let the outer RunNativeOperation stop the swap before selecting
     // unrelated bytes if insertion fails after the cut.
     ScintillaBase::WndProc(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
-    const auto start = std::min(anchor, caret);
+    // Earlier ranges can shift the main insertion even when both old
+    // offsets still land on valid character boundaries. ReplaceSel leaves
+    // its caret immediately after the replacement on a writable document.
+    const auto start = readOnly ? std::min(anchor, caret) : sel.MainCaret() - replacementLength;
     const auto end = start + replacementLength;
-    auto safeStart = SnapToCharacterBoundary(window_, start, BoundaryDirection::Backward);
-    auto safeEnd = SnapToCharacterBoundary(window_, end, BoundaryDirection::Backward);
-    // Cutting earlier rows or ranges can shift the insertion site. If the
-    // original offsets split characters, select the actual replacement.
-    if (!readOnly && (safeStart != start || safeEnd != end)) {
-        const auto insertedEnd = sel.MainCaret();
-        safeStart = SnapToCharacterBoundary(window_, insertedEnd - replacementLength, BoundaryDirection::Forward);
-        safeEnd = SnapToCharacterBoundary(window_, insertedEnd, BoundaryDirection::Backward);
-    }
-    window_.Send(Message::SetSel, caret > anchor ? safeStart : safeEnd, caret > anchor ? safeEnd : safeStart);
+    SetSelectionAfterEdit(window_, caret > anchor ? start : end, caret > anchor ? end : start);
 }
 
 bool EditorControl::Core::CanPaste() const noexcept {
