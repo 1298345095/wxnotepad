@@ -126,6 +126,13 @@ void ProtectedDelimiters(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::ProtectedStyle style(editor);
     for (const bool whole : {false, true}) {
+        TestEditor::ResetStream(editor, "abcdef", 1, 4);
+        style.Protect(3);
+        style.Protect(4);
+        editor->ToggleBlockComments("/*", "*/", 0, whole);
+        Require(TestEditor::Text(editor) == "abcdef" && !editor->Send(CanUndo),
+                "protected closing position also blocks insertion of the opening delimiter");
+        TestEditor::RequireSelection(editor, 1, 4, "blocked comment preserves the original selection");
         const std::string input = whole ? "  /*\r\nabc\n*/\r\n" : "/*abc*/";
         const auto start = static_cast<intptr_t>(input.find("abc"));
         for (const auto position : {size_t{0}, input.size() - 1}) {

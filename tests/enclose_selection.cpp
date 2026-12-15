@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
@@ -346,6 +347,26 @@ public:
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const auto pos : {1, 4}) {
+            TestEditor::ResetStream(editor, "abcdef", 4, 1);
+            style.Protect(pos - 1);
+            style.Protect(pos);
+            editor->EncloseSelection("(", ")");
+            Require(TestEditor::Text(editor) == "abcdef" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                    "either protected insertion point blocks both enclosure delimiters");
+            Range(editor, 4, 1);
+        }
+        TestEditor::ResetStream(editor, "abcdef", 4, 1);
+        style.Protect(1);
+        style.Protect(2);
+        style.Protect(3);
+        editor->EncloseSelection("(", ")");
+        Require(TestEditor::Text(editor) == "a(bcd)ef", "enclosure may surround a protected span");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "abcdef" && !editor->Send(CanUndo), "undo both delimiters together");
+    }
     TestEditor::RequireThinRectangleUnchanged(
         editor, [&] { Require(!editor->EncloseSelection("(", ")"), "enclosure rejects a thin rectangle"); },
         "enclosure preserves thin rectangular carets");

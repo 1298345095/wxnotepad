@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include <array>
 #include "native_key_helpers.h"
@@ -466,6 +467,28 @@ public:
 };
 void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const auto pos : {3, 5, 6}) {
+            TestEditor::ResetStream(editor, "aa\nbb\ncc", 8, 0);
+            style.Protect(pos - 1);
+            style.Protect(pos);
+            editor->ModifyLines("[", "]");
+            Require(TestEditor::Text(editor) == "aa\nbb\ncc" && !editor->Send(Message::CanUndo) &&
+                        !editor->Send(Message::GetModify),
+                    "a protected insertion on a later row prevents partial Modify Lines edits");
+            TestEditor::RequireSelection(editor, 8, 0, "blocked Modify Lines retains reversed selection");
+            const bool prefixBlocked = pos != 5;
+            editor->ModifyLines(prefixBlocked ? "" : "[", prefixBlocked ? "]" : "");
+            Require(TestEditor::Text(editor) == (prefixBlocked ? "aa]\nbb]\ncc]" : "[aa\n[bb\n[cc"),
+                    "a protected unused field does not block the opposite side");
+        }
+        TestEditor::ResetStream(editor, "aa\n\ncc", 0, 6);
+        style.Protect(2);
+        style.Protect(3);
+        editor->ModifyLines("[", "]", true);
+        Require(TestEditor::Text(editor) == "[aa]\n\n[cc]", "skipped empty lines need no editable insertion point");
+    }
     TestEditor::RequireThinRectangleUnchanged(
         editor, [&] { Require(!editor->ModifyLines("[", "]"), "Modify Lines rejects a thin rectangle"); },
         "line prefixes and suffixes preserve thin rectangular carets");

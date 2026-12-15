@@ -66,6 +66,19 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
     const auto firstLine = Send(Message::LineFromPosition, start);
     auto lastLine = Send(Message::LineFromPosition, end);
     if (lastLine > firstLine && IsExclusiveLineStart(*this, end, lastLine)) --lastLine;
+    // Check all requested insertions before changing any row. Include
+    // line breaks so a protected empty line is checked as well.
+    if (RangeContainsProtected(Send(Message::PositionFromLine, firstLine),
+                               Send(Message::PositionFromLine, lastLine + 1))) {
+        for (auto line = firstLine; line <= lastLine; ++line) {
+            const auto left = Send(Message::PositionFromLine, line);
+            const auto right = Send(Message::GetLineEndPosition, line);
+            if (skipEmpty && left == right) continue;
+            if ((!before.empty() && IsProtectedEdit(*this, left, left)) ||
+                (!after.empty() && IsProtectedEdit(*this, right, right)))
+                return true;
+        }
+    }
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
     ModifyLinesText prefix(before, firstLine, lastLine, mode);
     ModifyLinesText suffix(after, firstLine, lastLine, mode);
