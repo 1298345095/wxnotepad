@@ -83,6 +83,57 @@ void CheckMixedRowBookmarks(EditorFrame* frame) {
         verify("p\rword\n\nq", 2);
     }
 }
+void CheckJoinedRegexCursor(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    SearchSession search(editor);
+    const auto check = [&](const char* before, const char* query, const char* replacement, const char* expected,
+                           size_t count) {
+        for (const bool selected : {false, true}) {
+            editor.Send(SetText, 0, reinterpret_cast<intptr_t>(before));
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSel, editor.Send(GetLength), 0);
+            search.Configure({query, replacement, {.regularExpression = true}, false});
+            const auto result = selected ? search.ReplaceInSelection() : search.ReplaceAll();
+            if (result.count != count || Text(&editor) != expected)
+                std::println(stderr, "pattern {}, count {}, text {:?}", query, result.count, Text(&editor));
+            Require(result.count == count && Text(&editor) == expected,
+                    "a newly formed CRLF does not hide the next match or its captures");
+            editor.Send(Undo);
+            Require(Text(&editor) == before && !editor.Send(CanUndo), "Undo restores all matches at a joined newline");
+            editor.Send(Redo);
+            Require(Text(&editor) == expected, "Redo restores the evaluated replacements");
+        }
+    };
+    check("a\r\n\n\nb", R"((\r)?\n)", "$1", "a\rb", 3);
+    check("aX\nb", R"(X|\n)", R"(\r)", "a\r\rb", 2);
+    check("aX\nword!", R"(X|\n(\w+))", R"($1\r)", "a\rword\r!", 2);
+    check("a\rX\nb", R"(X|\n)", "", "a\rb", 2);
+    check("aX\nb", R"(X|\b\n)", R"(\r)", "a\r\nb", 1);
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("aX\nword!"));
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSel, 5, 1);
+    search.Configure({R"(X|\n(\w+))", R"($1\r)", {.regularExpression = true}, false});
+    Require(search.ReplaceInSelection().count == 1 && Text(&editor) == "a\r\nword!",
+            "a capture extending past the selection cannot be queued");
+    editor.Send(Undo);
+    {
+        TestEditor::ProtectedStyle protection(&editor);
+        protection.Protect(5);
+        Require(search.ReplaceAll().count == 1 && Text(&editor) == "a\r\nword!",
+                "a capture containing protected bytes cannot be queued");
+    }
+
+    EditorCoreObservation::SetNativeText(editor, "aX\né!", {{3, 5}});
+    editor.Send(EmptyUndoBuffer);
+    search.Configure({R"(X|\n(.))", R"($1\r)", {.regularExpression = true}, false});
+    Require(search.ReplaceAll().count == 2 && Text(&editor) == "a\ré\r!" &&
+                *editor.RawNativeBytes() == NativeByteRanges{{2, 4}},
+            "an adjacent capture retains its native byte range");
+    editor.Send(Undo);
+    Require(Text(&editor) == "aX\né!" && *editor.RawNativeBytes() == NativeByteRanges{{3, 5}},
+            "Undo restores native bytes at the original offset");
+}
 void CheckConsecutiveLineEndings(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -427,6 +478,7 @@ public:
                 CheckMixedRowBookmarks(frame);
                 CheckMultilineReplacement(frame);
                 CheckConsecutiveLineEndings(frame);
+                CheckJoinedRegexCursor(frame);
                 CheckColumnReplacement(frame);
                 CheckProtectedMatches(frame);
                 using Scintilla::Message;
