@@ -878,13 +878,7 @@ void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
     }
     // Inserting LF after a lone CR can leave line-start endpoints inside CRLF.
     FixSelectionBoundaries(window_);
-    // Removing either byte of CRLF can collapse two insertion points.
-    // Record a single caret in the conversion's Redo selection.
-    if (sel.selType == core::Selection::SelTypes::stream && sel.Count() > 1) {
-        const auto before = sel.Count();
-        RemoveDuplicateCarets(sel);
-        if (sel.Count() != before) InvalidateWholeSelection();
-    }
+    MergeStreamCaretsAfterEdit();
 }
 
 uint64_t EditorControl::Core::SelectionRevision() const noexcept {
@@ -1661,7 +1655,10 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         SetRectangularRange();
     }
     // Virtual columns consume inserted bytes, which may split CRLF or a character.
-    if (duplicate) FixSelectionBoundaries(window_);
+    if (duplicate) {
+        FixSelectionBoundaries(window_);
+        MergeStreamCaretsAfterEdit();
+    }
     // Editor::WndProc returns directly for key commands, bypassing its final
     // selection snapshot. Record it before navigation or a UI update can intervene.
     RememberCurrentSelectionForRedoOntoStack();

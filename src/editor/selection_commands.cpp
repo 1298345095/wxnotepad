@@ -90,13 +90,16 @@ void EditorControl::Core::RepairLineEditSelections(uint64_t previousRevision, bo
         }
         return mayJoin ? OutsideJoinedCharacters(editor, anchor, caret) : std::pair{anchor, caret};
     });
-    // Deleting the text between two carets can leave both at the same
-    // insertion point. Merge before EndUndoAction records the redo ranges.
-    if (stream && sel.Count() > 1) {
-        const auto count = sel.Count();
-        RemoveDuplicateCarets(sel);
-        if (sel.Count() != count) InvalidateWholeSelection();
-    }
+    MergeStreamCaretsAfterEdit();
+}
+
+void EditorControl::Core::MergeStreamCaretsAfterEdit() {
+    // Boundary repairs can bring distinct byte carets to the same insertion
+    // point. Merge them before EndUndoAction records the redo ranges.
+    if (sel.selType != Scintilla::Internal::Selection::SelTypes::stream || sel.Count() < 2) return;
+    const auto count = sel.Count();
+    RemoveDuplicateCarets(sel);
+    if (sel.Count() != count) InvalidateWholeSelection();
 }
 
 void FixSelectionBoundaries(EditorControl& editor) {

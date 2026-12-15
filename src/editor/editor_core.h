@@ -138,6 +138,7 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
+    void MergeStreamCaretsAfterEdit();
     void StripSelectedBlanks(bool leading);
     void ConvertLineEndings(uintptr_t mode);
     bool ConvertEditableLineEndings(Scintilla::EndOfLine mode);
