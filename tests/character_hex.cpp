@@ -93,13 +93,17 @@ void UnicodeBoundaries(EditorControl* editor) {
             "NUL, lone surrogate and the highest scalar preserve their explicit UTF-8 byte lengths");
     using enum Scintilla::Message;
     TestEditor::ResetStream(editor, "a\r\\x0AX\\x0D\nb", 11, 2);
+    const auto bookmark = editor->Send(MarkerAdd, 1, 0);
     editor->Send(CustomCaseMapping, CustomCaseCommand::HexToCharacter);
     Require(TestEditor::Text(editor) == "a\r\nX\r\nb", "hex decoding completes both neighbouring CRLFs");
+    Require(editor->Send(MarkerLineFromHandle, bookmark) == 1, "decoding keeps the bookmark on the decoded row");
     TestEditor::RequireSelection(editor, 4, 3, "decoded selection excludes the two partially selected line endings");
     editor->Send(Undo);
     TestEditor::RequireSelection(editor, 11, 2, "Undo restores both complete escapes");
     editor->Send(Redo);
     TestEditor::RequireSelection(editor, 4, 3, "Redo keeps the endpoints outside CRLF");
+    Require(editor->Send(MarkerLineFromHandle, bookmark) == 1, "Redo retains the decoded row bookmark");
+    editor->Send(MarkerDeleteHandle, bookmark);
     editor->Send(Clear);
     Require(TestEditor::Text(editor) == "a\r\n\r\nb", "clearing decoded text preserves both complete line endings");
     using namespace std::string_literals;

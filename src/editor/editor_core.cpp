@@ -1368,8 +1368,7 @@ bool PreserveMixedRow(const core::Document& document, core::SelectionSegment ran
 }
 
 bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment range, std::string_view text) {
-    return !text.empty() && text.front() != '\n' && text.back() != '\r' && !document.IsReadOnly() &&
-           PreserveMixedRow(document, range, text.back() == '\n');
+    return !text.empty() && !document.IsReadOnly() && PreserveMixedRow(document, range, text.back() == '\n');
 }
 } // namespace
 
@@ -1378,8 +1377,9 @@ Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci
     std::optional<core::Selection> ranges;
     if (source == ReplacementRange::Target) ranges.emplace(sel);
     // Deleting first would temporarily join CR and LF and transfer
-    // the row's markers to the preceding line. Interior line breaks can
-    // move them normally as long as neither edge joins a document EOL.
+    // the row's markers to the preceding line. A leading LF can extend
+    // the preceding CR immediately. A trailing CR joins the following LF
+    // only when the old text is removed, keeping the original row alive.
     nativeBytes_.ReserveDeletionAfterInsertion(start, end, static_cast<intptr_t>(text.size()),
                                                pdoc->IsCollectingUndo());
     const auto inserted = pdoc->InsertString(start, text);
