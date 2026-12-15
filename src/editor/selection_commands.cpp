@@ -125,19 +125,10 @@ void EditorControl::Core::RepairLineEditSelections(uint64_t previousRevision, bo
         editor.Send(ChangeSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
         sel.SetMoveExtends(false);
     }
-    const bool stream = sel.selType == SelTypes::stream;
-    const bool mayJoin = mayJoinLines || editor.UsesNativeCharacterBoundaries();
-    if (!stream && !mayJoin) return;
-    AdjustSelections(editor, [&](intptr_t anchor, intptr_t caret) {
-        // A line command can leave a byte caret inside an untouched character,
-        // even if no lines joined. Keep Undo's original byte offset intact.
-        if (stream && anchor == caret) {
-            const auto position = SnapToCharacterBoundary(editor, caret, BoundaryDirection::Forward);
-            return std::pair{position, position};
-        }
-        return mayJoin ? OutsideJoinedCharacters(editor, anchor, caret) : std::pair{anchor, caret};
-    });
-    MergeStreamCaretsAfterEdit();
+    // Stream endpoints can split untouched characters even when no lines
+    // joined. Repair every range before Redo records the new selection.
+    if (sel.selType == SelTypes::stream || mayJoinLines || editor.UsesNativeCharacterBoundaries())
+        RepairJoinedCharacters(editor);
 }
 
 namespace {
