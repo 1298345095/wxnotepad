@@ -70,6 +70,24 @@ void BasicShebang(EditorFrame* frame) {
         TestEditor::RequireSelection(editor, caret, caret, "Redo restores the shebang caret");
     }
     using enum Scintilla::Message;
+    for (const bool multipleRows : {false, true}) {
+        TestEditor::ResetStream(editor, "中\nBC", 0, 0, Scintilla::EndOfLine::Cr);
+        editor->Send(SetRectangularSelectionAnchor, multipleRows ? 5 : 3);
+        editor->Send(SetRectangularSelectionCaret, 0);
+        const auto main = editor->Send(GetMainSelection);
+        editor->Send(SetSelectionNAnchor, main, 1);
+        Require(editor->Send(GetCurrentPos) == 0 && editor->Send(GetSelectionNEnd, main) == 1,
+                "the top row of the backward column ends inside a character");
+        NativeSearch::Command(frame, InsertId(frame, "Script Shebang Line"));
+        const auto after = TestEditor::Text(editor);
+        Require(after.starts_with("#!") && after.ends_with(multipleRows ? "\r\n\nC" : "\r\n\nBC"),
+                "a header replacing a partial character keeps the following LF on its own row");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "中\nBC" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle),
+                "Undo restores the column before inserting the header");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo retains the separator after the header");
+    }
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
     const auto multiple = editor->Send(GetMultipleSelection);
     enum class Shape { Adjacent, MainOnly, Lines };
