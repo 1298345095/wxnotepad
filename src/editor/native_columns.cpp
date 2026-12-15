@@ -254,7 +254,12 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             range = core::SelectionRange(fixed);
             adjusted.removeDuplicates = true;
         } else {
-            if (!range.Length() && !(inserting && range.Empty())) continue;
+            if (!range.Length() && !(inserting && range.Empty())) {
+                // A purely virtual selection collapses before any document
+                // notification can record its other endpoint for Undo.
+                if (!range.Empty()) adjusted.hasVirtualSelection = true;
+                continue;
+            }
             // Mappings preserve a selection of an individual CR or LF.
             AlignCharacterRange(range, edit != StreamEdit::MapText);
             // An empty selection has no protected bytes of its own. Check
