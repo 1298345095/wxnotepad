@@ -1017,6 +1017,44 @@ void SharedVirtualColumns(EditorControl* editor) {
     const auto width = editor->Send(GetTabWidth);
     editor->Send(SetTabWidth, 4);
     for (const bool paste : {true, false}) {
+        const auto insert = [&] {
+            if (paste) {
+                editor->Send(Paste);
+            } else {
+                wxKeyEvent event(wxEVT_CHAR);
+                event.m_keyCode = event.m_uniChar = 'X';
+                event.SetEventObject(editor);
+                editor->GetEventHandler()->ProcessEvent(event);
+            }
+        };
+        for (const bool reverse : {false, true}) {
+            for (const int column : {1, 3}) {
+                Reset(editor, "a\nend", 1);
+                editor->Send(SetSelectionNAnchorVirtualSpace, 0, reverse ? 4 : 1);
+                editor->Send(SetSelectionNCaretVirtualSpace, 0, reverse ? 1 : 4);
+                editor->Send(AddSelection, 1, 1);
+                editor->Send(SetSelectionNAnchorVirtualSpace, 1, column);
+                editor->Send(SetSelectionNCaretVirtualSpace, 1, column);
+                Require(editor->Send(GetSelections) == 2 && !editor->Send(GetSelectionEmpty),
+                        "a caret shares a virtual selection's start or interior");
+                insert();
+                const auto check = [&] {
+                    Require(Text(editor) == "a X\nend" && editor->Send(GetSelections) == 1 &&
+                                editor->Send(GetCurrentPos) == 3,
+                            "a virtual selection and its covered caret receive one insertion");
+                };
+                check();
+                editor->Send(Undo);
+                Require(Text(editor) == "a\nend" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetSelectionNAnchorVirtualSpace, 0) == (reverse ? 4 : 1) &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 0) == (reverse ? 1 : 4) &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 1) == column &&
+                            editor->Send(GetMainSelection) == 1,
+                        "Undo restores the directed virtual selection and its covered main caret");
+                editor->Send(Redo);
+                check();
+            }
+        }
         for (const bool useTabs : {true, false}) {
             editor->Send(SetUseTabs, useTabs);
             for (const bool physical : {false, true}) {
@@ -1028,14 +1066,7 @@ void SharedVirtualColumns(EditorControl* editor) {
                 editor->Send(AddSelection, 2, 2);
                 editor->Send(SetSelectionNAnchorVirtualSpace, 1, 3);
                 editor->Send(SetSelectionNCaretVirtualSpace, 1, 3);
-                if (paste) {
-                    editor->Send(Paste);
-                } else {
-                    wxKeyEvent event(wxEVT_CHAR);
-                    event.m_keyCode = event.m_uniChar = 'X';
-                    event.SetEventObject(editor);
-                    editor->GetEventHandler()->ProcessEvent(event);
-                }
+                insert();
                 const auto check = [&] {
                     Require(Text(editor) == (physical ? " X    X\nend" : "   X  X\nend") &&
                                 editor->Send(GetSelectionNCaret, 0) == (physical ? 2 : 4) &&
