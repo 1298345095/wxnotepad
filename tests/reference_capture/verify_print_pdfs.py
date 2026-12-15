@@ -85,14 +85,23 @@ def main():
     parser.add_argument("whole", type=Path)
     parser.add_argument("selection", type=Path)
     parser.add_argument("page2", type=Path)
+    parser.add_argument("--empty-line", type=Path, help="PDF from a selected empty line")
+    parser.add_argument("--secondary", type=Path, help="PDF from a secondary selection beside an empty main caret")
     parser.add_argument("--wrapped", type=Path)
     parser.add_argument("--wrapped-selection", type=Path, help="PDF from a partial selection inside the wrapped line")
-    parser.add_argument("--monochrome", type=Path, help="150% Black on white PDF for comparison with --wrapped")
+    parser.add_argument("--monochrome", type=Path, help="150%% Black on white PDF for comparison with --wrapped")
     parser.add_argument("--pdftohtml", default="pdftohtml")
     args = parser.parse_args()
     if args.monochrome and not args.wrapped:
         parser.error("--monochrome requires --wrapped")
     check(args.pdftotext, args.whole, args.selection, args.page2, args.wrapped)
+    for path, selected in ((args.empty_line, False), (args.secondary, True)):
+        if path:
+            pages = pdf_pages(args.pdftotext, path)
+            assert len(pages) == 1 and "Page 1" in pages[0], path
+            assert "BeforeSelection" not in pages[0] and "AfterSelection" not in pages[0], path
+            assert ("InsideSelection" in pages[0]) == selected, path
+            print(f"PASS: {path.name} contains only the selected line")
     if args.wrapped_selection:
         check_wrapped(args.pdftotext, args.wrapped_selection)
         print("PASS: a partial selection prints all 1000 markers on its intersecting wrapped line")
