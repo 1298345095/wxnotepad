@@ -525,8 +525,32 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly()) {
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            nativeBytes_.ReserveReplacement(targetRange.start.Position(), targetRange.end.Position(),
-                                            pdoc->IsCollectingUndo());
+            const auto start = targetRange.start.Position();
+            const auto end = targetRange.end.Position();
+            if (start > 0 && !targetRange.start.VirtualSpace() && pdoc->CharAt(start - 1) == '\r' &&
+                pdoc->CharAt(end) == '\n' && end == pdoc->LineEndPosition(start)) {
+                const auto text = ViewFromParams(lParam, wParam);
+                if (!text.empty() && text.find_first_of("\r\n") == std::string_view::npos) {
+                    // Deleting first would temporarily join CR and LF and
+                    // transfer the row's markers to the preceding line.
+                    auto ranges = sel;
+                    nativeBytes_.ReserveDeletionAfterInsertion(start, end, static_cast<intptr_t>(text.size()),
+                                                               pdoc->IsCollectingUndo());
+                    const core::UndoGroup group(pdoc);
+                    const auto inserted = pdoc->InsertString(start, text);
+                    if (!inserted || !pdoc->DeleteChars(start + inserted, end - start)) {
+                        errorStatus = Scintilla::Status::Failure;
+                        return 0;
+                    }
+                    // Preserve ReplaceTarget's delete-then-insert selection semantics.
+                    ranges.MovePositions(false, start, end - start);
+                    ranges.MovePositions(true, start, inserted);
+                    sel = std::move(ranges);
+                    targetRange = core::SelectionSegment(start, start + inserted);
+                    return inserted;
+                }
+            }
+            nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
         if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&

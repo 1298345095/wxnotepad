@@ -289,6 +289,43 @@ void TypeCharacter(EditorControl& editor, int ch) {
     editor.GetEventHandler()->ProcessEvent(event);
 }
 
+void CheckMixedRowReplacement(EditorControl& editor) {
+    const std::string original = "a\ré\nb";
+    const NativeByteRanges raw{{2, 4}, {5, 6}};
+    EditorCoreObservation::SetNativeText(editor, original, raw);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetSel, 4, 2);
+    editor.Send(SetTargetRange, 2, 4);
+    const auto replace = [&] { editor.Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("X")); };
+    // Reject the space for deleting the original run after inserting X.
+    RejectAllocation(&editor, raw.size() + 2, replace);
+    Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                !editor.Send(GetModify) && editor.Send(GetAnchor) == 4 && editor.Send(GetCurrentPos) == 2,
+            "failed mixed-row replacement keeps both the text and its byte origins");
+    replace();
+    Require(TestEditor::Text(&editor) == "a\rX\nb" && *editor.RawNativeBytes() == NativeByteRanges{{4, 5}} &&
+                editor.Send(GetTargetStart) == 2 && editor.Send(GetTargetEnd) == 3 && editor.Send(GetAnchor) == 2 &&
+                editor.Send(GetCurrentPos) == 2,
+            "retry replaces the row and preserves ordinary target and selection offsets");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+            "one Undo restores the original raw row");
+    editor.Send(Redo);
+    Require(TestEditor::Text(&editor) == "a\rX\nb" && *editor.RawNativeBytes() == NativeByteRanges{{4, 5}},
+            "Redo removes only the replaced raw run");
+    editor.Send(Undo);
+    editor.Send(SetTargetRange, 2, 4);
+    EditorCoreObservation::ReplaceNativeTarget(editor, "X Y", {{0, 1}, {2, 3}});
+    const NativeByteRanges replaced{{2, 3}, {4, 5}, {6, 7}};
+    Require(TestEditor::Text(&editor) == "a\rX Y\nb" && *editor.RawNativeBytes() == replaced,
+            "native replacement retains both new runs and the following row");
+    editor.Send(Undo);
+    Require(*editor.RawNativeBytes() == raw && !editor.Send(CanUndo), "Undo restores only original native runs");
+    editor.Send(Redo);
+    Require(*editor.RawNativeBytes() == replaced, "Redo restores the native replacement runs");
+}
+
 void CheckReplacementInsertionFailure(EditorControl& editor) {
     const std::string original = "é é é é é é";
     const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
@@ -1188,6 +1225,7 @@ public:
                 Require(presented, "native compositor presents the provenance allocation fixture");
                 CheckRejectedSearches(*frame->Editor());
                 CheckRejectedReplacements(*frame->Editor());
+                CheckMixedRowReplacement(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedMultiCaretKeys(*frame->Editor());
                 CheckRejectedCaretKeys(*frame->Editor());

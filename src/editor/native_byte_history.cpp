@@ -49,8 +49,19 @@ void NativeByteHistory::ReserveReplacement(intptr_t start, intptr_t end, bool co
     }
 }
 
+void NativeByteHistory::ReserveDeletionAfterInsertion(intptr_t start, intptr_t end, intptr_t inserted,
+                                                      bool collecting) {
+    if (current_->empty() || start >= current_->back().end) return;
+    // The original bytes will move together, so their relative undo ranges
+    // can be captured now. The actual action index follows the insertion.
+    BeforeChange(0, collecting, false, false, false, start, end - start);
+    if (expected_) next_->reserve(current_->size() + expected_->ranges->size() + 1);
+    reservedDeletion_.emplace(start + inserted, end - start, std::move(next_), std::move(preparedAction_));
+}
+
 void NativeByteHistory::FinishInsertion() {
     expected_.reset();
+    reservedDeletion_.reset();
     reservedInsertion_.reset();
     reservedAction_ = {};
     next_.reset();
@@ -65,6 +76,17 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
     preparedAction_.reset();
     if (!active_) return;
     changed_ = empty_;
+    if (!insertion && !undo && !redo && reservedDeletion_ && reservedDeletion_->position == position &&
+        reservedDeletion_->length == length) {
+        next_ = std::move(reservedDeletion_->next);
+        preparedAction_ = std::move(reservedDeletion_->action);
+        reservedDeletion_.reset();
+        if (preparedAction_) {
+            preparedAction_->index = action;
+            if (!preparedAction_->node.empty()) preparedAction_->node.key() = action;
+        }
+        return;
+    }
     const bool affectsExistingRanges = !current_->empty() && position < current_->back().end;
     if (undo || redo) {
         const auto found = actions_.find(undo ? action - 1 : action);

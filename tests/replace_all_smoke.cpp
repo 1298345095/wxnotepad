@@ -39,6 +39,29 @@ void Toggle(wxCheckBox* option, bool checked) {
     Require(option->GetValue() == checked, "native checkbox must retain its requested value");
 }
 using TestFiles::Filename;
+void CheckMixedRowBookmarks(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    SearchSession search(editor);
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\rX\nb"));
+    editor.Send(EmptyUndoBuffer);
+    const auto middle = editor.Send(MarkerAdd, 1, 0);
+    const auto last = editor.Send(MarkerAdd, 2, 0);
+    const auto check = [&](const char* expected) {
+        Require(Text(&editor) == expected, "replacement preserves the mixed line endings");
+        Require(editor.Send(MarkerLineFromHandle, middle) == 1 && editor.Send(MarkerLineFromHandle, last) == 2,
+                "replacing the text between CR and LF keeps each bookmark on its row");
+    };
+    search.Configure({"X", "word", {}, false});
+    const auto result = search.ReplaceAll();
+    Require(result.status == ReplaceAllStatus::Completed && result.count == 1, "replace one complete row");
+    check("a\rword\nb");
+    editor.Send(Undo);
+    check("a\rX\nb");
+    Require(!editor.Send(CanUndo), "one undo restores the original row");
+    editor.Send(Redo);
+    check("a\rword\nb");
+}
 void CheckProtectedMatches(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -130,6 +153,7 @@ public:
         CallAfter([this, frame] {
             try {
                 NativeSearch::AcceptFeedback feedback;
+                CheckMixedRowBookmarks(frame);
                 CheckProtectedMatches(frame);
                 using Scintilla::Message;
                 auto* editor = frame->Editor();

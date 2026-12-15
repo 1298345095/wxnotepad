@@ -12,6 +12,7 @@ public:
     NativeByteSnapshot Snapshot() const { return current_; }
     void ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges);
     void ReserveReplacement(intptr_t start, intptr_t end, bool collecting, const NativeTextCopy* moved = nullptr);
+    void ReserveDeletionAfterInsertion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting);
     void FinishInsertion();
     void BeforeChange(int action, bool collecting, bool undo, bool redo, bool insertion, intptr_t position,
                       intptr_t length);
@@ -34,6 +35,13 @@ private:
         Actions::node_type node;
     };
     std::optional<PendingAction> preparedAction_;
+    struct ReservedDeletion {
+        intptr_t position;
+        intptr_t length;
+        std::shared_ptr<NativeByteRanges> next;
+        std::optional<PendingAction> action;
+    };
+    std::optional<ReservedDeletion> reservedDeletion_;
     std::unique_ptr<ExpectedInsertion> expected_;
     std::shared_ptr<NativeByteRanges> reservedInsertion_;
     Actions::node_type reservedAction_;
