@@ -310,7 +310,7 @@ struct LineAnchorPatterns {
     std::string joined;
     std::string suppressed;
     bool hasCaret = false;
-    bool readsPrefix = false;
+    bool needsEditedPrefix = false;
 };
 
 // A replacement may join the next original line to the current one.
@@ -326,7 +326,7 @@ LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
         if (token == "^") patterns.hasCaret = true;
         if (token == "(?<=" || token == "(?<!" || token == R"(\b)" || token == R"(\B)" || token == R"(\<)" ||
             token == R"(\>)" || token == R"(\A)" || token == "\\`" || token == "[[:<:]]" || token == "[[:>:]]")
-            patterns.readsPrefix = true;
+            patterns.needsEditedPrefix = true;
         // Even a non-leading anchor can match the target start when the
         // preceding expression matches zero characters (e.g. a?^).
         if (modes.multiline && token == "^") {
@@ -339,7 +339,7 @@ LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
         }
     });
     if (!complete && query.contains('^')) patterns.hasCaret = true;
-    patterns.readsPrefix |= patterns.hasCaret || !complete;
+    patterns.needsEditedPrefix |= !complete;
     if (copied) {
         patterns.joined.append(query.substr(copied));
         patterns.suppressed.append(query.substr(copied));
@@ -908,7 +908,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     }
     const bool boostAnchors = anchors && anchors->hasCaret;
     const bool checkAdjacent = !request_.options.wordStart && !request_.options.wholeWord &&
-                               (anchors ? !anchors->readsPrefix : *query == "\n" || (regex && *query == R"(\n)"));
+                               (anchors ? !anchors->needsEditedPrefix : *query == "\n" || (regex && *query == R"(\n)"));
     AdjacentSearch adjacent{*query, flags};
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
@@ -954,7 +954,11 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             // consuming the line ending already advances to the next line.
             const bool consumedLineEnd = (regexStartOfLine || boostAnchors) && matchLength &&
                                          LineStartAt(editor_, match.end, boostAnchors) != LineStart::None;
-            adjacent.limit = limit;
+            // After a complete line ending, ^ already sees the next
+            // original line start. Validate it before a new CR hides its
+            // LF. Otherwise consume any saved capture without looking
+            // beyond this match until the edited prefix is available.
+            adjacent.limit = boostAnchors && !consumedLineEnd ? match.end : limit;
             const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo,
                                                        checkAdjacent ? &adjacent : nullptr);
             if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};
