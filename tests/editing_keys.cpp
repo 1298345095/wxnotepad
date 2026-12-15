@@ -821,12 +821,43 @@ void UndoMainReplacement(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, additional);
     editor->Send(SetMultipleSelection, multiple);
 }
-void BackspaceWithFilteredSelection(EditorControl* editor) {
+void EditsWithFilteredSelection(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto multiple = editor->Send(GetMultipleSelection);
     const auto additional = editor->Send(GetAdditionalSelectionTyping);
     editor->Send(SetMultipleSelection, 1);
     editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const auto command : {Clear, Cut, DeleteBack, DeleteBackNotLine, NewLine, FormFeed}) {
+        Reset(editor, "abc\ndef", 0);
+        editor->Send(SetSel, 2, 1);
+        editor->Send(AddSelection, 5, 6);
+        editor->Send(command);
+        Require(editor->Send(CanUndo) && editor->Send(GetSelections) == 1 && Text(editor).starts_with("abc\nd"),
+                "a filtered edit only changes the main row");
+        editor->Send(Undo);
+        Require(Text(editor) == "abc\ndef" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNAnchor, 0) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == 1 && editor->Send(GetSelectionNAnchor, 1) == 6 &&
+                    editor->Send(GetSelectionNCaret, 1) == 5,
+                "Undo restores the ranges discarded by a main-only edit");
+    }
+    Reset(editor, "abc\ndef", 1);
+    editor->Send(AddSelection, 5, 5);
+    for (const char ch : {'X', 'Y'}) {
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = ch;
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+    }
+    Require(Text(editor) == "abc\ndXYef", "typing filters the secondary caret");
+    editor->Send(Undo);
+    Require(Text(editor) == "abc\ndef" && !editor->Send(CanUndo), "adjacent typing remains one undo action");
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == 1 &&
+                editor->Send(GetSelectionNCaret, 1) == 5 && editor->Send(GetMainSelection) == 1,
+            "Undo restores both carets before main-only typing");
+    editor->Send(Redo);
+    Require(Text(editor) == "abc\ndXYef" && editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 7,
+            "Redo follows both typed characters at the main caret");
     for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
         const auto before = "a" + unit + "bc";
         const auto end = static_cast<intptr_t>(unit.size() + 1);
@@ -1266,7 +1297,7 @@ public:
                 VirtualTyping(frame->Editor());
                 PartialCharacterEdits(frame->Editor());
                 UndoMainReplacement(frame->Editor());
-                BackspaceWithFilteredSelection(frame->Editor());
+                EditsWithFilteredSelection(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
