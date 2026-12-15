@@ -18,6 +18,20 @@ intptr_t AdjacentBrace(EditorControl& editor, intptr_t caret) {
     const auto before = editor.Send(Message::PositionBefore, caret);
     return isBrace(before) ? before : -1;
 }
+
+// A missing closer byte rules out a match, even if pending styles hide
+// nested openers. Read each side separately to avoid moving the edit gap.
+intptr_t NextClosingByte(EditorControl& editor, intptr_t start, intptr_t length, char closer) {
+    const auto gap = editor.Send(Message::GetGapPosition);
+    while (start < length) {
+        const auto end = gap > start ? gap : length;
+        const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, start, end - start));
+        const std::string_view text(bytes, static_cast<size_t>(end - start));
+        if (const auto pos = text.find(closer); pos != text.npos) return start + static_cast<intptr_t>(pos);
+        start = end;
+    }
+    return -1;
+}
 } // namespace
 
 // Document::BraceMatch (Notepad4 89b8b36) sees only UTF-8 boundaries.
@@ -89,8 +103,8 @@ void EditorControl::MatchBrace(bool select) {
     // can still mistake delimiters inside strings or comments for code.
     if (position >= Send(Message::GetEndStyled)) Send(Message::Colourise, 0, position + 1);
     auto match = Send(Message::BraceMatch, position, -1);
-    const auto ch = Send(Message::GetCharAt, position);
-    if (ch == '(' || ch == '[' || ch == '{' || ch == '<') {
+    const auto index = BracePairs.find(static_cast<char>(Send(Message::GetCharAt, position)));
+    if (index != BracePairs.npos && index % 2 == 0) {
         // A quoted opener can hide a real match just as a quoted closer
         // can create a false one. Grow the styled prefix geometrically
         // until the core finds a match inside it or reaches the end.
@@ -99,7 +113,13 @@ void EditorControl::MatchBrace(bool select) {
         auto styled = Send(Message::GetEndStyled);
         while (styled < length && (match < 0 || match >= styled)) {
             const auto chunk = std::max(minStyleBytes, styled - position);
-            Send(Message::Colourise, 0, styled + std::min(chunk, length - styled));
+            auto through = styled + std::min(chunk, length - styled);
+            if (match < 0) {
+                const auto closer = NextClosingByte(*this, styled, length, BracePairs[index + 1]);
+                if (closer < 0) return;
+                through = std::max(through, closer + 1);
+            }
+            Send(Message::Colourise, 0, through);
             const auto next = Send(Message::GetEndStyled);
             if (next <= styled) break;
             styled = next;
