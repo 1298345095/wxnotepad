@@ -157,6 +157,49 @@ void NativeDuplicates(EditorFrame* frame) {
     Require(*editor.RawNativeBytes() == NativeByteRanges{{4, 6}}, "Redo restores native offsets after the empty line");
 }
 
+void NativeSortRuns(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    for (const auto& [mode, eol] : {std::pair{Scintilla::EndOfLine::Lf, "\n"},
+                                    {Scintilla::EndOfLine::Cr, "\r"},
+                                    {Scintilla::EndOfLine::CrLf, "\r\n"}}) {
+        editor.Send(SetEOLMode, std::to_underlying(mode));
+        const auto rows = [&](std::string_view letters) {
+            NativeTextCopy text;
+            for (const auto letter : letters) {
+                text.bytes.append(letter - 'a' + 1, letter);
+                const auto offset = static_cast<intptr_t>(text.bytes.size());
+                text.bytes += "é";
+                text.raw.push_back({offset, offset + 2});
+                text.bytes += eol;
+            }
+            return text;
+        };
+        const auto input = rows("abcdefghi");
+        const auto expected = rows("ihgfedcba");
+        EditorCoreObservation::SetNativeText(editor, input.bytes, input.raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SelectAll);
+        const auto middle = editor.Send(MarkerAdd, 4, 0);
+        const auto check = [&](const NativeTextCopy& text) {
+            Require(TestEditor::Text(&editor) == text.bytes && *editor.RawNativeBytes() == text.raw &&
+                        editor.Send(MarkerLineFromHandle, middle) == 4,
+                    "native sort runs preserve the marked row and move each byte range with its text");
+        };
+        editor.SortLines(SortOption::Descending);
+        check(expected);
+        constexpr auto deleteAndInsert = 2;
+        constexpr auto runsIncludingMarkedRow = 3;
+        Require(editor.Send(GetUndoActions) <= runsIncludingMarkedRow * deleteAndInsert,
+                "each unmarked run is written together instead of rebuilding native ranges for every row");
+        editor.Send(Undo);
+        check(input);
+        Require(!editor.Send(CanUndo), "one Undo restores both sides of the bookmarked row");
+        editor.Send(Redo);
+        check(expected);
+        editor.Send(MarkerDeleteHandle, middle);
+    }
+}
 void EmptyRowEdges(EditorFrame* frame) {
     using enum Scintilla::Message;
     using enum Scintilla::EndOfLine;
@@ -542,6 +585,7 @@ public:
                 NonadjacentGroups(frame);
                 EmptyRowEdges(frame);
                 NativeDuplicates(frame);
+                NativeSortRuns(frame);
                 StreamFixtures(frame);
                 AvailabilityAndNoChange(frame);
                 Rectangles(frame);
