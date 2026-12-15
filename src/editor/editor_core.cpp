@@ -1648,18 +1648,16 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     const auto end = pdoc->LineStart(caretLine + 1);
     // Editor::LineDelete deletes the entire caret row without checking styles.
     if (RangeContainsProtected(start, end)) return true;
-    // Keep line-mode endpoints when the next Clear will expand the
-    // main range, including when all secondary ranges are empty.
-    const bool whole = MainSelectsWholeRows(sel, !additionalSelectionTyping);
     const auto deleteEnd = LineDeletionEnd(window_, start, end);
-    // Deleting a row can merge its carets with the next row's first
-    // caret. Compact stream ranges before recording the Redo selection.
-    const bool multipleStream = sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream;
-    if (!whole && !multipleStream && !sel.IsRectangular() && deleteEnd == end) return false;
+    // Only a single stream range needs no shape or caret repair.
+    if (sel.selType == core::Selection::SelTypes::stream && sel.Count() == 1 && deleteEnd == end) return false;
     if (start == end) return true;
 
     if (ac.Active()) AutoCompleteCancel();
     if (ct.inCallTipMode) ct.CallTipCancel();
+    // Delete Line acts on the main caret regardless of secondary text
+    // or typing preferences. Preserve the remaining main rows in line mode.
+    const bool whole = sel.selType == core::Selection::SelTypes::lines;
     const auto anchorLine = pdoc->SciLineFromPosition(sel.RangeMain().anchor.Position());
     if (whole && caretLine == anchorLine) {
         // Delete Line always retains secondary ranges.
