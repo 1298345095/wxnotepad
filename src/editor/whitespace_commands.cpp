@@ -112,6 +112,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
     auto selectionStart = Send(Message::GetSelectionStart);
     auto selectionEnd = Send(Message::GetSelectionEnd);
     const bool wholeLines = IsWholeLineSelection(*this);
+    const bool reversed = wholeLines && Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
     if (selectionStart == selectionEnd && !wholeLines) {
         if (!Send(Message::GetSelectionEmpty)) return true;
         selectionStart = 0;
@@ -144,6 +145,20 @@ bool EditorControl::RemoveBlankLines(bool merge) {
             if (merge) ++line;
             lastLine -= deleted;
         }
+    }
+    if (wholeLines && DocumentRevision() != revision) {
+        // Deleting a trailing run moves its endpoint to the first unselected
+        // row. Line mode includes that row even at column zero. Rebuild the
+        // main range from the surviving rows, preserving any other ranges.
+        const auto first = Send(Message::PositionFromLine, firstLine);
+        const auto main = Send(Message::GetMainSelection);
+        if (lastLine < firstLine) {
+            Send(Message::ChangeSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+            Send(Message::SetMoveExtendsSelection, 0);
+        }
+        const auto last = lastLine < firstLine ? first : Send(Message::GetLineEndPosition, lastLine);
+        Send(Message::SetSelectionNAnchor, main, reversed ? last : first);
+        Send(Message::SetSelectionNCaret, main, reversed ? first : last);
     }
     core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     Send(Message::EndUndoAction);
