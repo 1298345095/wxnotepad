@@ -1046,6 +1046,9 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         const std::string_view rows(reinterpret_cast<const char*>(lParam), wParam);
         if (vs.ProtectionActive() && !rows.empty() && RectangularPasteProtected(rows, !additionalSelectionTyping, {}))
             return;
+        // PasteRectangular discards the column before inserting the first byte.
+        std::optional<CommandUndoGroup> column;
+        if (sel.IsRectangular() && sel.Empty()) column.emplace(*this);
         if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular()) {
             EditorClipboard::ReadResult text{std::string(rows), true};
             PasteText(text, std::nullopt, PastePlacement::Selection);
@@ -2186,7 +2189,8 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     std::optional<CommandUndoGroup> aligned;
     // ClearSelection can thin the column or collapse it to the top
     // insertion before the first write records the undo selection.
-    if (!adjusted.ranges.empty() || (selectInserted && sel.IsRectangular())) aligned.emplace(*this);
+    if (!adjusted.ranges.empty() || (text && !target.readOnly && sel.IsRectangular() && sel.Empty()))
+        aligned.emplace(*this);
     const core::UndoGroup group(pdoc, selectFrom && text && !aligned);
     if (text) {
         const auto paste = [&] {
