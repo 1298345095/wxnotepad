@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "editor_test_helpers.h"
+#include "editor/platform/custom_case.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
 #include "settings/settings_store.h"
@@ -118,6 +119,29 @@ public:
     }
     std::vector<wxString> messages;
 };
+
+void PartialDecomposition(EditorControl* editor) {
+    TestEditor::ResetStream(editor, "x漢y", 3, 2);
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    editor->Send(Undo);
+    editor->Send(SetSel, 3, 2);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::HangulDecomposition),
+            "the decomposition service accepts an unrelated character");
+    TestEditor::RequireSelection(editor, 3, 2, "unchanged decomposition retains the partial selection");
+    Require(TestEditor::Text(editor) == "x漢y" && !editor->Send(CanUndo) && editor->Send(CanRedo),
+            "unchanged decomposition retains pending redo");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "x漢y!", "pending redo executes after decomposition");
+
+    TestEditor::ResetStream(editor, "x한y", 3, 2);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::HangulDecomposition) &&
+                TestEditor::Text(editor) == "xㅎㅏㄴy",
+            "decomposition maps the whole selected Hangul syllable");
+    TestEditor::RequireSelection(editor, 10, 1, "the reversed selection covers the decomposed letters");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "x한y" && !editor->Send(CanUndo), "Undo restores one syllable");
+    TestEditor::RequireSelection(editor, 3, 2, "Undo restores the partial selection before decomposition");
+}
 
 void PartialHanja(EditorControl* editor) {
     TestEditor::ResetStream(editor, "x漢y", 3, 2);
@@ -267,6 +291,7 @@ public:
                 const int decomposition = frame->GetMenuBar()->FindMenuItem("Tools", "Korean Hangul Decomposition");
                 Require(hanja != wxNOT_FOUND && decomposition != wxNOT_FOUND,
                         "Tools exposes original Korean Hanja and Hangul decomposition commands");
+                PartialDecomposition(frame->Editor());
                 PartialHanja(frame->Editor());
                 ReferenceFixtures(frame, "available");
                 SavedBytes(frame);
