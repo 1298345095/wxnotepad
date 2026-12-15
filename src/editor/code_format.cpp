@@ -725,6 +725,9 @@ bool EndsInJavaScriptEscape(std::string_view left) {
 }
 
 bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_view left) {
+    // A unary sign must stay separate from a prefix increment or decrement.
+    // The lexer styles ++ and -- separately from ordinary operators.
+    if (previous == next && (next == '+' || next == '-')) return true;
     // Trivia also separates identifiers, prefix operators and the legacy
     // HTML comment opener. Either token may be outside a partial selection.
     const auto word = [](int ch) { return ch == '$' || IsDefaultWordCharacter(ch); };
@@ -853,9 +856,6 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
     };
     const auto needsSeparator = [&](int next) {
         const auto previous = output.empty() ? edges.before : chPrev;
-        // Only called across a gap. Merging + ++ or - -- would move
-        // the increment or decrement from the right operand to the left.
-        if (previous == next && (next == '+' || next == '-')) return true;
         return KeepJavaScriptSpace(output.empty() ? edges.beforeStyle : tokenStyle, previous, next, output);
     };
     for (size_t offset = first; offset < limit; ++offset) {
