@@ -118,8 +118,10 @@ old-to-resulting caret span, then clears every native clipboard format.
 That span can include the original line prefix after a tagged line paste or
 text preceding a later caret with Paste Each. wxnotepad selects the newly
 inserted lines including their final separator, or the text inserted at
-the main stream caret. Rectangle offers and virtual stream carets retain
-the old-to-resulting span, which can be empty after a rectangle paste. Direct empty
+the main stream caret. A virtual caret includes the padding before the
+pasted text. A tab that also represents existing indentation stays outside
+the selection. Rectangle offers retain the old-to-resulting span, which
+can be empty after a rectangle paste. Direct empty
 commands clear non-text or read-only offers even when native availability disables
 the menu. Document Undo/Redo does not restore the earlier clipboard offer.
 
