@@ -151,6 +151,13 @@ bool HandleControlKey(EditorControl& window, const wxKeyEvent& event) {
     }
 }
 
+bool IsMixedRow(const core::Document& document, core::SelectionSegment range) {
+    const auto start = range.start.Position();
+    const auto end = range.end.Position();
+    return start > 0 && end > start && !range.start.VirtualSpace() && document.CharAt(start - 1) == '\r' &&
+           document.CharAt(end) == '\n' && end == document.LineEndPosition(start);
+}
+
 Message ApplicationKeyCommand(const wxKeyEvent& event) {
     using enum Scintilla::Message;
     if (event.AltDown() && !event.ControlDown() && !event.ShiftDown()) {
@@ -555,11 +562,27 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 errorStatus = Scintilla::Status::OutsideDocument;
                 return 0;
             }
-            if (message != Message::ReplaceTarget || !wParam || start >= end || pdoc->IsReadOnly())
+            if (!wParam || start >= end || pdoc->IsReadOnly() ||
+                (message != Message::ReplaceTarget && !IsMixedRow(*pdoc, targetRange)))
                 return ScintillaBase::WndProc(message, wParam, lParam);
+            auto text = ViewFromParams(lParam, wParam);
+            if (message == Message::ReplaceTargetMinimal) {
+                // A shared prefix or suffix survives TrimReplacement, so the
+                // core can delete the changed bytes without joining CR and LF.
+                if (text.empty() || text.front() == pdoc->CharAt(start) || text.back() == pdoc->CharAt(end - 1))
+                    return ScintillaBase::WndProc(message, wParam, lParam);
+            } else if (message == Message::ReplaceTargetRE) {
+                Sci::Position expandedLength = text.size();
+                const auto expanded = pdoc->SubstituteByPosition(text.data(), &expandedLength);
+                if (!expanded) return 0;
+                text = std::string_view(expanded, expandedLength);
+                // The fallback must not interpret captured backslashes again.
+                message = Message::ReplaceTarget;
+                wParam = text.size();
+                lParam = reinterpret_cast<intptr_t>(expanded);
+            }
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            if (const auto inserted = ReplaceMixedRow(ReplacementRange::Target, ViewFromParams(lParam, wParam)))
-                return *inserted;
+            if (const auto inserted = ReplaceMixedRow(ReplacementRange::Target, text)) return *inserted;
             nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
@@ -1177,11 +1200,8 @@ bool SingleStreamDestination(const core::Selection& selection, bool keepAddition
 }
 
 bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment range, std::string_view text) {
-    const auto start = range.start.Position();
-    const auto end = range.end.Position();
-    return start > 0 && end > start && !range.start.VirtualSpace() && document.CharAt(start - 1) == '\r' &&
-           document.CharAt(end) == '\n' && end == document.LineEndPosition(start) && !text.empty() &&
-           text.front() != '\n' && text.back() != '\r' && !document.IsReadOnly();
+    return !text.empty() && text.front() != '\n' && text.back() != '\r' && !document.IsReadOnly() &&
+           IsMixedRow(document, range);
 }
 } // namespace
 
@@ -1846,7 +1866,7 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         bool adjoining = false;
         if (!ac.Active() && !pdoc->IsReadOnly() && sel.selType == core::Selection::SelTypes::stream && !sel.Empty()) {
             const auto preserve = [&](core::SelectionSegment range) {
-                if (ReplacesMixedRow(*pdoc, range, "\r\n"))
+                if (IsMixedRow(*pdoc, range))
                     separators.emplace_back(before ? range.start.Position() : range.end.Position());
             };
             if (!additionalSelectionTyping || sel.Count() == 1) {
