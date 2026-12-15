@@ -1,5 +1,6 @@
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "SciLexer.h"
 #include "ScintillaStructures.h"
 #include "app/native_launch.h"
 #include "document/document_file.h"
@@ -161,7 +162,13 @@ TargetText CaretTarget(EditorControl& editor) {
     auto end = lineEnd;
     if (start == end) return {};
     const auto style = editor.Send(Message::GetStyleIndexAt, caret);
-    if (editor.Send(Message::StyleGetHotSpot, style)) {
+    const bool hotspot = editor.Send(Message::StyleGetHotSpot, style);
+    // Markdown styling also marks inline destinations as hotspots. Resolve
+    // their syntax before falling back to the styled span.
+    if (!hotspot || editor.Send(Message::GetLexer) == SCLEX_MARKDOWN) {
+        if (auto target = InlineMarkdownDestination(editor, caret, start, end)) return {std::move(*target), true};
+    }
+    if (hotspot) {
         // Adjacent lines can share the hotspot style, including the newline.
         auto first = std::min(caret, lineEnd);
         end = first;
@@ -171,7 +178,6 @@ TargetText CaretTarget(EditorControl& editor) {
             ++end;
         return {editor.RangeUtf8(first, end)};
     }
-    if (auto target = InlineMarkdownDestination(editor, caret, start, end)) return {std::move(*target), true};
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{{caret, end}, "[\\s'`\"<>|*,;]", 0, {0, 0}};
     const auto findDelimiter = [&](intptr_t limit) {

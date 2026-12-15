@@ -176,6 +176,11 @@ void FileTarget(EditorFrame* frame) {
         editor->Send(Message::EndUndoAction);
         editor->Send(Message::Undo);
         editor->Send(Message::SetSel, anchor, caret);
+        if (editor->Send(Message::GetLexer) == SCLEX_MARKDOWN) {
+            editor->Send(Message::Colourise, 0, -1);
+            Require(editor->Send(Message::StyleGetHotSpot, editor->Send(Message::GetStyleIndexAt, caret)),
+                    "the file destination is a highlighted Markdown link");
+        }
         if (hotspot) {
             editor->Send(Message::StyleSetHotSpot, 0, true);
         }
@@ -292,6 +297,14 @@ void FileTarget(EditorFrame* frame) {
     run(input, 5, 5, expected, 0, false, {{1, 3}});
     run(input, 9, 0, expected, 0, false, {{1, 3}});
 #endif
+    editor->Send(Message::SetSavePoint);
+    const auto source = folder / "documents" / "links.md";
+    TestFiles::WriteBytes(source, "source\n");
+    TestFiles::WriteBytes(folder / "documents" / "other file.txt", contents);
+    Require(frame->Open(TestFiles::Filename(source)).status == OpenStatus::Opened &&
+                editor->Send(Message::GetLexer) == SCLEX_MARKDOWN,
+            "open a Markdown source next to its linked file");
+    run("[go](other%20file.txt:2:4)", 8, 8, "other file.txt", 9);
     editor->Send(Message::SetSavePoint);
     Require(frame->Open(TestFiles::Filename(folder / "documents" / "parent.txt")).status == OpenStatus::Opened,
             "relative-target source opens in its own directory");
@@ -418,6 +431,19 @@ void Anchor(EditorFrame* frame) {
                                      "angle brackets and surrounding whitespace delimit the Markdown destination");
     }
     editor->Send(Message::SetSavePoint);
+    const auto path = Directory() / "anchors.md";
+    const std::string highlighted = "[see](#part;)\n<i id='part'>";
+    TestFiles::WriteBytes(path, highlighted);
+    Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
+                editor->Send(Message::GetLexer) == SCLEX_MARKDOWN,
+            "open a Markdown source with its actual link styling");
+    editor->Send(Message::Colourise, 0, -1);
+    const auto offset = highlighted.find("part");
+    editor->Send(Message::GotoPos, offset);
+    const auto style = editor->Send(Message::GetStyleIndexAt, offset);
+    Require(editor->Send(Message::StyleGetHotSpot, style), "the Markdown destination is a native hotspot");
+    Require(frame->OpenSelection(true), "handle a styled Markdown fragment locally");
+    TestEditor::RequireSelection(editor, offset, offset, "a styled Markdown link cannot select a shorter anchor");
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }
 void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::string& expected, intptr_t caret = -1) {
