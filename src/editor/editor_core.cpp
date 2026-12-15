@@ -426,19 +426,6 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                     RangeContainsProtected(end, pdoc->LineEnd(pdoc->SciLineFromPosition(end))))
                     return 0;
             }
-            const bool native = window_.UsesNativeCharacterBoundaries();
-            if (native || sel.IsRectangular()) {
-                const core::UndoGroup group(pdoc, sel.IsRectangular());
-                const auto revision = window_.DocumentRevision();
-                if (native)
-                    SplitNativeLines(static_cast<int>(wParam));
-                else
-                    ScintillaBase::WndProc(message, wParam, lParam);
-                // A new row between two corners can no longer be represented
-                // by the original rectangle. Save the actual ranges for Redo.
-                if (window_.DocumentRevision() != revision && sel.IsRectangular()) SyncColumnRanges(sel.selType);
-                return 0;
-            }
         }
         if (message == Message::LinesJoin) {
             const auto start = targetRange.start.Position();
@@ -453,13 +440,23 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 if (left) targetRange.start.SetPosition(start - 1);
                 if (right) targetRange.end.SetPosition(end + 1);
             }
-            if (sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream) {
-                const core::UndoGroup group(pdoc);
-                const auto revision = window_.DocumentRevision();
-                const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-                if (window_.DocumentRevision() != revision) MergeStreamCaretsAfterEdit();
-                return result;
+        }
+        if (message == Message::LinesJoin || message == Message::LinesSplit) {
+            const bool join = message == Message::LinesJoin;
+            const bool track = sel.IsRectangular() || (join && sel.Count() > 1);
+            const core::UndoGroup group(pdoc, track);
+            const auto revision = window_.DocumentRevision();
+            if (!join && window_.UsesNativeCharacterBoundaries())
+                SplitNativeLines(static_cast<int>(wParam));
+            else
+                ScintillaBase::WndProc(message, wParam, lParam);
+            if (track && window_.DocumentRevision() != revision) {
+                // Inserting or removing rows can leave gaps or multiple
+                // ranges on one row. Save the actual ranges for Redo.
+                if (sel.IsRectangular()) SyncColumnRanges(sel.selType);
+                if (join) MergeStreamCaretsAfterEdit();
             }
+            return 0;
         }
         if (message == Message::MoveSelectedLinesUp || message == Message::MoveSelectedLinesDown) {
             const bool upwards = message == Message::MoveSelectedLinesUp;

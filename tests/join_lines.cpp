@@ -217,6 +217,28 @@ void JoinBoundaries(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == "A C", "Delete after joining removes one character");
     }
     editor->Send(SetMultipleSelection, multiple);
+    for (const bool reverse : {false, true}) {
+        Set(editor, "ABC\nABC", 0, 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 6 : 1);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 6);
+        editor->Send(TargetWholeDocument);
+        editor->Send(LinesJoin);
+        const auto check = [&] {
+            Require(
+                TestEditor::Text(editor) == "ABC ABC" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNStart, reverse) == 1 && editor->Send(GetSelectionNEnd, reverse) == 2 &&
+                    editor->Send(GetSelectionNStart, !reverse) == 5 && editor->Send(GetSelectionNEnd, !reverse) == 6,
+                "Join and Redo keep the two original selections on the joined row");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABC\nABC" && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                "Undo restores the separate rows and rectangle");
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "AC AC", "Delete after Redo removes only the original columns");
+    }
 }
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
