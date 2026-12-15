@@ -134,12 +134,22 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
     do {
         --start;
     } while (commentAt(start));
-    Scintilla::TextToFindFull closing{
-        {selectionStart, end}, close, static_cast<Scintilla::Position>(std::strlen(close)), {0, 0}};
+    // Adjacent comments can share one uninterrupted style run. Include a
+    // delimiter overlapping the selection or under the caret. Identical
+    // markers (SGML) still need separate forward and backward searches.
+    const auto openLength = static_cast<Scintilla::Position>(std::strlen(open));
+    const auto closeLength = static_cast<Scintilla::Position>(std::strlen(close));
+    auto closeFrom = selectionStart;
+    auto openFrom = selectionEnd;
+    if (!newLine && std::strcmp(open, close) != 0) {
+        const auto lastSelected = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
+        closeFrom = std::max(start + 1, selectionStart - closeLength + 1);
+        openFrom = std::min(end, lastSelected + openLength);
+    }
+    Scintilla::TextToFindFull closing{{closeFrom, end}, close, closeLength, {0, 0}};
     end = FindDelimiter(*this, closing, newLine);
     if (end < 0) return enclose();
-    Scintilla::TextToFindFull opening{
-        {selectionEnd, start + 1}, open, static_cast<Scintilla::Position>(std::strlen(open)), {0, 0}};
+    Scintilla::TextToFindFull opening{{openFrom, start + 1}, open, openLength, {0, 0}};
     start = FindDelimiter(*this, opening, newLine);
     if (start >= 0 && opening.chrgText.cpMax <= end) {
         if (newLine) {

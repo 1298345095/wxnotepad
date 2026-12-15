@@ -44,7 +44,7 @@ void Cases(EditorFrame* frame) {
         intptr_t newAnchor;
         intptr_t newCaret;
     };
-    const std::array<Case, 22> cases = {{
+    const std::array<Case, 33> cases = {{
         {"/*中文*/", 3, 3, "中文", 3, 3},
         {"/*中文*/", 4, 6, "中文", 0, 6},
         {"/*中文*/", 6, 4, "中文", 6, 0},
@@ -66,6 +66,17 @@ void Cases(EditorFrame* frame) {
         {"// /*alpha*/\nnext", 7, 7, "// alpha\nnext", 5, 5},
         {"/** @param x */", 6, 6, "* @param x ", 4, 4},
         {"/*a*//**b*/", 2, 9, "/*/*a*//**b*/*/", 4, 11},
+        {"/*a*//*b*/", 0, 0, "a/*b*/", 0, 0},
+        {"/*a*//*b*/", 1, 1, "a/*b*/", 0, 0},
+        {"/*a*//*b*/", 3, 3, "a/*b*/", 1, 1},
+        {"/*a*//*b*/", 4, 4, "a/*b*/", 1, 1},
+        {"/*a*//*b*/", 5, 5, "/*a*/b", 5, 5},
+        {"/*a*//*b*/", 6, 6, "/*a*/b", 5, 5},
+        {"/*a*//*b*/", 9, 9, "/*a*/b", 6, 6},
+        {"/*a*//*b*/", 4, 5, "a/*b*/", 1, 1},
+        {"/*a*//*b*/", 5, 4, "a/*b*/", 1, 1},
+        {"/*a*//*b*/", 5, 6, "/*a*/b", 5, 5},
+        {"/*a*//*b*/", 6, 5, "/*a*/b", 5, 5},
         {"//alpha", 3, 3, "//a/**/lpha", 5, 5},
     }};
     for (const char* language : {"C/C++", "JSON"}) {
@@ -88,6 +99,17 @@ void Cases(EditorFrame* frame) {
                                          "Redo restores block-comment selection");
         }
     }
+    Choose(frame, "Web Source Code");
+    for (const auto caret : {6, 7, 8, 9, 10, 11}) {
+        using enum Scintilla::Message;
+        TestEditor::ResetStream(editor, "<!--a--><!--b-->", caret, caret);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame);
+        Text(editor, caret < 8 ? "a<!--b-->" : "<!--a-->b", "the HTML marker under the caret owns the edit");
+        editor->Send(Undo);
+        Text(editor, "<!--a--><!--b-->", "Undo restores both adjacent HTML comments");
+        TestEditor::RequireSelection(editor, caret, caret, "Undo restores the caret inside the HTML delimiter");
+    }
     std::puts("PASS: empty/reversed/UTF-8 selections, partial/outside ranges, caret/EOF, line/doc styles, innermost "
               "and crossing delimiters, grouped Undo/Redo");
 }
@@ -103,6 +125,11 @@ void PausedStyles(EditorFrame* frame) {
     Require(editor->ToggleBlockComments(syntax.blockCommentOpen, syntax.blockCommentClose, syntax.commentStyleLast),
             "public block-comment operation accepts retained styles");
     Text(editor, "alpha", "paused lexer still removes delimiters when current styles classify comment");
+    TestEditor::ResetStream(editor, "--alpha--", 7, 7);
+    editor->Send(StartStyling, 0);
+    editor->Send(SetStyling, 9, 1);
+    editor->ToggleBlockComments("--", "--", 1);
+    Text(editor, "alpha", "an identical closing delimiter under the caret is not another opening delimiter");
     TestEditor::ResetStream(editor, "/*alpha*/", 4, 4);
     editor->Send(ClearDocumentStyle);
     Require(editor->Send(GetStyleIndexAt, 4) == 0, "paused unstyled fixture has default style");
