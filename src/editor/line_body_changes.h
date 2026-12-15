@@ -38,7 +38,7 @@ inline std::optional<std::vector<LineChange>> LineBodyChanges(std::string_view b
             if (eol == resultEol) return changes;
             // Empty tails may represent whole rows inserted or removed
             // before unselected text. Only pair two nonempty final bodies.
-            if (!source || source == end || output == resultEnd || end + eol.size() != before.size() ||
+            if (source == end || output == resultEnd || end + eol.size() != before.size() ||
                 resultEnd + resultEol.size() != after.size())
                 return std::nullopt;
             // Edit the final terminator separately. Deleting the complete

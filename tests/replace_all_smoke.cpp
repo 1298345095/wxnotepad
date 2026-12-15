@@ -223,20 +223,32 @@ void CheckMultilineReplacement(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
     SearchSession search(editor);
-    for (const auto& [before, after] : {std::pair{"a\r\nb", "first\nsecond\r\n"},
-                                        {"a\nb\r\n", "first\r\nsecond"},
-                                        {"a\nb", "a\nb\r"},
-                                        {"a\nb\r", "a\nb"}}) {
+    struct FinalRow {
+        const char* before;
+        const char* after;
+        int row;
+    };
+    const FinalRow cases[] = {
+        {"a\r\nb", "first\nsecond\r\n", 1},
+        {"a\nb\r\n", "first\r\nsecond", 1},
+        {"a\nb", "a\nb\r", 1},
+        {"a\nb\r", "a\nb", 1},
+        {"a", "first\r\n", 0},
+        {"a\r\n", "first", 0},
+        {"a", "a\n", 0},
+        {"a\r", "a", 0},
+    };
+    for (const auto& [before, after, row] : cases) {
         editor.Send(SetText, 0, reinterpret_cast<intptr_t>(before));
         editor.Send(EmptyUndoBuffer);
-        const auto marker = editor.Send(MarkerAdd, 1, 0);
+        const auto marker = editor.Send(MarkerAdd, row, 0);
         search.Configure({before, after, {}, false});
-        Require(search.ReplaceAll().count == 1, "replace one multiline match at EOF");
+        Require(search.ReplaceAll().count == 1, "replace one match at EOF");
         const auto check = [&](const char* expected) {
-            if (Text(&editor) != expected || editor.Send(MarkerLineFromHandle, marker) != 1)
+            if (Text(&editor) != expected || editor.Send(MarkerLineFromHandle, marker) != row)
                 std::println(stderr, "before {:?}, after {:?}, expected {:?}, actual {:?}, marker {}", before, after,
                              expected, Text(&editor), editor.Send(MarkerLineFromHandle, marker));
-            Require(Text(&editor) == expected && editor.Send(MarkerLineFromHandle, marker) == 1,
+            Require(Text(&editor) == expected && editor.Send(MarkerLineFromHandle, marker) == row,
                     "changing the final terminator preserves the last body and its bookmark");
         };
         check(after);
