@@ -56,6 +56,34 @@ void History(EditorControl* editor, const char* before, const char* after, intpt
 }
 void StreamFixtures(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    // The original checks old byte positions against the padded text.
+    // This can select the entire file or leave a multiline selection partial.
+    for (const bool reverse : {false, true}) {
+        for (const bool multiline : {false, true}) {
+            const auto before = multiline ? "a\n12345678" : "A\nlong\nx";
+            const auto after = multiline ? "a       \n12345678" : "A   \nlong\nx   ";
+            const auto start = multiline ? 0 : 2;
+            const auto end = multiline ? 3 : 6;
+            const auto anchor = reverse ? end : start;
+            const auto caret = reverse ? start : end;
+            Reset(editor, before, anchor, caret);
+            Menu(frame);
+            Require(NativeSearch::Text(editor) == after, "the original line scope determines the padding width");
+            const auto check = [&] {
+                const auto left = multiline ? 0 : 5;
+                const auto right = multiline ? 17 : 9;
+                Selection(editor, reverse ? right : left, reverse ? left : right,
+                          "padding restores the original selection scope despite shifted line starts");
+            };
+            check();
+            History(editor, before, after, anchor, caret);
+            check();
+            if (!multiline) {
+                editor->Send(Message::Clear);
+                Require(NativeSearch::Text(editor) == "A   \n\nx   ", "Delete after padding removes just the word");
+            }
+        }
+    }
     Reset(editor, "bb\n\nlong", 0, 3);
     editor->SelectLines();
     Menu(frame);
@@ -76,13 +104,12 @@ void StreamFixtures(EditorFrame* frame) {
         intptr_t resultCaret;
     };
     // Literal results from EditPadWithSpaces and the pinned core's column/selection operations.
-    const std::array<Fixture, 9> fixtures = {{
+    const std::array<Fixture, 8> fixtures = {{
         {"single-line reverse selection pads whole document", "A\nlong\nx", 4, 3, "A   \nlong\nx   ", 7, 6},
         {"forward partial multiline selection", "AA\nbbbb\nx\nlastLONG", 1, 9, "AA  \nbbbb\nx   \nlastLONG", 0, 14},
         {"reverse partial multiline selection", "AA\nbbbb\nx\nlastLONG", 9, 1, "AA  \nbbbb\nx   \nlastLONG", 14, 0},
         {"next-line-start endpoint excludes final line", "A\nlong\nz", 1, 7, "A   \nlong\nz", 0, 10},
         {"reverse next-line-start endpoint", "A\nlong\nz", 7, 1, "A   \nlong\nz", 10, 0},
-        {"original live-position reselection predicate", "a\n12345678", 0, 3, "a       \n12345678", 0, 10},
         {"Tabs Unicode mixed EOL and unterminated final line", "\tX\r\n中\n😀\rZ", 0, 0, "\tX\r\n中    \n😀    \rZ    ",
          0, 0},
         {"Unicode scalar columns and combining marks", "😀\nx\né", 0, 0, "😀 \nx \né", 0, 0},
