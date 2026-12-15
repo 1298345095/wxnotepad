@@ -903,7 +903,11 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
         if (skip) after = editor_.Send(PositionAfter, start);
         editor_.Send(SetSel, after, after);
     }
-    return {changesBytes, Find(SearchDirection::Forward)};
+    // EditReplace resumes at the target end. The visible caret may have
+    // moved past a newly joined CRLF, but a literal LF is still searchable.
+    const auto next = FindTarget(after, SearchDirection::Forward, true);
+    if (next.status == FindStatus::Found) SelectMatch(next);
+    return {changesBytes, next};
 }
 
 ReplaceAllResult SearchSession::ReplaceAll() {

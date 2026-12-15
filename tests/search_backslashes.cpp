@@ -100,6 +100,35 @@ void CheckJoinedColumns(EditorControl& editor) {
 void CheckJoinedCharacters(EditorControl& editor, SearchSession& search) {
     using enum Message;
     CheckJoinedColumns(editor);
+    for (const bool wrap : {false, true}) {
+        Load(editor, "a\n\nb\nc");
+        editor.Send(SetSel, 2, 1);
+        search.Configure({R"(\n)", R"(\r)", {.transformBackslashes = true}, wrap});
+        const auto first = search.ReplaceOne();
+        Require(first.changed && Text(editor) == "a\r\nb\nc" && first.next && first.next->start == 2 &&
+                    first.next->end == 3 && !first.next->wrapped,
+                "Replace resumes at the original next LF before the caret moves past the joined CRLF");
+        TestEditor::RequireSelection(&editor, 2, 3, "Replace selects the adjacent literal LF");
+        const auto second = search.ReplaceOne();
+        Require(second.changed && Text(editor) == "a\r\rb\nc" && second.next && second.next->start == 4,
+                "the next Replace changes the adjacent LF before the later one");
+        editor.Send(Undo);
+        Require(Text(editor) == "a\r\nb\nc", "Undo restores the second LF");
+        TestEditor::RequireSelection(&editor, 2, 3, "Undo restores the adjacent match");
+        editor.Send(Undo);
+        Require(Text(editor) == "a\n\nb\nc" && !editor.Send(CanUndo), "two replacements undo independently");
+        TestEditor::RequireSelection(&editor, 2, 1, "Undo restores the reversed first match");
+    }
+    Load(editor, "a\nX\n\nX\nb");
+    editor.Send(SetSel, 1, 4);
+    search.Configure({R"(\nX\n)", R"(\r)", {.transformBackslashes = true}, true});
+    const auto adjacent = search.ReplaceOne();
+    Require(adjacent.changed && Text(editor) == "a\r\nX\nb" && adjacent.next &&
+                adjacent.next->status == FindStatus::Found && !adjacent.next->wrapped,
+            "a literal match beginning with LF is still ahead of the target end without wrapping");
+    TestEditor::RequireSelection(&editor, 2, 5, "the next match can start inside the new CRLF");
+    editor.Send(Undo);
+    TestEditor::RequireSelection(&editor, 1, 4, "Undo restores the first multiline match");
     for (const std::string_view scalar : {"é", "中", "😀"})
         for (intptr_t split = 1; split < static_cast<intptr_t>(scalar.size()); ++split)
             CheckJoinedDeletion(editor, scalar, split);
