@@ -47,7 +47,9 @@ void Fixtures(EditorFrame* frame) {
         bool modified = true;
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
-    const std::array<Fixture, 24> fixtures = {{
+    const std::array<Fixture, 25> fixtures = {{
+        // The normalized leading break must stay distinct from the preceding CR.
+        {true, "a\r\r\n\r\nB", 7, 2, "a\r\r\nB", 5, 2},
         {true, "A\n中Z", 3, 0, "A 中Z", 5, 0},
         {false, "a\r\n  b\nc", 1, 8, "a   b c", 2, 7},
         {false, "ab\ncd\nef", 1, 4, "ab cd\nef", 1, 4},
