@@ -74,7 +74,7 @@ std::optional<Scintilla::Keys> CoreKeyCode(int code) {
     }
 }
 
-// A zero-width rectangle has no selected bytes for RangeContainsProtected.
+// Empty carets and virtual-only ranges have no bytes for RangeContainsProtected.
 // Enter and ReplaceSel use the main row, while Paste Once uses the top corner.
 enum class ColumnInsertion { Main, Each, Start };
 bool ColumnInsertionProtected(EditorControl& window, const core::Selection& selection, ColumnInsertion where) {
@@ -86,7 +86,7 @@ bool ColumnInsertionProtected(EditorControl& window, const core::Selection& sele
     for (size_t i = 0; i < selection.Count(); ++i) {
         if (where == ColumnInsertion::Main && i != selection.Main()) continue;
         const auto& range = selection.Range(i);
-        if (!range.Empty()) continue;
+        if (range.Length()) continue;
         const auto pos = range.caret.Position();
         if (IsProtectedEdit(window, pos, pos)) return true;
     }
@@ -2080,7 +2080,7 @@ bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
         for (size_t i = 0; i < sel.Count(); ++i) {
             if (i != sel.Main() && multiPasteMode != Scintilla::MultiPaste::Each) continue;
             const auto& range = sel.Range(i);
-            if (!range.Empty()) continue;
+            if (range.Length()) continue;
             const auto pos = CharacterBoundary(range.caret.Position(), 1);
             if (IsProtectedEdit(window_, pos, pos)) return false;
         }
