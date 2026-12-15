@@ -123,6 +123,8 @@ void EditorControl::EditColorCallTip(ColorCallTipRange range) {
     data.SetColour(initial);
     wxColourDialog chooser(wxGetTopLevelParent(this), &data);
     if (chooser.ShowModal() != wxID_OK || range.revision != DocumentRevision()) return;
+    // Protection can change while the dialog is open without changing the document revision.
+    if (Send(GetReadOnly) || RangeContainsProtected(range.start + 1, range.end)) return;
     const auto chosen = chooser.GetColourData().GetColour().GetRGB();
     if (chosen == rgb) return;
 
