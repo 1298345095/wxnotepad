@@ -254,6 +254,10 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     if (IsTextMapping(mode) && vs.ProtectionActive() && SelectionContainsProtected()) return;
     AdjustedRanges adjusted;
     if (!CollectStreamRanges(mode, adjusted)) return;
+    RunPreparedStreamEdit(mode, adjusted, edit);
+}
+
+void EditorControl::Core::RunPreparedStreamEdit(StreamEdit mode, const AdjustedRanges& adjusted, const auto& edit) {
     // A rejected Duplicate must leave the original byte ranges untouched.
     // Its destinations can change when two ranges share one character.
     if (mode == StreamEdit::SelectionEach && vs.ProtectionActive()) {
@@ -3689,21 +3693,21 @@ bool EditorControl::Core::TransliterateSelections(int command) {
             mapped.push_back(std::move(*result));
         }
     }
-    // Keep the exact ranges from before expansion or merging, but only
-    // open the group once all service calls have succeeded.
-    std::optional<CommandUndoGroup> undo;
-    if (!adjusted.ranges.empty()) undo.emplace(*this);
-    ApplyStreamRanges(adjusted);
-    if (!native.empty()) return MapAroundNativeBytes(static_cast<CaseMapping>(command), native);
-    preparedElsMappings_ = mapped;
-    struct ClearMappings {
-        std::span<const std::string>& mappings;
-        ~ClearMappings() { mappings = {}; }
-    } clear{preparedElsMappings_};
-    // Keep original core selection direction, rectangle, read-only and undo
-    // behavior; CaseMapString consumes only this synchronous operation's data.
-    ChangeCaseOfSelection(static_cast<CaseMapping>(command));
-    return true;
+    // Apply exactly the ranges passed to ELS. A successful service call
+    // can still leave every selected character unchanged.
+    bool success = false;
+    RunPreparedStreamEdit(StreamEdit::MapText, adjusted, [&] {
+        if (!native.empty()) {
+            success = MapAroundNativeBytes(static_cast<CaseMapping>(command), native);
+            return;
+        }
+        // CaseMapString consumes only this synchronous operation's data.
+        wxON_BLOCK_EXIT_SET(preparedElsMappings_, preparedElsMappings_);
+        preparedElsMappings_ = mapped;
+        ChangeCaseOfSelection(static_cast<CaseMapping>(command));
+        success = true;
+    });
+    return success;
 }
 #endif
 

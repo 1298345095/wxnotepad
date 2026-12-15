@@ -225,6 +225,7 @@ private:
     bool CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const;
     void ApplyStreamRanges(const AdjustedRanges& adjusted);
     void RunStreamEdit(StreamEdit mode, const auto& edit);
+    void RunPreparedStreamEdit(StreamEdit mode, const AdjustedRanges& adjusted, const auto& edit);
     void AlignStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);
     bool MoveNativeWord(Scintilla::Message message);
