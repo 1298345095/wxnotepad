@@ -1020,6 +1020,36 @@ void OverlappingInsertions(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, 1);
     editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "aabb", 0);
+        editor->Send(SetSel, reverse ? 4 : 0, 2);
+        editor->Send(AddSelection, 2, reverse ? 0 : 4);
+        Require(editor->Send(GetSelections) == 2, "prepare two adjacent stream selections");
+        editor->Send(Paste);
+        const auto check = [&] {
+            Require(Text(editor) == "XX" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 2 : 1) &&
+                        editor->Send(GetSelectionNCaret, 1) == (reverse ? 1 : 2) && editor->Send(GetMainSelection) == 1,
+                    "Paste Each replaces both adjacent ranges in their original order");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == "aabb" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == (reverse ? 4 : 0) &&
+                    editor->Send(GetSelectionNAnchor, 1) == (reverse ? 0 : 4),
+                "one Undo restores the adjacent selections with their original directions");
+        editor->Send(Redo);
+        check();
+    }
+    Reset(editor, "abc", 1);
+    editor->Send(AddSelection, 2, 2);
+    editor->Send(SetSelectionNAnchor, 1, 1);
+    editor->Send(SetSelectionNCaret, 1, 1);
+    editor->Send(Paste);
+    Require(Text(editor) == "aXbc" && editor->Send(GetSelections) == 1,
+            "Paste Each still inserts just once at coincident empty carets");
+    editor->Send(Undo);
+    Require(Text(editor) == "abc" && !editor->Send(CanUndo), "undo the single coincident insertion");
     for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
         const auto before = "a" + unit + "b";
         for (const bool caretFirst : {false, true}) {

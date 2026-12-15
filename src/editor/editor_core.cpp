@@ -2644,8 +2644,9 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                        : text.lineCopy  ? PasteShape::line
                                         : PasteShape::stream;
     const bool append = placement == PastePlacement::AppendWithNewlines || placement == PastePlacement::PasteBoard;
-    const bool pasteEachRow = !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each &&
-                              sel.IsRectangular() && !pdoc->IsReadOnly();
+    const bool pasteEach =
+        !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each && !pdoc->IsReadOnly();
+    const bool pasteEachRow = pasteEach && sel.IsRectangular();
     const auto lineStart = !append && shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
     const auto insert = [&] {
         std::vector<Sci::Line> mixedRows;
@@ -2664,9 +2665,13 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         const bool linePaste = !append && shape == PasteShape::line && sel.Empty() && !pdoc->IsReadOnly();
         std::optional<core::Selection> carets;
         if (linePaste && sel.IsRectangular() && sel.MainCaret() == lineStart) carets.emplace(sel);
-        // InsertPaste already replaces each range. Clearing the entire
-        // rectangle first can merge CR and LF and lose an insertion site.
-        if (!pasteEachRow || text.text.empty()) ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
+        // InsertPaste already replaces each range. Clearing everything
+        // first can collapse adjacent selections to the same byte or join
+        // CR and LF in a rectangle. Only merge carets that already coincide.
+        if (pasteEach && !text.text.empty() && sel.selType == core::Selection::SelTypes::stream && sel.Count() > 1)
+            RemoveDuplicateCarets(sel);
+        else if (!pasteEachRow || text.text.empty())
+            ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
         if (linePaste && sel.selType == core::Selection::SelTypes::stream &&
             (sel.Count() > 1 || sel.RangeMain().caret.VirtualSpace()))
             carets.emplace(sel);
