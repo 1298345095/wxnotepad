@@ -225,6 +225,12 @@ void MarkupTags(EditorFrame* frame, int id) {
             }
             Edit(opening, wxString::FromUTF8("<item title='中文'>"));
             Require(closing->GetValue() == "</item>", "Unicode attributes do not affect the tag name");
+            for (const auto* tag : {"<item <child>", "<item id='x'\n</item>", "<item title=\"a<b\" <child>"}) {
+                Edit(opening, tag);
+                Require(closing->IsEmpty(), "a later tag cannot supply the missing end of the opening tag");
+            }
+            Edit(opening, "<item test='a<b'><child>");
+            Require(closing->GetValue() == "</item>", "a quoted less-than does not interrupt a complete opening tag");
             for (const auto* tag :
                  {R"(<item value="a>b"/>)", "<item value='a>b'/>", "<item value='a>b", R"(<item value="a>b")"}) {
                 Edit(opening, tag);
