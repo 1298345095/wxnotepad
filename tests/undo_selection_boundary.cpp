@@ -165,6 +165,38 @@ void CheckCollapsedCarets(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckJoinedCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, Cut}) {
+        TestEditor::ResetStream(editor, "a\rB\n", 2, 3);
+        editor->Send(AddSelection, 4, 4);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a\r\n", "deleting a selection joins CR and LF");
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'X';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        Require(TestEditor::Text(editor) == "a\r\nX", "carets meeting beyond a joined CRLF insert only once");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 3,
+                "undoing typing restores the merged caret after CRLF");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\rB\n" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == 2 && editor->Send(GetSelectionNCaret, 0) == 3 &&
+                    editor->Send(GetCurrentPos) == 4 && !editor->Send(CanUndo),
+                "undoing deletion restores the selection and separate caret");
+        editor->Send(Redo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 3,
+                "redoing deletion records the single repaired caret");
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 void CheckOrderedCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     using Clock = std::chrono::steady_clock;
@@ -249,6 +281,7 @@ public:
                 CheckLineCarets(frame->Editor());
                 CheckSelectedBlanks(frame->Editor());
                 CheckCollapsedCarets(frame->Editor());
+                CheckJoinedCarets(frame->Editor());
                 CheckOrderedCarets(frame->Editor());
                 for (const auto& sample : samples)
                     for (const bool grouped : {false, true})

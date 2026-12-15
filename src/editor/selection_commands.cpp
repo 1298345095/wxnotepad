@@ -72,6 +72,9 @@ void AdjustSelections(EditorControl& editor, const auto& adjust) {
 void RepairJoinedCharacters(EditorControl& editor) {
     AdjustSelections(editor,
                      [&](intptr_t anchor, intptr_t caret) { return OutsideJoinedCharacters(editor, anchor, caret); });
+    // The core may already have removed duplicates before a caret between
+    // CR and LF moved to the same boundary as the next caret.
+    editor.core_->MergeStreamCaretsAfterEdit();
 }
 
 void EditorControl::Core::RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines) {
