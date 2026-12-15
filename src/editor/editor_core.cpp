@@ -1230,15 +1230,18 @@ bool ReplacesMainRangeOnly(const core::Selection& selection, bool keepAdditional
     return !selection.IsRectangular() && (!keepAdditional || selection.Count() == 1);
 }
 
-bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment range, std::string_view text) {
-    if (text.empty() || text.front() == '\n' || text.back() == '\r' || document.IsReadOnly() ||
-        !BetweenCRAndLF(document, range))
-        return false;
+bool PreserveMixedRow(const core::Document& document, core::SelectionSegment range, bool endsWithBreak) {
+    if (!BetweenCRAndLF(document, range)) return false;
     // The LF after the range either terminates the only replaced row or
     // belongs to an untouched blank row after a block of complete lines.
     const auto end = range.end.Position();
     return end == document.LineEndPosition(range.start.Position()) ||
-           (text.back() == '\n' && document.CharAt(end - 1) == '\n');
+           (endsWithBreak && document.CharAt(end - 1) == '\n');
+}
+
+bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment range, std::string_view text) {
+    return !text.empty() && text.front() != '\n' && text.back() != '\r' && !document.IsReadOnly() &&
+           PreserveMixedRow(document, range, text.back() == '\n');
 }
 } // namespace
 
@@ -1939,8 +1942,7 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         bool adjoining = false;
         if (!ac.Active() && !pdoc->IsReadOnly() && !sel.IsRectangular() && !sel.Empty()) {
             const auto preserve = [&](core::SelectionSegment range) {
-                if (BetweenCRAndLF(*pdoc, range) &&
-                    range.end.Position() == pdoc->LineEndPosition(range.start.Position()))
+                if (PreserveMixedRow(*pdoc, range, true))
                     separators.emplace_back(before ? range.start.Position() : range.end.Position());
             };
             if (!additionalSelectionTyping || sel.Count() == 1) {
