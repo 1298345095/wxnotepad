@@ -1884,6 +1884,9 @@ int EditorControl::Core::EnterAtStreamRanges(std::span<const size_t> order) {
     const core::UndoGroup group(pdoc);
     for (size_t i = 0; i < sel.Count(); ++i)
         ClearSelectionRange(sel.Range(i));
+    // Match ClearSelection's exit from line mode without merging the
+    // temporarily coincident carets before their separate insertions.
+    sel.Reset();
     const int result = ScintillaBase::KeyCommand(Message::NewLine);
     if (sel.Count() == order.size() && sel.Empty()) {
         // At the same byte each new line break precedes the previous one.
@@ -1934,14 +1937,14 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         std::vector<core::SelectionPosition> separators;
         std::vector<size_t> order;
         bool adjoining = false;
-        if (!ac.Active() && !pdoc->IsReadOnly() && sel.selType == core::Selection::SelTypes::stream && !sel.Empty()) {
+        if (!ac.Active() && !pdoc->IsReadOnly() && !sel.IsRectangular() && !sel.Empty()) {
             const auto preserve = [&](core::SelectionSegment range) {
                 if (BetweenCRAndLF(*pdoc, range) &&
                     range.end.Position() == pdoc->LineEndPosition(range.start.Position()))
                     separators.emplace_back(before ? range.start.Position() : range.end.Position());
             };
             if (!additionalSelectionTyping || sel.Count() == 1) {
-                preserve(sel.RangeMain().AsSegment());
+                preserve(ReplacementLineRange(true).value_or(sel.RangeMain()).AsSegment());
             } else {
                 order.resize(sel.Count());
                 std::iota(order.begin(), order.end(), size_t{});

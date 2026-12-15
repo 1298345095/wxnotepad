@@ -961,6 +961,39 @@ void CheckMixedRowReplacement(EditorControl* editor) {
     editor->Send(SetEOLMode, eol);
 }
 
+void CheckLineRangeEnter(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    for (const bool adjacent : {true, false}) {
+        const auto before = adjacent ? "ab\nc\nd" : "a\rb\nc\rd\ne";
+        TestEditor::ResetStream(editor, before, adjacent ? 0 : 2, 3);
+        editor->Send(AddSelection, adjacent ? 3 : 6, adjacent ? 4 : 7);
+        editor->Send(SetSelectionMode, lines);
+        const auto marker = editor->Send(MarkerAdd, adjacent ? 2 : 3, 0);
+        const auto check = [&] {
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaret, 0) == editor->Send(PositionFromLine, adjacent ? 1 : 2) &&
+                        editor->Send(GetSelectionNCaret, 1) == editor->Send(PositionFromLine, adjacent ? 2 : 5) &&
+                        editor->Send(GetLineCount) == (adjacent ? 4 : 7),
+                    "Enter inserts a separate break for each retained range in line mode");
+            Require(editor->Send(MarkerLineFromHandle, marker) == (adjacent ? 3 : 5),
+                    "Enter keeps the bookmark on its original row after both insertions");
+            Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream) &&
+                        !editor->Send(GetMoveExtendsSelection),
+                    "Enter finishes the line selection before recording the new carets");
+        };
+        editor->Send(NewLine);
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionMode) == lines && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, marker) == (adjacent ? 2 : 3),
+                "Undo restores the two line-mode ranges before Enter");
+        editor->Send(Redo);
+        check();
+    }
+}
+
 void CheckMixedRowEnter(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto eol = editor->Send(GetEOLMode);
@@ -973,6 +1006,7 @@ void CheckMixedRowEnter(EditorControl* editor) {
         editor->SetAutoIndent(autoIndent);
         for (const auto mode : {Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::Cr, Scintilla::EndOfLine::CrLf}) {
             editor->Send(SetEOLMode, std::to_underlying(mode));
+            CheckLineRangeEnter(editor);
             for (const bool reverse : {false, true}) {
                 TestEditor::ResetStream(editor, "a\rXY\nb", reverse ? 4 : 2, reverse ? 2 : 4);
                 const auto middle = editor->Send(MarkerAdd, 1, 0);
