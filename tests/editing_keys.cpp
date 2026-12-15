@@ -492,6 +492,60 @@ void PasteLineAtColumnStart(EditorControl* editor) {
     using enum Scintilla::Message;
     Reset(editor, "Z\n", 0);
     editor->Send(LineCopy, 1);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    const auto pasteMode = editor->Send(GetMultiPaste);
+    const auto virtualOptions = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const bool each : {false, true}) {
+        editor->Send(SetMultiPaste,
+                     std::to_underlying(each ? Scintilla::MultiPaste::Each : Scintilla::MultiPaste::Once));
+        editor->Send(SetAdditionalSelectionTyping, !each);
+        for (const bool atStart : {false, true}) {
+            Reset(editor, "a\nbb\nc", 0);
+            editor->Send(AddSelection, 2, 2);
+            editor->Send(AddSelection, 3, 3);
+            editor->Send(AddSelection, 5, 5);
+            editor->Send(SetMainSelection, atStart ? 1 : 2);
+            editor->Send(Paste);
+            const auto check = [&] {
+                Require(Text(editor) == "a\nZ\nbb\nc" && editor->Send(GetSelections) == 4 &&
+                            editor->Send(GetMainSelection) == (atStart ? 1 : 2) &&
+                            editor->Send(GetSelectionNCaret, 0) == 0 && editor->Send(GetSelectionNCaret, 1) == 4 &&
+                            editor->Send(GetSelectionNCaret, 2) == 5 && editor->Send(GetSelectionNCaret, 3) == 7,
+                        "line paste keeps main and secondary stream carets on their original rows");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == "a\nbb\nc" && editor->Send(GetSelections) == 4 && !editor->Send(CanUndo),
+                    "Undo restores the stream carets before line paste");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    Reset(editor, "a\n\nc", 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+    editor->Send(Paste);
+    Require(Text(editor) == "a\nZ\n\nc" && editor->Send(GetCurrentPos) == 4 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "a tagged line paste keeps the virtual stream caret on its original blank row");
+    editor->Send(Undo);
+    Require(Text(editor) == "a\n\nc" && editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "Undo restores the original virtual caret");
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    editor->Send(AddSelection, 0, 0);
+    editor->Send(SetMainSelection, 0);
+    editor->Send(Paste);
+    Require(Text(editor) == "a\nZ\n\nc" && editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 4 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "main-only line paste preserves the virtual column without restoring filtered carets");
+    editor->Send(SetMultiPaste, pasteMode);
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+    editor->Send(SetVirtualSpaceOptions, virtualOptions);
     for (const bool reverse : {false, true}) {
         Reset(editor, "a\nb\nc", 0);
         editor->Send(SetRectangularSelectionAnchor, reverse ? 4 : 0);

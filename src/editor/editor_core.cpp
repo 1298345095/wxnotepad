@@ -2387,6 +2387,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     const bool append = placement == PastePlacement::AppendWithNewlines || placement == PastePlacement::PasteBoard;
     const bool pasteEachRow = !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each &&
                               sel.IsRectangular() && !pdoc->IsReadOnly();
+    const auto lineStart = !append && shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
     const auto insert = [&] {
         std::vector<Sci::Line> mixedRows;
         if (shape == PasteShape::rectangular && sel.IsRectangular() && !sel.Empty() && !pdoc->IsReadOnly()) {
@@ -2394,9 +2395,17 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             for (const auto line : mixedRows)
                 if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
         }
+        // Preserve a column before ClearSelection thins it, but capture
+        // stream carets only after filtering and removing duplicates.
+        const bool linePaste = !append && shape == PasteShape::line && sel.Empty() && !pdoc->IsReadOnly();
+        std::optional<core::Selection> carets;
+        if (linePaste && sel.IsRectangular() && sel.MainCaret() == lineStart) carets.emplace(sel);
         // InsertPaste already replaces each range. Clearing the entire
         // rectangle first can merge CR and LF and lose an insertion site.
         if (!pasteEachRow || text.text.empty()) ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
+        if (linePaste && sel.selType == core::Selection::SelTypes::stream &&
+            (sel.Count() > 1 || sel.RangeMain().caret.VirtualSpace()))
+            carets.emplace(sel);
         // PasteRectangular restores the start byte it was given. Realizing
         // virtual space can shorten a blank prefix to a single tab, leaving
         // the old byte inside the first pasted character.
@@ -2404,14 +2413,27 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             SetEmptySelection(RealizeVirtualSpace(sel.Start()));
         wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
         convertPastes = false;
+        const auto before = pdoc->LengthNoExcept();
         InsertPasteShape(text.text, shape);
+        if (carets) {
+            // A line-start insertion can collapse the selection or consume
+            // virtual space. Include any terminator supplied by the core.
+            const auto length = pdoc->LengthNoExcept() - before;
+            sel = std::move(*carets);
+            for (size_t i = 0; i < sel.Count(); ++i) {
+                auto& range = sel.Range(i);
+                if (range.caret.Position() >= lineStart) {
+                    range.caret.Add(length);
+                    range.anchor.Add(length);
+                }
+            }
+        }
         RestoreRowEndings(mixedRows);
     };
     if (!append) {
         const auto before = pdoc->LengthNoExcept();
         const auto virtualSpace = multiPasteMode == Scintilla::MultiPaste::Once ? sel.Start().VirtualSpace()
                                                                                 : sel.RangeMain().caret.VirtualSpace();
-        const auto lineStart = shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
         // Line paste inserts above the caret line. Keep the first and
         // last pasted separators distinct from the document's own EOLs,
         // including a missing terminator that InsertPasteShape would add.
@@ -2429,25 +2451,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         if (shape == PasteShape::stream && !text.text.empty())
             ReserveSelectionReplacement(!additionalSelectionTyping && multiPasteMode != Scintilla::MultiPaste::Each);
         const core::UndoGroup undo(pdoc);
-        if (shape == PasteShape::line && sel.IsRectangular() && sel.Empty() && !pdoc->IsReadOnly() &&
-            pdoc->IsLineStartPosition(sel.MainCaret())) {
-            // InsertPasteShape collapses a line-start selection to one caret,
-            // or consumes virtual columns on an empty row. Shift the original
-            // carets by the actual insertion, including any supplied terminator.
-            auto original = sel;
-            insert();
-            const auto length = pdoc->LengthNoExcept() - before;
-            sel = std::move(original);
-            for (size_t i = 0; i < sel.Count(); ++i) {
-                auto& range = sel.Range(i);
-                if (range.caret.Position() >= lineStart) {
-                    range.caret.Add(length);
-                    range.anchor.Add(length);
-                }
-            }
-        } else {
-            insert();
-        }
+        insert();
         if (placement == PastePlacement::SelectInserted) {
             // Line paste adds a separator if needed. With Paste Each,
             // earlier insertions shift the main caret. Measure its own
