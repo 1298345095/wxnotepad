@@ -412,6 +412,20 @@ void WholeLineDuplication(EditorFrame* frame) {
     const auto multiple = editor->Send(GetMultipleSelection);
     editor->Send(SetMultipleSelection, 1);
     for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "ABCD\nEF\nTAIL", reverse ? 3 : 1, reverse ? 1 : 3, Lf);
+        editor->Send(AddSelection, 4, 4);
+        editor->Send(AddSelection, 6, 6);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, lines);
+        Require(editor->Send(GetSelections) == 3, "two carets share the selected row and one is on another row");
+        Menu(frame, "Duplicate Line");
+        constexpr auto expected = "ABCD\nABCD\nEF\nEF\nTAIL";
+        Require(TestEditor::Text(editor) == expected && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionNCaret, 2) == 11,
+                "Duplicate Line visits each physical row once even with a whole-line selection");
+        History(editor, "ABCD\nEF\nTAIL", expected);
+    }
+    for (const bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "p\nAB\r\nq", reverse ? 4 : 2, reverse ? 2 : 4, Lf);
         editor->Send(AddSelection, 7, 7);
         editor->Send(SetMainSelection, 0);
