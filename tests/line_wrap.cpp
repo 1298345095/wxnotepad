@@ -532,6 +532,27 @@ void SplitCases(EditorFrame* frame) {
             "rectangle split forwards main line target without warning");
     Require(editor->Send(GetRectangularSelectionAnchor) == 1 && editor->Send(GetRectangularSelectionCaret) == 19,
             "rectangle split retains endpoints before inserted break");
+    TestEditor::ResetStream(editor, "one two three\none two three", 0, 0, Scintilla::EndOfLine::Lf);
+    editor->Send(SetRectangularSelectionAnchor, 9);
+    editor->Send(SetRectangularSelectionCaret, 27);
+    Split(frame);
+    const auto checkSplit = [&] {
+        Require(TestEditor::Text(editor) == "one two three\none two \nthree" && !editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNAnchor, 0) == 9 &&
+                    editor->Send(GetSelectionNCaret, 0) == 13 && editor->Send(GetSelectionNAnchor, 1) == 24 &&
+                    editor->Send(GetSelectionNCaret, 1) == 28,
+                "Split and Redo retain the two selected fragments after a new line separates them");
+    };
+    checkSplit();
+    editor->Send(Undo);
+    Require(editor->Send(SelectionIsRectangle) && editor->Send(GetRectangularSelectionAnchor) == 9 &&
+                editor->Send(GetRectangularSelectionCaret) == 27 && !editor->Send(CanUndo),
+            "Undo restores both original rectangle corners before Split");
+    editor->Send(Redo);
+    checkSplit();
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "one two t\none two \nt",
+            "Delete after Redo leaves the intervening row intact");
     frame->SetClientSize(900, 600);
     std::puts("PASS: native Ctrl+I exact modifiers, rendered resizing/zoom, CRLF/CR, partial/end-at-line-start, "
               "multiple and read-only targets");
