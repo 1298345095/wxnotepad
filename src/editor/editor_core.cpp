@@ -39,6 +39,7 @@ using Scintilla::Message;
 namespace core = Scintilla::Internal;
 
 namespace {
+constexpr uint8_t backspaceUnindent = 1;
 constexpr uint8_t smartBackspace = 2;
 unsigned MouseTime() {
     return static_cast<unsigned>(
@@ -1628,8 +1629,7 @@ bool EditorControl::Core::DeleteColumn(Message message) {
             if (!start || start == end || pdoc->CharAt(start - 1) != '\r') continue;
             // Match Editor::BackspaceUnindent. A tab can be wider than one
             // indent step, while several literal spaces can vanish together.
-            constexpr int unindent = 1;
-            if ((pdoc->backspaceUnindents & unindent) && end == pdoc->GetLineIndentPosition(line)) {
+            if ((pdoc->backspaceUnindents & backspaceUnindent) && end == pdoc->GetLineIndentPosition(line)) {
                 if (pdoc->GetLineIndentation(line) > pdoc->IndentSize()) continue;
             } else if (window_.Send(Message::PositionBefore, end) != start) {
                 if (!(pdoc->backspaceUnindents & smartBackspace) || end - start > pdoc->IndentSize()) continue;
@@ -1804,6 +1804,45 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
     default:
         return false;
     }
+}
+
+int EditorControl::Core::ApplyBackspace(Message message) {
+    if (!BackspaceAtCarets() || !pdoc->backspaceUnindents || pdoc->IsReadOnly())
+        return ScintillaBase::KeyCommand(message);
+    const auto erase = [&] {
+        if (!(pdoc->backspaceUnindents & smartBackspace) || !window_.UsesNativeCharacterBoundaries())
+            return ScintillaBase::KeyCommand(message);
+        // Leave leading indentation and selection iteration to the core.
+        // Only defer the smart space run to the native column calculation.
+        wxON_BLOCK_EXIT_SET(pdoc->backspaceUnindents, pdoc->backspaceUnindents);
+        wxON_BLOCK_EXIT_SET(nativeSmartBackspace_, nativeSmartBackspace_);
+        pdoc->backspaceUnindents &= ~smartBackspace;
+        nativeSmartBackspace_ = true;
+        return ScintillaBase::KeyCommand(message);
+    };
+    if (!(pdoc->backspaceUnindents & backspaceUnindent)) return erase();
+    std::vector<core::SelectionPosition> separators;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        if (!additionalSelectionTyping && i != sel.Main()) continue;
+        const auto caret = sel.Range(i).caret;
+        if (caret.VirtualSpace() || !caret.Position()) continue;
+        const auto line = pdoc->SciLineFromPosition(caret.Position());
+        const auto start = pdoc->LineStart(line);
+        if (!start || start == caret.Position() || pdoc->CharAt(start - 1) != '\r') continue;
+        const auto end = pdoc->LineEnd(line);
+        if (pdoc->CharAt(end) != '\n' || pdoc->GetLineIndentPosition(line) != end || RangeContainsProtected(start, end))
+            continue;
+        // BackspaceUnindent rebuilds the whole prefix even from an interior
+        // caret. Only a final stop within one step clears it permanently.
+        if (caret.Position() == end && pdoc->GetLineIndentation(line) <= pdoc->IndentSize()) continue;
+        separators.emplace_back(end);
+    }
+    if (separators.empty()) return erase();
+    std::sort(separators.begin(), separators.end());
+    separators.erase(std::unique(separators.begin(), separators.end()), separators.end());
+    int result = 0;
+    WithTrackedSeparators(separators, '\r', [&] { result = erase(); });
+    return result;
 }
 
 int EditorControl::Core::KeyCommand(Message message) {
@@ -2067,15 +2106,8 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
     int result = 0;
-    if ((message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
-        (pdoc->backspaceUnindents & smartBackspace) && BackspaceAtCarets() && window_.UsesNativeCharacterBoundaries()) {
-        // Leave leading indentation, protected text, virtual space and
-        // selection iteration to the core. Only defer the smart space run.
-        wxON_BLOCK_EXIT_SET(pdoc->backspaceUnindents, pdoc->backspaceUnindents);
-        wxON_BLOCK_EXIT_SET(nativeSmartBackspace_, nativeSmartBackspace_);
-        pdoc->backspaceUnindents &= ~smartBackspace;
-        nativeSmartBackspace_ = true;
-        result = ScintillaBase::KeyCommand(message);
+    if (message == Message::DeleteBack || message == Message::DeleteBackNotLine) {
+        result = ApplyBackspace(message);
     } else if (duplicate && sel.IsRectangular() && !duplicateColumn) {
         // Duplicate uses the last byte of the bottom row as a corner.
         // A rectangle drawn from the top right ends at the left edge
