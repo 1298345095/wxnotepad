@@ -238,6 +238,40 @@ void CheckSingleChoiceCalls(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+void CheckCompletedCalls(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+    WordCompletionSettings settings;
+    const std::string existing = "foobar()\nfoobar(x)";
+    const auto caret = static_cast<intptr_t>(existing.rfind('('));
+    settings.ignoreCase = true;
+    for (const bool direct : {true, false}) {
+        TestEditor::ResetStream(editor, existing.c_str(), caret, caret);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Undo);
+        editor->Send(SetSel, caret, caret);
+        Require(editor->Send(CanRedo), "an already complete call has a pending Redo");
+        CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings, direct);
+        if (!direct) {
+            Require(editor->Send(AutoCActive), "a complete call still offers popup confirmation");
+            editor->Send(AutoCComplete);
+        }
+        Require(TestEditor::Text(editor) == existing && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                    editor->Send(CanRedo) && !editor->Send(AutoCActive),
+                "an already complete call preserves the save point and Redo");
+        const auto expectedCaret = direct ? caret : caret + 1;
+        TestEditor::RequireSelection(editor, expectedCaret, expectedCaret, "only popup confirmation enters the call");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == existing + "!", "the original pending edit can still be redone");
+        TestEditor::ResetStream(editor, "FooBar()\nfoobar(x)", caret, caret);
+        CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings, direct);
+        if (!direct) editor->Send(AutoCComplete);
+        Require(TestEditor::Text(editor) == "FooBar()\nFooBar(x)", "case-only changes still apply to a complete call");
+    }
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
 void CheckKeywordSpacing(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -593,6 +627,7 @@ public:
                 Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
                 CheckSingleChoiceCalls(frame);
+                CheckCompletedCalls(frame);
                 CheckKeywordSpacing(frame);
                 CheckProtectedSingleChoice(frame);
                 CheckDocumentOnlyRetry(frame);

@@ -119,6 +119,14 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     }
     const auto completion = PrepareCompletionText(editor, notification.text, caret);
     const auto newPosition = notification.position + completion.offset;
+    // Reusing an opening delimiter may require only a caret move.
+    const auto length = static_cast<intptr_t>(completion.text.size());
+    if (completion.offset > length && caret - notification.position == length &&
+        editor.RangeUtf8(notification.position, caret) == completion.text) {
+        editor.Send(Message::SetSel, newPosition, newPosition);
+        editor.Send(Message::AutoCCancel);
+        return;
+    }
     const auto anchor = editor.Send(Message::GetAnchor);
     const auto revision = editor.DocumentRevision();
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
