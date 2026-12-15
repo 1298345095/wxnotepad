@@ -189,6 +189,45 @@ void CheckLongRecentPath(EditorFrame* frame, const std::filesystem::path& direct
             "the chooser opens the complete path without offering to remove a truncated entry");
 }
 
+void CheckReorderedHistory(EditorFrame* frame, const std::filesystem::path& directory) {
+    const auto file = directory / "shown.txt";
+    const auto other = directory / "later.txt";
+    TestFiles::WriteBytes(file, "shown");
+    TestFiles::WriteBytes(other, "later");
+    OriginalSettings options;
+    options.recentFiles = {TestFiles::Filename(file), TestFiles::Filename(other)};
+    RecentFilesDialog open(frame, options, [] {}, [](size_t) {});
+    std::swap(options.recentFiles[0], options.recentFiles[1]);
+    SelectHistory choose(0);
+    const auto selected = open.Choose();
+    choose.Stop();
+
+    class ReorderOnRemove final : public wxModalDialogHook {
+    public:
+        explicit ReorderOnRemove(OriginalSettings& options) : options_(options) { Register(); }
+        int Enter(wxDialog* dialog) override {
+            if (dialog->GetTitle() != "Remove recent file?") return wxID_NONE;
+            std::swap(options_.recentFiles[0], options_.recentFiles[1]);
+            return wxID_YES;
+        }
+
+    private:
+        OriginalSettings& options_;
+    } reorder(options);
+    options.recentFiles = {TestFiles::Filename(directory / "missing.txt"), TestFiles::Filename(other)};
+    RecentFilesDialog remove(
+        frame, options, [] {},
+        [&](size_t index) {
+            options.recentFiles.erase(options.recentFiles.begin() + index);
+            wxTheApp->CallAfter([&] { remove.EndModal(wxID_CANCEL); });
+        });
+    SelectHistory missing(0);
+    remove.Choose();
+    missing.Stop();
+    Require(options.recentFiles == std::vector<wxString>{TestFiles::Filename(other)},
+            "removal follows the confirmed missing path when history changes during the question");
+    Require(selected == TestFiles::Filename(file), "activation follows the displayed file after history changes");
+}
 class HistorySnapshot final : public wxTimer {
 public:
     HistorySnapshot() { Start(20); }
@@ -316,6 +355,7 @@ private:
             std::puts("recent-files: file actions");
             std::filesystem::create_directory(directory);
             CheckLongRecentPath(frame, directory);
+            CheckReorderedHistory(frame, directory);
             const auto first = directory / "first.txt";
             std::ofstream(first) << "first";
             const int recent = frame->GetMenuBar()->FindMenuItem("File", "Recent (History)...");
