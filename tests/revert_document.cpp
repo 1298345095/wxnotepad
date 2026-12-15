@@ -91,6 +91,27 @@ void ModifiedRevert(EditorFrame* frame, int revert, const std::filesystem::path&
     std::puts("PASS: modified OK/Cancel, history, manual scheme, viewport and native F5 shortened-file fallback");
 }
 
+void ChangedDuringConfirmation(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    for (const int choice : {wxID_OK, wxID_NO, wxID_YES}) {
+        TestFiles::WriteBytes(path, "disk");
+        Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open confirmation fixture");
+        TestEditor::Append(frame, " draft");
+        NativeDialogs::FileCommandDriver driver(NativeDialogs::FileDialogProfile::Open, choice, {},
+                                                [frame](std::string_view event) {
+                                                    if (event == "confirmation response begin")
+                                                        TestEditor::Append(frame, " late");
+                                                });
+        const bool cancelled =
+            choice == wxID_OK ? frame->Revert().status == OpenStatus::Cancelled : !frame->NewDocument();
+        Require(cancelled && driver.prompts == 1 && TestEditor::Text(frame) == "disk draft late" &&
+                    frame->DocumentIsModified() && frame->Editor()->Send(CanUndo) &&
+                    frame->DocumentPath() == TestFiles::Filename(path) && TestFiles::Bytes(path) == "disk",
+                "a stale Revert, Discard or Save response must not discard or publish later edits");
+        frame->Editor()->Send(SetSavePoint);
+    }
+}
+
 void EncodedRevert(EditorFrame* frame, const std::filesystem::path& path) {
     struct Fixture {
         FileEncoding encoding;
@@ -197,6 +218,7 @@ public:
                         "clean Revert reloads without prompting, preserves selection direction and never writes");
                 std::puts("PASS: native Revert entry, enablement and clean same-file reload");
                 ModifiedRevert(frame, revert, path);
+                ChangedDuringConfirmation(frame, path);
                 EncodedRevert(frame, path);
                 FailedRevert(frame, revert, path);
                 result_ = 0;

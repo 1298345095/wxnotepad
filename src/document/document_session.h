@@ -103,6 +103,14 @@ public:
         : editor_(editor), encodingOptions_(options), detection_(std::move(detection)),
           backups_(editor, autoSave, [this](bool automatic) { return WriteBackup(automatic); }) {}
     const wxString& Path() const { return path_; }
+    // File decisions apply to this version of the document, independent of its view.
+    struct PromptTarget {
+        uint64_t revision;
+        wxString path;
+        EncodingChoice encoding;
+        bool operator==(const PromptTarget&) const = default;
+    };
+    PromptTarget CapturePromptTarget() const;
     wxString FileNameText(FileNamePart part) const;
     bool IsReadOnlyFile() const { return readOnlyFile_; }
     // Native read-only attribute / owner-write bit; non-owner Save protection

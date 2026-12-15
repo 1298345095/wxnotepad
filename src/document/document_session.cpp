@@ -676,6 +676,10 @@ OpenResult DocumentSession::New() {
     return result;
 }
 
+DocumentSession::PromptTarget DocumentSession::CapturePromptTarget() const {
+    return {editor_.DocumentRevision(), path_, CurrentEncoding()};
+}
+
 bool DocumentSession::IsModified() const {
     return editor_.Send(Scintilla::Message::GetModify) || originalEncoding_ != CurrentEncoding();
 }
