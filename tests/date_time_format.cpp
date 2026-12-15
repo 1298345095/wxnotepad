@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <string_view>
 
-int main(int argc, char**) {
+int main(int argc, char** argv) {
     wxInitializer initialize;
     if (!initialize) return 1;
     // 2024-01-02 03:04:05.1234567Z; local UTC-8 rolls into the previous day.
@@ -35,7 +35,18 @@ int main(int argc, char**) {
     ok &= check(DateTimeInsertion::UnixNanoseconds, ticks, "1704164645123456700");
     ok &= check(DateTimeInsertion::Short, ticks, "日期 2024年01月01日 19:04:05",
                 wxString::FromUTF8("日期 %Y年%m月%d日 %H:%M:%S"));
-    if (argc > 1) {
+    const std::string_view fixture = argc > 1 ? argv[1] : "";
+    if (fixture == "--norwegian") {
+        ok &= check(DateTimeInsertion::Long, ticks, "kl. 19.04 +0000 ma. 01. jan. 2024");
+    } else if (fixture == "--italian") {
+        ok &= check(DateTimeInsertion::Long, ticks, "19:04 lun 1 gen 2024");
+    } else if (fixture == "--croatian") {
+        ok &= check(DateTimeInsertion::Long, ticks, "19:04 ponedjeljak, 01. siječnja 2024.");
+    } else if (fixture == "--czech") {
+        ok &= check(DateTimeInsertion::Long, ticks, "19:04 po\u00a01.\u00a0ledna\u00a02024");
+    } else if (fixture == "--iso-date") {
+        ok &= check(DateTimeInsertion::Long, ticks, "19:04 2024-01-01");
+    } else if (fixture == "--chinese") {
         ok &= check(DateTimeInsertion::Short, ticks, "19时04分 2024年01月01日");
         ok &= check(DateTimeInsertion::Long, ticks, "19时04分 2024年01月01日 星期一");
         ok &= check(DateTimeInsertion::Long, ticks, "星期一 一月", "%A %B");
