@@ -119,9 +119,12 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
 OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wxString& path) {
     bool newlyCreated = false;
     if (request.ordinaryFile && !wxFileExists(path) && !wxDirExists(path)) {
+        const auto target = document_.CapturePromptTarget();
         const auto creation = ConfirmCreateMissingFile(this, path, request.quietCreate);
         if (creation != MissingFileResult::Created)
             return creation == MissingFileResult::Failed ? OpenStatus::Failed : OpenStatus::Cancelled;
+        // The earlier discard decision cannot cover edits made in the create dialog.
+        if (target != document_.CapturePromptTarget()) return OpenStatus::Cancelled;
         newlyCreated = true;
     }
     auto result = OpenRequestedDocument(request, path, newlyCreated);
