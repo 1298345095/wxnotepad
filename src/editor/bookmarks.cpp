@@ -1,4 +1,4 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
 #include <utility>
@@ -53,24 +53,28 @@ void EditorControl::GoToBookmark(bool forwards) {
 
 void EditorControl::SelectAllBookmarks() {
     // Original EditBookmarkSelectAll: reverse whole-line ranges, earliest nearest tie.
-    auto line = Send(Message::MarkerNext, 0, EditorMarker::BookmarkMask);
+    const auto& doc = *core_->pdoc;
+    auto line = doc.MarkerNext(0, EditorMarker::BookmarkMask);
     if (line < 0) return;
-    const auto current = Send(Message::LineFromPosition, Send(Message::GetCurrentPos));
-    // Whole bookmarked lines are stream ranges even after a column selection.
-    Send(Message::ClearSelections);
-    Send(Message::SetSelection, Send(Message::PositionFromLine, line), Send(Message::PositionFromLine, line + 1));
-    uintptr_t main = 0;
-    uintptr_t selection = 0;
-    auto minimum = std::abs(line - current);
-    while ((line = Send(Message::MarkerNext, line + 1, EditorMarker::BookmarkMask)) >= 0) {
-        Send(Message::AddSelection, Send(Message::PositionFromLine, line), Send(Message::PositionFromLine, line + 1));
-        ++selection;
-        const auto difference = std::abs(line - current);
-        if (difference < minimum) {
-            minimum = difference;
-            main = selection;
+    core_->RunNativeOperation([&] {
+        const auto current = doc.SciLineFromPosition(core_->sel.MainCaret());
+        size_t main = 0;
+        auto minimum = std::abs(line - current);
+        // Distinct bookmarked lines never overlap. Build the stream selection
+        // before replacing the old one, without trimming all preceding rows.
+        Scintilla::Internal::Selection selected;
+        selected.SetSelection({doc.LineStart(line), doc.LineStart(line + 1)});
+        while ((line = doc.MarkerNext(line + 1, EditorMarker::BookmarkMask)) >= 0) {
+            selected.AddSelectionWithoutTrim({doc.LineStart(line), doc.LineStart(line + 1)});
+            const auto difference = std::abs(line - current);
+            if (difference < minimum) {
+                minimum = difference;
+                main = selected.Main();
+            }
         }
-    }
-    Send(Message::SetMainSelection, main);
-    Occurrences().IgnoreCurrentSelectionUpdate();
+        Send(Message::ClearSelections);
+        core_->sel = std::move(selected);
+        Send(Message::SetMainSelection, main);
+        Occurrences().IgnoreCurrentSelectionUpdate();
+    });
 }
