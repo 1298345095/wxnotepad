@@ -160,6 +160,9 @@ void CheckUnpaintedScopes(EditorFrame* frame) {
         {"// alpha\nal", 11, "// alpha\nal"},
         {"al\n\"alpha\"", 2, "al\n\"alpha\""},
         {"al\n// alpha\nalpine", 2, "alpine\n// alpha\nalpine"},
+        {"al// note\nalpha", 2, "alpha// note\nalpha"},
+        {"al/* note */\nalpha", 2, "alpha/* note */\nalpha"},
+        {"al\"note\"\nalpha", 2, "alpha\"note\"\nalpha"},
     };
     bool passed = true;
     for (const auto& scene : scenes) {
@@ -185,6 +188,13 @@ void CheckUnpaintedScopes(EditorFrame* frame) {
     }
     settings.completeOption |= WordCompletionOption::OnlyWordsInDocument;
     settings.completeScope = WordCompletionScope::All;
+    for (const auto* suffix : {"// alpha\nalpine", "/* alpha */\nalpine", "\"alpha\"\nalpine"}) {
+        const auto text = std::string("al") + suffix;
+        TestEditor::ResetStream(editor, text.c_str(), 2, 2);
+        CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == std::string("alpine") + suffix,
+                "the token after the caret cannot enable scanning of excluded comments or strings");
+    }
     std::string distant = "al\n/*\n";
     for (int line = 0; line < 1024; ++line)
         distant += std::string(80, 'x') + '\n';

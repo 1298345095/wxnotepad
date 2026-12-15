@@ -662,13 +662,13 @@ public:
         const bool bIgnoreCase = bIgnoreLexer || settings_.ignoreCase;
         CompletionCandidates pWList({pRoot.data(), static_cast<size_t>(iRootLen)}, bIgnoreCase);
 
-        // Special sources can add candidates directly. Check the scope first,
-        // but keep the original caret style for the language-specific rules.
-        const int caretStyle = Call(Message::GetStyleIndexAt, iCurrentPos);
-        const int iCurrentStyle = caretStyle ? caretStyle : StyleIndexAt(iStartWordPos);
-        if (!CompletionScopeEnabled(iCurrentStyle)) return false;
+        // The byte after the prefix may already belong to a comment or string.
+        // Special prefix rules still use the original style at the caret.
+        const int wordStyle = StyleIndexAt(iStartWordPos);
+        if (!CompletionScopeEnabled(wordStyle)) return false;
+        const int caretStyle = StyleIndexAt(iCurrentPos);
         const auto sources = PrepareSpecialSources(pWList, caretStyle, iStartWordPos, ch, chPrev, bIgnoreLexer);
-        CollectCandidates(pWList, iCurrentStyle, sources.ignoreLexer, sources.ignoreDocument, sources.prefix);
+        CollectCandidates(pWList, wordStyle, sources.ignoreLexer, sources.ignoreDocument, sources.prefix);
 
         const bool bShow = pWList.HasCompletion();
 
