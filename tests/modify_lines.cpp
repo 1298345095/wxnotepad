@@ -405,7 +405,7 @@ void NativeEolAndRecall(EditorFrame* frame) {
                         "accepted multiline values and enabled Skip Empty Lines are recalled");
                 first = false;
             }
-            Field(dialog, "Prefix text to lines")->SetValue(wxString::FromUTF8("中\n"));
+            Field(dialog, "Prefix text to lines")->SetValue(wxString::FromUTF8("中\r\n"));
             Field(dialog, "Append text to lines")->SetValue(wxString::FromUTF8("\n文"));
             NativeSearch::Toggle(Skip(dialog), false);
             NativeSearch::Click(dialog, wxID_OK);

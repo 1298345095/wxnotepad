@@ -202,6 +202,10 @@ void CustomDialog(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "cat" && !editor->Send(CanUndo) && editor->Send(CanRedo),
             "both-empty OK closes and preserves pending redo");
     Dialog(frame, "", "", "", "", wxID_CANCEL);
+    Dialog(frame, "", "", "a\r\n", "\r\nb", wxID_OK);
+    Require(TestEditor::Text(editor) == "a\rcat\rb", "pasted CRLF fields insert one document CR each");
+    editor->Send(Undo);
+    Dialog(frame, "a\n", "\nb", "", "", wxID_OK);
     {
         DialogDriver driver([editor](wxDialog* dialog) {
             auto* prefix = wxDynamicCast(wxWindow::FindWindowByName("Insert before selection", dialog), wxTextCtrl);
