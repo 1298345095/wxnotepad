@@ -259,12 +259,16 @@ void EditorControl::SortLines(unsigned options) {
     if (output.ends_with('\r') && Send(Message::GetCharAt, targetEnd) == '\n') output += '\n';
     const auto replaceEnd = output.empty() ? LineDeletionEnd(*this, targetStart, targetEnd) : targetEnd;
     Send(Message::SetTargetRange, targetStart, replaceEnd);
-    // Ordinary replacement intentionally preserves the original identical-byte history.
+    // Sorting an ordered range or filtering without matches can still
+    // normalize the separators. Keep all existing line starts in that case.
+    const bool sameRows =
+        std::ranges::is_sorted(lines, {}, &SortLine::index) && std::ranges::none_of(lines, &SortLine::dropped);
     const auto revision = DocumentRevision();
-    const auto inserted = ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
-    // Deleting the old lines alone changes the revision even when the
-    // sorted bytes could not be inserted.
-    if ((inserted != static_cast<intptr_t>(output.size()) || DocumentRevision() == revision) &&
+    const auto inserted = sameRows ? ReplaceTargetPreservingLines(output, std::move(outputRanges))
+                                   : ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
+    // An identical conversion records Undo without changing the revision.
+    // A reordered or filtered block still requires an actual replacement.
+    if ((inserted != static_cast<intptr_t>(output.size()) || (!sameRows && DocumentRevision() == revision)) &&
         !Send(Message::GetReadOnly))
         return;
     if (!rectangular) {
