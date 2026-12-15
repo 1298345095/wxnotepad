@@ -1044,6 +1044,7 @@ void EditorFrame::ShowRecentFiles() {
     auto& preferences = Preferences();
     if (preferences.recentFiles.empty() || !ConfirmDiscardChanges(_("Save changes to %s before opening recent files?")))
         return;
+    const auto target = document_.CapturePromptTarget();
     RecentFilesDialog dialog(
         this, preferences,
         [this] {
@@ -1059,7 +1060,7 @@ void EditorFrame::ShowRecentFiles() {
                 RecentFiles::RemoveAt(Preferences().recentFiles, index);
         });
     const auto selected = dialog.Choose();
-    if (selected) {
+    if (selected && target == document_.CapturePromptTarget()) {
         const auto result = LoadFile(DocumentLoad::Open{selected});
         if (result.status == OpenStatus::Failed)
             wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);

@@ -93,14 +93,19 @@ public:
         Start(20);
     }
     bool emptied = false;
+    EditorFrame* editBeforeOpen = nullptr;
     void Notify() override {
         for (auto* window : wxTopLevelWindows) {
             auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || dialog->GetTitle() != "Recent Files" || !dialog->IsShown()) continue;
-            auto* list = wxDynamicCast(dialog->FindWindowByName("Recent files", dialog), wxListCtrl);
+            if (!dialog || !dialog->IsShown()) continue;
+            const bool favorites = dialog->GetTitle() == "Favorites";
+            if (!favorites && dialog->GetTitle() != "Recent Files") continue;
+            const auto* name = favorites ? "File favorites" : "Recent files";
+            auto* list = wxDynamicCast(dialog->FindWindowByName(name, dialog), wxListCtrl);
             if (!list) return;
             if (!selected_) {
                 selected_ = true;
+                if (editBeforeOpen) TestEditor::Append(editBeforeOpen, " late");
                 list->SetItemState(index_, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
                                    wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
                 wxListEvent activate(wxEVT_LIST_ITEM_ACTIVATED, list->GetId());
@@ -393,6 +398,25 @@ private:
                         TestEditor::Text(frame->Editor()) == "first pending" &&
                         frame->DocumentPath() == TestFiles::Filename(first),
                     "cancelled save decision retains document and prevents history chooser");
+            frame->Editor()->Send(Scintilla::Message::Undo);
+            const auto favorites = directory / "favorites";
+            std::filesystem::create_directory(favorites);
+            TestFiles::WriteBytes(favorites / "favorite.txt", "favorite");
+            settings.values.favoritesDirectory = TestFiles::Filename(favorites);
+            for (const bool favorite : {false, true}) {
+                SelectHistory chooser(favorite ? 0 : 1);
+                chooser.editBeforeOpen = frame;
+                wxKeyEvent key(wxEVT_CHAR_HOOK);
+                key.m_keyCode = favorite ? 'I' : 'H';
+                key.SetAltDown(true);
+                frame->GetEventHandler()->ProcessEvent(key);
+                chooser.Stop();
+                Require(frame->DocumentPath() == TestFiles::Filename(first) &&
+                            TestEditor::Text(frame) == "first late" && frame->DocumentIsModified() &&
+                            frame->Editor()->Send(Scintilla::Message::CanUndo),
+                        "history and favorites must not replace edits made while choosing a file");
+                frame->Editor()->Send(Scintilla::Message::Undo);
+            }
             std::puts("PASS: Recent command tracks available file history");
             result_ = 0;
         } catch (const std::exception& error) {
