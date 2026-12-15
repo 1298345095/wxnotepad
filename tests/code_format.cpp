@@ -322,6 +322,32 @@ void PrettyUnarySigns(EditorFrame* frame) {
         }
     }
 }
+void PrettyPartialTemplates(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    bool correct = true;
+    for (const std::string suffix : {"tail", "${y}", "\\n", "", "  text"}) {
+        const std::string source = "const result=tag`head${x+1}" + suffix + "`;";
+        const auto dollar = source.find('$');
+        const auto afterBrace = source.find('}') + 1;
+        for (const auto start : {dollar, dollar + 1, dollar + 2}) {
+            for (const auto end : {afterBrace, source.size()}) {
+                TestEditor::ResetStream(editor, source.c_str(), end, start);
+                NativeSearch::Command(frame, Command(frame, true));
+                const auto actual = TestEditor::Text(editor);
+                if (!actual.contains("tag`head${x + 1}" + suffix + "`")) {
+                    std::println(stderr, "Pretty {}..{} changed <{}> to <{}>", start, end, source, actual);
+                    correct = false;
+                }
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == source && !editor->Send(CanUndo), "undo restores the template");
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == actual, "redo keeps the literal suffix");
+            }
+        }
+    }
+    Require(correct, "partial Pretty preserves the literal following an interpolation");
+}
 void TemplateContinuations(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
@@ -604,6 +630,7 @@ public:
                 ProtectedFormatting(frame);
                 ScriptHeader(frame);
                 PrettyUnarySigns(frame);
+                PrettyPartialTemplates(frame);
                 TemplateContinuations(frame);
                 PartialComments(frame);
                 PrettyAfterLineComment(frame);
