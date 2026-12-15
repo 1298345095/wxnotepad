@@ -28,7 +28,8 @@ intptr_t PreviousBlock(EditorControl& editor, intptr_t current, intptr_t line, i
     return sibling && first >= 0 ? first : line;
 }
 
-intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intptr_t level, bool sibling) {
+intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intptr_t level, bool sibling,
+                   bool indentation) {
     using enum Scintilla::Message;
     const auto count = editor.Send(GetLineCount);
     auto candidate = current + 1;
@@ -46,7 +47,7 @@ intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intpt
     auto styledThrough = current;
     while (candidate < count) {
         if (candidate > styledThrough) {
-            styledThrough = EnsureFoldLevels(editor, std::min(count - 1, candidate + BatchLines - 1));
+            styledThrough = EnsureFoldLevels(editor, std::min(count - 1, candidate + BatchLines - 1), indentation);
         }
         const auto candidateLevel = editor.Send(GetFoldLevel, candidate);
         if (!(candidateLevel & FoldHeader)) {
@@ -83,7 +84,8 @@ void EditorControl::GoToBlock(BlockNavigation command) {
     using Scintilla::Message;
     const auto position = Send(Message::GetCurrentPos);
     const auto current = Send(Message::LineFromPosition, position);
-    EnsureFoldLevels(*this, current);
+    const bool indentation = NeedsFoldIndentation(*this, styleLanguage_);
+    EnsureFoldLevels(*this, current, indentation);
     auto line = current;
     const auto level = Send(Message::GetFoldLevel, line);
     if (!(level & FoldHeader)) line = Send(Message::GetFoldParent, line);
@@ -101,7 +103,7 @@ void EditorControl::GoToBlock(BlockNavigation command) {
     }
     case Next:
     case NextSibling: {
-        line = NextBlock(*this, current, line, level, command == NextSibling);
+        line = NextBlock(*this, current, line, level, command == NextSibling, indentation);
         break;
     }
     }

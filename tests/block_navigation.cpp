@@ -133,6 +133,28 @@ void ReferenceCases(EditorFrame* frame, const int* commands) {
     std::puts("PASS: original block navigation/selection runtime fixtures, folding, visibility and preserved document "
               "history");
 }
+void BlankLineLookahead(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const std::string blanks(8192, '\n');
+    const auto check = [&](const std::string& input, intptr_t line, intptr_t target) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+        editor->Send(GotoPos, editor->Send(PositionFromLine, line));
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        editor->GoToBlock(BlockNavigation::Start);
+        Require(editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, target),
+                "block start respects nested headers across blank lines");
+    };
+    TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
+    check("def outer():\n    if ready:\n" + blanks + "        run()\n", 1, 1);
+    Require(Scintilla::LevelIsHeader(static_cast<Scintilla::FoldLevel>(editor->Send(GetFoldLevel, 1))),
+            "the first indented statement after blank lines establishes the Python header");
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
+    check("void outer() {\n  work();\n" + blanks + "  more();\n}\n", 1, 0);
+    Require(editor->Send(GetEndStyled) < editor->Send(PositionFromLine, 4096),
+            "a brace-based fold does not need to read through blank lines");
+}
 void PendingFoldLevels(EditorFrame* frame, const int* commands) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -367,6 +389,7 @@ public:
                     Require(commands[index] != wxNOT_FOUND, "Search exposes the original navigation commands");
                 }
                 ReferenceCases(frame, commands.data());
+                BlankLineLookahead(frame);
                 PendingFoldLevels(frame, commands.data());
                 KeyboardCases(frame, commands.data());
                 SelectionBoundaryCases(frame);

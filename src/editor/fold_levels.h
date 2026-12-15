@@ -1,9 +1,18 @@
 #pragma once
 
 #include "editor/editor_control.h"
+#include "syntax/syntax_catalog.h"
+
+inline bool NeedsFoldIndentation(EditorControl& editor, std::optional<SyntaxLanguage> language) {
+    if (!language) return true;
+    const auto& syntax = SyntaxFor(*language);
+    // Retain lookahead when a host installed a lexer without the matching scheme.
+    return editor.Send(Scintilla::Message::GetLexer) != syntax.lexer ||
+           (syntax.original.lexerAttributes & SyntaxLexerAttribute::IndentBasedFolding) != 0;
+}
 
 // Return the last line covered so forward scans can reuse blank-line lookahead.
-inline intptr_t EnsureFoldLevels(EditorControl& editor, intptr_t line, bool indentation = true) {
+inline intptr_t EnsureFoldLevels(EditorControl& editor, intptr_t line, bool indentation) {
     using enum Scintilla::Message;
     // A command can arrive before paint styles a recent edit. Indentation
     // folders need the next nonblank line to identify the current header.
