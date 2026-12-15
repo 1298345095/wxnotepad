@@ -373,6 +373,46 @@ void CheckLineEditsWithCarets(EditorControl* editor) {
                     "Undo restores both line-mode ranges");
         }
     }
+    for (const auto command : {LineDelete, Clear, DeleteBack, DeleteBackNotLine, Cut}) {
+        TestEditor::ResetStream(editor, "p\nAB\r\nq", 6, 6, Scintilla::EndOfLine::Lf);
+        editor->Send(AddSelection, 0, 0);
+        editor->Send(AddSelection, 2, 4);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2 &&
+                    editor->Send(GetMoveExtendsSelection),
+                "the main row ends at the first caret with an unrelated caret in between");
+        editor->Send(command);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "p\nq" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetCurrentPos) == 2 && editor->Send(GetSelectionNCaret, 1) == 0,
+                    "merging the deleted row into the first caret keeps it main");
+            Require(!editor->Send(GetMoveExtendsSelection), "deleting the entire row ends selection extension");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "p\nAB\r\nq" && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetMainSelection) == 2 && !editor->Send(CanUndo),
+                "Undo restores the original main range and separate carets");
+        editor->Send(Redo);
+        check();
+    }
+    TestEditor::ResetStream(editor, "p\nAB\r\nqr", 6, 6, Scintilla::EndOfLine::Lf);
+    editor->Send(AddSelection, 0, 0);
+    editor->Send(AddSelection, 3, 3);
+    editor->Send(LineDelete);
+    Require(TestEditor::Text(editor) == "p\nqr", "Delete Line removes just the main caret row");
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "\nr", "the following Delete acts once at each surviving caret");
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 2,
+            "Undo returns to distinct stream carets with the merged caret main");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "p\nAB\r\nqr" && editor->Send(GetSelections) == 3 &&
+                editor->Send(GetCurrentPos) == 3 && !editor->Send(CanUndo),
+            "Undo restores all three carets before Delete Line");
+    editor->Send(Redo);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 2,
+            "Redo restores only the surviving stream carets");
     select(7, 6);
     editor->Send(Clear);
     Require(TestEditor::Text(editor) == "p\n\r\n",

@@ -322,7 +322,7 @@ private:
     enum class CutPurpose { Delete, Swap };
     std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool mainOnly) const noexcept;
     bool WriteClipboardSelection(bool lineCopy, bool mainOnly) const;
-    void ClearExactLineRange(Sci::Position start, Sci::Position end);
+    void ClearExactLineRange(Sci::Position start, Sci::Position end, bool keepAdditional);
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool PasteSelectionProtected() const noexcept;
     bool SelectionExpansionProtected() const noexcept;

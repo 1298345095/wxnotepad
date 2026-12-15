@@ -534,7 +534,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                     pdoc->CheckReadOnly();
                     return 0;
                 }
-                ClearExactLineRange(start, end);
+                ClearExactLineRange(start, end, additionalSelectionTyping);
                 if (message == Message::Clear || caretSticky == Scintilla::CaretSticky::Off ||
                     caretSticky == Scintilla::CaretSticky::WhiteSpace)
                     SetLastXChosen();
@@ -1652,12 +1652,20 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     // main range, including when all secondary ranges are empty.
     const bool whole = MainSelectsWholeRows(sel, !additionalSelectionTyping);
     const auto deleteEnd = LineDeletionEnd(window_, start, end);
-    if (!whole && deleteEnd == end) return false;
+    // Deleting a row can merge its carets with the next row's first
+    // caret. Compact stream ranges before recording the Redo selection.
+    const bool multipleStream = sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream;
+    if (!whole && !multipleStream && deleteEnd == end) return false;
     if (start == end) return true;
 
     if (ac.Active()) AutoCompleteCancel();
     if (ct.inCallTipMode) ct.CallTipCancel();
     const auto anchorLine = pdoc->SciLineFromPosition(sel.RangeMain().anchor.Position());
+    if (whole && caretLine == anchorLine) {
+        // Delete Line always retains secondary ranges.
+        ClearExactLineRange(start, deleteEnd, true);
+        return true;
+    }
     const core::UndoGroup group(pdoc);
     if (!pdoc->DeleteChars(start, deleteEnd - start)) return true;
     if (!whole) {
@@ -1666,16 +1674,7 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     }
     // LineDelete removes just the caret row. The previous exclusive end
     // would otherwise select the following row on the next Delete.
-    if (caretLine == anchorLine) {
-        const auto startOfNext = pdoc->LineStart(caretLine);
-        if (sel.Count() == 1) {
-            SetEmptySelection(startOfNext);
-        } else {
-            // Delete Line itself retains the secondary ranges.
-            sel.selType = core::Selection::SelTypes::stream;
-            SetSelection(startOfNext, startOfNext);
-        }
-    } else if (caretLine < anchorLine) {
+    if (caretLine < anchorLine) {
         SetSelection(pdoc->LineStart(caretLine), pdoc->LineEnd(anchorLine - 1));
     } else {
         SetSelection(pdoc->LineEnd(caretLine - 1), pdoc->LineStart(anchorLine));
@@ -2534,20 +2533,21 @@ void EditorControl::Core::Cut(bool, bool lineCopy) {
     if (PrepareCut(lineCopy) == CutStatus::Ready) ClearCutSelection();
 }
 
-void EditorControl::Core::ClearExactLineRange(Sci::Position start, Sci::Position end) {
-    // Use the resolved bytes directly. Backspace would expand a split
-    // CRLF even when LineDeletionEnd reserved the LF for a surviving row.
-    RunSelectionEdit([&] {
-        const CommandUndoGroup group(*this);
-        if (sel.Count() > 1 && additionalSelectionTyping) {
-            sel.selType = core::Selection::SelTypes::stream;
-            SetSelection(start, end);
-        } else {
-            ScintillaBase::WndProc(Message::SetSel, end, start);
-        }
-        ClearSelection();
-        RepairJoinedCharacters(window_);
-    });
+void EditorControl::Core::ClearExactLineRange(Sci::Position start, Sci::Position end, bool keepAdditional) {
+    // Delete the resolved bytes with the original selection still in place
+    // for Undo. The last LF may belong to the surviving row.
+    const core::UndoGroup group(pdoc);
+    if (!pdoc->DeleteChars(start, end - start)) return;
+    if (keepAdditional && sel.Count() > 1) {
+        sel.selType = core::Selection::SelTypes::stream;
+        sel.SetMoveExtends(false);
+        SetSelection(start, start);
+    } else {
+        SetEmptySelection(start);
+    }
+    // Several carets can now share the same position, including after
+    // moving a caret out of a newly joined CRLF.
+    RepairJoinedCharacters(window_);
 }
 
 void EditorControl::Core::ClearCutSelection(bool expandedRows) {
@@ -2558,7 +2558,7 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
         const auto start = rows->Start().Position();
         const auto end = LineDeletionEnd(window_, start, rows->End().Position());
         if (end != rows->End().Position() || sel.Count() > 1) {
-            ClearExactLineRange(start, end);
+            ClearExactLineRange(start, end, additionalSelectionTyping);
             return;
         }
     }
