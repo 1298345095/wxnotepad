@@ -1384,16 +1384,28 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     const bool mayJoin = sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines || following == '\n' ||
                          core::UTF8IsTrailByte(following) ||
                          (!inserting && !sel.Empty() && window_.UsesNativeCharacterBoundaries());
-    const core::UndoGroup group(pdoc, mayJoin);
+    const core::UndoGroup group(pdoc);
+    if (ReplaceMainText(ConstCharPtrFromSPtr(lParam)) && mayJoin) RepairJoinedCharacters(window_);
+}
+
+bool EditorControl::Core::ReplaceMainText(std::string_view text) {
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-    if (inserting && mayJoin && ReplaceMixedRow(ReplacementRange::Selection, ConstCharPtrFromSPtr(lParam))) {
-        SetLastXChosen();
-        EnsureCaretVisible();
-        return;
+    if (const auto replaced = ReplaceMixedRow(ReplacementRange::Selection, text)) {
+        if (!*replaced) return false;
+    } else {
+        if (!text.empty() && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
+        ClearSelection();
+        // ReplaceSel inserts at the physical byte without padding. Insertion
+        // notifications consume virtual space, so the live caret can already
+        // be partway through the inserted text when InsertString returns.
+        const auto start = sel.MainCaret();
+        const auto inserted = pdoc->InsertString(start, text);
+        if (!inserted && !text.empty()) return false;
+        SetEmptySelection(start + inserted);
     }
-    if (inserting && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
-    ScintillaBase::WndProc(message, wParam, lParam);
-    if (mayJoin) RepairJoinedCharacters(window_);
+    SetLastXChosen();
+    EnsureCaretVisible();
+    return true;
 }
 
 void EditorControl::Core::Character(std::string_view text) {
@@ -2724,20 +2736,11 @@ void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacemen
     // selection is only the last row.
     const auto caret = window_.Send(Message::GetCurrentPos);
     const auto anchor = window_.Send(Message::GetAnchor);
-    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
     const core::UndoGroup group(pdoc);
-    if (const auto replaced = ReplaceMixedRow(ReplacementRange::Selection, text)) {
-        if (!*replaced) return;
-        SetLastXChosen();
-        EnsureCaretVisible();
-    } else {
-        if (!text.empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
-        if (!readOnly) ClearSelection();
-        SetLastXChosen();
-        // Let the outer RunNativeOperation stop the swap before selecting
-        // unrelated bytes if insertion fails after the cut.
+    if (readOnly)
         ScintillaBase::WndProc(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
-    }
+    else if (!ReplaceMainText(text))
+        return;
     // Earlier ranges can shift the main insertion even when both old
     // offsets still land on valid character boundaries. ReplaceSel leaves
     // its caret immediately after the replacement on a writable document.
