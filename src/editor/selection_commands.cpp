@@ -288,16 +288,75 @@ std::optional<std::vector<LineChange>> PlanLineChanges(EditorControl& editor, in
         {data, static_cast<size_t>(end - start)}, output,
         {.includeIdentical = native, .convertEndings = complete, .atLineStart = atLineStart, .atLineEnd = atLineEnd});
 }
+
+// Each native edit rebuilds the byte ranges. Compact the plan before
+// widening separators so that conversions inside a run are written once.
+std::span<LineChange> BatchNativeLineChanges(const Scintilla::Internal::Document& doc, intptr_t start,
+                                             std::string_view output, std::span<LineChange> changes) {
+    using enum LineChange::Kind;
+    const auto body = [&](const LineChange& change) {
+        if (change.kind != Body || change.begin == change.end || change.outputBegin == change.outputEnd) return false;
+        const auto line = doc.SciLineFromPosition(start + change.begin);
+        return !doc.GetMark(line, false) && start + change.end <= static_cast<size_t>(doc.LineEnd(line));
+    };
+    const auto removedRows = [&](const LineChange& change) {
+        if (change.kind != Body || change.begin == change.end || change.outputBegin != change.outputEnd) return false;
+        const auto begin = start + static_cast<intptr_t>(change.begin);
+        const auto end = start + static_cast<intptr_t>(change.end);
+        const auto first = doc.SciLineFromPosition(begin);
+        const auto last = doc.SciLineFromPosition(end);
+        if (begin != doc.LineStart(first) || end != doc.LineStart(last)) return false;
+        for (auto line = first; line <= last; ++line)
+            if (doc.GetMark(line, false)) return false;
+        return true;
+    };
+    size_t count = 0;
+    for (size_t i = 0; i < changes.size(); ++i) {
+        auto run = changes[i];
+        if (body(run)) {
+            while (i + 1 < changes.size()) {
+                const bool converting = changes[i + 1].kind == LineEnding;
+                const auto next = converting ? i + 2 : i + 1;
+                if (next >= changes.size() || !body(changes[next])) break;
+                const auto& row = changes[next];
+                const auto separator = output.substr(run.outputEnd, row.outputBegin - run.outputEnd);
+                if (separator != "\r\n" && separator != "\r" && separator != "\n") break;
+                if (!converting && row.begin - run.end != separator.size()) break;
+                run.end = row.end;
+                run.outputEnd = row.outputEnd;
+                i = next;
+            }
+        } else if (removedRows(run)) {
+            // Alternating deleted and retained rows. Copy only the single
+            // unmarked row between deletions, keeping empty edges separate.
+            while (i + 1 < changes.size() && removedRows(changes[i + 1])) {
+                const auto& row = changes[i + 1];
+                const auto retained = doc.SciLineFromPosition(start + run.end);
+                if (doc.LineEnd(retained) == doc.LineStart(retained) ||
+                    doc.LineStart(retained + 1) != start + static_cast<intptr_t>(row.begin) ||
+                    doc.CharAt(start + row.end) == '\n')
+                    break;
+                run.end = row.end;
+                run.outputEnd = row.outputEnd;
+                ++i;
+            }
+        }
+        changes[count++] = run;
+    }
+    return changes.first(count);
+}
 } // namespace
 
 bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
-                                             std::span<const LineChange> changes) {
+                                             std::span<LineChange> changes) {
     using enum Scintilla::Message;
     using enum LineChange::Kind;
     using enum Scintilla::EndOfLine;
     auto& editor = window_;
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
     if (changes.empty() && !RunNativeOperation([&] { RecordIdenticalConversion(); })) return false;
+    if (changes.size() > 1 && (!ranges.empty() || !editor.RawNativeBytes()->empty()))
+        changes = BatchNativeLineChanges(*pdoc, start, output, changes);
     const auto convert = [&](size_t offset, Scintilla::EndOfLine mode) {
         bool converted = false;
         if (!RunNativeOperation(
@@ -319,14 +378,6 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
             ++extra;
         }
     }
-    // Every edit ahead of native bytes rebuilds the range snapshot. Combine
-    // adjacent bodies across unchanged separators, leaving marked rows intact.
-    const bool native = !ranges.empty() || !editor.RawNativeBytes()->empty();
-    const auto unmarkedBody = [&](const LineChange& change) {
-        if (change.kind != Body || change.begin == change.end || change.outputBegin == change.outputEnd) return false;
-        const auto line = pdoc->SciLineFromPosition(start + change.begin + extra);
-        return !pdoc->GetMark(line, false) && start + change.end + extra <= static_cast<size_t>(pdoc->LineEnd(line));
-    };
     // Work backwards so the original offsets remain valid after the first edit.
     for (auto it = changes.rbegin(); it != changes.rend(); ++it) {
         if (it->kind == LineEnding) {
@@ -350,21 +401,10 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
                 return false;
             continue;
         }
-        const auto last = it;
-        if (native && unmarkedBody(*it)) {
-            while (it + 1 != changes.rend()) {
-                const auto& previous = *(it + 1);
-                const auto gap = it->outputBegin - previous.outputEnd;
-                if (gap != it->begin - previous.end || !unmarkedBody(previous)) break;
-                const auto separator = output.substr(previous.outputEnd, gap);
-                if (separator != "\r\n" && separator != "\r" && separator != "\n") break;
-                ++it;
-            }
-        }
-        const auto text = output.substr(it->outputBegin, last->outputEnd - it->outputBegin);
+        const auto text = output.substr(it->outputBegin, it->outputEnd - it->outputBegin);
         NativeByteRanges raw;
-        NativeByteRuns::CopyRanges(raw, ranges, it->outputBegin, last->outputEnd, 0);
-        editor.Send(SetTargetRange, start + it->begin + extra, start + last->end + extra);
+        NativeByteRuns::CopyRanges(raw, ranges, it->outputBegin, it->outputEnd, 0);
+        editor.Send(SetTargetRange, start + it->begin + extra, start + it->end + extra);
         if (raw.empty())
             editor.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
         else
@@ -392,7 +432,7 @@ intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, Nati
     // One byte cannot contain both a retained body and its separator.
     const bool removesRows = !text.empty() && end - start > 1 && end > core_->pdoc->LineEndPosition(start);
     if (text.find_first_of("\r\n") != text.npos || removesRows) {
-        if (const auto changes = PlanLineChanges(*this, start, end, text, ranges)) {
+        if (auto changes = PlanLineChanges(*this, start, end, text, ranges)) {
             // Keep the original per-match movement of all selections even
             // when adjacent line endings are written together.
             auto selection = core_->sel;
@@ -418,7 +458,7 @@ intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, Nati
 }
 
 void EditorControl::Core::ApplyLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
-                                           std::span<const LineChange> changes) {
+                                           std::span<LineChange> changes) {
     using enum Scintilla::Message;
     auto& editor = window_;
     const bool backwards = editor.Send(GetAnchor) > editor.Send(GetCurrentPos);
