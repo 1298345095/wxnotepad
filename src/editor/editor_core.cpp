@@ -266,6 +266,7 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
 }
 
 bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::string_view item) const {
+    if (pdoc->IsReadOnly()) return false;
     // AutoCompleteStart skips AutoCSelection for a single choice. With
     // case-sensitive matching it appends only the suffix of the label.
     if (!ac.ignoreCase) {
@@ -2864,12 +2865,14 @@ void EditorControl::Core::ListNotify(core::ListBoxEvent* event) {
 void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification) const noexcept {
     RecordNotificationChanges(notification);
     try {
-        if (notification.nmhdr.code == Scintilla::Notification::AutoCSelection &&
-            (sel.IsRectangular() || sel.Count() > 1)) {
-            if (pdoc->IsReadOnly()) {
-                window_.Send(Message::AutoCCancel);
-                return;
-            }
+        const bool confirming = notification.nmhdr.code == Scintilla::Notification::AutoCSelection;
+        // The document can become read-only while the popup is open.
+        if (confirming && pdoc->IsReadOnly()) {
+            window_.Send(Message::AutoCCancel);
+            window_.typing_.ResetCompletionState();
+            return;
+        }
+        if (confirming && (sel.IsRectangular() || sel.Count() > 1)) {
             // Completion selects the main prefix before the first edit. Preserve
             // all ranges on failure as well as for Undo after a successful edit.
             auto& editor = *window_.core_;

@@ -1616,6 +1616,47 @@ void ProtectedReplacements(EditorControl* editor) {
     editor->Send(StyleSetChangeable, protectedStyle, 1);
     editor->Send(SetLexer, lexer);
 }
+void ReadOnlyCompletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto choose = editor->Send(AutoCGetChooseSingle);
+    const auto ignoreCase = editor->Send(AutoCGetIgnoreCase);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(AutoCSetIgnoreCase, 1);
+    bool intact = true;
+    for (const bool direct : {false, true}) {
+        editor->Send(AutoCSetChooseSingle, direct);
+        for (const bool secondary : {false, true}) {
+            Reset(editor, "al tail", 2);
+            if (secondary) editor->Send(AddSelection, 6, 7);
+            editor->Send(SetMainSelection, 0);
+            editor->Send(SetSavePoint);
+            if (direct) editor->Send(SetReadOnly, 1);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            if (!direct) {
+                Require(editor->Send(AutoCActive), "open the popup before switching to read-only mode");
+                editor->Send(SetReadOnly, 1);
+                editor->Send(AutoCComplete);
+            }
+            editor->Send(SetReadOnly, 0);
+            Require(Text(editor) == "al tail" && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                        !editor->Send(AutoCActive),
+                    "read-only completion closes the popup without editing");
+            if (editor->Send(GetSelections) != (secondary ? 2 : 1) || editor->Send(GetMainSelection) ||
+                editor->Send(GetAnchor) != 2 || editor->Send(GetCurrentPos) != 2 ||
+                (secondary &&
+                 (editor->Send(GetSelectionNAnchor, 1) != 7 || editor->Send(GetSelectionNCaret, 1) != 6))) {
+                std::println(stderr, "read-only completion moved the selection: direct={}, secondary={}, caret={}",
+                             direct, secondary, editor->Send(GetCurrentPos));
+                intact = false;
+            }
+        }
+    }
+    editor->Send(SetMultipleSelection, multiple);
+    editor->Send(AutoCSetIgnoreCase, ignoreCase);
+    editor->Send(AutoCSetChooseSingle, choose);
+    Require(intact, "read-only completion preserves the original selections");
+}
 void CompletionAtMultipleCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto multiple = editor->Send(GetMultipleSelection);
@@ -1771,6 +1812,7 @@ public:
                 WordAndLineEditing(frame);
                 ApplicationAccelerators(frame);
                 NativeClipboardKeys(frame);
+                ReadOnlyCompletion(frame->Editor());
                 CompletionAtMultipleCarets(frame->Editor());
                 EnterInColumn(frame->Editor());
                 TabEscapeAndParagraphKeys(frame);
