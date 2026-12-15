@@ -334,6 +334,32 @@ void CheckKeywordSpacing(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+void CheckStaleCompletion(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+    const auto complete = [&] {
+        CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), WordCompletionSettings{});
+    };
+    for (const std::string separator : {" ", "\n", "\r", "\r\n"}) {
+        const auto text = "alpha alpine al" + separator + "keep";
+        const auto start = static_cast<intptr_t>(text.find(separator + "keep"));
+        const auto end = static_cast<intptr_t>(text.size());
+        TestEditor::ResetStream(editor, text.c_str(), start, start);
+        complete();
+        Require(editor->Send(AutoCActive) && CurrentCandidate(editor) == "alpha", "offer two completions for al");
+        editor->Send(SetSel, end, end);
+        Require(editor->Send(AutoCActive), "programmatic caret movement leaves the word popup active");
+        if (separator == " ")
+            complete();
+        else
+            editor->Send(AutoCComplete);
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == text && !editor->Send(CanUndo) &&
+                    editor->Send(GetCurrentPos) == end && editor->Send(GetAnchor) == end,
+                "a stale completion must not replace the next row or survive an unsuccessful retry");
+    }
+}
+
 void CheckSplitPrefix(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -691,6 +717,7 @@ public:
                 CheckExactWord(frame);
                 CheckCompletedCalls(frame);
                 CheckKeywordSpacing(frame);
+                CheckStaleCompletion(frame);
                 CheckSplitPrefix(frame);
                 CheckProtectedSingleChoice(frame);
                 CheckDocumentOnlyRetry(frame);
