@@ -2012,8 +2012,11 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
     auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
     const bool reverse = message == Message::LineReverse && !pdoc->IsReadOnly();
-    const bool duplicateRows = duplicate && message == Message::SelectionDuplicate && sel.Count() == 1 &&
-                               sel.selType == core::Selection::SelTypes::lines;
+    // Duplicate reads only nonempty ranges when there is selected text.
+    // A secondary caret does not change the main row's missing terminator.
+    const bool duplicateRows =
+        duplicate && message == Message::SelectionDuplicate && sel.selType == core::Selection::SelTypes::lines &&
+        (sel.Count() == 1 || (sel.RangeMain().Length() && sel.Length() == sel.RangeMain().Length()));
     if (reverse) ReverseSelectedLines();
     if (duplicateRows) DuplicateSelectedLines();
     const bool handled = reverse || duplicateRows ||
