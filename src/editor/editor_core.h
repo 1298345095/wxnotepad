@@ -163,7 +163,7 @@ private:
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
     void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
-    bool CanInsertSingleCompletion(uintptr_t entered, std::string_view item) const;
+    bool CanInsertSingleCompletion(uintptr_t entered, std::string_view label) const;
     enum class StreamEdit { Selection, SelectionEach, Insert, InsertMain, InsertEach, MapText, Backspace, Overtype };
     bool FiltersStreamRanges(StreamEdit edit) const noexcept {
         return !additionalSelectionTyping &&

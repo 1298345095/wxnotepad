@@ -150,7 +150,38 @@ void CheckLiteralCandidates(EditorControl* editor) {
     const auto typeSeparator = editor->Send(AutoCGetTypeSeparator);
     editor->Send(AutoCSetSeparator, '\n');
     editor->Send(AutoCSetTypeSeparator, '?');
+    const auto choose = editor->Send(AutoCGetChooseSingle);
+    const auto ignoreCase = editor->Send(AutoCGetIgnoreCase);
+    editor->Send(AutoCSetChooseSingle, 1);
+    editor->Send(AutoCSetIgnoreCase, 1);
     bool matched = true;
+    for (const auto* item : {"", "?2", "ready??2"}) {
+        TestEditor::ResetStream(editor, "re!", 2, 2);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(item));
+        const bool insert = std::string_view(item).starts_with("ready");
+        if (TestEditor::Text(editor) != (insert ? "ready?!" : "re!") || editor->Send(AutoCActive) ||
+            bool(editor->Send(CanUndo)) != insert || editor->Send(GetCurrentPos) != (insert ? 6 : 2)) {
+            std::println(stderr, "single candidate=[{}] inserted=[{}]", item, TestEditor::Text(editor));
+            matched = false;
+        }
+        if (editor->Send(CanUndo)) editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "re!" && !editor->Send(CanUndo) &&
+                    editor->Send(AutoCGetTypeSeparator) == '?',
+                "direct completion keeps the type separator and the original prefix after Undo");
+    }
+    editor->Send(AutoCSetChooseSingle, choose);
+    editor->Send(AutoCSetIgnoreCase, ignoreCase);
+    for (const char* choices : {"\nready", "?2\nready"}) {
+        TestEditor::ResetStream(editor, "re!", 2, 2);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(choices));
+        Require(editor->Send(AutoCActive) && editor->Send(AutoCGetCurrent) == 1, "select the matching label");
+        editor->Send(LineUp);
+        Require(editor->Send(AutoCGetCurrent) == 0, "move to a choice with no label");
+        editor->Send(AutoCComplete);
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "re!" && !editor->Send(CanUndo) &&
+                    editor->Send(GetCurrentPos) == 2,
+                "selecting an empty popup item must not delete the typed prefix");
+    }
     for (const auto* label : {R"(C:\tools\)", R"(\\server\share)", R"(\\server\共享\)", "ready?"}) {
         TestEditor::ResetStream(editor, "");
         const auto choices = std::string(label) + (std::string_view(label) == "ready?" ? "?2\nz" : "\nz");
