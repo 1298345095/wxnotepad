@@ -1530,10 +1530,7 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     const bool forward = carets && message == Message::Clear;
 
     // Check the whole character on every row before widening any range.
-    if (!carets && !lineFragment && vs.ProtectionActive()) {
-        for (size_t i = 0; i < sel.Count(); ++i)
-            if (ClipboardRangeExpansionProtected(sel.Range(i))) return true;
-    }
+    if (!carets && !lineFragment && SelectionExpansionProtected()) return true;
     const CommandUndoGroup group(*this);
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (!lineFragment && !carets && sel.Range(i).Length()) AlignCharacterRange(sel.Range(i));
@@ -2428,6 +2425,13 @@ bool EditorControl::Core::ClipboardSelectionProtected(Scintilla::MultiPaste mode
     return SelectionContainsProtected();
 }
 
+bool EditorControl::Core::SelectionExpansionProtected() const noexcept {
+    if (!vs.ProtectionActive()) return false;
+    for (size_t i = 0; i < sel.Count(); ++i)
+        if (ClipboardRangeExpansionProtected(sel.Range(i))) return true;
+    return false;
+}
+
 bool EditorControl::Core::ClipboardRangeExpansionProtected(const core::SelectionRange& range) const noexcept {
     if (!range.Length()) return false;
     auto expanded = range;
@@ -2442,11 +2446,8 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     if (sel.Empty() && !lineCopy) return CutStatus::Ready;
     // Check complete characters before publishing, without moving the selection
     // while clipboard acquisition can still fail or run a callback.
-    if (vs.ProtectionActive() && (sel.selType == core::Selection::SelTypes::stream || sel.IsRectangular())) {
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            if (ClipboardRangeExpansionProtected(sel.Range(i))) return CutStatus::Blocked;
-        }
-    }
+    if ((sel.selType == core::Selection::SelTypes::stream || sel.IsRectangular()) && SelectionExpansionProtected())
+        return CutStatus::Blocked;
     // A line offer carries only the main range. If ClearSelection also
     // removes secondary text, publish the entire rectangle or stream.
     if (lineCopy && (sel.IsRectangular() || additionalSelectionTyping) && sel.Length() > sel.RangeMain().Length())
@@ -2589,6 +2590,7 @@ bool EditorControl::Core::CanPaste() const noexcept {
 
 bool EditorControl::Core::PasteSelectionProtected() const noexcept {
     // ClearSelection keeps every rectangle row even with Paste Once.
+    if (sel.IsRectangular() && SelectionExpansionProtected()) return true;
     return ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping &&
                                 multiPasteMode != Scintilla::MultiPaste::Each);
 }
@@ -2666,8 +2668,7 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
     // ClearSelection includes the final EOL of a single line selection and
     // collapses each rectangle row to its left edge, even for a top-right corner.
     const auto main = ClipboardLineRange(dropAdditional).value_or(rangeAt(mainIndex));
-    const auto start =
-        sel.IsRectangular() ? std::min(sel.Range(0).Start(), sel.Range(count - 1).Start()) : main.Start();
+    const auto start = sel.IsRectangular() ? std::min(rangeAt(0).Start(), rangeAt(count - 1).Start()) : main.Start();
     if (IsProtectedEdit(window_, start.Position(), start.Position())) return true;
     auto line = pdoc->SciLineFromPosition(sel.IsRectangular() ? start.Position() : main.End().Position());
     auto x = XFromPosition(start);

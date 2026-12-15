@@ -335,12 +335,13 @@ void EditorControl::Core::RepairFoldSelection() {
 }
 
 bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
-    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return true;
     const bool inserting =
         edit == StreamEdit::Insert || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
+    const bool column = sel.IsRectangular() && (inserting || edit == StreamEdit::Overtype);
+    if ((!column && sel.selType != core::Selection::SelTypes::stream) || pdoc->IsReadOnly()) return true;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
-    const bool mainOnly = FiltersStreamRanges(edit) && !(inserting && sel.Empty());
+    const bool mainOnly = !column && FiltersStreamRanges(edit) && !(inserting && sel.Empty());
     const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && BackspaceAtCarets());
     auto& ranges = adjusted.ranges;
     const auto copyRanges = [&] {
@@ -351,6 +352,10 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;
         auto range = sel.Range(i);
+        // The column commands already handle ordinary and virtual carets.
+        // Only move a split caret here, before the command starts editing.
+        if (column && !range.Length() && CharacterBoundary(range.caret.Position(), 1) == range.caret.Position())
+            continue;
         // ReplaceSel and Paste Once can clear secondary selections, but
         // never insert at a secondary caret.
         if (edit == StreamEdit::InsertMain && i != sel.Main() && range.Empty()) continue;
@@ -394,6 +399,12 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         if (ranges.empty()) copyRanges();
         ranges[i] = range;
     }
+    // Each rectangle row keeps its own range and direction. Merging or
+    // sorting would disconnect the rows from the two selection corners.
+    if (column) {
+        adjusted.main = sel.Main();
+        return true;
+    }
     const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
     // Independently moved endpoints can already coincide before character
     // alignment. Merge before the first edit, inside the selection snapshot.
@@ -415,6 +426,11 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
 
 void EditorControl::Core::ApplyStreamRanges(const AdjustedRanges& adjusted) {
     if (adjusted.ranges.empty()) return;
+    if (sel.IsRectangular()) {
+        for (size_t i = 0; i < sel.Count(); ++i)
+            sel.Range(i) = adjusted.ranges[i];
+        return;
+    }
     if (sel.Count() == 1) {
         const auto& range = adjusted.ranges.front();
         SetSelection(range.caret, range.anchor);
