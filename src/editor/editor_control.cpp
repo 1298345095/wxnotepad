@@ -608,9 +608,13 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
     // A rejected deletion leaves the original text and its indicators intact.
     const bool replaced = replaceText && (documentRevision_ != revision || !core_->pdoc->LengthNoExcept());
     if (replaced) occurrences_.Stop();
-    if (message == Message::MarkerDelete || message == Message::MarkerDeleteAll ||
+    const auto removesBookmarks = [](int marker) {
+        return marker < 0 || marker == static_cast<int>(EditorMarker::Bookmark);
+    };
+    if ((message == Message::MarkerDeleteAll && removesBookmarks(static_cast<int>(wParam))) ||
+        (message == Message::MarkerDelete && removesBookmarks(static_cast<int>(lParam))) ||
         message == Message::MarkerDeleteHandle)
-        occurrences_.BookmarksRemoved();
+        occurrences_.BookmarksRemoved(message == Message::MarkerDeleteAll);
     if ((switchDocument || replaced) && documentRevision_ == revision) {
         // Switching buffers or replacing an empty document may emit no
         // insertion or deletion notification. Invalidate revision-based state.

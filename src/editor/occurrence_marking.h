@@ -25,7 +25,12 @@ public:
     void Update(Scintilla::Update updated);
     void Clear();
     void Stop();
-    void BookmarksRemoved() { bookmarksRemoved_ = true; }
+    void BookmarksRemoved(bool all) {
+        if (all)
+            bookmarkRemoval_ = BookmarkRemoval::All;
+        else if (bookmarkRemoval_ == BookmarkRemoval::None)
+            bookmarkRemoval_ = BookmarkRemoval::Some;
+    }
     void FindAll(std::string text, Scintilla::FindOption flags, bool multiline, bool bookmarks, bool selectAll = false);
     std::optional<size_t> FindAllCount() const;
     size_t MatchCount() const { return matchCount_; }
@@ -44,7 +49,8 @@ private:
     intptr_t stopPosition_ = 0;
     intptr_t bookmarkLine_ = -1;
     bool bookmarkForFindAll_ = false;
-    bool bookmarksRemoved_ = false;
+    enum class BookmarkRemoval : uint8_t { None, Some, All };
+    BookmarkRemoval bookmarkRemoval_ = BookmarkRemoval::None;
     bool pending_ = false;
     bool firstSelection_ = true;
     std::optional<uint64_t> ignoredSelection_;

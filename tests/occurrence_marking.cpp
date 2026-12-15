@@ -362,6 +362,34 @@ void CheckPendingSelection(EditorControl* editor) {
 
     const auto options = marks.Options();
     marks.SetOptions(0);
+    const auto finish = [&] {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (marks.Pending() && std::chrono::steady_clock::now() < end) {
+            wxYield();
+            wxMilliSleep(1);
+        }
+        Require(!marks.Pending(), "the pending scan finishes");
+    };
+    const auto bookmark = [&] { marks.FindAll("two", Scintilla::FindOption::MatchCase, false, true); };
+    const auto laterLine = editor->Send(LineFromPosition, boundary);
+    bookmark();
+    Require(marks.Pending() && marks.MatchCount() == 1 && (editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask),
+            "the first search slice has bookmarked just the first match");
+    editor->Send(MarkerDeleteAll, EditorMarker::Bookmark);
+    finish();
+    Require(marks.FindAllCount() == 2 && editor->Send(IndicatorValueAt, 8, boundary) &&
+                editor->Send(MarkerNext, 0, EditorMarker::BookmarkMask) == -1,
+            "Clear All during a scan suppresses later bookmarks without interrupting highlighting");
+    bookmark();
+    editor->Send(MarkerDelete, 0, EditorMarker::Bookmark);
+    finish();
+    Require(editor->Send(MarkerNext, 0, EditorMarker::BookmarkMask) == laterLine,
+            "removing one bookmark leaves later matching lines eligible");
+    bookmark();
+    finish();
+    Require((editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask) &&
+                (editor->Send(MarkerGet, laterLine) & EditorMarker::BookmarkMask),
+            "repeating Find All restores both matching bookmarks");
     bool retained = true;
     for (const bool earlyMatch : {false, true}) {
         if (earlyMatch) editor->Send(InsertText, 0, reinterpret_cast<intptr_t>("late "));
@@ -371,11 +399,7 @@ void CheckPendingSelection(EditorControl* editor) {
                 "Select All yields before the final two matches");
         editor->Send(SetSel, 12, 8);
         editor->FlushPendingUIUpdate();
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (marks.Pending() && std::chrono::steady_clock::now() < end) {
-            wxYield();
-            wxMilliSleep(1);
-        }
+        finish();
         if (marks.Pending() || marks.FindAllCount() || editor->Send(GetSelections) != 1 ||
             editor->Send(GetAnchor) != 12 || editor->Send(GetCurrentPos) != 8) {
             std::println(stderr, "Interrupted Select All: early match={} selections={}", earlyMatch,

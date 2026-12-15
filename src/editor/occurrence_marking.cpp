@@ -133,7 +133,7 @@ void OccurrenceMarking::Reset(unsigned flags, std::string text, KeepMarks keep) 
     if (keep != KeepMarks::All && (bookmarkLine_ >= 0 || bookmarkForFindAll_) && ((flags | flags_) & Bookmark) &&
         ((flags & (Bookmark | FromFindAll)) || !bookmarkForFindAll_))
         editor_.Send(Message::MarkerDeleteAll, EditorMarker::Bookmark);
-    bookmarksRemoved_ = false;
+    bookmarkRemoval_ = BookmarkRemoval::None;
     flags_ = flags;
     text_ = std::move(text);
     documentRevision_ = editor_.DocumentRevision();
@@ -228,7 +228,8 @@ void OccurrenceMarking::MarkSelection(bool changed) {
 void OccurrenceMarking::Start(bool changed, unsigned flags, std::string text) {
     const bool same = !changed && documentRevision_ == editor_.DocumentRevision() &&
                       flags == (flags_ & ~SearchForLineEnd) && text == text_;
-    const bool restoreBookmarks = bookmarksRemoved_ && (flags & FromFindAll) && (flags & Bookmark);
+    const bool restoreBookmarks =
+        bookmarkRemoval_ != BookmarkRemoval::None && (flags & FromFindAll) && (flags & Bookmark);
     if (same && !(flags & SelectMatches) && !restoreBookmarks) return;
     // Reapply selections or missing bookmarks without discarding manual ones.
     Reset(flags, std::move(text), same ? KeepMarks::All : KeepMarks::None);
@@ -316,7 +317,10 @@ void OccurrenceMarking::Continue() {
             firstSelection_ = false;
             IgnoreCurrentSelectionUpdate();
         }
-        MarkRanges(editor_, batch, flags_, bookmarkLine_);
+        // Clear All applies to the remaining slices too. Keep the original
+        // query flags so a repeated Find All can restore its bookmarks.
+        const auto flags = bookmarkRemoval_ == BookmarkRemoval::All ? flags_ & ~Bookmark : flags_;
+        MarkRanges(editor_, batch, flags, bookmarkLine_);
         if (bookmarkLine_ >= 0 && (flags_ & FromFindAll)) bookmarkForFindAll_ = true;
         index = 0;
         return true;
