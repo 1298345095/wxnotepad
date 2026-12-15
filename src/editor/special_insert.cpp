@@ -54,7 +54,7 @@ bool EditorControl::Core::HeaderFollowedByLF() {
     const bool mainOnly = !additionalSelectionTyping && !sel.IsRectangular();
     if (const auto lines = ReplacementLineRange(mainOnly)) return pdoc->CharAt(lines->End().Position()) == '\n';
     // Use the same character boundaries as ReplaceSel on each retained row.
-    const bool align = sel.selType == Scintilla::Internal::Selection::SelTypes::stream || sel.IsRectangular();
+    const bool align = HasStreamRanges() || sel.IsRectangular();
     if (sel.Count() == 1 || mainOnly) {
         const auto end = sel.RangeMain().End().Position();
         return pdoc->CharAt(align ? CharacterBoundary(end, 1) : end) == '\n';
