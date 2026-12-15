@@ -1667,12 +1667,14 @@ void EditorControl::Core::Wheel(wxMouseEvent& event) {
 
 void EditorControl::Core::Mouse(const wxMouseEvent& event) {
     const core::Point point(event.GetX(), event.GetY());
+    // Like wxSTC, pass the second press to Scintilla's multi-click selection logic.
+    const bool leftPress = event.LeftDown() || event.LeftDClick();
     // Additional selection-shape payloads remain a separate migration slice.
     dragDropEnabled = sel.selType == core::Selection::SelTypes::stream && sel.Count() == 1;
     if (event.RightDown() || event.RightDClick()) {
         window_.SetFocus();
         RightButtonDownWithModifiers(point, MouseTime(), KeyModifiers(event));
-    } else if (event.GetEventType() == wxEVT_LEFT_DOWN) {
+    } else if (leftPress) {
         window_.SetFocus();
         ButtonDownWithModifiers(point, MouseTime(), KeyModifiers(event));
         RepairFoldSelection();
@@ -1681,7 +1683,7 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
     } else {
         ButtonMoveWithModifiers(point, MouseTime(), KeyModifiers(event));
     }
-    if (!event.LeftIsDown() && !event.LeftUp() && !event.LeftDown()) return;
+    if (!event.LeftIsDown() && !event.LeftUp() && !leftPress) return;
     if (sel.IsRectangular()) {
         RestoreNativeRectangleRanges();
     } else if (sel.selType == core::Selection::SelTypes::stream && window_.UsesNativeCharacterBoundaries()) {

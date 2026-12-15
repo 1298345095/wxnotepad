@@ -103,6 +103,20 @@ public:
                 Require(editor->Send(Message::GetVirtualSpaceOptions) ==
                             static_cast<intptr_t>(std::to_underlying(Scintilla::VirtualSpace::RectangularSelection)),
                         "original permits virtual space only for rectangles");
+                Reset(editor, "one second three\r\nnext");
+                const auto word = Point(editor, 7);
+                NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, word);
+                NativeSelection::Mouse(editor, wxEVT_LEFT_UP, word);
+                Require(editor->Send(Message::GetCurrentPos) == 7 && editor->Send(Message::GetSelectionEmpty),
+                        "a native single click puts the caret inside the word");
+                NativeSelection::Mouse(editor, wxEVT_LEFT_DCLICK, word);
+                NativeSelection::Mouse(editor, wxEVT_LEFT_UP, word);
+                Require(editor->Send(Message::GetSelectionStart) == 4 && editor->Send(Message::GetSelectionEnd) == 10,
+                        "a native double click selects exactly the word");
+                NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, word);
+                NativeSelection::Mouse(editor, wxEVT_LEFT_UP, word);
+                Require(editor->Send(Message::GetSelectionStart) == 0 && editor->Send(Message::GetSelectionEnd) == 18,
+                        "the third click selects the complete line including CRLF");
                 Reset(editor, "abcd\r\nefgh\r\nijkl");
                 Drag(editor, Point(editor, 1), Point(editor, 15), false, false, true);
                 Require(editor->Send(Message::GetSelectionMode) ==
