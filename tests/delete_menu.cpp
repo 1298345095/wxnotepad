@@ -7,6 +7,7 @@
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "settings/settings_store.h"
 #include <SciLexer.h>
 #include <array>
@@ -522,6 +523,44 @@ void VirtualForwardDeletion(EditorControl* editor) {
     editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
     editor->Send(Clear);
     Require(TestEditor::Text(editor) == "a  b", "a single virtual Delete can still join the next line");
+    const auto tabs = editor->Send(GetUseTabs);
+    editor->Send(SetUseTabs, 0);
+    for (const auto command : {Clear, DelWordRight, DelWordRightEnd}) {
+        constexpr auto original = "a\r  \r\nb";
+        TestEditor::ResetStream(editor, original, 4, 4);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+        TestEditor::ProtectedStyle locked(editor);
+        locked.Protect(5);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                "a protected LF blocks virtual padding before deleting CRLF");
+    }
+    for (const auto command : {Clear, DelWordRight, DelWordRightEnd}) {
+        constexpr auto original = "a\r  \nb";
+        TestEditor::ResetStream(editor, original, 4, 4);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+        const auto row = editor->Send(MarkerAdd, 1, 0);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\r    b" && editor->Send(GetCurrentPos) == 6,
+                    "virtual forward deletion joins the next line at the requested column");
+            Require(editor->Send(MarkerLineFromHandle, row) == 1,
+                    "rewriting indentation before forward deletion preserves the current row's bookmark");
+        };
+        editor->Send(command);
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2 &&
+                    editor->Send(MarkerLineFromHandle, row) == 1,
+                "Undo restores the virtual caret, indentation and bookmark");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, row);
+    }
+    editor->Send(SetUseTabs, tabs);
     editor->Send(SetVirtualSpaceOptions, spaces);
 }
 void MixedWordSelections(EditorFrame* frame, const std::array<int, 4>& commands) {
