@@ -359,6 +359,34 @@ void CheckOrderedCarets(EditorControl* editor) {
             "Undo restores all mixed ranges and the last main caret");
     editor->Send(Redo);
     checkMixed();
+    editor->Send(Undo);
+    // Alternate between the two ends of the line, leaving the first
+    // and third carets on opposite sides of the removed character.
+    const auto positionAt = [](intptr_t i) { return i % 2 ? count - 1 - i / 2 : i / 2; };
+    for (intptr_t i = 0; i < count; ++i) {
+        editor->Send(SetSelectionNAnchor, i, positionAt(i));
+        editor->Send(SetSelectionNCaret, i, positionAt(i));
+    }
+    editor->Send(SetMainSelection, 2);
+    const auto interleaved = Clock::now();
+    editor->StripFirstCharacter();
+    std::println(stderr, "stripping with {} interleaved carets took {} ms", count,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - interleaved).count());
+    const auto checkInterleaved = [&] {
+        Require(editor->Send(GetSelections) == count - 1 && !editor->Send(GetMainSelection),
+                "the interleaved main caret transfers to the earliest matching caret");
+        for (intptr_t i = 0; i < count - 1; ++i) {
+            const auto expected = i ? positionAt(i < 2 ? i : i + 1) - 1 : 0;
+            Require(editor->Send(GetSelectionNAnchor, i) == expected && editor->Send(GetSelectionNCaret, i) == expected,
+                    "the surviving carets keep their interleaved order");
+        }
+    };
+    checkInterleaved();
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == count && editor->Send(GetMainSelection) == 2 && !editor->Send(CanUndo),
+            "Undo restores the interleaved main caret");
+    editor->Send(Redo);
+    checkInterleaved();
     editor->Send(SetAdditionalSelectionTyping, typing);
     editor->Send(ClearSelections);
 }
