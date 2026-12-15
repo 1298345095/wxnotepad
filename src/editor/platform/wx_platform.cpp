@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <new>
 #include <stdexcept>
+#include <string_view>
 
 #ifdef _WIN32
 HANDLE g_hDefaultHeap = GetProcessHeap();
@@ -601,9 +602,16 @@ public:
     void SetDelegate(IListBoxDelegate* delegate) noexcept override { list_->delegate = delegate; }
     void SetList(const char* value, char separator, char typeSeparator) override {
         Clear();
-        for (auto label : wxSplit(wxString::FromUTF8(value), separator)) {
-            if (const auto type = label.find(typeSeparator); type != wxString::npos) label.Truncate(type);
-            list_->labels.push_back(label);
+        // ListBoxX::SetList uses literal separators and the final type marker.
+        // A backslash at the end of a path cannot escape the next separator.
+        std::string_view items(value ? value : "");
+        for (;;) {
+            const auto end = items.find(separator);
+            const auto item = items.substr(0, end);
+            const auto label = item.substr(0, item.rfind(typeSeparator));
+            list_->labels.push_back(wxString::FromUTF8(label.data(), label.size()));
+            if (end == items.npos) break;
+            items.remove_prefix(end + 1);
         }
         list_->SetItemCount(list_->labels.size());
         list_->Measure();

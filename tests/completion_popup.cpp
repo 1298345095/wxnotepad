@@ -53,6 +53,30 @@ void CheckInitialPopup(EditorControl* editor) {
     Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "al",
             "native Escape cancels without changing document");
 }
+void CheckLiteralCandidates(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto separator = editor->Send(AutoCGetSeparator);
+    const auto typeSeparator = editor->Send(AutoCGetTypeSeparator);
+    editor->Send(AutoCSetSeparator, '\n');
+    editor->Send(AutoCSetTypeSeparator, '?');
+    bool matched = true;
+    for (const auto* label : {R"(C:\tools\)", R"(\\server\share)", R"(\\server\共享\)", "ready?"}) {
+        TestEditor::ResetStream(editor, "");
+        const auto choices = std::string(label) + (std::string_view(label) == "ready?" ? "?2\nz" : "\nz");
+        editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>(choices.c_str()));
+        editor->Send(AutoCComplete);
+        if (TestEditor::Text(editor) != label || editor->Send(AutoCActive)) {
+            std::println(stderr, "candidate=[{}] inserted=[{}]", label, TestEditor::Text(editor));
+            matched = false;
+        }
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor).empty() && !editor->Send(CanUndo), "single Undo removes the literal item");
+    }
+    editor->Send(AutoCSetSeparator, separator);
+    editor->Send(AutoCSetTypeSeparator, typeSeparator);
+    wxYield();
+    Require(matched, "the popup preserves literal backslashes and strips only the last type suffix");
+}
 void CheckPopupWorkArea(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -172,6 +196,7 @@ void CheckPopup(EditorFrame* frame) {
     Require(focusReady, "editor owns native focus after presentation settles");
 #endif
     CheckInitialPopup(editor);
+    CheckLiteralCandidates(editor);
     CheckPopupWorkArea(frame);
     CheckPopupWheelAndFocus(frame);
     std::print("PASS: native completion popup placement, nonfocusable list, cancellation; DPI={:d}x{:d}",
