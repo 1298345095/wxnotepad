@@ -245,6 +245,31 @@ void ParagraphBookmarks(EditorFrame* frame) {
         editor->Send(MarkerDeleteHandle, middle);
         editor->Send(MarkerDeleteHandle, last);
     }
+    for (const auto mode : {Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::Cr, Scintilla::EndOfLine::CrLf}) {
+        const std::string eol = mode == Scintilla::EndOfLine::Lf   ? "\n"
+                                : mode == Scintilla::EndOfLine::Cr ? "\r"
+                                                                   : "\r\n";
+        for (const auto* separators : {"\n\n\n", "\r\n\n", "\r\r\n\n", "\n\r", "\r\r"}) {
+            const auto before = "A" + std::string(separators) + "B\nC";
+            const auto after = "A" + eol + eol + "B C";
+            Set(editor, before.c_str(), 0, before.size(), mode);
+            const auto row = editor->Send(GetLineCount) - 2;
+            const auto paragraph = editor->Send(MarkerAdd, row, 0);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == after && editor->Send(MarkerLineFromHandle, paragraph) == 2,
+                        "normalizing a paragraph separator retains the following paragraph's bookmark");
+            };
+            Join(frame, true);
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(MarkerLineFromHandle, paragraph) == row,
+                    "Undo restores the original paragraph break and bookmark");
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, paragraph);
+        }
+    }
 }
 void JoinBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;

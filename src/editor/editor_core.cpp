@@ -991,6 +991,20 @@ void EditorControl::Core::JoinTargetLines() {
     if (targetRange.end.Position() > start + inserted) LinesJoin();
 }
 
+// Callers choose the order so adjacent CR and LF cannot become a pair.
+bool EditorControl::Core::ConvertLineEnding(Sci::Line line, Scintilla::EndOfLine mode) {
+    using enum Scintilla::EndOfLine;
+    const auto start = pdoc->LineEnd(line);
+    const auto end = pdoc->LineStart(line + 1);
+    const auto ch = pdoc->CharAt(start);
+    // Change one byte at a time through CRLF so the line never disappears.
+    if (end - start == 2) return mode == CrLf || pdoc->DeleteChars(mode == Cr ? start + 1 : start, 1);
+    if (mode == CrLf) return pdoc->InsertString(ch == '\r' ? end : start, ch == '\r' ? "\n" : "\r") != 0;
+    if (mode == Lf && ch == '\r') return pdoc->InsertString(end, "\n") && pdoc->DeleteChars(start, 1);
+    if (mode == Cr && ch == '\n') return pdoc->InsertString(start, "\r") && pdoc->DeleteChars(start + 1, 1);
+    return true;
+}
+
 bool EditorControl::Core::ConvertEditableLineEndings(Scintilla::EndOfLine mode) {
     using enum Scintilla::EndOfLine;
     BeginBatchUpdate();
@@ -1007,17 +1021,7 @@ bool EditorControl::Core::ConvertEditableLineEndings(Scintilla::EndOfLine mode) 
         if ((mode == Lf && start && pdoc->CharAt(start - 1) == '\r') || (mode == Cr && pdoc->CharAt(end) == '\n'))
             continue;
 
-        // Replace a single CR or LF through a temporary CRLF. Inserting
-        // LF before CR instead would create a row and move its markers.
-        if (end - start == 2) {
-            if (mode != CrLf && !pdoc->DeleteChars(mode == Cr ? start + 1 : start, 1)) return false;
-        } else if (mode == CrLf) {
-            if (!pdoc->InsertString(ch == '\r' ? end : start, ch == '\r' ? "\n" : "\r")) return false;
-        } else if (mode == Lf && ch == '\r') {
-            if (!pdoc->InsertString(end, "\n") || !pdoc->DeleteChars(start, 1)) return false;
-        } else if (mode == Cr && ch == '\n') {
-            if (!pdoc->InsertString(start, "\r") || !pdoc->DeleteChars(start + 1, 1)) return false;
-        }
+        if (!ConvertLineEnding(line, mode)) return false;
     }
     SetSelection(sel.MainCaret(), sel.MainAnchor());
     return true;

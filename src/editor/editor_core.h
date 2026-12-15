@@ -142,6 +142,7 @@ public:
     void RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines);
     void SyncEditedColumn();
     bool RealizeCompletionCaret();
+    bool ConvertLineEnding(Sci::Line line, Scintilla::EndOfLine mode);
     void MergeStreamCaretsAfterEdit();
     void UpdateVisualBraceMatching();
 
