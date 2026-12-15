@@ -26,7 +26,13 @@ intptr_t TrailingBlanksStart(const Scintilla::Internal::Document& document, intp
 bool EditorControl::Core::NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement) {
     using enum Scintilla::EndOfLine;
     auto& doc = *pdoc;
-    if (replacement.empty()) return DeleteFollowingRows(start, end);
+    if (replacement.empty()) {
+        // At EOF the first blank row survives. Otherwise these are whole
+        // rows before an unselected suffix. Undo must insert them ahead
+        // of that suffix so its markers follow it back down.
+        if (end == doc.LengthNoExcept()) return DeleteFollowingRows(start, end);
+        return doc.DeleteChars(start, LineDeletionEnd(window_, start, end) - start);
+    }
     if (replacement.front() != '\r' && replacement.front() != '\n') {
         // Undo must restore the break after the joining space, before
         // removing that space, so the first row keeps its markers.
