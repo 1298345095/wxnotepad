@@ -392,6 +392,47 @@ void CheckSplitPrefix(EditorFrame* frame) {
     }
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
+void CheckVirtualPrefix(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    const auto choose = editor->Send(AutoCGetChooseSingle);
+    constexpr intptr_t columns = 3;
+    WordCompletionSettings settings;
+    bool intact = true;
+    enum class Action { Collect, Confirm, Direct };
+    for (const auto action : {Action::Collect, Action::Confirm, Action::Direct}) {
+        for (const auto* input : {"alpha al", "alpha alpine al"}) {
+            const auto end = static_cast<intptr_t>(std::strlen(input));
+            TestEditor::ResetStream(editor, input, end, end);
+            if (action == Action::Confirm) {
+                CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings, false);
+                Require(editor->Send(AutoCActive), "open completion before moving into virtual space");
+            }
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, columns);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, columns);
+            if (action == Action::Confirm) {
+                editor->Send(AutoCComplete);
+            } else if (action == Action::Direct) {
+                editor->Send(AutoCSetChooseSingle, 1);
+                editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            } else {
+                CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
+            }
+            if (editor->Send(AutoCActive) || TestEditor::Text(editor) != input || editor->Send(CanUndo) ||
+                editor->Send(GetCurrentPos) != end || editor->Send(GetSelectionNCaretVirtualSpace, 0) != columns ||
+                editor->Send(GetSelectionNAnchorVirtualSpace, 0) != columns) {
+                std::println(stderr, "virtual prefix action {} on [{}] left [{}], popup={}", static_cast<int>(action),
+                             input, TestEditor::Text(editor), editor->Send(AutoCActive));
+                intact = false;
+            }
+        }
+    }
+    editor->Send(AutoCSetChooseSingle, choose);
+    editor->Send(SetVirtualSpaceOptions, options);
+    Require(intact, "completion cannot reach back across virtual space to edit the word at the line end");
+}
 void CheckProtectedSingleChoice(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -790,6 +831,7 @@ public:
                 CheckKeywordSpacing(frame);
                 CheckStaleCompletion(frame);
                 CheckSplitPrefix(frame);
+                CheckVirtualPrefix(frame);
                 CheckProtectedSingleChoice(frame);
                 CheckDirectSingleChoice(frame);
                 CheckDocumentOnlyRetry(frame);
