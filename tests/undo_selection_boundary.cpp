@@ -964,6 +964,25 @@ void CheckMixedRowReplacement(EditorControl* editor) {
 void CheckLineRangeEnter(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    for (const bool whole : {false, true}) {
+        constexpr auto original = "a\rX\nY\r\n\nb";
+        TestEditor::ResetStream(editor, original, whole ? 5 : 7, 2);
+        if (whole) editor->Send(SetSelectionMode, lines);
+        const auto blank = editor->Send(MarkerAdd, 3, 0);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\r\r\n\nb" && editor->Send(GetCurrentPos) == 4 &&
+                        editor->Send(MarkerLineFromHandle, blank) == 2,
+                    "Enter keeps the bookmark on the untouched blank row after the selected block");
+        };
+        editor->Send(NewLine);
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, blank) == 3 && editor->Send(GetAnchor) == (whole ? 5 : 7),
+                "Undo restores the selected block and its following blank row");
+        editor->Send(Redo);
+        check();
+    }
     for (const bool adjacent : {true, false}) {
         const auto before = adjacent ? "ab\nc\nd" : "a\rb\nc\rd\ne";
         TestEditor::ResetStream(editor, before, adjacent ? 0 : 2, 3);
