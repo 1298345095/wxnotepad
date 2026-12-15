@@ -1641,7 +1641,9 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     const auto end = pdoc->LineStart(caretLine + 1);
     // Editor::LineDelete deletes the entire caret row without checking styles.
     if (RangeContainsProtected(start, end)) return true;
-    const bool whole = sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1;
+    // A subsequent Clear filters secondary ranges before expanding the
+    // last selected row. Keep the main endpoints in line mode's coordinates.
+    const bool whole = UsesMainLine(!additionalSelectionTyping);
     const auto deleteEnd = LineDeletionEnd(window_, start, end);
     if (!whole && deleteEnd == end) return false;
     if (start == end) return true;
@@ -1658,7 +1660,14 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     // LineDelete removes just the caret row. The previous exclusive end
     // would otherwise select the following row on the next Delete.
     if (caretLine == anchorLine) {
-        SetEmptySelection(pdoc->LineStart(caretLine));
+        const auto startOfNext = pdoc->LineStart(caretLine);
+        if (sel.Count() == 1) {
+            SetEmptySelection(startOfNext);
+        } else {
+            // Delete Line itself retains the secondary ranges.
+            sel.selType = core::Selection::SelTypes::stream;
+            SetSelection(startOfNext, startOfNext);
+        }
     } else if (caretLine < anchorLine) {
         SetSelection(pdoc->LineStart(caretLine), pdoc->LineEnd(anchorLine - 1));
     } else {

@@ -810,20 +810,47 @@ void SelectedLineDeletion(EditorControl* editor) {
                 "a protected row does not block deletion of its writable neighbor");
     }
     editor->Send(StyleSetChangeable, protectedStyle, 1);
-    for (const bool reverse : {false, true}) {
-        TestEditor::ResetStream(editor, "a\nB\nC\nnext", reverse ? 5 : 2, reverse ? 2 : 5);
-        editor->Send(SetSelectionMode, lines);
-        editor->DeleteLine();
-        Require(TestEditor::Text(editor) == (reverse ? "a\nC\nnext" : "a\nB\nnext"),
-                "Delete Line only removes the row at the caret");
-        editor->Send(Clear);
-        Require(TestEditor::Text(editor) == "a\nnext", "the remaining line selection excludes the following row");
-        editor->Send(Undo);
-        TestEditor::RequireSelection(editor, reverse ? 3 : 2, reverse ? 2 : 3, "Undo restores the remaining row");
-        editor->Send(Undo);
-        Require(TestEditor::Text(editor) == "a\nB\nC\nnext" && !editor->Send(CanUndo),
-                "the two deletion commands undo separately");
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const bool secondary : {false, true}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, "a\nB\nC\nnext", reverse ? 5 : 2, reverse ? 2 : 5);
+            if (secondary) {
+                editor->Send(AddSelection, 0, 0);
+                editor->Send(SetMainSelection, 0);
+            }
+            editor->Send(SetSelectionMode, lines);
+            editor->DeleteLine();
+            Require(TestEditor::Text(editor) == (reverse ? "a\nC\nnext" : "a\nB\nnext"),
+                    "Delete Line only removes the row at the caret");
+            Require(editor->Send(GetSelections) == (secondary ? 2 : 1) && editor->Send(GetMainSelection) == 0,
+                    "Delete Line preserves secondary carets until the next command");
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == "a\nnext", "the remaining line selection excludes the following row");
+            editor->Send(Undo);
+            TestEditor::RequireSelection(editor, reverse ? 3 : 2, reverse ? 2 : 3, "Undo restores the remaining row");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\nB\nC\nnext" && !editor->Send(CanUndo),
+                    "the two deletion commands undo separately");
+        }
     }
+    TestEditor::ResetStream(editor, "a\nB\nnext", 2, 2);
+    editor->Send(AddSelection, 0, 0);
+    editor->Send(SetMainSelection, 0);
+    editor->Send(SetSelectionMode, lines);
+    editor->DeleteLine();
+    Require(TestEditor::Text(editor) == "a\nnext" && editor->Send(GetSelections) == 2 &&
+                editor->Send(GetSelectionNCaret, 1) == 0 && editor->Send(GetCurrentPos) == 2 &&
+                editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream),
+            "consuming the only selected row keeps the secondary caret without selecting the next row");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "a\nB\nnext" && editor->Send(GetSelectionMode) == lines &&
+                editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+            "Undo restores the selected row and secondary caret");
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
     for (const auto input : {"a\nB\nnext", "a\rB\n\nnext"}) {
         const bool mixed = input[1] == '\r';
         const auto expected = mixed ? "a\r\n\nnext" : "a\nnext";
