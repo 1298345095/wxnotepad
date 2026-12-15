@@ -93,8 +93,14 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
         const auto start = leading ? lineStart : TrailingBlanksStart(*pdoc, lineStart, end);
         if (!RangeContainsProtected(start, end) && !DeleteTextRange(editor, start, end)) break;
     }
-    RepairLineEditSelections(revision, editor.Send(GetLineCount) < lines);
-    if (editor.DocumentRevision() != revision) SyncEditedColumn();
+    const bool joined = editor.Send(GetLineCount) < lines;
+    RepairLineEditSelections(revision, joined);
+    if (sel.IsRectangular() && editor.DocumentRevision() != revision) {
+        SyncEditedColumn();
+        // The first repair only sees the corners. A removed interior row
+        // can leave a separate caret between CR and LF after conversion.
+        if (joined && !sel.IsRectangular()) RepairJoinedCharacters(editor);
+    }
     editor.Send(EndUndoAction);
 }
 
