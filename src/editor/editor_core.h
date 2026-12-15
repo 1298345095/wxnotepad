@@ -200,6 +200,7 @@ private:
     enum class StreamEdit {
         Selection,
         SelectionEach,
+        CutLines,
         Insert,
         InsertMain,
         InsertEach,
@@ -213,8 +214,8 @@ private:
     }
     bool FiltersStreamRanges(StreamEdit edit) const noexcept {
         return !additionalSelectionTyping &&
-               (edit == StreamEdit::Selection || edit == StreamEdit::Insert || edit == StreamEdit::InsertMain ||
-                edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
+               (edit == StreamEdit::Selection || edit == StreamEdit::CutLines || edit == StreamEdit::Insert ||
+                edit == StreamEdit::InsertMain || edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
     }
     struct AdjustedRanges {
         std::vector<Scintilla::Internal::SelectionRange> ranges;

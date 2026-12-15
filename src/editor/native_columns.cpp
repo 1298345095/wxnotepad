@@ -184,22 +184,29 @@ void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range, bool 
 }
 
 namespace {
-enum class RangeMerge { Text, Insertion, Fold };
-bool OrderedEditRanges(const core::Selection& selection, RangeMerge mode) noexcept {
+enum class RangeMerge { Text, CutLines, Insertion, Fold };
+bool IncludeRange(const core::SelectionRange& range, RangeMerge mode) noexcept {
+    // Text-only commands leave virtual selections and empty carets alone.
+    return mode == RangeMerge::Insertion || mode == RangeMerge::Fold || range.Length();
+}
+bool SeparateRanges(const core::SelectionRange& left, const core::SelectionRange& right, RangeMerge mode) noexcept {
+    // Cut Line must see the entire contiguous deletion before checking
+    // whether a surviving CR and LF would join across it.
+    if (mode == RangeMerge::CutLines) return left.End().Position() < right.Start().Position();
     // A caret at the start of a selection shares its insertion point.
     // A caret at the end and two adjoining text ranges remain distinct.
-    const auto before = [](const auto& left, const auto& right) {
-        return left.Empty() ? left.caret < right.Start() : left.End() <= right.Start();
-    };
+    return left.Empty() ? left.caret < right.Start() : left.End() <= right.Start();
+}
+bool OrderedEditRanges(const core::Selection& selection, RangeMerge mode) noexcept {
     bool ascending = true;
     bool descending = true;
     const core::SelectionRange* previous = nullptr;
     for (size_t i = 0; i < selection.Count(); ++i) {
         const auto& current = selection.Range(i);
-        if (mode == RangeMerge::Text && !current.Length()) continue;
+        if (!IncludeRange(current, mode)) continue;
         if (previous) {
-            ascending = ascending && before(*previous, current);
-            descending = descending && before(current, *previous);
+            ascending = ascending && SeparateRanges(*previous, current, mode);
+            descending = descending && SeparateRanges(current, *previous, mode);
             if (!ascending && !descending) return false;
         }
         previous = &current;
@@ -211,18 +218,15 @@ bool OrderedEditRanges(const core::Selection& selection, RangeMerge mode) noexce
 // primary range's direction and the original order of unrelated ranges.
 size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main, RangeMerge mode) {
     std::vector<size_t> order;
-    // An entirely virtual selection spans columns even though its byte
-    // length is zero. Text edits that only affect existing bytes skip it.
     for (size_t i = 0; i < ranges.size(); ++i)
-        if (mode != RangeMerge::Text || ranges[i].Length()) order.push_back(i);
+        if (IncludeRange(ranges[i], mode)) order.push_back(i);
     if (order.size() < 2) return main;
     // Process a selection before a caret on its first character.
     std::ranges::stable_sort(order, {}, [&](size_t i) { return std::pair{ranges[i].Start(), ranges[i].Empty()}; });
     size_t previous = order.front();
     for (size_t i = 1; i < order.size(); ++i) {
         const auto next = order[i];
-        const bool duplicateCaret = ranges[next].Empty() && ranges[previous] == ranges[next];
-        if (!duplicateCaret && ranges[previous].End() <= ranges[next].Start()) {
+        if (SeparateRanges(ranges[previous], ranges[next], mode)) {
             previous = next;
             continue;
         }
@@ -415,8 +419,11 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
     const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
     // Overlap can predate character alignment. Transform each selected byte
     // once, keeping separate insertion points only for commands that use them.
-    const auto mode = each ? RangeMerge::Insertion : RangeMerge::Text;
-    const bool mergeText = edit == StreamEdit::SelectionEach || edit == StreamEdit::MapUnion;
+    const auto mode = each                           ? RangeMerge::Insertion
+                      : edit == StreamEdit::CutLines ? RangeMerge::CutLines
+                                                     : RangeMerge::Text;
+    const bool mergeText =
+        edit == StreamEdit::CutLines || edit == StreamEdit::SelectionEach || edit == StreamEdit::MapUnion;
     if (ranges.empty()) {
         if ((each || mergeText) && !FiltersStreamRanges(edit) && !OrderedEditRanges(sel, mode)) {
             copyRanges();
