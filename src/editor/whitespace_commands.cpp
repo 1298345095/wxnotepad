@@ -29,6 +29,7 @@ void EditorControl::Core::StripSelectedBlanks(bool leading) {
     // or scanning the document beyond the selected lines.
     const auto first = editor.Send(GetSelectionStart);
     const auto lines = pdoc->LinesTotal();
+    const auto initialRevision = editor.DocumentRevision();
     bool editing = false;
     for (auto line = pdoc->SciLineFromPosition(first); line < pdoc->LinesTotal(); ++line) {
         const auto lineStart = pdoc->LineStart(line);
@@ -49,7 +50,7 @@ void EditorControl::Core::StripSelectedBlanks(bool leading) {
         editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
         // Both a rejected edit and a successful deletion return zero.
         if (editor.DocumentRevision() == revision) {
-            RepairJoinedCharacters(editor, lines);
+            RepairLineEditSelections(editor, initialRevision, pdoc->LinesTotal() < lines);
             editor.Send(EndUndoAction);
             return;
         }
@@ -57,7 +58,7 @@ void EditorControl::Core::StripSelectedBlanks(bool leading) {
         line = pdoc->SciLineFromPosition(start);
     }
     if (editing) {
-        RepairJoinedCharacters(editor, lines);
+        RepairLineEditSelections(editor, initialRevision, pdoc->LinesTotal() < lines);
         editor.Send(EndUndoAction);
         // The old deletion target may now be between the joined CR and LF.
         const auto end = SnapToCharacterBoundary(editor, editor.Send(GetTargetEnd), BoundaryDirection::Backward);

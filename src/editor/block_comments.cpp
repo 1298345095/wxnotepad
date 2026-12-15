@@ -185,6 +185,7 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
         const auto [alignedStart, alignedEnd] = AlignedSelectionRange(*this);
         const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
         const TargetEditGroup group(*this);
+        const auto revision = DocumentRevision();
         const auto lines = Send(Message::GetLineCount);
         if (newLine) closing.chrgText.cpMax = LineDeletionEnd(*this, end, closing.chrgText.cpMax);
         if (!DeleteTextRange(*this, end, closing.chrgText.cpMax)) return true;
@@ -203,7 +204,7 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
         // Adjacent markers can expose a blank LF row only after the closing marker is gone.
         if (newLine) opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
         DeleteTextRange(*this, start, opening.chrgText.cpMax);
-        RepairJoinedCharacters(*this, lines);
+        RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
         return true;
     }
     return enclose();
