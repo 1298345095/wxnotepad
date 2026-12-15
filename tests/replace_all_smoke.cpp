@@ -180,6 +180,64 @@ void CheckConsecutiveLineEndings(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
     SearchSession search(editor);
+    struct RowReplacement {
+        const char* replacement;
+        const char* expected;
+        intptr_t lastStart;
+    };
+    const RowReplacement rows[] = {
+        {R"(\r)", "a\n\r\r\rb", 4},
+        {R"(Y\r)", "a\nY\rY\rY\rb", 6},
+        {R"($1\r)", "a\nX\r\r\rb", 5},
+    };
+    for (const auto& [replacement, expected, lastStart] : rows) {
+        const auto before = "a\nX\n\n\nb";
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>(before));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, 6, 2);
+        const auto first = editor.Send(MarkerAdd, 1, 0);
+        const auto middle = editor.Send(MarkerAdd, 2, 0);
+        const auto last = editor.Send(MarkerAdd, 4, 0);
+        search.Configure({R"(^(X)?\n)", replacement, {.regularExpression = true}, false});
+        const auto result = search.ReplaceInSelection();
+        Require(result.count == 3 && Text(&editor) == expected, "replace adjacent rows with optional bodies");
+        const auto check = [&] {
+            if (editor.Send(MarkerLineFromHandle, first) != 1 || editor.Send(MarkerLineFromHandle, middle) != 2 ||
+                editor.Send(MarkerLineFromHandle, last) != 4)
+                std::println(stderr, "replacement {}, text {:?}, markers {} {} {}", replacement, Text(&editor),
+                             editor.Send(MarkerLineFromHandle, first), editor.Send(MarkerLineFromHandle, middle),
+                             editor.Send(MarkerLineFromHandle, last));
+            Require(editor.Send(MarkerLineFromHandle, first) == 1 && editor.Send(MarkerLineFromHandle, middle) == 2 &&
+                        editor.Send(MarkerLineFromHandle, last) == 4,
+                    "adjacent replacements preserve the original row bookmarks");
+        };
+        const auto checkSelection = [&] {
+            Require(editor.Send(GetAnchor) == editor.Send(GetLength) - 1 && editor.Send(GetCurrentPos) == lastStart,
+                    "the reversed selection moves once per row including the changed body");
+        };
+        checkSelection();
+        check();
+        editor.Send(Undo);
+        Require(Text(&editor) == before && !editor.Send(CanUndo) && editor.Send(GetAnchor) == 6 &&
+                    editor.Send(GetCurrentPos) == 2,
+                "one Undo restores all matched rows and the original selection");
+        check();
+        editor.Send(Redo);
+        checkSelection();
+        check();
+        editor.Send(MarkerDeleteHandle, first);
+        editor.Send(MarkerDeleteHandle, middle);
+        editor.Send(MarkerDeleteHandle, last);
+    }
+    EditorCoreObservation::SetNativeText(editor, "a\nX\n\né", {{5, 7}});
+    editor.Send(EmptyUndoBuffer);
+    search.Configure({R"(^X?\n(?=(.?)))", R"($1\r)", {.regularExpression = true}, false});
+    Require(search.ReplaceAll().count == 2 && Text(&editor) == "a\n\ré\ré" &&
+                *editor.RawNativeBytes() == NativeByteRanges{{3, 5}, {6, 8}},
+            "a captured native character is copied to the correct row in a combined replacement");
+    editor.Send(Undo);
+    Require(Text(&editor) == "a\nX\n\né" && *editor.RawNativeBytes() == NativeByteRanges{{5, 7}},
+            "Undo restores the original native byte range");
     for (const auto pattern : {R"(\r?\n)", R"(\R)", R"((?<eol>\r\n|\n))"}) {
         editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\r\n\n\nb\nc"));
         editor.Send(EmptyUndoBuffer);
