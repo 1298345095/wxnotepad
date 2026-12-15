@@ -195,8 +195,13 @@ void EditorFrame::ApplyUnicodeControlCharacter() {
     // see licenses/Notepad4.txt. The host stores all text as UTF-8, so eligibility
     // follows the document's logical CPI_DEFAULT identity.
     const bool visible = Preferences().showUnicodeControlCharacter && !document_.IsDefaultEncoding();
-    if (visible == unicodeControlCharactersVisible_) return;
-    unicodeControlCharactersVisible_ = visible;
+    // SetDocPointer resets Scintilla's representations even when the
+    // preference and encoding are unchanged. WJ belongs to the group
+    // installed below and has no built-in representation.
+    constexpr auto wordJoiner = UnicodeControlInsertions[std::to_underlying(UnicodeControlCharacter::Wj)].utf8;
+    const bool installed =
+        editor_->Send(Scintilla::Message::GetRepresentation, reinterpret_cast<uintptr_t>(wordJoiner)) != 0;
+    if (visible == installed) return;
     for (const auto& character : UnicodeControlInsertions) {
         if (!character.representation[0]) continue;
         editor_->Send(visible ? Scintilla::Message::SetRepresentation : Scintilla::Message::ClearRepresentation,
