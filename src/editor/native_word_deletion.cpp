@@ -212,19 +212,27 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
 
 bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordShortcut) {
     using enum Scintilla::Message;
-    if (pdoc->IsReadOnly() || sel.IsRectangular()) return false;
+    if (pdoc->IsReadOnly()) return false;
+    // DeleteColumn handles line fragments on a retained rectangle and
+    // keeps its rows separate even when a deletion would join CR and LF.
+    if (sel.IsRectangular() && additionalSelectionTyping && (message == DelLineLeft || message == DelLineRight))
+        return false;
     const bool stream = sel.selType == core::Selection::SelTypes::stream;
     if (message == Clear && (!stream || !sel.Empty())) return false;
+    const auto erase = [&] {
+        // Changing the column corners is tentative until a writable row
+        // has actually changed. Keep all rows when protection blocks it.
+        RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); },
+                         sel.IsRectangular() ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess);
+        return true;
+    };
     // The core uses the raw caret as one end of every word or line
     // deletion. Resolve split characters before even the first edit,
     // including on secondary ranges retained in line mode.
     const auto split = [&](Sci::Position pos) { return CharacterBoundary(pos, -1) != pos; };
     if (sel.Count() == 1 || (!additionalSelectionTyping && message != Clear)) {
         const auto caret = sel.RangeMain().caret;
-        if (split(caret.Position())) {
-            RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); });
-            return true;
-        }
+        if (split(caret.Position())) return erase();
         if (!stream || !sel.RangeMain().Empty() || !caret.VirtualSpace()) return false;
         // A single Delete can join the following line, but never beyond EOF.
         return message == DelLineRight ||
@@ -252,8 +260,7 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
         // Preserve the core's selection and Undo behavior on independent rows.
         return false;
     }
-    RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); });
-    return true;
+    return erase();
 }
 
 void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wordShortcut) {
@@ -266,7 +273,14 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
     std::vector<std::pair<Sci::Position, Sci::Position>> ranges;
     ranges.reserve(sel.Count());
     const CommandUndoGroup group(*this);
-    if (message != Clear) FilterSelections();
+    if (message != Clear) {
+        FilterSelections();
+        if (sel.IsRectangular() && !additionalSelectionTyping) {
+            // The original corners still span rows dropped by FilterSelections.
+            sel.selType = core::Selection::SelTypes::stream;
+            sel.SetMoveExtends(false);
+        }
+    }
     // Realizing a rightward caret can change offsets in every later row.
     // On an empty row Ctrl+Delete removes the row without padding it.
     if (!left) {
@@ -336,6 +350,7 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
         const auto [start, end] = ranges[--count];
         if (!pdoc->DeleteChars(start, end - start)) break;
     }
+    if (sel.IsRectangular()) SyncColumnRanges(sel.selType);
     RepairAfterDeletion(lines);
     RemoveDuplicateCarets(sel);
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);

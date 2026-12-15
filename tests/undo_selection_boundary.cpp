@@ -287,6 +287,49 @@ void CheckSplitCaretDeletion(EditorControl* editor) {
 
 void CheckSplitColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    for (const bool keep : {true, false}) {
+        editor->Send(SetAdditionalSelectionTyping, keep);
+        for (const auto command : {DelWordLeft, DelWordRight, DelWordRightEnd, DelLineLeft, DelLineRight}) {
+            const bool left = command == DelWordLeft || command == DelLineLeft;
+            TestEditor::ResetStream(editor, "A\n中", 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, left ? 1 : 0);
+            editor->Send(SetRectangularSelectionCaret, left ? 5 : 2);
+            editor->Send(SetSelectionNAnchor, 1, 3);
+            editor->Send(SetSelectionNCaret, 1, 3);
+            Require(editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNCaret, 1) == 3,
+                    "the bottom row of the column splits the UTF-8 character");
+            editor->Send(command);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == (keep ? "\n" : "A\n") &&
+                            editor->Send(GetSelections) == (keep ? 2 : 1) &&
+                            editor->Send(GetCurrentPos) == (keep ? 1 : 2),
+                        "directional deletion uses complete characters on retained column rows");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "A\n中" && !editor->Send(CanUndo) &&
+                        editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == 2,
+                    "one Undo restores the original column before directional deletion");
+            editor->Send(Redo);
+            check();
+            if (!keep) {
+                editor->Send(Undo);
+                TestEditor::ProtectedStyle locked(editor);
+                locked.Protect(left ? 4 : 2);
+                // Style changes can reproject the rectangle from its corners.
+                editor->Send(SetSelectionNAnchor, 1, 3);
+                editor->Send(SetSelectionNCaret, 1, 3);
+                Require(editor->Send(GetSelectionNCaret, 1) == 3, "the protected row has a split caret");
+                editor->Send(command);
+                Require(TestEditor::Text(editor) == "A\n中" && !editor->Send(CanUndo) &&
+                            editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetSelectionNCaret, 1) == 3,
+                        "a blocked main deletion preserves the whole column");
+            }
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
     for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelLineLeft, DelLineRight}) {
         const bool right = command == Clear || command == DelLineRight;
         for (const auto split : {4, 5}) {
