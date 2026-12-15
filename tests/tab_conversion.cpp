@@ -4,6 +4,7 @@
 #include <array>
 #include "native_search_helpers.h"
 #include "native_transform_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include "tab_settings_helpers.h"
@@ -142,6 +143,50 @@ void SelectionBoundaries(EditorFrame* frame, bool backwards) {
     Range(editor, backwards ? 6 : 0, backwards ? 0 : 6);
 }
 
+void WhitespaceBookmarks(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    constexpr auto tabs = "\tA\rkeep\n\tB\r\nend";
+    constexpr auto spaces = "    A\rkeep\n    B\r\nend";
+    constexpr ConversionFixture fixtures[] = {
+        {"Untabify Selection", 4, tabs, spaces},
+        {"Tabify Selection", 4, spaces, tabs},
+        {"Compress Whitespace", 4, spaces, "A\rkeep\nB\r\nend"},
+    };
+    for (const auto& [command, width, before, after] : fixtures) {
+        editor->Send(SetTabWidth, width);
+        const auto length = static_cast<intptr_t>(std::string_view(before).size());
+        TestEditor::ResetStream(editor, before, length, 0);
+        const auto unchanged = editor->Send(MarkerAdd, 1, 0);
+        const auto changed = editor->Send(MarkerAdd, 2, 0);
+        const auto last = editor->Send(MarkerAdd, 3, 0);
+        const auto bookmarks = [&] {
+            Require(editor->Send(MarkerLineFromHandle, unchanged) == 1 &&
+                        editor->Send(MarkerLineFromHandle, changed) == 2 &&
+                        editor->Send(MarkerLineFromHandle, last) == 3,
+                    "whitespace conversion preserves bookmarks on changed and untouched rows");
+        };
+        Menu(frame, command);
+        Require(TestEditor::Text(editor) == after, "convert whitespace on two nonadjacent rows");
+        Range(editor, std::string_view(after).size(), 0);
+        bookmarks();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo whitespace conversion once");
+        Range(editor, length, 0);
+        bookmarks();
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after && !editor->Send(CanRedo), "redo whitespace conversion once");
+        bookmarks();
+        for (const auto handle : {unchanged, changed, last})
+            editor->Send(MarkerDeleteHandle, handle);
+        TestEditor::ProtectedStyle style(editor);
+        TestEditor::ResetStream(editor, before, 0, length);
+        style.Protect(0);
+        Menu(frame, command);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                "a protected first row prevents edits to later rows");
+    }
+}
 void Conversions(EditorFrame* frame) {
     auto* editor = frame->Editor();
     // Literal results from the pinned EditSpacesToTabs/EditTabsToSpaces rules.
@@ -179,6 +224,7 @@ void Conversions(EditorFrame* frame) {
     }
     std::puts("PASS: literal tab stops, partial runs, existing Tabs, mixed EOLs, UTF-16 units, exact boundaries, "
               "direction and Undo/Redo");
+    WhitespaceBookmarks(frame);
 }
 class RectangleFeedback final : public wxModalDialogHook {
 public:
@@ -268,6 +314,16 @@ void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
             "open a native Windows-1252 document");
     editor.Send(SetTabWidth, 4);
     editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    EditorCoreObservation::SetNativeText(editor, "a\tb\n\té\tc", {{5, 7}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SelectAll);
+    editor.TabsToSpaces();
+    Require(TestEditor::Text(&editor) == "a   b\n    é  c" && *editor.RawNativeBytes() == NativeByteRanges{{10, 12}},
+            "expansion on multiple rows retains native bytes between converted tabs");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == "a\tb\n\té\tc" && *editor.RawNativeBytes() == NativeByteRanges{{5, 7}} &&
+                !editor.Send(CanUndo),
+            "one Undo restores the native range on its original row");
     // C3 A9 represents two Windows-1252 letters and just one UTF-8 scalar.
     const auto check = [&](const char* input, intptr_t rawStart, const char* expected, auto operation,
                            intptr_t width = 2) {
