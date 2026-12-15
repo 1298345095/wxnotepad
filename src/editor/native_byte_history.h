@@ -10,12 +10,12 @@ class NativeByteHistory {
 public:
     NativeByteHistory();
     NativeByteSnapshot Snapshot() const { return current_; }
-    void ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges);
+    void ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges, const char* source = nullptr);
     void ReserveReplacement(intptr_t start, intptr_t end, bool collecting, const NativeTextCopy* moved = nullptr);
     void ReserveDeletionAfterInsertion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting);
     void FinishInsertion();
     void BeforeChange(int action, bool collecting, bool undo, bool redo, bool insertion, intptr_t position,
-                      intptr_t length);
+                      intptr_t length, const char* source = nullptr);
     void AfterChange(bool insertion, intptr_t position, intptr_t length);
     void ClearHistory();
     void Reset(NativeByteSnapshot initial = {});
@@ -25,6 +25,7 @@ private:
         intptr_t position;
         intptr_t length;
         NativeByteSnapshot ranges;
+        const char* source;
     };
     NativeByteSnapshot empty_;
     NativeByteSnapshot current_;

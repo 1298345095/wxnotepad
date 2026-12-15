@@ -16,17 +16,18 @@ void Append(NativeByteRanges& output, intptr_t start, intptr_t end) {
 NativeByteHistory::NativeByteHistory() : empty_(std::make_shared<const NativeByteRanges>()), current_(empty_) {
 }
 
-void NativeByteHistory::ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges) {
+void NativeByteHistory::ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges,
+                                        const char* source) {
     if (ranges.empty()) return;
     // Enclosures and moves prepare the snapshot and its undo node before
     // deletion. DropAt resolves the final insertion position afterwards.
     if (expected_ && (expected_->position == position || expected_->position == PendingDropPosition) &&
-        expected_->length == length && *expected_->ranges == ranges) {
+        expected_->length == length && expected_->source == source && *expected_->ranges == ranges) {
         expected_->position = position;
         return;
     }
-    expected_ = std::make_unique<ExpectedInsertion>(position, length,
-                                                    std::make_shared<const NativeByteRanges>(std::move(ranges)));
+    expected_ = std::make_unique<ExpectedInsertion>(
+        position, length, std::make_shared<const NativeByteRanges>(std::move(ranges)), source);
     active_ = true;
 }
 
@@ -71,7 +72,7 @@ void NativeByteHistory::FinishInsertion() {
 }
 
 void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, bool redo, bool insertion,
-                                     intptr_t position, intptr_t length) {
+                                     intptr_t position, intptr_t length, const char* source) {
     next_.reset();
     preparedAction_.reset();
     if (!active_) return;
@@ -92,7 +93,9 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         const auto found = actions_.find(undo ? action - 1 : action);
         if (found != actions_.end()) changed_ = found->second;
     } else if (insertion) {
-        if (expected_ && expected_->position == position && expected_->length == length) changed_ = expected_->ranges;
+        if (expected_ && expected_->length == length &&
+            (expected_->source ? expected_->source == source : expected_->position == position))
+            changed_ = expected_->ranges;
     } else if (affectsExistingRanges) {
         auto removed = std::make_shared<NativeByteRanges>();
         for (const auto& range : *current_) {

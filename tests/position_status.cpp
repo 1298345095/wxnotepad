@@ -233,6 +233,35 @@ void SplitNativeCharacters(EditorFrame* frame, FileEncoding encoding, std::strin
     check();
     editor->Send(SetSavePoint);
 }
+void NativeVirtualTarget(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr std::string_view pair = "\x81]";
+    for (const int spaces : {2, 3}) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("a\n\x81]", {{2, 4}});
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetTargetRange, 1, 1);
+        editor->Send(SetTargetStartVirtualSpace, spaces);
+        editor->Send(SetTargetEndVirtualSpace, spaces);
+        const auto inserted = editor->ReplaceTargetWithNativeBytes(pair, {{0, 2}});
+        const auto pos = 1 + spaces;
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a" + std::string(spaces, ' ') + "\x81]\n\x81]" &&
+                        *editor->RawNativeBytes() == NativeByteRanges{{pos, pos + 2}, {pos + 3, pos + 5}} &&
+                        editor->Send(PositionAfter, pos) == pos + 2,
+                    "only the inserted GBK pair and the original suffix have native byte marks");
+        };
+        Require(inserted == 2 && editor->Send(GetTargetStart) == pos && editor->Send(GetTargetEnd) == pos + 2,
+                "virtual replacement reports the physical GBK target after padding");
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\n\x81]" && *editor->RawNativeBytes() == NativeByteRanges{{2, 4}} &&
+                    !editor->Send(CanUndo),
+                "one Undo removes the virtual padding and native insertion together");
+        editor->Send(Redo);
+        check();
+    }
+}
 void NativeWordParts(EditorControl* editor) {
     using enum Scintilla::Message;
     // The two GBK trail bytes look like a separator and a lowercase letter.
@@ -904,6 +933,7 @@ void NativeColumns(EditorFrame* frame) {
     Require(editor->Send(GetSelectionNCaret, 0) == 0 && editor->Send(GetSelectionNCaret, 1) == 6,
             "unshifted Left collapses the two ranges to their starts");
     editor->Send(SetMultipleSelection, multiple);
+    NativeVirtualTarget(editor);
     NativeWordParts(editor);
     NativeInsertionCarets(editor);
     PartialNativeMovement(editor);

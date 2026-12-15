@@ -3096,7 +3096,7 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
         }
         if (has(BeforeInsert | BeforeDelete))
             nativeBytes_.BeforeChange(pdoc->UndoCurrent(), pdoc->IsCollectingUndo(), has(Undo), has(Redo),
-                                      has(BeforeInsert), modification.position, modification.length);
+                                      has(BeforeInsert), modification.position, modification.length, modification.text);
         else if (has(InsertText | DeleteText)) {
             // Enter can remove other selections and auto-indent earlier
             // lines. Follow the temporary bytes through those changes.
@@ -3335,7 +3335,12 @@ Sci::Position EditorControl::Core::InsertDocumentCopy(Sci::Position position, Na
 }
 
 intptr_t EditorControl::Core::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {
-    nativeBytes_.ExpectInsertion(targetRange.start.Position(), static_cast<intptr_t>(text.size()), std::move(ranges));
+    // RealizeVirtualSpace can insert padding of exactly the replacement's
+    // length at the original target. BeforeInsert passes the source buffer
+    // through synchronously, even if indentation moved the insertion point.
+    const auto source = targetRange.start.VirtualSpace() ? text.data() : nullptr;
+    nativeBytes_.ExpectInsertion(targetRange.start.Position(), static_cast<intptr_t>(text.size()), std::move(ranges),
+                                 source);
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
     return WndProc(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
 }
