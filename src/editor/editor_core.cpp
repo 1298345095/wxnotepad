@@ -1340,10 +1340,12 @@ int EditorControl::Core::KeyCommand(Message message) {
         mode = StreamEdit::SelectionEach;
     else if (message == UpperCase || message == LowerCase)
         mode = StreamEdit::MapText;
-    else if (ac.Active())
-        return RunPreparedKeyCommand(message);
+    // Completion still calls DelCharBack. Align ranges and remember
+    // filtered carets before the popup handles the deletion.
     else if (message == DeleteBack || message == DeleteBackNotLine)
         mode = StreamEdit::Backspace;
+    else if (ac.Active())
+        return RunPreparedKeyCommand(message);
     else if (message == Tab)
         mode = StreamEdit::InsertEach;
     else if (message == NewLine)
@@ -1404,10 +1406,6 @@ int EditorControl::Core::RunPreparedKeyCommand(Message message) {
     case DelWordRightEnd:
         // Rightward deletion collapses each range to its caret.
         if (sel.Count() == 1 && sel.Empty()) return ApplyKeyCommand(message);
-        break;
-    case DeleteBack:
-    case DeleteBackNotLine:
-        if (!ac.Active() || additionalSelectionTyping || sel.Count() == 1) return ApplyKeyCommand(message);
         break;
     default:
         return ApplyKeyCommand(message);
