@@ -125,13 +125,23 @@ void CheckQuotedAttributes(EditorFrame* frame) {
                     throw std::runtime_error("one Undo restores the original attribute");
             }
         }
-        for (const auto* prefix : {"<div title=\"\"", "<div title='x'"}) {
+        for (const auto* prefix : {"<div title=\"\"", "<div title='x'", "<div v-if=\"x<limit\"", "<div title='a<b<c'",
+                                   "<div title=\"<br\""}) {
             editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix));
             editor->Send(GotoPos, editor->Send(GetLength));
             Character(frame, '>', false);
-            if (NativeSearch::Text(editor) != std::string(prefix) + "></div>")
-                throw std::runtime_error("a completed attribute still allows automatic tag closure");
+            if (NativeSearch::Text(editor) != std::string(prefix) + "></div>") {
+                std::println(stderr, "Wrong tag after attribute: {}", NativeSearch::Text(editor));
+                throw std::runtime_error("a completed attribute allows closure of the outer tag only");
+            }
         }
+        // Only the quoted '<' is inside the original 511-byte scan window.
+        const auto prefix = "<div title=\"<" + std::string(508, 'a') + "\"";
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix.c_str()));
+        editor->Send(GotoPos, editor->Send(GetLength));
+        Character(frame, '>', false);
+        if (NativeSearch::Text(editor) != prefix + '>')
+            throw std::runtime_error("a quoted less-than at the look-back limit cannot start a tag");
     }
 }
 void CheckHtmlVoidTags(EditorFrame* frame) {
