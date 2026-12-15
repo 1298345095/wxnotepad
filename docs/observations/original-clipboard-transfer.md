@@ -15,6 +15,14 @@ line without a terminator still has none on the clipboard. Explicit Cut Line
 uses the same physical rows as Copy Line in whole-line mode, without expanding
 the exclusive end into the following row.
 
+For a tagged Cut Line, the pinned core copies only the main range before
+clearing the selection. In a three-row rectangle containing `b`, `d` and
+`f`, this can put only `f` on the clipboard while removing all three
+characters. When additional ranges also lose text, wxnotepad publishes
+the complete rectangle or combined stream using the usual selection
+separator. Empty secondary carets and ranges filtered out before deletion
+leave the line tag intact.
+
 Windows publishes `CF_UNICODETEXT` together with the original tags:
 
 | Meaning | Formats |
