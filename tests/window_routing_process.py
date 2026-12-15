@@ -769,7 +769,33 @@ def busy(fixture):
     )
 
 
+def missing_aliases(fixture):
+    token = "%WXNOTEPAD_ALIAS%" if sys.platform == "win32" else "$WXNOTEPAD_ALIAS"
+    original = fixture.working / "expanded.txt"
+    other = fixture.working / f"{token}.txt"
+    original.write_bytes(b"original")
+    app = fixture.start(extra="FileWatchingMode=0\n", startup=original, arguments=("-n",))
+    requester = None
+    try:
+        original.unlink()
+        requester = incoming(fixture, ("-ns", "-q", str(original)))
+        assert requester.process.wait(timeout=5) == 0 and not original.exists()
+        requester.stop()
+        requester = incoming(fixture, ("-ns", "-q", str(other)), overrides={"WXNOTEPAD_ALIAS": "expanded"})
+        finish_start(requester)
+        assert Path(requester.state["document_path"]) == other and other.read_bytes() == b""
+        app.send("snapshot")
+        assert Path(app.state["document_path"]) == original and not original.exists()
+        requester.close()
+        app.close()
+    finally:
+        app.stop()
+        if requester:
+            requester.stop()
+
+
 def aliases(fixture):
+    missing_aliases(fixture)
     a = fixture.working / "Aliases 中文.txt"
     a.write_bytes(b"first\r\nsecond\r\n")
     hardlink = fixture.working / "hardlink.txt"

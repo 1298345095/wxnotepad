@@ -57,11 +57,7 @@ int RecentFiles::ClampCapacity(long long capacity) {
 }
 
 int RecentFiles::Compare(const wxString& left, const wxString& right) {
-#ifdef __WXMSW__
-    return CompareStringOrdinal(left.wc_str(), -1, right.wc_str(), -1, TRUE) - CSTR_EQUAL;
-#else
-    return left.Cmp(right);
-#endif
+    return DocumentFiles::ComparePathNames(left, right);
 }
 
 std::optional<size_t> RecentFiles::Add(std::vector<wxString>& history, const wxString& path, int capacity) {

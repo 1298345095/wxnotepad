@@ -20,9 +20,6 @@
 #include <expected>
 #include <new>
 #include <stdexcept>
-#ifdef __WXMSW__
-#include <windows.h>
-#endif
 
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
@@ -551,12 +548,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     if (!plan.source) return {OpenStatus::Cancelled, {}};
     // Notepad4 FileLoad compares the supplied spelling before canonicalizing the
     // load path. Do not turn distinct spellings or file-system aliases into reloads.
-#ifdef __WXMSW__
-    const bool samePath =
-        !path_.empty() && CompareStringOrdinal(plan.source->wc_str(), -1, path_.wc_str(), -1, TRUE) == CSTR_EQUAL;
-#else
-    const bool samePath = !path_.empty() && *plan.source == path_;
-#endif
+    const bool samePath = !path_.empty() && DocumentFiles::ComparePathNames(*plan.source, path_) == 0;
     const auto view = CaptureReloadView(editor_);
     const auto* open = std::get_if<DocumentLoad::Open>(&intent);
     const bool explicitSamePath = samePath && (!open || open->origin == DocumentLoad::PathOrigin::Explicit);
