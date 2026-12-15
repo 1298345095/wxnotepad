@@ -51,10 +51,19 @@ void FoldStreamSelections(EditorControl* editor, const std::string& source) {
     editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
     Require(editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3, "visible anchor starts in virtual space");
     editor->Send(FoldAll, std::to_underlying(Scintilla::FoldAction::Contract));
-    Require(!editor->Send(GetCurrentPos) && editor->Send(GetAnchor) == end &&
+    Require(editor->Send(GetCurrentPos) == outside && editor->Send(GetAnchor) == end &&
                 editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3,
-            "repairing a hidden caret preserves the visible anchor's virtual column");
+            "folding the beginning preserves the visible suffix and the anchor's virtual column");
     editor->Send(FoldAll, std::to_underlying(Scintilla::FoldAction::Expand));
+    const auto headerEnd = editor->Send(GetLineEndPosition, 0);
+    for (const bool reverse : {false, true}) {
+        editor->Send(SetSel, reverse ? hidden : 4, reverse ? 4 : hidden);
+        MarginClick(editor, 0);
+        Require(editor->Send(GetAnchor) == (reverse ? headerEnd : 4) &&
+                    editor->Send(GetCurrentPos) == (reverse ? 4 : headerEnd),
+                "folding the end keeps the selected header suffix without selecting its prefix");
+        MarginClick(editor, 0);
+    }
     editor->Send(SetSel, hidden, hidden);
     editor->Send(AddSelection, outside, outside);
     editor->Send(AddSelection, hidden + 2, hidden + 2);

@@ -222,21 +222,35 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
     std::erase_if(ranges, discarded);
     return main;
 }
+
+core::SelectionRange VisibleFoldRange(const core::Document& doc, const core::IContractionState& folds,
+                                      const core::SelectionRange& range) {
+    auto start = range.Start();
+    auto end = range.End();
+    const auto first = doc.SciLineFromPosition(start.Position());
+    const auto last = doc.SciLineFromPosition(end.Position());
+    const bool hiddenStart = !folds.GetVisible(first);
+    const bool hiddenEnd = !folds.GetVisible(last);
+    if (!hiddenStart && !hiddenEnd) return range;
+
+    // Hidden lines occupy no display rows. The preceding row belongs
+    // to the header and the following row starts after the hidden block.
+    // Trim towards the selection so folding cannot select new text.
+    if (hiddenEnd) {
+        const auto after = folds.DisplayFromDoc(last);
+        const auto header = folds.DocFromDisplay(after - 1);
+        if (hiddenStart && folds.DisplayFromDoc(first) == after) return core::SelectionRange(doc.LineStart(header));
+        end.SetPosition(doc.LineEnd(header));
+    }
+    if (hiddenStart) start.SetPosition(doc.LineStart(folds.DocFromDisplay(folds.DisplayFromDoc(first))));
+    // The visible endpoint may be in virtual space beyond the header.
+    end = std::max(start, end);
+    return range.caret < range.anchor ? core::SelectionRange(start, end) : core::SelectionRange(end, start);
+}
 } // namespace
 
 void EditorControl::Core::RepairFoldSelection() {
     if (!pcs->HiddenLines()) return;
-    const auto visibleEndpoint = [this](core::SelectionPosition endpoint) {
-        const auto line = pdoc->SciLineFromPosition(endpoint.Position());
-        if (pcs->GetVisible(line)) return endpoint;
-        // Hidden lines occupy no display rows. The preceding row belongs
-        // to the visible header, even inside nested or wrapped folds.
-        const auto header = pcs->DocFromDisplay(pcs->DisplayFromDoc(line) - 1);
-        return core::SelectionPosition(pdoc->LineStart(header));
-    };
-    const auto visibleRange = [&](const core::SelectionRange& range) {
-        return core::SelectionRange(visibleEndpoint(range.caret), visibleEndpoint(range.anchor));
-    };
     const auto previous = sel.RangeMain();
     if (sel.IsRectangular()) {
         // Reprojecting a hidden corner at column zero would select new
@@ -252,7 +266,7 @@ void EditorControl::Core::RepairFoldSelection() {
             --end;
         if (!first && end == sel.Count()) return;
         if (first == end) {
-            SetEmptySelection(visibleEndpoint(previous.caret));
+            SetEmptySelection(VisibleFoldRange(*pdoc, *pcs, previous).caret);
         } else {
             auto corners = sel.RectangularCopy();
             if (first) corners.anchor = sel.Range(first).anchor;
@@ -270,13 +284,17 @@ void EditorControl::Core::RepairFoldSelection() {
             InvalidateWholeSelection();
         }
     } else if (sel.Count() == 1 || sel.selType != core::Selection::SelTypes::stream) {
-        const auto range = visibleRange(previous);
+        const auto range = VisibleFoldRange(*pdoc, *pcs, previous);
         if (range == previous) return;
-        SetSelection(range.caret, range.anchor);
+        // SetSelection expands an empty line selection to the entire header.
+        if (range.Empty() && sel.selType == core::Selection::SelTypes::lines)
+            SetEmptySelection(range.caret);
+        else
+            SetSelection(range.caret, range.anchor);
     } else {
         AdjustedRanges adjusted;
         for (size_t i = 0; i < sel.Count(); ++i) {
-            const auto range = visibleRange(sel.Range(i));
+            const auto range = VisibleFoldRange(*pdoc, *pcs, sel.Range(i));
             if (adjusted.ranges.empty()) {
                 if (range == sel.Range(i)) continue;
                 adjusted.ranges.reserve(sel.Count());

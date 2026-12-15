@@ -37,6 +37,35 @@ void HiddenCaret(EditorFrame* frame, int allLevels) {
     NativeSearch::Command(frame, allLevels);
     std::puts("PASS: explicit FoldAll repairs hidden selection endpoints and keeps the caret on screen");
 }
+void HiddenLineSelection(EditorControl* editor, const std::string& source) {
+    using enum Scintilla::Message;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    const auto hidden = editor->Send(PositionFromLine, 2) + 4;
+    const auto outside = editor->Send(PositionFromLine, 6);
+    const auto end = editor->Send(GetLineEndPosition, 6);
+    for (const bool reverse : {false, true}) {
+        editor->Send(SetSel, reverse ? hidden + 2 : hidden, reverse ? hidden : hidden + 2);
+        editor->Send(ChangeSelectionMode, lines);
+        Require(editor->Send(GetSelectionStart) == editor->Send(PositionFromLine, 2) &&
+                    editor->Send(GetSelectionEnd) == editor->Send(GetLineEndPosition, 2),
+                "only the body line is selected before folding");
+        ExplicitContractAll(editor);
+        Require(!editor->Send(GetLineVisible, 2) && editor->Send(GetSelectionEmpty) && !editor->Send(GetCurrentPos) &&
+                    editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream),
+                "folding a whole body line must not select its previously unselected header");
+        editor->Send(FoldAll, std::to_underlying(Scintilla::FoldAction::Expand));
+        editor->Send(SetSel, reverse ? end : hidden, reverse ? hidden : end);
+        editor->Send(ChangeSelectionMode, lines);
+        ExplicitContractAll(editor);
+        Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == (reverse ? end : outside) &&
+                    editor->Send(GetCurrentPos) == (reverse ? outside : end),
+                "partially folded line selections keep only the selected visible line in the original direction");
+        editor->Send(FoldAll, std::to_underlying(Scintilla::FoldAction::Expand));
+    }
+    editor->Send(SetSel, 0, 0);
+    Require(NativeSearch::Text(editor) == source && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "repairing line selections preserves text and history");
+}
 void FoldHistory(EditorFrame* frame, int allLevels, const std::string& source) {
     auto* editor = frame->Editor();
     const auto append = [editor](const char* text) {
@@ -203,6 +232,7 @@ public:
                         "repeated fold commands must preserve bytes, save point and empty history");
                 std::puts("PASS: actual menu commands contract nested headers and expand every line repeatedly");
                 HiddenCaret(frame, allLevels);
+                HiddenLineSelection(editor, source);
                 FoldHistory(frame, allLevels, source);
                 ScrolledFolds(frame, allLevels, source);
                 FoldBeforePaint(frame, "void a() {\n  first();\n}\nvoid b() {\n  second();\n}\n");
