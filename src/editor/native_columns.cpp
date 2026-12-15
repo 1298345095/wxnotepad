@@ -237,6 +237,11 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             // exposes its neighbor. Backspace uses the far edge, overtype the near one.
             const auto pos = range.caret.Position();
             const auto fixed = CharacterBoundary(pos, edit == StreamEdit::Backspace ? 1 : -1);
+            // At a line ending InsertCharacter inserts without calling
+            // DeleteCharacterAt, so its protection check does not run.
+            if (edit == StreamEdit::Overtype && vs.ProtectionActive() && pdoc->IsPositionInLineEnd(fixed) &&
+                IsProtectedEdit(window_, fixed, fixed))
+                return false;
             if (fixed == pos) continue;
             if (vs.ProtectionActive() && window_.IsNativeTrailByte(pos) &&
                 RangeContainsProtected(window_.NativeCharacterBoundary(pos, -1),

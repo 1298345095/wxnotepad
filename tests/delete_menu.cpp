@@ -639,6 +639,23 @@ void ProtectedCharacterDeletion(EditorControl* editor) {
     }
     editor->Send(SetIndent, indent);
     editor->Send(SetBackSpaceUnIndents, policy);
+    for (const std::string eol : {"\r", "\n", "\r\n"}) {
+        const auto before = "a" + eol + "b";
+        for (intptr_t pos = 1; pos <= static_cast<intptr_t>(eol.size()); ++pos) {
+            TestEditor::ResetStream(editor, before.c_str(), pos, pos);
+            editor->Send(StartStyling, 0);
+            editor->Send(SetStyling, 2, protectedStyle);
+            OvertypeX(editor);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetCurrentPos) == pos && editor->Send(GetAnchor) == pos,
+                    "overtype cannot insert between protected text and its line ending");
+            editor->Send(StartStyling, 0);
+            editor->Send(SetStyling, 1, 0);
+            OvertypeX(editor);
+            Require(TestEditor::Text(editor) == "ax" + eol + "b" && editor->Send(CanUndo),
+                    "overtype may insert immediately before a protected line ending");
+        }
+    }
     for (const bool multiple : {false, true}) {
         TestEditor::ResetStream(editor, "a中b!", 1, 1);
         if (multiple) editor->Send(AddSelection, 4, 4);
