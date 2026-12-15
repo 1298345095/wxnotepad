@@ -79,6 +79,14 @@ void Check(EditorControl* editor, State state) {
             if (state.caret > static_cast<intptr_t>(space)) --state.caret;
         }
     }
+    // Original Pretty inserts a text node before {foo} and a newline
+    // after it. Keep the captured bytes intact on disk.
+    if (expected.starts_with("<div a = 'x y'> {") && expected.ends_with("</div>")) {
+        const auto oldEnd = static_cast<intptr_t>(expected.size());
+        expected = "<div a = 'x y'>{foo}</div>";
+        if (state.anchor == oldEnd) state.anchor = static_cast<intptr_t>(expected.size());
+        if (state.caret == oldEnd) state.caret = static_cast<intptr_t>(expected.size());
+    }
     const auto actual = TestEditor::Text(editor);
     if (actual != expected) std::println(stderr, "Formatter bytes: expected [{}], actual [{}]", expected, actual);
     Require(actual == expected, "formatter matches expected bytes");
@@ -422,6 +430,38 @@ void PrettyPartialTemplates(EditorFrame* frame) {
     }
     Require(correct, "partial Pretty preserves the literal following an interpolation");
 }
+void PrettyJsxChildren(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::Jsx);
+    bool correct = true;
+    for (const std::string body : {"{name}", "Hi {name} world", "({name})", "{a}{name}!", "<br/>{name} end",
+                                   "{name}<b>!</b>", " {name}  ", "{name}!"}) {
+        const auto markup = "<p>" + body + "</p>";
+        const auto input = "const view=" + markup + ";";
+        const auto open = input.find("{name}");
+        const auto close = open + std::string_view("{name}").size();
+        for (const auto& [start, end] : {std::pair{size_t{0}, size_t{0}}, std::pair{open, input.size()},
+                                         std::pair{size_t{0}, close}, std::pair{open, close}}) {
+            TestEditor::ResetStream(editor, input.c_str(), end, start, Scintilla::EndOfLine::Lf);
+            NativeSearch::Command(frame, Command(frame, true));
+            const auto actual = TestEditor::Text(editor);
+            if (!actual.contains(markup)) {
+                std::println(stderr, "JSX Pretty {}..{} changed <{}> to <{}>", start, end, markup, actual);
+                correct = false;
+            }
+            if (actual == input) continue;
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "undo restores JSX children");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == actual, "redo preserves JSX child spacing");
+        }
+    }
+    Require(correct, "Pretty preserves JSX text next to child expressions");
+    TestEditor::ResetStream(editor, "const view=<p>{n+1} items <b>{n+2}</b></p>;");
+    NativeSearch::Command(frame, Command(frame, true));
+    Require(TestEditor::Text(editor).contains("<p>{n + 1} items <b>{n + 2}</b></p>"),
+            "Pretty still formats JavaScript expressions inside nested JSX");
+}
 void TemplateContinuations(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
@@ -759,6 +799,7 @@ public:
                 UnicodeCommentTemplates(frame);
                 PrettyUnarySigns(frame);
                 PrettyPartialTemplates(frame);
+                PrettyJsxChildren(frame);
                 TemplateContinuations(frame);
                 PartialComments(frame);
                 CssNestedSelectors(frame);

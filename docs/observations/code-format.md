@@ -42,6 +42,12 @@ inside a template interpolation, the closing brace can have no matching
 opener in the selected text. Pretty keeps the following literal on the
 same line if it was there originally, including adjacent interpolations.
 
+Pretty keeps JSX child expressions inline. In the original JSX capture,
+Pretty adds a space before `{foo}` and a line break before the closing
+tag. The replay accounts for the corrected child text and selection
+positions without changing the capture. JavaScript inside the braces
+still receives normal operator spacing.
+
 The JavaScript lexer can miss a template opener after U+2028 or U+2029
 in a line comment. Both commands preserve the separator and everything
 after it verbatim, even across physical lines. A selection starting after

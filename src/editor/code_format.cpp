@@ -397,7 +397,7 @@ public:
                                                                           : TransitionSpacing(style, ch, offset);
             unsigned operatorLen = 0;
             if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2) {
-                spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen);
+                spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen, edges);
                 // A selection may stop inside a token such as => or >>>=.
                 // Inspect the next byte without copying it into the result.
                 if (syntax.lexer == SCLEX_JAVASCRIPT && offset + std::max(1u, operatorLen) == textLength &&
@@ -680,7 +680,15 @@ private:
         }
     }
 
-    int OperatorSpacing(int spaceOption, uint8_t style, uint8_t ch, size_t offset, unsigned& operatorLen) {
+    bool OpensJsxChild(size_t offset, const FormattingEdges& edges) const {
+        const int previousStyle = offset ? styledText[offset - 1] : edges.beforeStyle;
+        const int previous = offset ? textBuffer[offset - 1] : edges.before;
+        return previousStyle == SCE_JSX_TAG || previousStyle == SCE_JSX_TEXT ||
+               (previousStyle == SCE_JS_OPERATOR2 && previous == '}');
+    }
+
+    int OperatorSpacing(int spaceOption, uint8_t style, uint8_t ch, size_t offset, unsigned& operatorLen,
+                        const FormattingEdges& edges) {
         switch (ch) {
         case ':':
             spaceOption |= ColonSpacing();
@@ -694,6 +702,14 @@ private:
             spaceOption |= braceTop == '(' ? SpaceOption_SpaceAfter : SpaceOption_NewLineAfter;
             break;
         case '{':
+            // Spaces before the opening brace and newlines after the
+            // closing brace become JSX text. Use the interpolation stack.
+            if (syntax.language == SyntaxLanguage::Jsx && style == SCE_JS_OPERATOR2 && OpensJsxChild(offset, edges)) {
+                braceTop = braceTemplate;
+                spaceOption = SpaceOption_PushBrace;
+                break;
+            }
+            [[fallthrough]];
         case '[':
             spaceOption |= OpenBraceSpacing(style, ch);
             break;
