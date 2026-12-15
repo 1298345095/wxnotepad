@@ -243,8 +243,12 @@ void EditorControl::SetColorCallTipMode(ColorCallTipMode mode) {
 
 void EditorControl::SetLineSelectionMode(LineSelectionMode mode) {
     lineSelectionMode_ = mode;
-    if (mode == LineSelectionMode::None)
-        Send(Message::SetSelectionMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Stream)));
+    if (mode == LineSelectionMode::None) {
+        // SetSelectionMode toggles extending movement, even when already
+        // in stream mode. Turning off line selection must always end it.
+        Send(Message::ChangeSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+        Send(Message::SetMoveExtendsSelection, 0);
+    }
 }
 
 void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
