@@ -138,6 +138,28 @@ void PendingFoldLevels(EditorFrame* frame, const int* commands) {
     auto* editor = frame->Editor();
     TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     editor->SetLineSelectionMode(LineSelectionMode::Normal);
+    std::string nested = "void outer() {\n  work();\n  if (ready) {\n    run();\n  }\n";
+    for (int i = 0; i < 8192; ++i)
+        nested += "  more();\n";
+    nested += "}\n";
+    for (const auto command : {BlockNavigation::Next, BlockNavigation::NextSibling}) {
+        for (const auto line : {0, 1, 5}) {
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>(nested.c_str()));
+            editor->Send(GotoPos, editor->Send(PositionFromLine, line));
+            editor->Send(ClearDocumentStyle);
+            editor->Send(StartStyling, 0);
+            editor->GoToBlock(command);
+            if (line == 5 || (line == 0 && command == BlockNavigation::NextSibling)) {
+                Require(editor->Send(GetCurrentPos) == static_cast<intptr_t>(nested.rfind('}')),
+                        "with no later header, navigation falls back to the last child");
+            } else {
+                Require(editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 2),
+                        "the nearby nested header is the next block");
+                Require(editor->Send(GetEndStyled) < editor->Send(GetLength),
+                        "finding a nearby header avoids styling the entire outer block");
+            }
+        }
+    }
     const std::string first = "void a() {\n  work();\n}\n";
     std::string source = first;
     for (int i = 0; i < 800; ++i)
