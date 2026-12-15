@@ -120,8 +120,10 @@ text preceding a later caret with Paste Each. wxnotepad selects the newly
 inserted lines including their final separator, or the text inserted at
 the main stream caret. A virtual caret includes the padding before the
 pasted text. A tab that also represents existing indentation stays outside
-the selection. Rectangle offers retain the old-to-resulting span, which
-can be empty after a rectangle paste. Direct empty
+the selection. With an empty column, Paste Once selects the text inserted
+at the top and Paste Each selects the main row's insertion. A rectangular
+offer leaves the caret at the first insertion to avoid selecting the
+original text between the two corners. Direct empty
 commands clear non-text or read-only offers even when native availability disables
 the menu. Document Undo/Redo does not restore the earlier clipboard offer.
 

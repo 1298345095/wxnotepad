@@ -2075,6 +2075,51 @@ void RequireRectangleRanges(EditorControl* editor, bool reverse) {
                 "native rectangular ranges match independent original byte positions");
     }
 }
+void SwapColumnCarets(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    const auto savedMode = editor->Send(GetMultiPaste);
+    for (const bool reverse : {false, true}) {
+        const auto reset = [&] {
+            TestEditor::ResetStream(editor, "ab\r\nab", 0, 0, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 5);
+            Require(editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 2,
+                    "column Swap starts at two empty carets");
+        };
+        for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
+            reset();
+            editor->Send(SetMultiPaste, std::to_underlying(mode));
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
+            SwapNow(editor);
+            const bool each = mode == Scintilla::MultiPaste::Each;
+            const auto start = each && !reverse ? 6 : 1;
+            Require(Text(editor) == (each ? "aQb\r\naQb" : "aQb\r\nab"), "column Swap follows Once and Each");
+            TestEditor::RequireSelection(editor, start, start + 1, "column Swap selects just the main insertion");
+            editor->Send(Undo);
+            Require(Text(editor) == "ab\r\nab" && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                    "Undo restores the empty column");
+            editor->Send(Redo);
+            TestEditor::RequireSelection(editor, start, start + 1, "Redo selects the main column insertion");
+            editor->Send(Clear);
+            Require(Text(editor) == (!each     ? "ab\r\nab"
+                                     : reverse ? "ab\r\naQb"
+                                               : "aQb\r\nab"),
+                    "clearing a column Swap leaves adjacent text and line endings intact");
+        }
+        reset();
+        peer.OfferText("X\r\nY\r\n", "utility-offer-rectangle");
+        SwapNow(editor);
+        Require(Text(editor) == "aXb\r\naYb", "rectangle offer inserts at the top of the empty column");
+        TestEditor::RequireSelection(editor, 1, 1, "rectangle Swap does not select the text between the corners");
+        editor->Send(Undo);
+        Require(Text(editor) == "ab\r\nab" && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 1) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 5),
+                "Undo restores both corners after a rectangular offer");
+    }
+    editor->Send(SetMultiPaste, savedMode);
+}
+
 void SwapSelectedRectangles(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
     for (const bool reverse : {false, true}) {
@@ -2612,6 +2657,7 @@ void Swap(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     Require(Text(editor) == "AoXldZ" && peer.Request("utility-formats") == "empty",
             "empty-selection Redo retains independently observed clipboard emptiness");
     std::puts("PASS: empty-selection Paste, selected span and independent Clear Clipboard history");
+    SwapColumnCarets(editor, peer);
     SwapCharacterBoundaries(editor, peer);
     SwapBoundaries(editor, peer);
     SwapAvailability(frame, editor, peer);
