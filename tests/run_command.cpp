@@ -221,11 +221,12 @@ void BrowseProgram(EditorFrame* frame) {
     wxFileName child(wxStandardPaths::Get().GetExecutablePath());
 #ifdef __WXMSW__
     child.SetFullName("run_command_child.exe");
-    const wxString arguments = " \"%WXNOTEPAD_RUN_VALUE%\" \"\" tail";
-    const wxString expectedArguments = wxString::FromUTF8(" \"expanded 中文 value\" \"\" tail");
+    const wxString arguments = " \t\"%WXNOTEPAD_RUN_VALUE%\" \"\" tail\t";
+    const wxString expectedArguments = wxString::FromUTF8(" \t\"expanded 中文 value\" \"\" tail\t");
 #else
     child.SetFullName("run_command_child");
-    const wxString arguments = " \"${WXNOTEPAD_RUN_VALUE}\" \"\" tail";
+    // A form feed starts a literal argument in the native parser.
+    const wxString arguments = " \ffile \"${WXNOTEPAD_RUN_VALUE}\" \"\" tail";
     const wxString expectedArguments = arguments;
 #endif
     DialogDriver driver([&child, &arguments, &expectedArguments](wxDialog* dialog) {
