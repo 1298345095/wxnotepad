@@ -59,8 +59,10 @@ public:
         CopyTo(begin);
         // Coalesce changes on one row, but never replace a copied line
         // ending. Deleting it would merge the next row's markers into this one.
+        // A leading break belongs to an empty first row. Keep its edit
+        // separate even when joining it to the next row with a space.
         const bool paragraph = begin < end && (bytes_[begin] == '\r' || bytes_[begin] == '\n') &&
-                               (whitespace.starts_with('\r') || whitespace.starts_with('\n'));
+                               (begin == 0 || whitespace.starts_with('\r') || whitespace.starts_with('\n'));
         using enum LineChange::Kind;
         if (changes_.empty() || separate || paragraph || changes_.back().kind == Paragraph)
             changes_.push_back({begin, end, output_.size(), 0, paragraph ? Paragraph : Body});

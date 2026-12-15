@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <string_view>
 #include <utility>
+#include <wx/scopeguard.h>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
@@ -25,6 +26,13 @@ intptr_t TrailingBlanksStart(const Scintilla::Internal::Document& document, intp
 bool EditorControl::Core::NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement) {
     using enum Scintilla::EndOfLine;
     auto& doc = *pdoc;
+    if (replacement.empty()) return DeleteFollowingRows(start, end);
+    if (replacement.front() != '\r' && replacement.front() != '\n') {
+        // Undo must restore the break after the joining space, before
+        // removing that space, so the first row keeps its markers.
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        return InsertBeforeRemoving(start, end, replacement, ReplacementRange::Target) != 0;
+    }
     const auto mode = replacement.starts_with("\r\n") ? CrLf : replacement.front() == '\r' ? Cr : Lf;
     const bool keepBlank = replacement.size() > (mode == CrLf ? 2u : 1u);
     const auto first = doc.SciLineFromPosition(start);
@@ -36,7 +44,7 @@ bool EditorControl::Core::NormalizeParagraphBreak(intptr_t start, intptr_t end, 
     if (from < to) {
         if (from && doc.CharAt(from - 1) == '\r' && doc.CharAt(to) == '\n' && !ConvertLineEnding(last, CrLf))
             return false;
-        if (!doc.DeleteChars(from, to - from)) return false;
+        if (!DeleteFollowingRows(from, to)) return false;
     }
     if (!keepBlank) return ConvertLineEnding(first, mode);
     // Convert the neighbour which could absorb a new CR or LF first.
