@@ -74,6 +74,10 @@ CompletionText PrepareCompletionText(EditorControl& editor, const char* text, in
     }
     const int closing = brace == '(' ? ')' : brace + 2;
     if (ch == closing) {
+        // A pending paint can leave an opening brace in a comment or string
+        // indistinguishable from code during the backward match.
+        const auto styled = editor.Send(Message::GetEndStyled);
+        if (position >= styled) editor.Send(Message::Colourise, styled, position + 1);
         if (editor.Send(Message::BraceMatch, position, editor.Send(Message::PositionBefore, caret)) < 0)
             result.text.resize(braces + 1);
     } else {
