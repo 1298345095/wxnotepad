@@ -305,6 +305,23 @@ void ScriptHeader(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == header && !editor->Send(CanUndo), "a header alone has nothing to compress");
 }
 
+void PrettyUnarySigns(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    for (const auto* expression : {"+ +y", "- -y", "+ ++y", "- --y", "+ +1", "- -1"}) {
+        const std::string source = std::string("const x=") + expression + ";";
+        for (const bool selected : {false, true}) {
+            TestEditor::ResetStream(editor, source.c_str(), selected ? source.size() - 1 : 0, 0);
+            NativeSearch::Command(frame, Command(frame, true));
+            const auto actual = TestEditor::Text(editor);
+            Require(actual.contains(expression) && actual != source, "Pretty keeps unary signs separate");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == source && !editor->Send(CanUndo), "Undo restores unary signs");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == actual, "Redo keeps unary signs separate");
+        }
+    }
+}
 void TemplateContinuations(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
@@ -586,6 +603,7 @@ public:
                 PartialCharacters(frame);
                 ProtectedFormatting(frame);
                 ScriptHeader(frame);
+                PrettyUnarySigns(frame);
                 TemplateContinuations(frame);
                 PartialComments(frame);
                 PrettyAfterLineComment(frame);
