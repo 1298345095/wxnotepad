@@ -218,7 +218,8 @@ void MarkupTags(EditorFrame* frame, int id) {
             Require(closing->IsEmpty(), "self-closing tags need no end tag");
             Edit(opening, "<img>");
             Require(closing->GetValue() == (xml ? "</img>" : ""), "only HTML uses void tag rules");
-            for (const auto* tag : {"<x-组件>", "<ns:元素 id='a'>", "<café>"}) {
+            for (const auto* tag : {"<x-组件>", "<ns:元素 id='a'>", "<café>", "<user@domain>", "<item/child>",
+                                    "<item$kind id='a'>", "<x-{{name}}>"}) {
                 Edit(opening, wxString::FromUTF8(tag));
                 Require(closing->IsEmpty(), "a partial ASCII name cannot supply a matching closing tag");
             }
