@@ -332,6 +332,30 @@ void CheckOverlappingClipboard(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, typing);
 }
 
+void CheckLineCopyWithCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const int extra : {0, 7}) {
+        TestEditor::ResetStream(editor, "p\nAB\r\nq", 4, 2, Scintilla::EndOfLine::Lf);
+        editor->Send(AddSelection, extra, extra);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        editor->Send(Copy);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 1) == extra,
+                "copying the selected row retains unrelated carets");
+        Require(EditorClipboard::ReadPlainText(*editor) == "AB\r\n",
+                "the clipboard contains the selected row's actual line ending");
+        TestEditor::ResetStream(editor, "dest", 2, 2, Scintilla::EndOfLine::Lf);
+        editor->Send(Paste);
+        Require(TestEditor::Text(editor) == "AB\ndest",
+                "an empty secondary caret cannot add a blank row to the line clipboard");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "dest" && !editor->Send(CanUndo), "one Undo removes the copied row");
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 void CheckPartialColumnText(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto select = [&] {
@@ -1004,6 +1028,7 @@ public:
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckPartialColumnText(frame->Editor());
                 CheckOverlappingClipboard(frame->Editor());
+                CheckLineCopyWithCarets(frame->Editor());
                 CheckPartialColumnReplacement(frame->Editor());
                 CheckPartialColumnTransform(frame->Editor());
                 CheckStaleReplacement(frame->Editor());

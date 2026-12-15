@@ -323,7 +323,7 @@ private:
         return sel.selType == Scintilla::Internal::Selection::SelTypes::lines && (sel.Count() == 1 || dropAdditional);
     }
     std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool dropAdditional) const noexcept;
-    bool WriteClipboardSelection(bool lineCopy, bool dropAdditional = false) const;
+    bool WriteClipboardSelection(bool lineCopy, bool dropAdditional) const;
     void ClearExactLineRange(Sci::Position start, Sci::Position end);
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool PasteSelectionProtected() const noexcept;
