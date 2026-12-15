@@ -90,16 +90,20 @@ void BasicShebang(EditorFrame* frame) {
     }
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
     const auto multiple = editor->Send(GetMultipleSelection);
-    enum class Shape { Adjacent, MainOnly, Lines };
-    for (const auto shape : {Shape::Adjacent, Shape::MainOnly, Shape::Lines}) {
-        const auto before = shape == Shape::Lines ? "X\r\n\nB" : "XY\nB";
+    enum class Shape { Adjacent, MainOnly, Lines, Nested };
+    for (const auto shape : {Shape::Adjacent, Shape::MainOnly, Shape::Lines, Shape::Nested}) {
+        const auto before = shape == Shape::Lines ? "X\r\n\nB" : shape == Shape::Nested ? "X1234567\nB" : "XY\nB";
         TestEditor::ResetStream(editor, before, 1, 0, Scintilla::EndOfLine::Cr);
         if (shape == Shape::Lines) {
             editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
         } else {
             editor->Send(SetMultipleSelection, 1);
-            editor->Send(SetAdditionalSelectionTyping, shape == Shape::Adjacent);
+            editor->Send(SetAdditionalSelectionTyping, shape != Shape::MainOnly);
             editor->Send(AddSelection, 2, 1);
+            if (shape == Shape::Nested) {
+                editor->Send(AddSelection, 5, 3);
+                editor->Send(SetSelectionNCaret, 1, 8);
+            }
             editor->Send(SetMainSelection, 0);
         }
         NativeSearch::Command(frame, InsertId(frame, "Script Shebang Line"));

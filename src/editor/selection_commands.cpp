@@ -167,6 +167,21 @@ void MergeUnorderedCarets(Scintilla::Internal::Selection& selection) noexcept tr
 }
 } // namespace
 
+std::vector<const Scintilla::Internal::SelectionRange*>
+OrderedSelectionRanges(const Scintilla::Internal::Selection& selection, SelectionOrder order) {
+    std::vector<const Scintilla::Internal::SelectionRange*> ranges;
+    ranges.reserve(selection.Count());
+    for (size_t i = 0; i < selection.Count(); ++i)
+        ranges.push_back(&selection.Range(i));
+    // Scintilla sorts by caret for raw copies. Walking the union requires
+    // the leftmost start first, even for nested and reversed ranges.
+    std::ranges::sort(ranges, [order](const auto* left, const auto* right) {
+        if (order == SelectionOrder::Start && left->Start() != right->Start()) return left->Start() < right->Start();
+        return *left < *right;
+    });
+    return ranges;
+}
+
 void RemoveDuplicateCarets(Scintilla::Internal::Selection& selection) noexcept {
     if (selection.selType != Scintilla::Internal::Selection::SelTypes::stream) {
         selection.RemoveDuplicates();
