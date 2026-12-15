@@ -1475,6 +1475,41 @@ void UndoMainReplacement(EditorControl* editor) {
     editor->Send(SetRectangularSelectionAnchor, 0);
     editor->Send(SetRectangularSelectionCaret, 3);
     editor->Send(Copy);
+    enum class Ranges { Single, Filtered, Retained };
+    for (const auto ranges : {Ranges::Single, Ranges::Filtered, Ranges::Retained}) {
+        const bool retained = ranges == Ranges::Retained;
+        editor->Send(SetAdditionalSelectionTyping, retained);
+        for (const bool direct : {true, false}) {
+            // ClearSelection removes the first LF only for a single retained row.
+            const auto before = retained ? "abc\rb\ncd" : "abc\rb\n\ncd";
+            Reset(editor, before, 0);
+            if (ranges == Ranges::Single)
+                editor->Send(SetSel, 5, 4);
+            else {
+                editor->Send(SetSel, 0, 1);
+                editor->Send(AddSelection, 4, 5);
+            }
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+            if (direct)
+                editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            else
+                editor->Send(Paste);
+            const auto check = [&] {
+                Require(Text(editor) == (retained ? "bc\rX\nYcd" : "abc\rX\nYcd") &&
+                            editor->Send(GetCurrentPos) == (retained ? 3 : 4) && editor->Send(GetSelections) == 1,
+                        "rectangular input uses the surviving blank row after a line-mode deletion");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == (ranges == Ranges::Single ? 1 : 2) &&
+                        editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines),
+                    "Undo restores the line-mode ranges and both original separators");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, 0);
     for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
         editor->Send(SetMultiPaste, std::to_underlying(mode));
         for (const bool direct : {true, false}) {

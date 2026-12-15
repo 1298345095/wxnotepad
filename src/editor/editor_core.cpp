@@ -1293,24 +1293,25 @@ void NormalizeRectangleRows(std::string& rows) {
     }
     rows.resize(out);
 }
+} // namespace
 
-std::optional<Sci::Line> MixedStreamRow(const core::Selection& selection, const core::Document& document,
-                                        bool keepAdditional) {
-    if (selection.selType != core::Selection::SelTypes::stream) return std::nullopt;
-    const auto range = selection.RangeMain().AsSegment();
+std::optional<Sci::Line> EditorControl::Core::MixedStreamRow(bool keepAdditional) const {
+    if (sel.IsRectangular()) return std::nullopt;
+    // ClearSelection includes the last EOL only for a single retained line range.
+    const auto range = ReplacementLineRange(!keepAdditional).value_or(sel.RangeMain()).AsSegment();
     auto start = range.start.Position();
     auto end = range.end.Position();
-    if (!start || (start == end && selection.Empty())) return std::nullopt;
-    if (keepAdditional && selection.Count() > 1) {
+    if (!start || (start == end && sel.Empty())) return std::nullopt;
+    if (keepAdditional && sel.Count() > 1) {
         // Adjacent ranges can jointly clear the row or remove one of
         // its separators. Find the whole deletion containing the main range.
         std::vector<std::pair<Sci::Position, Sci::Position>> removed;
-        removed.reserve(selection.Count());
-        for (size_t i = 0; i < selection.Count(); ++i) {
-            const auto& other = selection.Range(i);
+        removed.reserve(sel.Count());
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            const auto& other = sel.Range(i);
             // The main caret can lie inside or at either end of a
             // secondary deletion even when it has no bytes of its own.
-            if (i == selection.Main() || other.Length())
+            if (i == sel.Main() || other.Length())
                 removed.emplace_back(other.Start().Position(), other.End().Position());
         }
         std::ranges::sort(removed);
@@ -1323,11 +1324,10 @@ std::optional<Sci::Line> MixedStreamRow(const core::Selection& selection, const 
             end = std::max(end, last);
         }
     }
-    if (start > 0 && start < end && document.CharAt(start - 1) == '\r' && document.CharAt(end) == '\n')
-        return document.SciLineFromPosition(start);
+    if (start > 0 && start < end && pdoc->CharAt(start - 1) == '\r' && pdoc->CharAt(end) == '\n')
+        return pdoc->SciLineFromPosition(start);
     return std::nullopt;
 }
-} // namespace
 
 void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, intptr_t lParam) {
     // ClearSelection can skip protected ranges after deleting writable rows.
@@ -1339,7 +1339,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         // PasteRectangular discards the column before inserting the first byte.
         std::optional<CommandUndoGroup> column;
         if (!sel.IsRectangular() && additionalSelectionTyping && sel.Count() > 1 && sel.Empty()) column.emplace(*this);
-        const bool joins = !rows.empty() && MixedStreamRow(sel, *pdoc, additionalSelectionTyping);
+        const bool joins = !rows.empty() && MixedStreamRow(additionalSelectionTyping);
         // A virtual selection also needs its left edge realized before
         // PasteRectangular saves the origin, even when it spans columns.
         if (sel.Start().VirtualSpace() || (!sel.Empty() && (sel.IsRectangular() || joins))) {
@@ -3019,7 +3019,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             if (sel.IsRectangular())
                 mixedRows = SelectedRowsBetweenCRAndLF();
             else if (!text.text.empty()) {
-                if (const auto row = MixedStreamRow(sel, *pdoc, keepAdditional)) mixedRows.push_back(*row);
+                if (const auto row = MixedStreamRow(keepAdditional)) mixedRows.push_back(*row);
             }
             for (const auto line : mixedRows)
                 if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
