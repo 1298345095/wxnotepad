@@ -617,6 +617,44 @@ void CheckRecreatedDuringPrompt(EditorFrame* frame, const std::filesystem::path&
     Require(decision.prompts == prompts + 2, "the recreated file gets its own reload decision");
 }
 
+void CheckEditsDuringPrompt(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
+    const auto path = directory / "pending-edits.txt";
+    TestFiles::WriteBytes(path, "draft");
+    frame->SetFileWatchingOptions({FileWatchingMode::ShowMessage, 20, 50, FileWatchingOption_LogFile});
+    Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open pending edits fixture");
+    const auto initial = decision.prompts;
+    decision.choice = wxID_YES;
+    decision.beforeChoice = [frame] { TestEditor::Append(frame, " late"); };
+    TestFiles::WriteBytes(path, "external");
+    Wait([&] { return decision.prompts > initial; });
+    Require(TestEditor::Text(frame) == "draft late" && frame->DocumentIsModified() &&
+                frame->Editor()->Send(Scintilla::Message::CanUndo) && TestFiles::Bytes(path) == "external",
+            "accepting a stale reload prompt must preserve later edits and external bytes");
+
+    decision.beforeChoice = [frame] { TestEditor::Append(frame, " newer"); };
+    std::filesystem::remove(path);
+    Wait([&] { return decision.prompts > initial + 1; });
+    Require(TestEditor::Text(frame) == "draft late newer" && frame->DocumentIsModified() &&
+                !std::filesystem::exists(path),
+            "a stale deletion prompt must not recreate a file with unconfirmed edits");
+    TestFiles::WriteBytes(path, "replacement after both prompts");
+    Wait([&] { return TestEditor::Text(frame) == "replacement after both prompts"; });
+    Require(decision.prompts == initial + 3 && !frame->DocumentIsModified(),
+            "monitoring continues and a fresh reload can still be accepted");
+
+    const auto other = directory / "new-watch.txt";
+    TestFiles::WriteBytes(other, "second document");
+    decision.choice = wxID_CANCEL;
+    decision.beforeChoice = [&] { frame->Open(TestFiles::Filename(other)); };
+    std::filesystem::remove(path);
+    Wait([&] { return decision.prompts > initial + 3; });
+    Require(frame->DocumentPath() == TestFiles::Filename(other), "switch files during a deletion prompt");
+    decision.choice = wxID_YES;
+    TestFiles::WriteBytes(other, "updated second document");
+    Wait([&] { return TestEditor::Text(frame) == "updated second document"; });
+    Require(decision.prompts == initial + 5, "Cancel for the old file cannot stop monitoring the new file");
+}
+
 void CheckReadVersion(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
     const auto path = directory / "confirmation-write.txt";
     TestFiles::WriteBytes(path, "before prompt");
@@ -729,6 +767,7 @@ void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& 
     CheckRequestedWatchDuringOpen(frame, directory);
     CheckWatchBaseline(frame, directory, decision);
     CheckReadVersion(frame, directory, decision);
+    CheckEditsDuringPrompt(frame, directory, decision);
     CheckContinuousLogAndShutdown(frame, directory, decision, options);
 }
 
