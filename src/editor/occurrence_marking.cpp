@@ -219,6 +219,9 @@ void OccurrenceMarking::MarkSelection(bool changed) {
     }
     if ((options_ & MarkOccurrenceOption_MatchCase) || !CaseSensitiveSelection(text))
         flags |= static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::MatchCase));
+    // The main range is on one line, but other ranges and their copy
+    // separators can span lines. Resume with the same overlap as Find All.
+    if (text.find_first_of("\r\n") != std::string::npos) flags |= Multiline;
     Start(changed, flags, std::move(text));
 }
 

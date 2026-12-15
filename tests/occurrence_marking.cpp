@@ -309,10 +309,28 @@ void CheckPendingSelection(EditorControl* editor) {
     std::string text(prefixBytes, ' ');
     for (size_t i = 1023; i < text.size(); i += 1024)
         text[i] = '\n';
+    // The initial 1 MiB window extends through the next line ending.
+    constexpr intptr_t boundary = 1024 * 1024 + 1024;
+    text.replace(0, 7, "one two");
+    text.replace(boundary - 4, 7, "one\ntwo");
     text += "late\n";
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text.c_str()));
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
+    const auto eol = editor->Send(GetEOLMode);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->Send(SetSel, 0, 3);
+    editor->Send(AddSelection, 7, 4);
+    editor->FlushPendingUIUpdate();
+    const auto timeout = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (marks.Pending() && std::chrono::steady_clock::now() < timeout) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    Require(!marks.Pending() && marks.MatchCount() == 1 && editor->Send(IndicatorValueAt, 8, boundary - 4) &&
+                editor->Send(IndicatorValueAt, 8, boundary + 2),
+            "automatic marking finds the combined selection across a slice boundary exactly once");
+    editor->Send(SetEOLMode, eol);
     const auto start = [&] {
         editor->Send(SetSel, prefixBytes, prefixBytes + 4);
         editor->FlushPendingUIUpdate();
