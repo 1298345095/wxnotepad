@@ -55,6 +55,28 @@ void CheckInitialPopup(EditorControl* editor) {
 }
 void CheckCompletionRange(EditorControl* editor) {
     using enum Scintilla::Message;
+    for (const bool partial : {false, true}) {
+        TestEditor::ResetStream(editor, "xx al!", 5, 5);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        editor->Send(SetTargetRange, partial ? 4 : 3, 5);
+        editor->Send(ReplaceTarget, partial ? 1 : 2, reinterpret_cast<intptr_t>(partial ? "x" : "ok"));
+        editor->Send(SetSel, 5, 5);
+        const auto expected = partial ? "xx ax!" : "xx ok!";
+        Require(TestEditor::Text(editor) == expected && editor->Send(AutoCActive),
+                "a same-length replacement can leave the popup open at the original caret");
+        editor->Send(AutoCComplete);
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == expected,
+                "completion must not replace a prefix edited outside the popup");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "xx al!" && !editor->Send(CanUndo),
+                "only the external replacement is in the undo history");
+    }
+    TestEditor::ResetStream(editor, "xx al!a", 5, 5);
+    editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+    editor->Send(SetTargetRange, 6, 7);
+    editor->Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("b"));
+    editor->Send(AutoCComplete);
+    Require(TestEditor::Text(editor) == "xx alpha!b", "an edit after the prefix leaves its completion usable");
     for (const std::string unit : {"中", "😀", "\r\n"}) {
         const auto before = "a" + unit + "al";
         const auto end = static_cast<intptr_t>(before.size());
