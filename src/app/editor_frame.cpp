@@ -1076,26 +1076,30 @@ OpenResult EditorFrame::ReloadCurrentFile(bool followEnd) {
 
 OpenResult EditorFrame::Revert() {
     if (document_.Path().empty()) return {OpenStatus::Cancelled, {}};
+    const auto target = document_.CapturePromptTarget();
     if (document_.IsModified() && wxMessageBox(_("Revert file to last saved state? Your changes will be lost!"),
                                                _("Revert"), wxOK | wxCANCEL | wxICON_WARNING, this) != wxOK)
         return {OpenStatus::Cancelled, {}};
+    if (target != document_.CapturePromptTarget()) return {OpenStatus::Cancelled, {}};
     return ReloadCurrentFile();
 }
 
 OpenResult EditorFrame::ReloadWithEncoding() {
     using enum OpenStatus;
     if (document_.Path().empty()) return {Cancelled, {}};
+    const auto target = document_.CapturePromptTarget();
     // F8's original DontSave path confirms loss before showing the picker.
     if (document_.IsModified() &&
         wxMessageBox(_("Recoding requires reloading file from disk, unsaved changes will be lost!"),
                      _("Reload Encoding"), wxOK | wxCANCEL | wxICON_WARNING, this) != wxOK)
         return {Cancelled, {}};
+    if (target != document_.CapturePromptTarget()) return {Cancelled, {}};
     // Original IDM_RECODE_SELECT maps the BOM variants to their source codec.
     // Native ANSI maps to CPI_NONE: the user must select an explicit source.
     const auto encoding = ChooseReloadEncoding(this, document_.IsDefaultEncoding() || document_.IsOemEncoding()
                                                          ? std::nullopt
                                                          : std::optional<FileEncoding>(document_.Encoding()));
-    if (!encoding) return {Cancelled, {}};
+    if (!encoding || target != document_.CapturePromptTarget()) return {Cancelled, {}};
     return LoadFile(DocumentLoad::ReloadWithEncoding{*encoding});
 }
 
@@ -1219,11 +1223,13 @@ bool EditorFrame::ConfirmDiscardChanges(const wxString& prompt) {
     dialog.SetYesNoCancelLabels(_("&Save"), _("&Discard"), _("&Cancel"));
     WXNOTE_TRACE("close.confirm", "\ttarget=%p\tstage=show-request\tdirty=1\tlength=%lld", static_cast<void*>(this),
                  static_cast<long long>(editor_->Send(Scintilla::Message::GetLength)));
+    const auto target = document_.CapturePromptTarget();
     const int choice = dialog.ShowModal();
     WXNOTE_TRACE("close.choice", "\ttarget=%p\tchoice=%s", static_cast<void*>(this),
                  choice == wxID_YES  ? "Save"
                  : choice == wxID_NO ? "Discard"
                                      : "Cancel");
+    if (target != document_.CapturePromptTarget()) return false;
     if (choice == wxID_NO) {
         document_.DiscardBackups();
         return true;

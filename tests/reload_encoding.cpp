@@ -122,6 +122,7 @@ void Untitled(EditorFrame* frame) {
 }
 class ReloadDialogs final : public wxTimer {
 public:
+    EditorFrame* editDuringPicker = nullptr;
     int choosers = 0;
     int initial = -1;
     int selected = 2;
@@ -183,6 +184,7 @@ public:
             ++choosers;
             order.push_back("picker");
             SelectEncoding(dialog);
+            if (editDuringPicker) TestEditor::Append(editDuringPicker, " late");
             wxCommandEvent response(wxEVT_BUTTON, cancel ? wxID_CANCEL : wxID_OK);
             dialog->GetEventHandler()->ProcessEvent(response);
             return;
@@ -330,6 +332,16 @@ void ModifiedPicker(EditorFrame* frame) {
                 "F8 picker Cancel must follow discard confirmation and preserve dirty history and bytes");
     }
     std::puts("PASS: F8 warning and picker cancellation preserve text, history and disk bytes in original order");
+    frame->Editor()->Send(Scintilla::Message::Undo);
+    const auto clean = TestEditor::Text(frame);
+    ReloadDialogs driver;
+    driver.editDuringPicker = frame;
+    const auto result = frame->ReloadWithEncoding();
+    driver.Stop();
+    Require(result.status == OpenStatus::Cancelled && driver.warnings == 0 && driver.choosers == 1 &&
+                TestEditor::Text(frame) == clean + " late" && frame->DocumentIsModified() &&
+                frame->Editor()->Send(Scintilla::Message::CanUndo) && TestFiles::Bytes(path) == "\x{d6}\x{d0}",
+            "F8 cannot discard edits made in a previously clean document while choosing the encoding");
     frame->Editor()->Send(Scintilla::Message::Undo);
 }
 void QuickReload(EditorFrame* frame) {
