@@ -267,6 +267,28 @@ void ProtectedPadding(EditorFrame* frame) {
 void NoChangeAndReadOnly(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        for (const bool locked : {false, true}) {
+            const auto before = locked ? "abc\nx" : "abc\nxyz";
+            const auto end = locked ? 5 : 7;
+            Reset(editor, before, 0, 0);
+            editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor->Send(Undo);
+            Rectangle(editor, reverse ? end : 0, reverse ? 0 : end, reverse ? 2 : 0, reverse ? 0 : 2);
+            editor->Send(SetReadOnly, locked);
+            Menu(frame);
+            editor->Send(SetReadOnly, 0);
+            Require(NativeSearch::Text(editor) == before && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                        editor->Send(CanRedo),
+                    "rejected and unnecessary column padding leave text and history alone");
+            Require(editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? end : 0) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 0 : end) &&
+                        editor->Send(reverse ? GetRectangularSelectionAnchorVirtualSpace
+                                             : GetRectangularSelectionCaretVirtualSpace) == 2,
+                    "column padding without any inserted spaces keeps the virtual corner");
+        }
+    }
     for (const char* before : {"", "AA\nBB"}) {
         const bool empty = !*before;
         Reset(editor, before, empty ? 0 : 1, empty ? 0 : 4);

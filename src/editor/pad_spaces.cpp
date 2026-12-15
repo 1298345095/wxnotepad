@@ -109,6 +109,8 @@ bool EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
         if (!group.Insert(end, std::string_view(padding).substr(0, static_cast<size_t>(length)))) return false;
     }
 
+    // Rebuilding unchanged corners with FindColumn discards virtual space.
+    if (selection.rectangular && DocumentRevision() == revision) return true;
     selection.Restore(*this);
     if (!selection.rectangular) RepairLineEditSelections(*this, revision, false);
     return true;
