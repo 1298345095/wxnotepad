@@ -526,6 +526,33 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "al al" && !editor->Send(CanUndo), "undo direct completion once");
         editor->Send(AutoCSetIgnoreCase, 1);
+        constexpr auto before = "a\ral\nb\rAL\nc";
+        TestEditor::ResetStream(editor, before, 9, 9);
+        if (each) editor->Send(AddSelection, 4, 4);
+        const auto first = editor->Send(MarkerAdd, 1, 0);
+        const auto last = editor->Send(MarkerAdd, 3, 0);
+        const auto checkMarkers = [&] {
+            Require(editor->Send(MarkerLineFromHandle, first) == 1 && editor->Send(MarkerLineFromHandle, last) == 3,
+                    "single-choice completion preserves the bookmarked prefix rows");
+        };
+        const auto checkCompletion = [&] {
+            Require(TestEditor::Text(editor) == (each ? "a\ralpha\nb\ralpha\nc" : "a\ral\nb\ralpha\nc") &&
+                        editor->Send(GetSelectionNCaret, 0) == (each ? 15 : 12) &&
+                        editor->Send(GetCurrentPos) == (each ? 7 : 12),
+                    "each completed prefix ends at its own caret before LF");
+            checkMarkers();
+        };
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+        checkCompletion();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                    editor->Send(GetCurrentPos) == (each ? 4 : 9),
+                "Undo restores the original prefixes and main caret");
+        checkMarkers();
+        editor->Send(Redo);
+        checkCompletion();
+        editor->Send(MarkerDeleteHandle, first);
+        editor->Send(MarkerDeleteHandle, last);
         TestEditor::ResetStream(editor, "al al", 2, 2);
         editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);

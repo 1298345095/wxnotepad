@@ -303,7 +303,8 @@ void EditorControl::Core::RunPreparedStreamEdit(StreamEdit mode, const AdjustedR
         commit);
 }
 
-bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::string_view label) const {
+bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_view label,
+                                               std::vector<core::SelectionPosition>& separators) const {
     if (pdoc->IsReadOnly() || label.empty()) return false;
     // AutoCompleteStart skips AutoCSelection for a single choice. With
     // case-sensitive matching it appends only the suffix of the label.
@@ -319,6 +320,9 @@ bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::stri
         if (entered > static_cast<uintptr_t>(end - pdoc->LineStartPosition(end))) return false;
         const auto start = end - static_cast<Sci::Position>(entered);
         if (!changesText && ac.ignoreCase) changesText = RangeText(start, end) != label;
+        // Case-insensitive completion deletes the prefix before inserting
+        // the label. Keep an entire prefix row between CR and LF addressable.
+        if (ac.ignoreCase && BetweenCRAndLF(*pdoc, {start, end})) separators.emplace_back(end);
         return CharacterBoundary(start, -1) == start && CharacterBoundary(end, 1) == end &&
                !IsProtectedEdit(window_, ac.ignoreCase ? start : end, end);
     };
@@ -357,21 +361,29 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             const bool single = ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator());
             const std::string_view item = single ? list : "";
             const auto label = item.substr(0, item.rfind(ac.GetTypesep()));
+            std::vector<core::SelectionPosition> separators;
             if ((wParam && sel.RangeMain().caret.VirtualSpace()) ||
-                (single && !CanInsertSingleCompletion(wParam, label))) {
+                (single && !PlanSingleCompletion(wParam, label, separators))) {
                 ac.Cancel();
                 window_.typing_.ResetCompletionState();
                 return 0;
             }
             window_.CompletionState().prefixEnd = sel.MainCaret();
-            // WxListBox strips the last type suffix. AutoCompleteStart
-            // would strip everything from the first marker instead.
-            if (label.contains(ac.GetTypesep())) {
-                const std::string literal(label);
-                wxON_BLOCK_EXIT_OBJ1(ac, core::AutoComplete::SetTypesep, ac.GetTypesep());
-                ac.SetTypesep('\0');
-                return ScintillaBase::WndProc(message, wParam, reinterpret_cast<intptr_t>(literal.c_str()));
-            }
+            const auto show = [&] {
+                // WxListBox strips the last type suffix. AutoCompleteStart
+                // would strip everything from the first marker instead.
+                if (label.contains(ac.GetTypesep())) {
+                    const std::string literal(label);
+                    wxON_BLOCK_EXIT_OBJ1(ac, core::AutoComplete::SetTypesep, ac.GetTypesep());
+                    ac.SetTypesep('\0');
+                    return ScintillaBase::WndProc(message, wParam, reinterpret_cast<intptr_t>(literal.c_str()));
+                }
+                return ScintillaBase::WndProc(message, wParam, lParam);
+            };
+            if (separators.empty()) return show();
+            std::ranges::sort(separators);
+            WithTrackedSeparators(separators, '\r', show);
+            return 0;
         }
 #ifdef __WXGTK__
         if (message == Message::SetBidirectional) {
