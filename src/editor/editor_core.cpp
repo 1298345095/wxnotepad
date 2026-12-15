@@ -2394,13 +2394,19 @@ void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacemen
     const auto caret = window_.Send(Message::GetCurrentPos);
     const auto anchor = window_.Send(Message::GetAnchor);
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-    if (!text.empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
     const core::UndoGroup group(pdoc);
-    if (!readOnly) ClearSelection();
-    SetLastXChosen();
-    // Let the outer RunNativeOperation stop the swap before selecting
-    // unrelated bytes if insertion fails after the cut.
-    ScintillaBase::WndProc(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
+    if (const auto replaced = ReplaceMixedRow(ReplacementRange::Selection, text)) {
+        if (!*replaced) return;
+        SetLastXChosen();
+        EnsureCaretVisible();
+    } else {
+        if (!text.empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
+        if (!readOnly) ClearSelection();
+        SetLastXChosen();
+        // Let the outer RunNativeOperation stop the swap before selecting
+        // unrelated bytes if insertion fails after the cut.
+        ScintillaBase::WndProc(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
+    }
     // Earlier ranges can shift the main insertion even when both old
     // offsets still land on valid character boundaries. ReplaceSel leaves
     // its caret immediately after the replacement on a writable document.
