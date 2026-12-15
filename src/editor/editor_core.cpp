@@ -251,7 +251,10 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     }
     RunSelectionEdit([&] {
         std::optional<CommandUndoGroup> group;
-        if (!adjusted.ranges.empty()) group.emplace(*this);
+        // Main-only replacements discard secondary ranges before the
+        // first write, even when every endpoint was already aligned.
+        if (!adjusted.ranges.empty() || (filtered && mode == StreamEdit::InsertMain && !sel.IsRectangular()))
+            group.emplace(*this);
         ApplyStreamRanges(adjusted);
         edit();
     });
@@ -1048,7 +1051,8 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
             return;
         // PasteRectangular discards the column before inserting the first byte.
         std::optional<CommandUndoGroup> column;
-        if (sel.IsRectangular() && sel.Empty()) column.emplace(*this);
+        if (sel.Empty() && (sel.IsRectangular() || (additionalSelectionTyping && sel.Count() > 1)))
+            column.emplace(*this);
         if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular()) {
             EditorClipboard::ReadResult text{std::string(rows), true};
             PasteText(text, std::nullopt, PastePlacement::Selection);
@@ -2187,10 +2191,11 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     std::optional<CommandUndoGroup> aligned;
-    // ClearSelection can thin the column or collapse it to the top
-    // insertion before the first write records the undo selection.
-    if (!adjusted.ranges.empty() || (text && !target.readOnly && sel.IsRectangular() && sel.Empty()))
-        aligned.emplace(*this);
+    // Before the first write Paste can thin a column, discard secondary
+    // selections, or replace all carets with a single rectangle origin.
+    const bool filters = sel.Count() > 1 && !additionalSelectionTyping && multiPasteMode == Scintilla::MultiPaste::Once;
+    const bool collapses = text && sel.Empty() && (sel.IsRectangular() || (text->rectangular && sel.Count() > 1));
+    if (!adjusted.ranges.empty() || (text && !target.readOnly && (filters || collapses))) aligned.emplace(*this);
     const core::UndoGroup group(pdoc, selectFrom && text && !aligned);
     if (text) {
         const auto paste = [&] {

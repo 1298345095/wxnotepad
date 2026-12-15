@@ -764,6 +764,63 @@ void PartialCharacterEdits(EditorControl* editor) {
     }
     editor->Send(SetEOLMode, eol);
 }
+void UndoMainReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    const auto pasteMode = editor->Send(GetMultiPaste);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
+    for (const bool empty : {false, true}) {
+        for (const auto command : {Paste, ReplaceSel, ReplaceRectangular}) {
+            Reset(editor, "abc\ndef", 1);
+            editor->Send(SetSel, empty ? 1 : 2, 1);
+            editor->Send(AddSelection, 5, empty ? 5 : 6);
+            const auto expected = empty ? "abc\ndQef" : "abc\ndQf";
+            if (command == Paste)
+                editor->Send(Paste);
+            else
+                editor->Send(command, 1, reinterpret_cast<intptr_t>("Q"));
+            Require(Text(editor) == expected && editor->Send(GetSelections) == 1,
+                    "main-only replacement leaves the other row intact");
+            editor->Send(Undo);
+            Require(
+                Text(editor) == "abc\ndef" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNAnchor, 0) == (empty ? 1 : 2) &&
+                    editor->Send(GetSelectionNCaret, 0) == 1 &&
+                    editor->Send(GetSelectionNAnchor, 1) == (empty ? 5 : 6) && editor->Send(GetSelectionNCaret, 1) == 5,
+                "Undo restores all original ranges and their direction before selection filtering");
+            editor->Send(Redo);
+            Require(Text(editor) == expected && !editor->Send(CanRedo) && editor->Send(GetSelections) == 1,
+                    "Redo restores only the main insertion");
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+    Reset(editor, "X\nY", 0);
+    editor->Send(SetRectangularSelectionAnchor, 0);
+    editor->Send(SetRectangularSelectionCaret, 3);
+    editor->Send(Copy);
+    for (const bool direct : {false, true}) {
+        Reset(editor, "abc\ndef", 5);
+        editor->Send(AddSelection, 1, 1);
+        if (direct)
+            editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+        else
+            editor->Send(Paste);
+        Require(Text(editor) == "aXbc\ndYef", "rectangular input starts at the main stream caret");
+        editor->Send(Undo);
+        Require(Text(editor) == "abc\ndef" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == 5 && editor->Send(GetSelectionNCaret, 1) == 1 &&
+                    editor->Send(GetMainSelection) == 1,
+                "Undo restores the additional caret discarded by rectangular input");
+    }
+    editor->Send(SetMultiPaste, pasteMode);
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+}
 void BackspaceWithFilteredSelection(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto multiple = editor->Send(GetMultipleSelection);
@@ -1208,6 +1265,7 @@ public:
                 ProtectedReplacements(frame->Editor());
                 VirtualTyping(frame->Editor());
                 PartialCharacterEdits(frame->Editor());
+                UndoMainReplacement(frame->Editor());
                 BackspaceWithFilteredSelection(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
