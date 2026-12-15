@@ -303,6 +303,7 @@ private:
     bool WriteClipboardSelection(bool lineCopy) const;
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool PasteSelectionProtected() const noexcept;
+    bool SelectionExpansionProtected() const noexcept;
     bool ClipboardRangeExpansionProtected(const Scintilla::Internal::SelectionRange& range) const noexcept;
     bool ClipboardSelectionProtected(Scintilla::MultiPaste mode = Scintilla::MultiPaste::Once) const noexcept;
     CutStatus PrepareCut(bool lineCopy);

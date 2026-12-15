@@ -316,6 +316,87 @@ void CheckPartialColumnText(EditorControl* editor) {
     }
 }
 
+void CheckPartialColumnReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto oldPaste = editor->Send(GetMultiPaste);
+    const auto oldTyping = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    enum class Edit { Type, Overtype, PasteEach, PasteOnce, Replace, Swap };
+    for (const auto command :
+         {Edit::Type, Edit::Overtype, Edit::PasteEach, Edit::PasteOnce, Edit::Replace, Edit::Swap}) {
+        const bool each = command == Edit::Type || command == Edit::Overtype || command == Edit::PasteEach;
+        const auto apply = [&] {
+            if (command == Edit::Type || command == Edit::Overtype) {
+                const auto oldOvertype = editor->Send(GetOvertype);
+                editor->Send(SetOvertype, command == Edit::Overtype);
+                wxKeyEvent event(wxEVT_CHAR);
+                event.m_keyCode = event.m_uniChar = 'Z';
+                event.SetEventObject(editor);
+                editor->GetEventHandler()->ProcessEvent(event);
+                editor->Send(SetOvertype, oldOvertype);
+            } else if (command == Edit::Replace) {
+                editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("Z"));
+            } else if (command == Edit::Swap) {
+                editor->SwapClipboard();
+            } else {
+                editor->Send(SetMultiPaste,
+                             std::to_underlying(command == Edit::PasteEach ? Scintilla::MultiPaste::Each
+                                                                           : Scintilla::MultiPaste::Once));
+                editor->Send(Paste);
+            }
+        };
+        const auto select = [&] {
+            TestEditor::ResetStream(editor, "aA\n中M\nbB", 0, 0, Scintilla::EndOfLine::Lf);
+            editor->Send(SetRectangularSelectionAnchor, 0);
+            editor->Send(SetRectangularSelectionCaret, 9);
+            editor->Send(SetSelectionNAnchor, 1, 4);
+            editor->Send(SetSelectionNCaret, 1, 5);
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Z"));
+        };
+        select();
+        apply();
+        const auto expected = each ? "ZA\nZM\nZB" : command == Edit::PasteOnce ? "ZA\nM\nB" : "A\nM\nZB";
+        if (TestEditor::Text(editor) != expected)
+            std::println(stderr, "edit {} actual={:?}", std::to_underlying(command), TestEditor::Text(editor));
+        Require(TestEditor::Text(editor) == expected, "column replacement removes complete characters from every row");
+        if (command == Edit::Swap)
+            Require(EditorClipboard::ReadPlainText(*editor) == "a\n中\nb",
+                    "Swap copies exactly the removed characters");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "aA\n中M\nbB" && !editor->Send(CanUndo) &&
+                    editor->Send(SelectionIsRectangle),
+                "Undo restores all rows of the original column");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == expected, "Redo restores the complete replacement");
+        if (each) {
+            select();
+            editor->Send(SetRectangularSelectionCaret, 8);
+            editor->Send(SetSelectionNAnchor, 1, 4);
+            editor->Send(SetSelectionNCaret, 1, 4);
+            apply();
+            const auto inserted = command == Edit::Overtype ? "ZA\nZM\nZB" : "ZaA\n中ZM\nZbB";
+            Require(TestEditor::Text(editor) == inserted, "column carets insert after or over the complete character");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "aA\n中M\nbB" && !editor->Send(CanUndo),
+                    "Undo restores the split caret row");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == inserted, "Redo inserts at a complete character boundary");
+        }
+        TestEditor::ProtectedStyle locked(editor);
+        select();
+        locked.Protect(3);
+        if (command == Edit::PasteOnce || command == Edit::PasteEach)
+            Require(!editor->Send(CanPaste), "Paste is disabled when alignment would include protected text");
+        apply();
+        Require(TestEditor::Text(editor) == "aA\n中M\nbB" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNAnchor, 1) == 4 && editor->Send(GetSelectionNCaret, 1) == 5 &&
+                    EditorClipboard::ReadPlainText(*editor) == "Z",
+                "replacement cannot remove a protected edge of a partially selected character");
+    }
+    editor->Send(SetMultiPaste, oldPaste);
+    editor->Send(SetAdditionalSelectionTyping, oldTyping);
+}
+
 void CheckStaleReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceTargetRE}) {
@@ -766,6 +847,7 @@ public:
                 CheckJoinedCarets(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckPartialColumnText(frame->Editor());
+                CheckPartialColumnReplacement(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
                 CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
