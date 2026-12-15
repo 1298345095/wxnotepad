@@ -2850,6 +2850,9 @@ bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view t
     // A rejected self-drop must not be finalized as an outgoing move.
     if (internal) dropWentOutside = false;
     if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly()) return false;
+    // DropAt adjusts the destination after deleting the source and skips
+    // protected text only when the caret gives it a direction to move.
+    if (IsProtectedEdit(window_, target.offset, target.offset)) return false;
     bool accepted = false;
     return RunNativeOperation([&] {
                if (internal && !DragSourceUnchanged()) return;

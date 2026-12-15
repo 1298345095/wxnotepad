@@ -1071,6 +1071,39 @@ void CheckProtectedDrop(EditorFrame* frame) {
         }
     }
     Require(preserved, "dragging cannot duplicate protected source text or replace protected indentation");
+    for (const std::string_view operation : {"copy", "move", "external", "at caret"}) {
+        EditorControl target(frame);
+        target.Send(SetLexer, SCLEX_CONTAINER);
+        target.Send(StyleSetChangeable, protectedStyle, 0);
+        target.Send(TextHeight);
+        for (const int pos : {3, 4, 5}) {
+            const int anchor = operation == "at caret" ? pos : 2;
+            const int caret = operation == "at caret" ? pos : 0;
+            TestEditor::ResetStream(&target, "ab XX!", anchor, caret);
+            target.Send(StartStyling, 3);
+            target.Send(SetStyling, 2, protectedStyle);
+            const bool accepted = operation == "external" || operation == "at caret"
+                                      ? EditorCoreObservation::ExternalDrop(target, pos, 0, "ab")
+                                      : EditorCoreObservation::DropSelection(target, pos, 0, operation == "move");
+            if (pos == 4) {
+                if (accepted || TestEditor::Text(&target) != "ab XX!" || target.Send(CanUndo) ||
+                    target.Send(GetModify) || target.Send(GetAnchor) != anchor || target.Send(GetCurrentPos) != caret) {
+                    std::println(stderr, "Protected drop target accepted {}: <{}>", operation,
+                                 TestEditor::Text(&target));
+                    preserved = false;
+                }
+            } else {
+                std::string expected = "ab XX!";
+                expected.insert(pos, "ab");
+                if (operation == "move") expected.erase(0, 2);
+                Require(accepted && TestEditor::Text(&target) == expected && target.Send(CanUndo),
+                        "a drop at either edge of protected text remains available");
+                target.Send(Undo);
+                Require(TestEditor::Text(&target) == "ab XX!" && !target.Send(CanUndo), "undo a boundary drop");
+            }
+        }
+    }
+    Require(preserved, "a protected drop target rejects moves and copies without deleting their source");
     EditorControl editor(frame);
     editor.Send(SetLexer, SCLEX_CONTAINER);
     editor.Send(StyleSetChangeable, protectedStyle, 0);
