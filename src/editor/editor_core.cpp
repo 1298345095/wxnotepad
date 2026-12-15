@@ -641,6 +641,15 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
         switch (message) {
+        case Message::ClearAll:
+        case Message::SetText: {
+            // ClearAll closes its deletion group before resetting the
+            // selection. Record the final stream caret for Redo as well.
+            const core::UndoGroup group(pdoc, message == Message::ClearAll && !pdoc->IsReadOnly());
+            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+            if (!pdoc->IsReadOnly()) ScintillaBase::WndProc(Message::SetScrollWidth, 1, 0);
+            return result;
+        }
         case Message::EnsureVisible:
         case Message::EnsureVisibleEnforcePolicy: {
             if (wParam >= static_cast<uintptr_t>(pdoc->LinesTotal())) return 0;
@@ -722,8 +731,6 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             window_.lineNumberWidthDirty_ = true;
         } else if (message == Message::EmptyUndoBuffer)
             nativeBytes_.ClearHistory();
-        if ((message == Message::SetText || message == Message::ClearAll) && !pdoc->IsReadOnly())
-            ScintillaBase::WndProc(Message::SetScrollWidth, 1, 0);
         return result;
     } catch (const std::bad_alloc&) {
         RecoverFromResourceFailure(Scintilla::Status::BadAlloc);
