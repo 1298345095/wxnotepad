@@ -209,7 +209,11 @@ std::optional<std::vector<LineChange>> SortRowChanges(const std::vector<SortLine
         const auto before = ending(source.substr(consumed));
         const auto after = ending(output.substr(written));
         if (before.empty()) return std::nullopt;
-        if (before != after)
+        // Clearing this body before removing a preceding row can join
+        // its CR to our LF. Stage even an unchanged LF through CRLF so
+        // both line starts survive the edit and its inverse.
+        const bool joinsCRLF = result.bytes.empty() && before == "\n" && offset && source[offset - 1] == '\r';
+        if (before != after || joinsCRLF)
             changes.push_back(
                 {consumed, consumed + before.size(), written, written + after.size(), LineChange::Kind::LineEnding});
         consumed += before.size();

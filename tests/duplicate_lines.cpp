@@ -204,6 +204,29 @@ void EmptyRowEdges(EditorFrame* frame) {
     using enum Scintilla::Message;
     using enum Scintilla::EndOfLine;
     EditorControl editor(frame);
+    for (const std::string input : {"X\rB\n\nX", "p\nX\rB\n\rX\n\nq"}) {
+        const bool partial = input.starts_with("p");
+        const auto start = partial ? 2 : 0;
+        const auto row = partial ? 1 : 0;
+        const auto expected = partial ? "p\n\nB\n\nq" : "\nB";
+        Reset(&editor, input.c_str(), start, input.size() - start, Lf);
+        const auto first = editor.Send(MarkerAdd, row + 1, 0);
+        const auto second = editor.Send(MarkerAdd, row + 2, 0);
+        const auto check = [&](const std::string& text, intptr_t line) {
+            Require(TestEditor::Text(&editor) == text && editor.Send(MarkerLineFromHandle, first) == line &&
+                        editor.Send(MarkerLineFromHandle, second) == line + 1,
+                    "sorting a blank before a body keeps both row handles across a discarded CR");
+        };
+        editor.SortLines(SortOption::RemoveDuplicate);
+        check(expected, row);
+        editor.Send(Undo);
+        check(input, row + 1);
+        Require(!editor.Send(CanUndo), "Undo restores the original rows and separators in one step");
+        editor.Send(Redo);
+        check(expected, row);
+        editor.Send(MarkerDeleteHandle, first);
+        editor.Send(MarkerDeleteHandle, second);
+    }
     for (const auto& [block, blankRow] : {std::pair{"X\n\nX", 2}, {"\r\nX\rX", 1}, {"X\r\nX\n\nX", 3}}) {
         const auto input = std::string("P\r") + block;
         for (const bool reverse : {false, true}) {
