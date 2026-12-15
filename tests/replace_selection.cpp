@@ -180,8 +180,26 @@ public:
                 editor->Send(SetSavePoint);
                 editor->Send(InsertText, 7, reinterpret_cast<intptr_t>("!"));
                 NativeSearch::Command(frame, wxID_UNDO);
-                editor->Send(SetSel, 3, 0);
                 if (!regex->GetValue()) NativeSearch::Toggle(regex, true);
+                editor->Send(SetSel, 7, 4);
+                editor->Send(AddSelection, 0, 0);
+                Require(editor->Send(GetMainSelection) == 1 && !editor->Send(GetSelectionEmpty),
+                        "an empty main caret precedes the selected second word");
+                query->SetValue("^");
+                replacement->SetValue("prefix");
+                NativeSearch::Click(dialog, button->GetId());
+                if (NativeSearch::Text(editor) != "one one")
+                    std::println(stderr, "Empty main caret produced [{}]", NativeSearch::Text(editor));
+                Require(NativeSearch::Text(editor) == "one one" && result->GetLabel() == "0 replacements" &&
+                            editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetSelectionNAnchor, 0) == 7 && editor->Send(GetSelectionNCaret, 0) == 4 &&
+                            editor->Send(CanRedo) && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                        "a zero-width match at an empty main caret cannot insert outside the selected text");
+                query->SetValue("[");
+                NativeSearch::Click(dialog, button->GetId());
+                Require(result->GetLabel() == "Invalid regular expression" && editor->Send(CanRedo),
+                        "an empty main caret still reports an invalid pattern without editing");
+                editor->Send(SetSel, 3, 0);
                 for (const auto* pattern : {"missing", "(one)", "["}) {
                     query->SetValue(pattern);
                     replacement->SetValue("$&");
