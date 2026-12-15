@@ -133,6 +133,45 @@ void ReferenceCases(EditorFrame* frame, const int* commands) {
     std::puts("PASS: original block navigation/selection runtime fixtures, folding, visibility and preserved document "
               "history");
 }
+void CommentLookahead(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->SetLineSelectionMode(LineSelectionMode::Normal);
+    bool correct = true;
+    for (const bool yaml : {false, true}) {
+        TestSyntax::SelectScheme(frame, yaml ? "YAML" : "Python", NativeSearch::Command);
+        const std::string prefix = yaml ? "root:\n  child:\n" : "def outer():\n    if ready:\n";
+        const std::string suffix = yaml ? "    value: 1\n  other: 2\n" : "        run()\n    other()\n";
+        for (const std::string comments : {"    # note\n", "\n# note\n\n    # next\n"}) {
+            const auto input = prefix + comments + suffix;
+            for (const bool select : {false, true}) {
+                const auto run = [&](bool painted) {
+                    editor->Send(ClearAll);
+                    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+                    editor->Send(GotoPos, editor->Send(PositionFromLine, 1));
+                    editor->Send(ClearDocumentStyle);
+                    editor->Send(StartStyling, 0);
+                    if (painted) editor->Send(Colourise, 0, -1);
+                    if (select)
+                        editor->SelectLines(true);
+                    else
+                        editor->GoToBlock(BlockNavigation::Start);
+                    return std::pair{editor->Send(GetSelectionStart), editor->Send(GetSelectionEnd)};
+                };
+                const auto actual = run(false);
+                const auto expected = run(true);
+                Require(expected.first == editor->Send(PositionFromLine, 1),
+                        "fully styled fixture selects the nested header");
+                if (actual != expected) {
+                    std::println(stderr, "yaml={} select={} actual={}..{} expected={}..{}", yaml, select, actual.first,
+                                 actual.second, expected.first, expected.second);
+                    correct = false;
+                }
+            }
+        }
+    }
+    Require(correct, "comments between a header and its body preserve the pending fold");
+}
 void BlankLineLookahead(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -390,6 +429,7 @@ public:
                 }
                 ReferenceCases(frame, commands.data());
                 BlankLineLookahead(frame);
+                CommentLookahead(frame);
                 PendingFoldLevels(frame, commands.data());
                 KeyboardCases(frame, commands.data());
                 SelectionBoundaryCases(frame);
