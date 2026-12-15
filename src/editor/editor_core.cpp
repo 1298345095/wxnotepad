@@ -26,6 +26,7 @@
 #include <wx/scopeguard.h>
 #include <wx/settings.h>
 #include <wx/weakref.h>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -284,9 +285,21 @@ bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::stri
     if (multiAutoCMode == Scintilla::MultiAutoComplete::Once) return valid(sel.MainCaret());
     // AutoCompleteInsert uses the start of each range in Each mode.
     // Check every destination before the first write.
+    const bool replacing = ac.ignoreCase && entered && sel.Count() > 1;
+    std::vector<Sci::Position> ends;
+    if (replacing) ends.reserve(sel.Count());
     for (size_t i = 0; i < sel.Count(); ++i) {
         const auto& range = sel.Range(i);
-        if ((entered && range.caret.VirtualSpace()) || !valid(range.Start().Position())) return false;
+        const auto end = range.Start().Position();
+        if ((entered && range.caret.VirtualSpace()) || !valid(end)) return false;
+        if (replacing) ends.push_back(end);
+    }
+    // A later deletion of the same byte count could cut into a previous
+    // insertion or reach before both prefixes. Touching spans are safe.
+    if (replacing) {
+        std::ranges::sort(ends);
+        for (size_t i = 1; i < ends.size(); ++i)
+            if (ends[i] - ends[i - 1] < static_cast<Sci::Position>(entered)) return false;
     }
     return true;
 }

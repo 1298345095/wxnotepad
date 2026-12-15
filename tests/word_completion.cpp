@@ -522,6 +522,33 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "al al" && !editor->Send(CanUndo), "undo direct completion once");
     }
+    editor->Send(AutoCSetMulti, std::to_underlying(Scintilla::MultiAutoComplete::Each));
+    editor->Send(AutoCSetIgnoreCase, 1);
+    for (const bool reverse : {false, true}) {
+        for (const bool overlap : {false, true}) {
+            const auto input = overlap ? "Xaaa!" : "Xaaaa!";
+            const int left = 3;
+            const int right = overlap ? 4 : 5;
+            const int first = reverse ? right : left;
+            const int second = reverse ? left : right;
+            TestEditor::ResetStream(editor, input, first, first);
+            editor->Send(AddSelection, second, second);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("aa中"));
+            if (overlap) {
+                if (TestEditor::Text(editor) != input || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                    editor->Send(GetSelections) != 2 || editor->Send(GetSelectionNCaret, 0) != first ||
+                    editor->Send(GetCurrentPos) != second) {
+                    std::println(stderr, "overlapping completion changed the document (reverse={}, bytes={})", reverse,
+                                 editor->Send(GetLength));
+                    intact = false;
+                }
+            } else {
+                Require(TestEditor::Text(editor) == "Xaa中aa中!", "adjacent prefixes can both be completed");
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "undo both adjacent completions");
+            }
+        }
+    }
     editor->Send(AutoCSetMulti, mode);
     editor->Send(SetMultipleSelection, multiple);
     editor->Send(AutoCSetIgnoreCase, ignoreCase);

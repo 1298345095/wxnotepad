@@ -38,6 +38,9 @@ sending `AutoCSelection`. wxnotepad validates the prefix at `SCI_AUTOCSHOW`
 before that shortcut runs. In `SC_MULTIAUTOC_EACH` mode the core inserts
 at each range start, so every prefix must fit on its own line and respect
 character boundaries and protected text before any range is edited.
+When the core replaces the typed prefixes, overlapping ranges would let
+one deletion cut into a previous insertion. The adapter rejects the
+whole operation in that case. Adjacent prefixes remain valid.
 
 The collector skips a caret inside a character or CRLF before a single
 choice can insert a partial suffix. A caret in virtual space has no
