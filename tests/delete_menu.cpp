@@ -412,6 +412,20 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
             editor->Send(Redo);
             Require(TestEditor::Text(editor) == after, "Redo preserves the neighboring word");
         }
+        const auto second = left ? 7 : 2;
+        TestEditor::ResetStream(editor, before, left ? 9 : 1, left ? 10 : 0);
+        editor->Send(AddSelection, second, second);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == after,
+                "overlapping line-mode word deletions must not reach the neighboring word");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 1) == second && editor->Send(GetMainSelection) == 0,
+                "Undo restores the main line and secondary word caret");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo removes only the original word in line mode");
     }
     struct Fixture {
         const char* before;
@@ -776,6 +790,20 @@ void SelectedLineDeletion(EditorControl* editor) {
             Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
                     "Redo leaves the caret after the joined CRLF");
         }
+        TestEditor::ResetStream(editor, before, left ? 7 : 6, edge);
+        editor->Send(AddSelection, 6, 6);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, lines);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
+                "line-mode carets on the same row cannot delete through a newly joined CRLF");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionMode) == lines && editor->Send(GetSelectionNCaret, 1) == 6,
+                "Undo restores the selected row and its interior caret");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
+                "Redo keeps the neighboring rows intact");
     }
     struct Case {
         const char* input;
