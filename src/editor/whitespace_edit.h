@@ -6,6 +6,7 @@
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
 #include <utility>
+#include <vector>
 
 // Match the original UTF-16 conversion for tab stops and wrapping while
 // leaving incomplete sequences intact in the source bytes.
@@ -53,7 +54,11 @@ public:
     void Replace(size_t begin, size_t end, std::string_view whitespace) {
         if (bytes_.substr(begin, end - begin) == whitespace) return;
         if (!consumed_) output_.reserve(bytes_.size());
+        const bool separate = bytes_.substr(consumed_, begin - consumed_).find_first_of("\r\n") != bytes_.npos;
         CopyTo(begin);
+        // Coalesce changes on one row, but never replace a copied line
+        // ending. Deleting it would merge the next row's markers into this one.
+        if (changes_.empty() || separate) changes_.push_back({begin, end, output_.size(), 0});
         // A generated LF must start a separate break after a lone CR,
         // including when that CR lies just outside the replacement.
         if (whitespace.starts_with('\n')) {
@@ -63,17 +68,29 @@ public:
             if (afterCR) output_ += '\r';
         }
         output_ += whitespace;
+        changes_.back().end = end;
+        changes_.back().outputEnd = output_.size();
         consumed_ = end;
     }
 
     void Apply(bool replaceIdentical = false) {
         if (!consumed_ && !replaceIdentical) return;
         CopyTo(bytes_.size());
+        if (!replaceIdentical && bytes_.find_first_of("\r\n") != bytes_.npos &&
+            !editor_.Send(Scintilla::Message::GetReadOnly))
+            return ApplyChanges();
         editor_.ReplaceRangeAndSelect(start_, start_ + static_cast<intptr_t>(bytes_.size()), output_,
                                       std::move(ranges_));
     }
 
 private:
+    struct Change {
+        size_t begin;
+        size_t end;
+        size_t outputBegin;
+        size_t outputEnd;
+    };
+    void ApplyChanges();
     static intptr_t SelectionLineStart(EditorControl& editor) {
         using enum Scintilla::Message;
         // GetSelectionEmpty checks all ranges, but conversions operate on
@@ -99,4 +116,5 @@ private:
     size_t consumed_ = 0;
     std::string output_;
     NativeByteRanges ranges_;
+    std::vector<Change> changes_;
 };

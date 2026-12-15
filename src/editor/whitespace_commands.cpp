@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <string_view>
 #include <utility>
+#include <wx/scopeguard.h>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
@@ -21,6 +22,37 @@ intptr_t TrailingBlanksStart(const Scintilla::Internal::Document& document, intp
     return position;
 }
 } // namespace
+
+void EditorControl::WhitespaceEdit::ApplyChanges() {
+    using enum Scintilla::Message;
+    const auto end = start_ + static_cast<intptr_t>(bytes_.size());
+    if (IsProtectedEdit(editor_, start_, end)) return;
+    const bool backwards = editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos);
+    const auto resultEnd = start_ + static_cast<intptr_t>(output_.size());
+    constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    editor_.Send(SetStatus, ok);
+    {
+        // Batch the notifications as well as Undo. Work backwards so the
+        // original offsets remain valid after the first buffer edit.
+        editor_.Send(BeginUndoAction, 0, 1);
+        wxON_BLOCK_EXIT0([this] { editor_.Send(EndUndoAction, 0, 1); });
+        for (auto it = changes_.rbegin(); it != changes_.rend(); ++it) {
+            const auto text = std::string_view(output_).substr(it->outputBegin, it->outputEnd - it->outputBegin);
+            NativeByteRanges raw;
+            NativeByteRuns::CopyRanges(raw, ranges_, it->outputBegin, it->outputEnd, 0);
+            editor_.Send(SetTargetRange, start_ + it->begin, start_ + it->end);
+            if (raw.empty())
+                editor_.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
+            else
+                editor_.ReplaceTargetWithNativeBytes(text, std::move(raw));
+            if (editor_.Send(GetStatus) != ok) return;
+        }
+        // Match the target and Redo caret of a single ReplaceTarget.
+        editor_.Send(SetTargetRange, start_, resultEnd);
+        SetSelectionAfterEdit(editor_, start_, start_);
+    }
+    SetSelectionAfterEdit(editor_, backwards ? resultEnd : start_, backwards ? start_ : resultEnd);
+}
 
 void EditorControl::Core::StripSelectedBlanks(bool leading) {
     using enum Scintilla::Message;
