@@ -202,6 +202,20 @@ void CustomDialog(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "cat" && !editor->Send(CanUndo) && editor->Send(CanRedo),
             "both-empty OK closes and preserves pending redo");
     Dialog(frame, "", "", "", "", wxID_CANCEL);
+    {
+        DialogDriver driver([editor](wxDialog* dialog) {
+            auto* prefix = wxDynamicCast(wxWindow::FindWindowByName("Insert before selection", dialog), wxTextCtrl);
+            if (prefix) prefix->SetValue("[");
+            editor->Send(SetSel, 3, 1);
+            NativeSearch::Click(dialog, wxID_OK);
+        });
+        Menu(frame, "With...");
+    }
+    Require(TestEditor::Text(editor) == "cat" && !editor->Send(CanUndo) && editor->Send(CanRedo) &&
+                !editor->Send(GetModify),
+            "enclosing a stale selection preserves text, save point and pending redo");
+    TestEditor::RequireSelection(editor, 3, 1, "enclosure leaves the new selection intact");
+    Dialog(frame, "[", "", "", "", wxID_OK);
 }
 void DialogKeys(EditorFrame* frame) {
     auto* editor = frame->Editor();
