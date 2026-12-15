@@ -124,6 +124,7 @@ void EditorControl::ToggleFolds(FoldCommand command, const SyntaxOriginalMetadat
         break;
     case FoldCommand::CurrentBlock:
         if (const auto header = CurrentFoldHeader(*this, indentation)) {
+            if (indentation && Send(GetEndStyled) < Send(GetLength)) LastFoldChild(*this, header->line, indentation);
             FoldToggleNode(*this, header->line, FoldAction::Toggle);
             FinishBatchFold();
         }

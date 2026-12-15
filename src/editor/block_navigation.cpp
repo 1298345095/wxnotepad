@@ -38,7 +38,7 @@ intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intpt
     // search from its header needs to skip that block before scanning.
     intptr_t lastChild = -1;
     if (sibling && (level & FoldHeader)) {
-        lastChild = editor.Send(GetLastChild, current, -1);
+        lastChild = LastFoldChild(editor, current, indentation);
         if (lastChild > 0) candidate = lastChild + 1;
     }
     level &= FoldNumber;
@@ -56,10 +56,10 @@ intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intpt
         }
         if (!sibling || level >= (candidateLevel & FoldNumber)) return candidate;
         if (first < 0) first = candidate;
-        candidate = editor.Send(GetLastChild, candidate, candidateLevel) + 1;
+        candidate = LastFoldChild(editor, candidate, indentation, candidateLevel) + 1;
     }
     if (sibling && first >= 0) return first;
-    if (line >= 0 && lastChild < 0) lastChild = editor.Send(GetLastChild, line, -1);
+    if (line >= 0 && lastChild < 0) lastChild = LastFoldChild(editor, line, indentation);
     return lastChild;
 }
 } // namespace
@@ -94,7 +94,7 @@ void EditorControl::GoToBlock(BlockNavigation command) {
     case Start:
         break;
     case End:
-        if (line >= 0) line = Send(Message::GetLastChild, line, -1);
+        if (line >= 0) line = LastFoldChild(*this, line, indentation);
         break;
     case Previous:
     case PreviousSibling: {

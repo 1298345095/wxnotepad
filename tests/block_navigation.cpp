@@ -1,4 +1,5 @@
 #include "syntax_menu_helpers.h"
+#include "syntax/syntax_catalog.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <array>
@@ -171,6 +172,42 @@ void CommentLookahead(EditorFrame* frame) {
         }
     }
     Require(correct, "comments between a header and its body preserve the pending fold");
+}
+void PendingBlockEnd(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->SetLineSelectionMode(LineSelectionMode::Normal);
+    for (const bool yaml : {false, true}) {
+        TestSyntax::SelectScheme(frame, yaml ? "YAML" : "Python", NativeSearch::Command);
+        const std::string prefix = yaml ? "root:\n  first: 1\n" : "def outer():\n    work()\n";
+        const std::string suffix = yaml ? "  last: 2\nother: 3\n" : "    run()\nother()\n";
+        for (const std::string gap : {"\n\n\n\n", "  # first\n  # second\n\n", "\n  # note\n\n\n"}) {
+            const auto input = prefix + gap + suffix;
+            const auto language = yaml ? SyntaxLanguage::Yaml : SyntaxLanguage::Python;
+            const auto load = [&] {
+                editor->Send(ClearAll);
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+                editor->Send(GotoPos, 0);
+                editor->Send(ClearDocumentStyle);
+                editor->Send(StartStyling, 0);
+            };
+            const auto lastStart = static_cast<intptr_t>(prefix.size() + gap.size());
+            load();
+            editor->GoToBlock(BlockNavigation::End);
+            Require(editor->Send(GetCurrentPos) == lastStart, "block end includes code after blank and comment lines");
+            load();
+            editor->SelectLines(true);
+            Require(editor->Send(GetSelectionStart) == 0 &&
+                        editor->Send(GetSelectionEnd) == static_cast<intptr_t>(input.find("other")),
+                    "block selection includes the last child but stops before the next statement");
+            load();
+            editor->ToggleFolds(FoldCommand::CurrentBlock, SyntaxFor(language).original);
+            const auto last = editor->Send(LineFromPosition, lastStart);
+            Require(!editor->Send(GetLineVisible, last) && editor->Send(GetLineVisible, last + 1),
+                    "folding hides the last child but leaves the next statement visible");
+            editor->Send(FoldAll, std::to_underlying(Scintilla::FoldAction::Expand));
+        }
+    }
 }
 void BlankLineLookahead(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -430,6 +467,7 @@ public:
                 ReferenceCases(frame, commands.data());
                 BlankLineLookahead(frame);
                 CommentLookahead(frame);
+                PendingBlockEnd(frame);
                 PendingFoldLevels(frame, commands.data());
                 KeyboardCases(frame, commands.data());
                 SelectionBoundaryCases(frame);
