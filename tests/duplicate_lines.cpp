@@ -128,6 +128,24 @@ void NativeDuplicates(EditorFrame* frame) {
     editor.Send(Redo);
     verify(5);
     editor.Send(MarkerDeleteHandle, first);
+    for (const auto flags : {SortOption::MergeDuplicate, SortOption::RemoveDuplicate}) {
+        EditorCoreObservation::SetNativeText(editor, "p\né\nx\né\nx", {{2, 4}});
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, editor.Send(GetLength), 2);
+        const auto merge = flags == SortOption::MergeDuplicate;
+        const auto expected = merge ? "p\nx\né\né" : "p\né\né";
+        const auto raw = merge ? NativeByteRanges{{7, 9}} : NativeByteRanges{{5, 7}};
+        editor.SortLines(flags);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == raw,
+                "filtering and reordering a partial block moves native bytes with the surviving text");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "p\né\nx\né\nx" && *editor.RawNativeBytes() == NativeByteRanges{{2, 4}} &&
+                    !editor.Send(CanUndo),
+                "Undo restores the original order, duplicate rows and native bytes");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == raw,
+                "Redo restores the sorted native suffix");
+    }
     EditorCoreObservation::SetNativeText(editor, "p\ré\n\nq", {{2, 4}});
     editor.Send(SetSel, 2, 6);
     editor.SortLines();

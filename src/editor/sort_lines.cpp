@@ -169,10 +169,22 @@ std::string FormatSortLines(const std::vector<SortLine>& lines, std::string_view
     return output;
 }
 
-// When the survivors are still in source order, leave their text and
-// native byte ranges in place. Only the gaps and separators need edits.
-std::optional<std::vector<LineChange>> OrderedRowChanges(const std::vector<SortLine>& lines, intptr_t start,
-                                                         std::string_view source, std::string_view output) {
+// Walk retained line starts in source order and pair them with the sorted
+// output. Dropped rows form gaps. Only moved bodies need to be rewritten.
+std::optional<std::vector<LineChange>> SortRowChanges(const std::vector<SortLine>& lines, intptr_t firstLine,
+                                                      intptr_t start, std::string_view source,
+                                                      std::string_view output) {
+    std::vector<const SortLine*> retained;
+    if (!std::ranges::is_sorted(lines, {}, &SortLine::index)) {
+        // Pure permutations use the editor's batched line replacement.
+        if (std::ranges::none_of(lines, &SortLine::dropped)) return std::nullopt;
+        retained.resize(lines.size());
+        for (const auto& line : lines) {
+            if (!line.dropped) retained[line.index - firstLine] = &line;
+        }
+        std::erase(retained, nullptr);
+    }
+    size_t nextRetained = 0;
     std::vector<LineChange> changes;
     size_t consumed = 0;
     size_t written = 0;
@@ -180,13 +192,14 @@ std::optional<std::vector<LineChange>> OrderedRowChanges(const std::vector<SortL
         if (consumed < end) changes.push_back({consumed, end, written, written});
     };
     const auto ending = [](std::string_view rest) { return rest.substr(0, rest.starts_with("\r\n") ? 2 : 1); };
-    for (const auto& line : lines) {
-        if (line.dropped) continue;
+    for (const auto& result : lines) {
+        if (result.dropped) continue;
+        const auto& line = retained.empty() ? result : *retained[nextRetained++];
         const auto offset = static_cast<size_t>(line.start - start);
-        if (offset < consumed) return std::nullopt;
         removeUntil(offset);
         consumed = offset + line.bytes.size();
-        written += line.bytes.size();
+        if (line.index != result.index) changes.push_back({offset, consumed, written, written + result.bytes.size()});
+        written += result.bytes.size();
         // An unterminated final row may have been followed by discarded rows.
         if (written == output.size()) {
             if (consumed < source.size())
@@ -305,7 +318,7 @@ void EditorControl::SortLines(unsigned options) {
     if (!readOnly && hasRows) {
         const auto length = targetEnd - targetStart;
         const auto* data = reinterpret_cast<const char*>(Send(Message::GetRangePointer, targetStart, length));
-        changes = OrderedRowChanges(lines, targetStart, {data, static_cast<size_t>(length)}, output);
+        changes = SortRowChanges(lines, firstLine, targetStart, {data, static_cast<size_t>(length)}, output);
     }
     if (changes) {
         Send(Message::SetStatus, std::to_underlying(Scintilla::Status::Ok));
