@@ -1793,13 +1793,36 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         }
         // Enter deletes the remaining selection before inserting its EOL.
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-        if (!ac.Active() && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
         // Multi-caret indentation uses the target for each insertion.
         wxON_BLOCK_EXIT_SET(targetRange, targetRange);
         window_.typing_.BeginNewLine();
         StyleBeforeInput('\n');
-        keyInsertion_ = KeyInsertion::NewLine;
-        const auto result = ScintillaBase::KeyCommand(message);
+        const auto enter = [&] {
+            if (!ac.Active() && !nativeBytes_.Snapshot()->empty())
+                ReserveSelectionReplacement(!additionalSelectionTyping);
+            wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
+            keyInsertion_ = KeyInsertion::NewLine;
+            return ScintillaBase::KeyCommand(message);
+        };
+        int result = 0;
+        const auto range = sel.RangeMain().AsSegment();
+        if (!ac.Active() && SingleStreamDestination(sel, additionalSelectionTyping) &&
+            ReplacesMixedRow(*pdoc, range, "\r\n")) {
+            // Keep the selected line alive through ClearSelection. Leave
+            // the side that would join the new EOL untouched so InsertCheck
+            // still widens that EOL and the caret follows both bytes.
+            const bool before = pdoc->eolMode == Scintilla::EndOfLine::Cr;
+            const auto start = range.start.Position();
+            const auto end = range.end.Position();
+            const auto suffix = pdoc->LengthNoExcept() - end;
+            const core::UndoGroup group(pdoc);
+            if (!pdoc->InsertString(before ? start : end, before ? "\n" : "\r")) return 0;
+            RunNativeOperation([&] { result = enter(); });
+            const auto separator = before ? start : pdoc->LengthNoExcept() - suffix - 1;
+            if (pdoc->IsCrLf(before ? separator - 1 : separator)) pdoc->DeleteChars(separator, 1);
+        } else {
+            result = enter();
+        }
         RememberCurrentSelectionForRedoOntoStack();
         return result;
     }

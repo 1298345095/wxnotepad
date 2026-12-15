@@ -255,6 +255,44 @@ void CheckMixedRowReplacement(EditorControl* editor) {
     editor->Send(SetEOLMode, eol);
 }
 
+void CheckMixedRowEnter(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto eol = editor->Send(GetEOLMode);
+    const bool indent = editor->AutoIndentEnabled();
+    for (const bool autoIndent : {false, true}) {
+        editor->SetAutoIndent(autoIndent);
+        for (const auto mode : {Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::Cr, Scintilla::EndOfLine::CrLf}) {
+            editor->Send(SetEOLMode, std::to_underlying(mode));
+            for (const bool reverse : {false, true}) {
+                TestEditor::ResetStream(editor, "a\rXY\nb", reverse ? 4 : 2, reverse ? 2 : 4);
+                const auto middle = editor->Send(MarkerAdd, 1, 0);
+                const auto last = editor->Send(MarkerAdd, 2, 0);
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == "a\r\r\n\nb" && editor->Send(GetCurrentPos) == 4 &&
+                                editor->Send(GetAnchor) == 4,
+                            "Enter replaces the selected row without consuming either adjacent line ending");
+                    Require(editor->Send(MarkerLineFromHandle, middle) == 2 &&
+                                editor->Send(MarkerLineFromHandle, last) == 3,
+                            "Enter keeps the replaced row's bookmark on the new caret line");
+                };
+                editor->Send(NewLine);
+                check();
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == "a\rXY\nb" && !editor->Send(CanUndo) &&
+                            editor->Send(GetAnchor) == (reverse ? 4 : 2) &&
+                            editor->Send(GetCurrentPos) == (reverse ? 2 : 4) &&
+                            editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                            editor->Send(MarkerLineFromHandle, last) == 2,
+                        "one Undo restores the directed row and both bookmarks before Enter");
+                editor->Send(Redo);
+                check();
+            }
+        }
+    }
+    editor->Send(SetEOLMode, eol);
+    editor->SetAutoIndent(indent);
+}
+
 void CheckRectangleAtEnd(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto mode = editor->Send(GetEOLMode);
@@ -449,6 +487,7 @@ public:
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
+                CheckMixedRowEnter(frame->Editor());
                 CheckRectangleAtEnd(frame->Editor());
                 CheckOrderedCarets(frame->Editor());
                 for (const auto& sample : samples)
