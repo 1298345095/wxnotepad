@@ -1551,6 +1551,15 @@ void ProtectedReplacements(EditorControl* editor) {
                         editor->Send(GetSelectionNAnchor, column ? 1 : 0) == 6 &&
                         editor->Send(GetSelectionNCaret, column ? 1 : 0) == 8,
                     "Tab and Enter preserve a protected selection");
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("YYa"));
+            Require(editor->Send(AutoCActive), "show completions for the protected prefix");
+            editor->Send(command);
+            Require(Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(AutoCActive) &&
+                        editor->Send(GetSelections) == (column ? 2 : 1) &&
+                        bool(editor->Send(SelectionIsRectangle)) == column &&
+                        editor->Send(GetSelectionNAnchor, column ? 1 : 0) == 6 &&
+                        editor->Send(GetSelectionNCaret, column ? 1 : 0) == 8,
+                    "rejecting a protected completion preserves the original selection");
         }
     }
     Reset(editor, input, 0);
@@ -1563,6 +1572,59 @@ void ProtectedReplacements(EditorControl* editor) {
             "Enter may still replace the writable main row when another row is protected");
     editor->Send(StyleSetChangeable, protectedStyle, 1);
     editor->Send(SetLexer, lexer);
+}
+void CompletionAtMultipleCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const auto command : {Tab, NewLine, AutoCComplete}) {
+        for (const bool reverse : {false, true}) {
+            Reset(editor, "al\nal", 0);
+            const auto anchor = reverse ? 5 : 2;
+            const auto caret = reverse ? 2 : 5;
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, caret);
+            const auto checkColumn = [&] {
+                Require(Text(editor) == "al\nal" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                            editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                            editor->Send(GetRectangularSelectionCaret) == caret,
+                        "read-only rejection and Undo keep both original column carets");
+            };
+            editor->Send(SetReadOnly, 1);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            Require(editor->Send(AutoCActive), "open completion on a read-only column");
+            editor->Send(command);
+            Require(!editor->Send(AutoCActive), "read-only confirmation dismisses the list");
+            checkColumn();
+            editor->Send(SetReadOnly, 0);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            Require(editor->Send(AutoCActive), "open completion on a column");
+            editor->Send(command);
+            const auto after = reverse ? "alpha\nal" : "al\nalpha";
+            Require(Text(editor) == after && !editor->Send(AutoCActive), "confirm only the main column prefix");
+            editor->Send(Undo);
+            checkColumn();
+            editor->Send(Redo);
+            Require(Text(editor) == after && !editor->Send(CanRedo), "Redo repeats the main completion");
+
+            Reset(editor, "al\nal", 2);
+            editor->Send(AddSelection, 5, 5);
+            editor->Send(SetMainSelection, reverse ? 0 : 1);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            editor->Send(command);
+            Require(Text(editor) == after && editor->Send(GetSelections) == 1,
+                    "completion only replaces the main stream prefix");
+            editor->Send(Undo);
+            Require(Text(editor) == "al\nal" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetSelectionNCaret, 1) == 5 &&
+                        editor->Send(GetMainSelection) == (reverse ? 0 : 1),
+                    "Undo restores the secondary caret before completion selected the prefix");
+            editor->Send(Redo);
+            Require(Text(editor) == after && editor->Send(GetSelections) == 1 && !editor->Send(CanRedo),
+                    "Redo restores the completed stream caret");
+        }
+    }
+    editor->Send(SetMultipleSelection, multiple);
 }
 void EnterInColumn(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -1666,6 +1728,7 @@ public:
                 WordAndLineEditing(frame);
                 ApplicationAccelerators(frame);
                 NativeClipboardKeys(frame);
+                CompletionAtMultipleCarets(frame->Editor());
                 EnterInColumn(frame->Editor());
                 TabEscapeAndParagraphKeys(frame);
                 ProtectedReplacements(frame->Editor());

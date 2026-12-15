@@ -1439,7 +1439,9 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
     }
     if (message == Message::NewLine) {
         std::optional<CommandUndoGroup> columnEnter;
-        if (sel.IsRectangular()) {
+        // Completion may reject Enter or redispatch it as a real newline.
+        // Keep the column until that decision has been made.
+        if (sel.IsRectangular() && !ac.Active()) {
             if (pdoc->IsReadOnly()) {
                 pdoc->CheckReadOnly();
                 return 0;
@@ -2803,6 +2805,18 @@ intptr_t EditorControl::Core::ReplaceTargetWithNativeBytes(std::string_view text
 void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification) const noexcept {
     RecordNotificationChanges(notification);
     try {
+        if (notification.nmhdr.code == Scintilla::Notification::AutoCSelection &&
+            (sel.IsRectangular() || sel.Count() > 1)) {
+            if (pdoc->IsReadOnly()) {
+                window_.Send(Message::AutoCCancel);
+                return;
+            }
+            // Completion selects the main prefix before the first edit.
+            // Retain column corners and secondary carets for Undo.
+            const CommandUndoGroup selection(*window_.core_);
+            window_.typing_.HandleNotification(notification);
+            return;
+        }
         if (window_.typing_.HandleNotification(notification)) return;
         if (notification.nmhdr.code == Scintilla::Notification::DwellStart && !ac.Active()
 #ifdef __WXMSW__
