@@ -1,4 +1,4 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
@@ -107,7 +107,7 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
         else
             Send(Message::SetSel, anchor, caret);
     } else {
-        RepairLineEditSelections(*this, revision, multiline);
+        core_->RepairLineEditSelections(revision, multiline);
     }
     return true;
 }

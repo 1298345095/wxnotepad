@@ -134,6 +134,7 @@ public:
     std::optional<intptr_t> ImeMessage(unsigned message, uintptr_t wParam, intptr_t& lParam);
 #endif
     void RepairFoldSelection();
+    void RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines);
     void UpdateVisualBraceMatching();
 
 private:

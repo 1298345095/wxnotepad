@@ -1,4 +1,4 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include <algorithm>
@@ -127,7 +127,7 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
                               requireBoundary, action, skipped);
             if (Send(Message::GetStatus) != ok) return true;
         }
-        RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
+        core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     }
     if (skipped && DocumentRevision() == revision) return true;
     if (selectionStart != selectionEnd) {

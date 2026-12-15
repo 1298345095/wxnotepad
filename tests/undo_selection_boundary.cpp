@@ -123,6 +123,46 @@ void CheckSelectedBlanks(EditorControl* editor) {
     }
 }
 
+void CheckCollapsedCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const bool first : {true, false}) {
+        TestEditor::ResetStream(editor, "ab\ncd", 1, 1);
+        editor->Send(AddSelection, 4, 4);
+        const auto edge = first ? 0 : 2;
+        editor->Send(AddSelection, edge, edge);
+        if (first)
+            editor->StripFirstCharacter();
+        else
+            editor->StripLastCharacter();
+        const auto after = first ? "b\ncd" : "a\ncd";
+        Require(TestEditor::Text(editor) == after, "the character between the two carets is removed");
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = 'X';
+        event.m_uniChar = 'X';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        Require(TestEditor::Text(editor) == (first ? "Xb\ncXd" : "aX\ncXd"),
+                "typing after carets meet must insert only once at each position");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == after && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetCurrentPos) == (first ? 0 : 1),
+                "undoing typing restores two distinct carets");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ab\ncd" && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetCurrentPos) == edge && !editor->Send(CanUndo),
+                "undoing the line edit restores the three original carets");
+        editor->Send(Redo);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == (first ? 0 : 1),
+                "redoing the line edit restores two distinct carets");
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 void CheckGroupedEdits(EditorControl* editor) {
     using enum Scintilla::Message;
     for (bool first : {true, false}) {
@@ -151,6 +191,7 @@ public:
                 CheckGroupedEdits(frame->Editor());
                 CheckLineCarets(frame->Editor());
                 CheckSelectedBlanks(frame->Editor());
+                CheckCollapsedCarets(frame->Editor());
                 for (const auto& sample : samples)
                     for (const bool grouped : {false, true})
                         CheckCommand(frame, sample, grouped);
