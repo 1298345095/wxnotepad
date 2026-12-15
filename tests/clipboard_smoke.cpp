@@ -410,6 +410,14 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
                 "a clipboard append leaves the caret at document end");
         undo("seed");
         Require(Text(editor) == expected, "Redo restores the complete rectangular append");
+        Require(peer.Request("shape-line") == "ready", "offer copied lines without a final newline");
+        for (const auto end : {1, 3}) {
+            load("seed", 1, end);
+            append();
+            Require(Text(editor) == (board ? "seed\n中文\tX\n日本\tY\n" : "seed\n中文\tX\n日本\tY\n\n"),
+                    "append honors the line marker independently of the previous selection");
+            undo("seed");
+        }
     }
     load("ab12\ncd34", 2, 2);
     paste("shape-rectangle");

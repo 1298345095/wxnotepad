@@ -2183,7 +2183,9 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
     if (!core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
     const auto revision = window_.DocumentRevision();
     EditorClipboard::StartupReadResult text;
-    if (!RunNativeOperation([&] { text = EditorClipboard::ReadStartup(window_, [this] { return sel.Empty(); }); }))
+    // Both append paths paste at a single caret at EOF. Capture the line
+    // marker even when the selection before DocumentEnd is nonempty.
+    if (!RunNativeOperation([&] { text = EditorClipboard::ReadStartup(window_, [] { return true; }); }))
         return StartupClipboardResult::Failed;
     // Append to the document that requested the offer. Rendering delayed
     // data can replace that document or make it read-only.
