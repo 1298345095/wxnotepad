@@ -27,6 +27,30 @@ void WholeLines(EditorFrame* frame) {
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
     auto* editor = frame->Editor();
     for (const bool reverse : {false, true}) {
+        for (const char* before : {"A\r \n\nB", "A\r \r\n\nB", "A\r \r\n\n\nB"}) {
+            TestEditor::ResetStream(editor, before);
+            const auto end = editor->Send(PositionFromLine, 2);
+            editor->Send(SetSel, reverse ? end : 2, reverse ? 2 : end);
+            editor->SelectLines();
+            const auto outside = editor->Send(MarkerAdd, 3, 0);
+            const auto expected = std::string("A\r\n") + (before + end);
+            editor->RemoveBlankLines(true);
+            Require(TestEditor::Text(editor) == expected && editor->Send(MarkerLineFromHandle, outside) == 2,
+                    "merge preserves the next row and its bookmark");
+            Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == 3 &&
+                        editor->Send(GetCurrentPos) == 3,
+                    "merge leaves the surviving empty row selected");
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == std::string("A\r\n") + (before + end + 1),
+                    "clearing the merged row cannot delete the next unselected row");
+            editor->Send(Undo);
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && editor->Send(MarkerLineFromHandle, outside) == 3,
+                    "undo both operations without moving the outside bookmark");
+            editor->Send(MarkerDeleteHandle, outside);
+        }
+    }
+    for (const bool reverse : {false, true}) {
         constexpr auto before = "A\nB\n \nC\nD";
         TestEditor::ResetStream(editor, before, reverse ? 5 : 2, reverse ? 2 : 5);
         editor->SelectLines();
