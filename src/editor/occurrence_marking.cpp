@@ -270,10 +270,16 @@ std::optional<size_t> OccurrenceMarking::FindAllCount() const {
 }
 
 void OccurrenceMarking::Continue() {
+    if (documentRevision_ != editor_.DocumentRevision()) {
+        // A timer can precede paint. Let the pending edit restart automatic
+        // marking before discarding the query from the previous revision.
+        editor_.FlushPendingUIUpdate();
+        if (documentRevision_ != editor_.DocumentRevision()) Clear();
+        return;
+    }
     // A timer can precede the next selection notification, and automatic
     // marking may be disabled. Never add matches to a newer selection.
-    if (documentRevision_ != editor_.DocumentRevision() ||
-        (pending_ && (flags_ & SelectMatches) && pendingSelectionRevision_ != editor_.SelectionRevision())) {
+    if (pending_ && (flags_ & SelectMatches) && pendingSelectionRevision_ != editor_.SelectionRevision()) {
         Clear();
         return;
     }
