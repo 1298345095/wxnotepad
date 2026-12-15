@@ -171,12 +171,15 @@ void BrowseCommand(wxDialog& parent, wxTextCtrl& input) {
     }
     input.SetFocus();
 }
-bool HasProgram(const wxString& command) {
+bool CanSubmitCommand(const wxString& command) {
 #ifdef __WXMSW__
     return !SplitProgram(command).program.empty();
 #else
     const auto parsed = ParseNativeCommand(command);
-    return !parsed.arguments.empty() && !parsed.arguments.front().empty();
+    // An unfinished first token still needs the same error feedback as
+    // later arguments. LaunchCommand reports it before accessing argv.
+    if (parsed.arguments.empty()) return !parsed.error.empty();
+    return !parsed.arguments.front().empty();
 #endif
 }
 bool IsSelfAlias(const wxString& program) {
@@ -284,8 +287,14 @@ void EditorFrame::ShowRunCommand() {
     auto* feedback = new wxStaticText(&dialog, wxID_ANY, "");
     feedback->SetName("Run command feedback");
     contents->Insert(2, feedback, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, dialog.FromDIP(10));
-    const auto update = [input, run] { run->Enable(HasProgram(input->GetValue())); };
-    input->Bind(wxEVT_TEXT, [update](wxCommandEvent&) { update(); });
+    const auto update = [input, run] { run->Enable(CanSubmitCommand(input->GetValue())); };
+    input->Bind(wxEVT_TEXT, [update, feedback, &dialog](wxCommandEvent&) {
+        if (!feedback->GetLabel().empty()) {
+            feedback->SetLabel("");
+            DialogLayout::Fit(dialog, dialog.GetSizer(), DialogLayout::Resize::Horizontal, true);
+        }
+        update();
+    });
     update();
     DialogLayout::Fit(dialog, contents, DialogLayout::Resize::Horizontal);
     const auto minimum = dialog.GetSize();
@@ -313,7 +322,7 @@ void EditorFrame::ShowRunCommand() {
     dialog.Bind(
         wxEVT_BUTTON,
         [&dialog, input, feedback, directory](wxCommandEvent&) {
-            if (!HasProgram(input->GetValue())) return;
+            if (!CanSubmitCommand(input->GetValue())) return;
             wxString error;
             if (LaunchCommand(dialog, input->GetValue(), directory, error)) {
                 if (dialog.IsShown()) dialog.EndModal(wxID_OK);

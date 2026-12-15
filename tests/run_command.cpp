@@ -66,6 +66,17 @@ void InitialCommand(EditorFrame* frame) {
         Require(run->IsEnabled(), "a leading line continuation does not create an empty program name");
         input->SetValue("\\\n  \"\" program");
         Require(!run->IsEnabled(), "an explicitly empty program after a continuation still disables Run");
+        auto* feedback = wxWindow::FindWindowByName("Run command feedback", dialog);
+        for (const auto* broken : {"'unfinished", "unfinished\\", "program \"unfinished"}) {
+            input->SetValue(broken);
+            Require(run->IsEnabled(), "an incomplete executable or argument can request parse feedback");
+            NativeSearch::Click(dialog, wxID_OK);
+            Require(dialog->IsModal() && input->IsEditable() && input->GetValue() == broken && feedback &&
+                        !feedback->GetLabel().empty(),
+                    "an invalid command stays editable with parse feedback");
+            input->SetValue("program");
+            Require(feedback->GetLabel().empty(), "editing a failed command clears stale feedback");
+        }
 #endif
         input->SetValue("program \"\"");
         Require(run->IsEnabled(), "a parsed executable enables Run");
@@ -315,6 +326,8 @@ void NamedAndFailure(EditorFrame* frame) {
                 Require(dialog->IsModal() && input->IsEditable(), "failed ordinary launch keeps editable modal dialog");
                 auto* feedback = wxWindow::FindWindowByName("Run command feedback", dialog);
                 Require(feedback && !feedback->GetLabel().empty(), "failed launch gives feedback");
+                input->SetValue(expected);
+                Require(feedback->GetLabel().empty(), "correcting the program clears the previous launch error");
                 NativeSearch::Click(dialog, wxID_CANCEL);
             } catch (...) {
                 dialog->EndModal(wxID_CANCEL);
