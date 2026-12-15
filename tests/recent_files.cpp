@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "app/file_favorites.h"
 #include "app/dialogs/recent_files_dialog.h"
 #include "editor/editor_control.h"
 #include "file_helpers.h"
@@ -8,6 +9,7 @@
 #include "editor_test_helpers.h"
 #include <wx/wx.h>
 #include <wx/menu.h>
+#include <wx/modalhook.h>
 #include <wx/checkbox.h>
 #include <wx/textctrl.h>
 #include <wx/timer.h>
@@ -206,6 +208,53 @@ public:
         }
     }
 };
+class NameFavorite final : public wxModalDialogHook {
+public:
+    NameFavorite(EditorFrame* frame, wxString next) : frame_(frame), next_(std::move(next)) { Register(); }
+    int Enter(wxDialog* dialog) override {
+        if (dialog->GetTitle() != "Add to Favorites") return wxID_NONE;
+        if (auto* name = wxDynamicCast(dialog->FindWindowByName("Favorite name", dialog), wxTextCtrl)) {
+            name->SetValue("chosen");
+            if (!next_.empty())
+                switched = frame_->Open(next_).status == OpenStatus::Opened;
+            else
+                TestEditor::Append(frame_, " late");
+        } else {
+            ++responses;
+        }
+        return wxID_OK;
+    }
+    bool switched = false;
+    int responses = 0;
+
+private:
+    EditorFrame* frame_;
+    wxString next_;
+};
+void CheckAddFavorite(EditorFrame* frame, const std::filesystem::path& favorites, const wxString& next) {
+    auto entry = favorites / "chosen";
+#ifdef __WXMSW__
+    entry += ".lnk";
+#endif
+    const auto add = [&] {
+        wxKeyEvent key(wxEVT_CHAR_HOOK);
+        key.m_keyCode = 'K';
+        key.SetAltDown(true);
+        frame->GetEventHandler()->ProcessEvent(key);
+    };
+    {
+        NameFavorite prompt(frame, next);
+        add();
+        Require(prompt.switched && frame->DocumentPath() == next, "change the document while naming a favorite");
+        Require(!std::filesystem::exists(entry) && prompt.responses == 0,
+                "a pending favorite name cannot be applied to a different document");
+    }
+    NameFavorite prompt(frame, {});
+    add();
+    Require(prompt.responses == 1 && frame->DocumentIsModified() &&
+                FileFavorites::Resolve(TestFiles::Filename(entry)) == next,
+            "editing the same file while naming a favorite keeps its path valid");
+}
 class RecentFilesApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -417,6 +466,7 @@ private:
                         "history and favorites must not replace edits made while choosing a file");
                 frame->Editor()->Send(Scintilla::Message::Undo);
             }
+            CheckAddFavorite(frame, favorites, TestFiles::Filename(second));
             std::puts("PASS: Recent command tracks available file history");
             result_ = 0;
         } catch (const std::exception& error) {
