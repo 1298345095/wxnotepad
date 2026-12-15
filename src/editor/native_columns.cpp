@@ -238,7 +238,38 @@ void EditorControl::Core::RepairFoldSelection() {
         return core::SelectionRange(visibleEndpoint(range.caret), visibleEndpoint(range.anchor));
     };
     const auto previous = sel.RangeMain();
-    if (sel.Count() == 1 || sel.selType != core::Selection::SelTypes::stream) {
+    if (sel.IsRectangular()) {
+        // Reprojecting a hidden corner at column zero would select new
+        // text on every remaining row. Trim only the hidden outer rows.
+        const auto hidden = [&](size_t row) {
+            return !pcs->GetVisible(pdoc->SciLineFromPosition(sel.Range(row).caret.Position()));
+        };
+        size_t first = 0;
+        size_t end = sel.Count();
+        while (first < end && hidden(first))
+            ++first;
+        while (end > first && hidden(end - 1))
+            --end;
+        if (!first && end == sel.Count()) return;
+        if (first == end) {
+            SetEmptySelection(visibleEndpoint(previous.caret));
+        } else {
+            auto corners = sel.RectangularCopy();
+            if (first) corners.anchor = sel.Range(first).anchor;
+            if (end < sel.Count()) corners.caret = sel.Range(end - 1).caret;
+            std::vector<core::SelectionRange> rows;
+            rows.reserve(end - first);
+            for (size_t i = first; i < end; ++i)
+                rows.push_back(sel.Range(i));
+            InvalidateWholeSelection();
+            sel.SetRanges(rows);
+            sel.SetMain(rows.size() - 1);
+            sel.Rectangular() = corners;
+            SyncColumnRanges(sel.selType);
+            MovedCaret(sel.RangeMain().caret, previous.caret, false, caretPolicies);
+            InvalidateWholeSelection();
+        }
+    } else if (sel.Count() == 1 || sel.selType != core::Selection::SelTypes::stream) {
         const auto range = visibleRange(previous);
         if (range == previous) return;
         SetSelection(range.caret, range.anchor);
