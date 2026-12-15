@@ -461,6 +461,25 @@ void SplitCases(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     const auto width = editor->Send(TextWidth, BodyStyle, reinterpret_cast<intptr_t>("one two ")) + 1;
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "one two three\r\nTAIL", reverse ? 14 : 0, reverse ? 0 : 14,
+                                Scintilla::EndOfLine::Lf);
+        editor->Send(TargetFromSelection);
+        editor->Send(LinesSplit, width);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "one two \nthree\r\nTAIL", "split only the selected row");
+            TestEditor::RequireSelection(editor, reverse ? 14 : 0, reverse ? 0 : 14,
+                                         "Split excludes the partially selected CRLF");
+        };
+        check();
+        editor->Send(Undo);
+        TestEditor::RequireSelection(editor, reverse ? 14 : 0, reverse ? 0 : 14,
+                                     "Undo restores the original offset inside CRLF");
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "\r\nTAIL", "Delete after Split preserves the original line break");
+    }
     TestEditor::ResetStream(editor, "one two three\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
     editor->Send(SetTargetRange, 14, 18);
     editor->Send(DeleteRange, 13, 5);
