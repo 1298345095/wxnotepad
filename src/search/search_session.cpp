@@ -437,25 +437,55 @@ bool SearchTarget(EditorControl& editor, std::string_view pattern, intptr_t from
 struct TargetReplacement {
     intptr_t length;
     bool changed;
-    intptr_t count = 1;
+    intptr_t additionalLFs = 0;
 };
 
-// A CR written before the next LF would temporarily turn two separators
-// into one CRLF. Convert adjacent editable LFs in a single operation.
-intptr_t ConsecutiveLFs(EditorControl& editor, intptr_t limit) {
+struct AdjacentSearch {
+    std::string_view pattern;
+    Scintilla::FindOption flags;
+    intptr_t limit;
+};
+
+// Writing CR before another LF would join the rows and cause the regex
+// engine to skip the next search position inside the resulting CRLF.
+// Validate each following LF while it is still a separate line ending.
+std::expected<intptr_t, ReplaceAllStatus> FollowingLFs(EditorControl& editor, const AdjacentSearch& search,
+                                                       const NativeTextCopy& replacement) {
     using enum Scintilla::Message;
     const auto start = editor.Send(GetTargetStart);
-    if (editor.Send(GetCharAt, start) != '\n' || (start && editor.Send(GetCharAt, start - 1) == '\r')) return 1;
-    auto end = start + 1;
-    while (end < limit && editor.Send(GetCharAt, end) == '\n' && !IsProtectedEdit(editor, end, end + 1))
+    const auto firstEnd = editor.Send(GetTargetEnd);
+    if (firstEnd >= search.limit || editor.Send(GetCharAt, firstEnd) != '\n') return 0;
+    const auto lf = firstEnd - 1;
+    if (editor.Send(GetCharAt, lf) != '\n') return 0;
+    const auto lineEnd = lf && editor.Send(GetCharAt, lf - 1) == '\r' ? lf - 1 : lf;
+    if (start != lineEnd) return 0;
+    auto end = firstEnd;
+    const bool regex = Scintilla::FlagSet(search.flags, Scintilla::FindOption::RegExp);
+    const bool literal = !regex || search.pattern == "\n" || search.pattern == R"(\n)";
+    while (end < search.limit && editor.Send(GetCharAt, end) == '\n' && !IsProtectedEdit(editor, end, end + 1)) {
+        if (!literal) {
+            // Keep the full suffix for lookahead, even for Replace in Selection.
+            if (!SearchTarget(editor, search.pattern, end, editor.Send(GetLength), search.flags)) {
+                const auto status = UnmatchedSearchStatus(editor);
+                if (status == FindStatus::InvalidPattern) return std::unexpected(ReplaceAllStatus::InvalidPattern);
+                if (status == FindStatus::Failed) return std::unexpected(ReplaceAllStatus::EditFailed);
+                break;
+            }
+            if (editor.Send(GetTargetStart) != end || editor.Send(GetTargetEnd) != end + 1) break;
+            const auto next = editor.ExpandRegexReplacement(replacement);
+            if (!next) return std::unexpected(ReplaceAllStatus::ExpansionFailed);
+            if (next->bytes != "\r" || !next->raw.empty()) break;
+        }
         ++end;
-    return end - start;
+    }
+    editor.Send(SetTargetRange, start, end);
+    return end - firstEnd;
 }
 
 std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(EditorControl& editor, intptr_t matchLength,
                                                                           const NativeTextCopy& replacement, bool regex,
                                                                           DeferredUndoAction* undo = nullptr,
-                                                                          intptr_t consecutiveLimit = 0) try {
+                                                                          AdjacentSearch adjacent = {}) try {
     using enum Scintilla::Message;
     std::optional<NativeTextCopy> expanded;
     if (regex) {
@@ -478,14 +508,15 @@ std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(Editor
             if (original == output.raw) return TargetReplacement{matchLength, false};
         }
     }
-    const auto count = consecutiveLimit && matchLength == 1 && bytes == "\r" && output.raw.empty()
-                           ? ConsecutiveLFs(editor, consecutiveLimit)
-                           : 1;
+    intptr_t additionalLFs = 0;
+    if (adjacent.limit && matchLength && bytes == "\r" && output.raw.empty()) {
+        const auto following = FollowingLFs(editor, adjacent, replacement);
+        if (!following) return std::unexpected(following.error());
+        additionalLFs = *following;
+    }
     intptr_t inserted;
-    if (count > 1) {
-        const std::string run(count, '\r');
-        const auto start = editor.Send(GetTargetStart);
-        editor.Send(SetTargetRange, start, start + count);
+    if (additionalLFs) {
+        const std::string run(1 + additionalLFs, '\r');
         if (undo) undo->Begin();
         inserted = editor.ReplaceSearchTarget(run, {}, EditorControl::SearchTargetMode::SeparateLineEndings);
     } else {
@@ -496,7 +527,7 @@ std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(Editor
     // search clears it and advances using a length that was never applied.
     if (editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok))
         return std::unexpected(ReplaceAllStatus::EditFailed);
-    return TargetReplacement{inserted, true, count};
+    return TargetReplacement{inserted, true, additionalLFs};
 } catch (const std::bad_alloc&) {
     editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
     return std::unexpected(ReplaceAllStatus::EditFailed);
@@ -839,12 +870,13 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     const bool regex = UsesRegex();
     const bool regexStartOfLine = regex && query->starts_with('^');
     const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
-    // Only a literal LF has the same match at every adjacent LF, independent
-    // of captures, lookarounds and word boundaries.
-    const bool literalLF =
-        !request_.options.wordStart && !request_.options.wholeWord && (*query == "\n" || (regex && *query == R"(\n)"));
     const auto flags = SearchFlags();
-    const bool boostAnchors = Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx) && query->contains('^');
+    const bool boostRegex = Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx);
+    const bool boostAnchors = boostRegex && query->contains('^');
+    // Anchors, lookbehind and word constraints need the already edited prefix.
+    const bool checkAdjacent = !request_.options.wordStart && !request_.options.wholeWord &&
+                               (*query == "\n" || (regex && *query == R"(\n)") ||
+                                (boostRegex && !boostAnchors && !query->contains("(?<=") && !query->contains("(?<!")));
     std::optional<LineAnchorPatterns> anchors;
     if (boostAnchors) {
         anchors = PrepareSearchText(editor_, [&] { return PrepareLineAnchors(*query); });
@@ -877,7 +909,8 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             }
             const MatchRange match{.start = editor_.Send(GetTargetStart), .end = editor_.Send(GetTargetEnd)};
             // Keep document-end matching context and the live selection limit.
-            if (secondaryOnly || (inSelection && match.end > editor_.Send(GetSelectionEnd))) break;
+            const auto limit = inSelection ? editor_.Send(GetSelectionEnd) : cursor.limit;
+            if (secondaryOnly || match.end > limit) break;
             // ReplaceTarget bypasses style protection. A skipped match may
             // overlap an editable one, even when the first ends at EOF.
             if (IsProtectedEdit(editor_, match.start, match.end)) {
@@ -891,13 +924,12 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             // consuming the line ending already advances to the next line.
             const bool consumedLineEnd = (regexStartOfLine || boostAnchors) && matchLength &&
                                          LineStartAt(editor_, match.end, boostAnchors) != LineStart::None;
-            const auto consecutiveLimit = literalLF ? (inSelection ? editor_.Send(GetSelectionEnd) : cursor.limit) : 0;
-            const auto result =
-                ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo, consecutiveLimit);
+            const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo,
+                                                       {pattern, flags, checkAdjacent ? limit : 0});
             if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};
-            cursor.limit += result->length - matchLength * result->count;
+            cursor.limit += result->length - (matchLength + result->additionalLFs);
             cursor.position = match.start + result->length;
-            count += result->count;
+            count += 1 + result->additionalLFs;
             replacementEnd = cursor.position;
             // Deleting a prefix exposes a new line start. Suppress only that
             // anchor so other branches such as the y in ^x|y can still match.

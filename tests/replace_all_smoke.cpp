@@ -87,6 +87,37 @@ void CheckConsecutiveLineEndings(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
     SearchSession search(editor);
+    for (const auto pattern : {R"(\r?\n)", R"(\R)", R"((?<eol>\r\n|\n))"}) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\r\n\n\nb\nc"));
+        editor.Send(EmptyUndoBuffer);
+        const auto middle = editor.Send(MarkerAdd, 1, 0);
+        const auto last = editor.Send(MarkerAdd, 4, 0);
+        search.Configure({pattern, R"(\r)", {.regularExpression = true}, false});
+        const auto result = search.ReplaceAll();
+        Require(result.count == 4 && Text(&editor) == "a\r\r\rb\rc", "replace both CRLF and LF and resume after a run");
+        const auto check = [&] {
+            Require(editor.Send(MarkerLineFromHandle, middle) == 1 && editor.Send(MarkerLineFromHandle, last) == 4,
+                    "consecutive mixed regex matches preserve the original rows");
+        };
+        check();
+        editor.Send(Undo);
+        Require(Text(&editor) == "a\r\n\n\nb\nc" && !editor.Send(CanUndo), "Undo restores mixed separators");
+        check();
+        editor.Send(Redo);
+        check();
+        editor.Send(MarkerDeleteHandle, middle);
+        editor.Send(MarkerDeleteHandle, last);
+    }
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\r\n\n\nb"));
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSel, 4, 1);
+    search.Configure({R"(\r?\n(?=\n))", R"(\r)", {.regularExpression = true}, false});
+    Require(search.ReplaceInSelection().count == 2 && Text(&editor) == "a\r\r\nb",
+            "lookahead can inspect the LF after the selection");
+    editor.Send(Undo);
+    Require(Text(&editor) == "a\r\n\n\nb" && !editor.Send(CanUndo), "Undo restores the selected mixed run");
+    Require(search.ReplaceAll().count == 2 && Text(&editor) == "a\r\r\nb",
+            "an adjacent LF failing the lookahead remains unchanged");
     for (const bool regex : {false, true}) {
         for (const bool selected : {false, true}) {
             editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\n\n\nb"));
