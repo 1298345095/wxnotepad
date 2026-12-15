@@ -465,6 +465,8 @@ struct AdjacentSearch {
 // Writing CR before another LF would join the rows and cause the regex
 // engine to skip the next search position inside the resulting CRLF.
 // Validate each following LF while it is still a separate line ending.
+// Use the original query here: ^ must see the original line boundary,
+// and other alternatives may match even in the middle of a line.
 std::expected<intptr_t, ReplaceAllStatus> PrepareAdjacentMatches(EditorControl& editor, AdjacentSearch& search,
                                                                  const NativeTextCopy& replacement,
                                                                  const NativeTextCopy& output) {
@@ -954,11 +956,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             // consuming the line ending already advances to the next line.
             const bool consumedLineEnd = (regexStartOfLine || boostAnchors) && matchLength &&
                                          LineStartAt(editor_, match.end, boostAnchors) != LineStart::None;
-            // After a complete line ending, ^ already sees the next
-            // original line start. Validate it before a new CR hides its
-            // LF. Otherwise consume any saved capture without looking
-            // beyond this match until the edited prefix is available.
-            adjacent.limit = boostAnchors && !consumedLineEnd ? match.end : limit;
+            adjacent.limit = limit;
             const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo,
                                                        checkAdjacent ? &adjacent : nullptr);
             if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};

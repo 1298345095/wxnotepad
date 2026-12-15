@@ -110,6 +110,11 @@ void CheckJoinedRegexCursor(EditorFrame* frame) {
     check("aX\nword!", R"(X|\n(\w+))", R"($1\r)", "a\rword\r!", 2);
     check("a\rX\nb", R"(X|\n)", "", "a\rb", 2);
     check("aX\nb", R"(X|\b\n)", R"(\r)", "a\r\nb", 1);
+    check("aX\nb", R"(X|^\n)", R"(\r)", "a\r\nb", 1);
+    check("aX\nb", R"(X|\n|^Z)", R"(\r)", "a\r\rb", 2);
+    check("aX\nword!", R"(X|^(\n)|\n(\w+))", R"($1$2\r)", "a\rword\r!", 2);
+    check("a\rX\nb", R"(^X|\n)", "", "a\rb", 2);
+    check("aX\n\nZ", R"(X|\n|^Z)", R"(\r)", "a\r\r\r\r", 4);
     check("a\n\n\n\nb", R"(^\n)", R"(\r)", "a\n\r\r\rb", 3);
     check("a\n\r\n\n\nb", R"(^\r?\n)", R"(\r)", "a\n\r\r\rb", 3);
     check("a\nX\n\nword!", R"(^X\n|^\n(\w+))", R"($1\r)", "a\n\rword\r!", 2);
