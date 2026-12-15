@@ -247,6 +247,18 @@ void ScrollingAndCaret(EditorFrame* frame) {
     Key(editor, WXK_HOME, true);
     Require(editor->Send(GetFirstVisibleLine) == 0 && editor->Send(GetXOffset) == 0,
             "Ctrl+Home must reveal document start after scrolling");
+    editor->Send(SetFirstVisibleLine, 30);
+    editor->Send(SetVScrollBar, 0);
+    wxYield();
+    Require(!editor->Send(GetVScrollBar) && editor->GetScrollRange(wxVERTICAL) <= editor->GetScrollThumb(wxVERTICAL),
+            "disabling the vertical scrollbar also hides its native scroll range");
+    Require(editor->Send(GetFirstVisibleLine) == 30, "hiding the vertical scrollbar preserves the viewport");
+    editor->Send(SetFirstVisibleLine, 40);
+    editor->Send(SetVScrollBar, 1);
+    wxYield();
+    Require(editor->Send(GetVScrollBar) && editor->GetScrollRange(wxVERTICAL) > editor->GetScrollThumb(wxVERTICAL) &&
+                editor->Send(GetFirstVisibleLine) == 40 && editor->GetScrollPos(wxVERTICAL) == 40,
+            "restoring the vertical scrollbar picks up scrolling done while hidden");
     std::puts("PASS: horizontal/vertical scroll, resized mouse hit-testing and visible keyboard caret");
 }
 class SmokeApp final : public wxApp {
