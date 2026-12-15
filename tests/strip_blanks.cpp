@@ -122,6 +122,42 @@ void SelectionSearchState(EditorControl* editor) {
     }
     editor->Send(SetSearchFlags, flags);
 }
+void JoinedColumnRows(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool leading : {true, false}) {
+        for (const bool reverse : {false, true}) {
+            for (const bool empty : {true, false}) {
+                Set(editor, "ab\r \ncd");
+                const auto last = empty ? 5 : 6;
+                editor->Send(SetRectangularSelectionAnchor, reverse ? last : 0);
+                editor->Send(SetRectangularSelectionCaret, reverse ? 0 : last);
+                Require(editor->Send(GetSelections) == 3, "the column includes the whitespace-only row");
+                NativeSearch::Command(frame, Command(frame, leading));
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == "ab\r\ncd", "strip joins the surrounding CR and LF");
+                    if (empty) {
+                        Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty) &&
+                                    editor->Send(GetSelectionNCaret, 0) == (reverse ? 4 : 0) &&
+                                    editor->Send(GetSelectionNCaret, 1) == (reverse ? 0 : 4),
+                                "the two carets meeting beyond the joined CRLF merge");
+                    } else {
+                        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNAnchor, 1) == 4 &&
+                                    editor->Send(GetSelectionNCaret, 1) == 4,
+                                "the removed row's range collapses beyond the joined CRLF");
+                    }
+                };
+                check();
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == "ab\r \ncd" && editor->Send(SelectionIsRectangle) &&
+                            editor->Send(GetSelections) == 3 && !editor->Send(CanUndo),
+                        "Undo restores the space and all three column rows");
+                editor->Send(Redo);
+                check();
+            }
+        }
+    }
+}
 void ColumnCarets(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -425,6 +461,7 @@ public:
                 Selections(frame);
                 SelectionSearchState(editor);
                 ColumnCarets(frame);
+                JoinedColumnRows(frame);
                 ProtectedBlanks(frame->Editor());
                 NativeAndProtection(frame);
                 SearchState(frame);
