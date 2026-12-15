@@ -1249,7 +1249,8 @@ bool EditorFrame::ConfirmDiscardChanges(const wxString& prompt) {
                  result.status == SaveStatus::Saved);
     if (result.status == SaveStatus::Failed)
         wxMessageBox(result.error, _("Could not save file"), wxOK | wxICON_ERROR, this);
-    return result.status == SaveStatus::Saved;
+    // Save can dispatch UI updates after committing the file and its save point.
+    return result.status == SaveStatus::Saved && document_.Path() == result.savedPath && !document_.IsModified();
 }
 
 bool EditorFrame::SelectEncoding(EncodingChoice choice) {
