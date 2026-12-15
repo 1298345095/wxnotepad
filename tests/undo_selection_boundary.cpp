@@ -1156,6 +1156,47 @@ void CheckMixedRowReplacement(EditorControl* editor) {
         checkBlock(command, false);
         checkBlock(command, true);
     }
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    const auto paste = editor->Send(GetMultiPaste);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    for (const auto command : {Edit::PasteText, Edit::Replace, Edit::Swap}) {
+        for (const int mainEnd : {3, 4, 5}) {
+            TestEditor::ResetStream(editor, "za\rXY\nb", 0, 1, Scintilla::EndOfLine::Lf);
+            if (mainEnd < 5) editor->Send(AddSelection, 5, mainEnd);
+            editor->Send(AddSelection, mainEnd, 3);
+            const auto marker = editor->Send(MarkerAdd, 1, 0);
+            if (command == Edit::Replace) {
+                editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("Q"));
+            } else {
+                editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
+                if (command == Edit::Swap)
+                    editor->SwapClipboard();
+                else
+                    editor->Send(Paste);
+            }
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "a\rQ\nb" && editor->Send(MarkerLineFromHandle, marker) == 1,
+                        "replacing the main row preserves its bookmark after deleting an earlier range");
+                Require(editor->Send(GetSelections) == 1 && editor->Send(GetSelectionEnd) == 3 &&
+                            editor->Send(GetSelectionStart) == (command == Edit::Swap ? 2 : 3),
+                        "the replacement follows the shifted insertion point");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "za\rXY\nb" && editor->Send(MarkerLineFromHandle, marker) == 1 &&
+                        editor->Send(GetSelections) == (mainEnd == 5 ? 2 : 3) &&
+                        editor->Send(GetCurrentPos) == mainEnd && !editor->Send(CanUndo),
+                    "one Undo restores all ranges and the bookmark on the original row");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetMultiPaste, paste);
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
     editor->Send(SetEOLMode, eol);
 }
 

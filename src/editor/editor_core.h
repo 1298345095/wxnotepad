@@ -288,7 +288,7 @@ private:
     enum class ReplacementRange { Target, Selection };
     Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text);
     std::optional<Sci::Position> ReplaceMixedRow(ReplacementRange source, std::string_view text);
-    std::optional<Sci::Line> MixedStreamRow(bool keepAdditional) const;
+    Scintilla::Internal::SelectionSegment StreamReplacementRange(bool keepAdditional) const;
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
     int ApplyIndent(Scintilla::Message message);
