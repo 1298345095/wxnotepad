@@ -219,6 +219,30 @@ void CheckMultilineReplacement(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
     SearchSession search(editor);
+    for (const auto& [before, after] : {std::pair{"a\r\nb", "first\nsecond\r\n"},
+                                        {"a\nb\r\n", "first\r\nsecond"},
+                                        {"a\nb", "a\nb\r"},
+                                        {"a\nb\r", "a\nb"}}) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>(before));
+        editor.Send(EmptyUndoBuffer);
+        const auto marker = editor.Send(MarkerAdd, 1, 0);
+        search.Configure({before, after, {}, false});
+        Require(search.ReplaceAll().count == 1, "replace one multiline match at EOF");
+        const auto check = [&](const char* expected) {
+            if (Text(&editor) != expected || editor.Send(MarkerLineFromHandle, marker) != 1)
+                std::println(stderr, "before {:?}, after {:?}, expected {:?}, actual {:?}, marker {}", before, after,
+                             expected, Text(&editor), editor.Send(MarkerLineFromHandle, marker));
+            Require(Text(&editor) == expected && editor.Send(MarkerLineFromHandle, marker) == 1,
+                    "changing the final terminator preserves the last body and its bookmark");
+        };
+        check(after);
+        editor.Send(Undo);
+        check(before);
+        Require(!editor.Send(CanUndo), "one Undo restores the original terminators");
+        editor.Send(Redo);
+        check(after);
+        editor.Send(MarkerDeleteHandle, marker);
+    }
     for (const auto& [before, after] : {std::pair{"\n", "\r\n"},
                                         {"\r\n", "\n"},
                                         {"\r", "\n"},
