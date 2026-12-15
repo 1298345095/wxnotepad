@@ -23,6 +23,29 @@ intptr_t TrailingBlanksStart(const Scintilla::Internal::Document& document, intp
 }
 } // namespace
 
+bool EditorControl::WhitespaceEdit::NormalizeParagraphBreak(intptr_t start, intptr_t end,
+                                                            std::string_view replacement) {
+    using enum Scintilla::EndOfLine;
+    auto& core = *editor_.core_;
+    auto& doc = *core.pdoc;
+    const auto mode = replacement.starts_with("\r\n") ? CrLf : replacement.front() == '\r' ? Cr : Lf;
+    const bool keepBlank = replacement.size() > (mode == CrLf ? 2u : 1u);
+    const auto first = doc.SciLineFromPosition(start);
+    const auto last = doc.SciLineFromPosition(end) - 1;
+    // Keep the separator immediately before the next paragraph. Removing
+    // that line start would merge its markers into the preceding paragraph.
+    const auto from = keepBlank ? doc.LineStart(first + 1) : start;
+    const auto to = doc.LineEnd(last);
+    if (from < to) {
+        if (from && doc.CharAt(from - 1) == '\r' && doc.CharAt(to) == '\n' && !core.ConvertLineEnding(last, CrLf))
+            return false;
+        if (!doc.DeleteChars(from, to - from)) return false;
+    }
+    if (!keepBlank) return core.ConvertLineEnding(first, mode);
+    // Convert the neighbour which could absorb a new CR or LF first.
+    return core.ConvertLineEnding(first + (mode == Cr), mode) && core.ConvertLineEnding(first + (mode != Cr), mode);
+}
+
 void EditorControl::WhitespaceEdit::ApplyChanges() {
     using enum Scintilla::Message;
     const auto end = start_ + static_cast<intptr_t>(bytes_.size());
@@ -47,6 +70,14 @@ void EditorControl::WhitespaceEdit::ApplyChanges() {
         wxON_BLOCK_EXIT0([this] { editor_.Send(EndUndoAction, 0, 1); });
         for (auto it = changes_.rbegin(); it != changes_.rend(); ++it) {
             const auto text = std::string_view(output_).substr(it->outputBegin, it->outputEnd - it->outputBegin);
+            if (it->paragraph) {
+                bool converted = false;
+                if (!editor_.core_->RunNativeOperation(
+                        [&] { converted = NormalizeParagraphBreak(start_ + it->begin, start_ + it->end, text); }) ||
+                    !converted)
+                    return;
+                continue;
+            }
             NativeByteRanges raw;
             NativeByteRuns::CopyRanges(raw, ranges_, it->outputBegin, it->outputEnd, 0);
             editor_.Send(SetTargetRange, start_ + it->begin, start_ + it->end);

@@ -58,7 +58,10 @@ public:
         CopyTo(begin);
         // Coalesce changes on one row, but never replace a copied line
         // ending. Deleting it would merge the next row's markers into this one.
-        if (changes_.empty() || separate) changes_.push_back({begin, end, output_.size(), 0});
+        const bool paragraph = begin < end && (bytes_[begin] == '\r' || bytes_[begin] == '\n') &&
+                               (whitespace.starts_with('\r') || whitespace.starts_with('\n'));
+        if (changes_.empty() || separate || paragraph || changes_.back().paragraph)
+            changes_.push_back({begin, end, output_.size(), 0, paragraph});
         // A generated LF must start a separate break after a lone CR,
         // including when that CR lies just outside the replacement.
         if (whitespace.starts_with('\n')) {
@@ -88,7 +91,9 @@ private:
         size_t end;
         size_t outputBegin;
         size_t outputEnd;
+        bool paragraph = false;
     };
+    bool NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement);
     void ApplyChanges();
     static intptr_t SelectionLineStart(EditorControl& editor) {
         using enum Scintilla::Message;
