@@ -269,6 +269,41 @@ void CheckOverlappingClipboard(EditorControl* editor) {
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == "0123456789" && editor->Send(GetSelections) == 3 && !editor->Send(CanUndo),
             "one Undo restores all three selections");
+    for (const auto* ending : {"\n", "\r\n"}) {
+        const auto before = std::string("a\rbc") + ending + "\nd";
+        const auto end = before.size() - 2;
+        TestEditor::ResetStream(editor, before.c_str(), 2, 3, Scintilla::EndOfLine::Lf);
+        editor->Send(AddSelection, end, 3);
+        editor->Send(SetMainSelection, 0);
+        editor->CutLine();
+        Require(TestEditor::Text(editor) == "a\r\n\nd",
+                "an extra selection inside the cut row must not remove the following blank row");
+        Require(EditorClipboard::ReadPlainText(*editor) == std::string("bc") + ending,
+                "the clipboard contains the whole row once, including its line ending");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetMainSelection) == 0 && editor->Send(GetAnchor) == 2 &&
+                    editor->Send(GetCurrentPos) == 3 && editor->Send(GetSelectionNAnchor, 1) == 3 &&
+                    editor->Send(GetSelectionNCaret, 1) == static_cast<intptr_t>(end) && !editor->Send(CanUndo),
+                "Undo restores the two independent ranges before Cut Line expanded its row");
+        TestEditor::ResetStream(editor, before.c_str(), 2, 3, Scintilla::EndOfLine::Lf);
+        editor->Send(AddSelection, 1, 2);
+        editor->Send(SetMainSelection, 0);
+        editor->CutLine();
+        Require(TestEditor::Text(editor) == "a\nd",
+                "deleting the preceding CR in the same cut leaves no CR to complete");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+                "one Undo restores the cut row and the selected preceding CR");
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        editor->CutLine();
+        Require(TestEditor::Text(editor) == "a\r\n\nd" && editor->Send(GetSelections) == 1,
+                "a filtered secondary range leaves the preceding CR in place");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                "Undo restores the cut row with secondary typing disabled");
+        editor->Send(SetAdditionalSelectionTyping, 1);
+    }
     editor->Send(SetMultipleSelection, multiple);
     editor->Send(SetAdditionalSelectionTyping, typing);
 }

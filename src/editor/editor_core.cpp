@@ -2538,7 +2538,7 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
     }
     const core::UndoGroup group(pdoc);
     const auto lines = pdoc->LinesTotal();
-    RunStreamEdit(StreamEdit::Selection, [&] {
+    RunStreamEdit(expandedRows ? StreamEdit::CutLines : StreamEdit::Selection, [&] {
         // CutLines expands the main range before publication. Shorten it
         // after character alignment so a retained LF can come from CRLF.
         if (expandedRows && !sel.IsRectangular()) {
