@@ -9,6 +9,7 @@
 #include "app/editor_frame.h"
 #include "app/paste_board.h"
 #include "editor_test_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "clipboard_peer_response.h"
 #include "clipboard_peer_observation.h"
@@ -405,6 +406,34 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     load("ab12\ncd34", 2, 2);
     paste("shape-both");
     Require(Text(editor) == "ab中文\tX12\ncd日本\tY34", "rectangle wins over line metadata");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        bool retained = true;
+        for (const bool rectangle : {false, true}) {
+            constexpr auto input = "ab12\nab34";
+            const auto caret = rectangle ? 2 : 7;
+            const auto insertion = rectangle ? 7 : 5;
+            load(input, caret, caret);
+            style.Protect(insertion - 1);
+            style.Protect(insertion);
+            paste(rectangle ? "shape-rectangle" : "shape-line");
+            editor->SwapClipboard();
+            if (Text(editor) != input || editor->Send(Message::CanUndo) || editor->Send(Message::GetModify) ||
+                editor->Send(Message::GetCurrentPos) != caret || !EditorClipboard::HasText()) {
+                std::println(stderr, "Protected {} paste produced <{}>", rectangle ? "rectangle" : "line",
+                             Text(editor));
+                retained = false;
+            }
+            load(input, caret, caret);
+            style.Protect(insertion);
+            style.Protect(insertion + 1);
+            editor->Send(Message::Paste);
+            Require(Text(editor) == (rectangle ? "ab中文\tX12\nab日本\tY34" : "ab12\n中文\tX\n日本\tY\nab34"),
+                    "shaped paste may insert just before a protected span");
+            undo(input);
+        }
+        Require(retained, "a protected line start or subsequent column blocks the entire shaped paste");
+    }
     for (const char* offer : {"shape-line", "shape-vsline"}) {
         load("ab12\ncd34", 2, 2);
         paste(offer);
