@@ -1056,6 +1056,14 @@ void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
             const auto endpoint = caret ? range.caret : range.anchor;
             const auto position = endpoint.Position();
             const auto ch = pdoc->CharAt(position);
+            // Decide which side of a partially selected CRLF to keep before
+            // either byte disappears. Empty carets still follow the edit.
+            if (!preserveRows && range.Length() && ch == '\n' && position > 0 && pdoc->CharAt(position - 1) == '\r') {
+                const auto edge = endpoint == range.Start() ? position + 1 : position - 1;
+                const auto line = pdoc->SciLineFromPosition(edge);
+                endpoints.push_back({i, caret, line, edge - pdoc->LineStart(line), 0});
+                continue;
+            }
             // Replacing CR through CRLF inserts at the next line's start.
             // A caret there would otherwise move back when CR is removed.
             const bool afterCR = toLF && position > 0 && pdoc->CharAt(position - 1) == '\r' && ch != '\n';

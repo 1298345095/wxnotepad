@@ -251,6 +251,54 @@ void BookmarkRows(EditorControl* editor) {
     }
     editor->Send(MarkerDeleteAll, 0);
 }
+void PartialSelections(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    struct Fixture {
+        const char* before;
+        const char* after;
+        Scintilla::EndOfLine mode;
+        int start;
+        int end;
+        int newStart;
+        int newEnd;
+    };
+    const Fixture cases[] = {
+        {"a\r\nb", "a\rb", Cr, 0, 2, 0, 1},
+        {"a\r\nb", "a\nb", Lf, 0, 2, 0, 1},
+        {"a\r\nb", "a\rb", Cr, 2, 4, 2, 3},
+        {"a\r\nb", "a\nb", Lf, 2, 4, 2, 3},
+        {"a\r\nb\nc", "a\r\nb\r\nc", CrLf, 0, 2, 0, 1},
+        {"a\rb", "a\r\nb", CrLf, 0, 2, 0, 3},
+        // Save cleanup also calls ConvertEOLs. Keep its forward snap for
+        // text characters, even when every line ending is already correct.
+        {"中x文\n", "中x文\r\n", CrLf, 1, 5, 3, 7},
+        {"中x文\n", "中x文\n", Lf, 1, 5, 3, 7},
+    };
+    for (const auto& item : cases) {
+        for (const bool reverse : {false, true}) {
+            Load(editor, item.before);
+            editor->Send(SetSel, reverse ? item.end : item.start, reverse ? item.start : item.end);
+            editor->Send(ConvertEOLs, std::to_underlying(item.mode));
+            const auto check = [&] {
+                Require(NativeSearch::Text(editor) == item.after, "convert only line endings");
+                TestEditor::RequireSelection(editor, reverse ? item.newEnd : item.newStart,
+                                             reverse ? item.newStart : item.newEnd,
+                                             "conversion keeps complete separators and restores text boundaries");
+            };
+            check();
+            if (std::string_view(item.before) == item.after) {
+                Require(!editor->Send(CanUndo), "boundary repair alone creates no history");
+                continue;
+            }
+            editor->Send(Undo);
+            TestEditor::RequireSelection(editor, reverse ? item.end : item.start, reverse ? item.start : item.end,
+                                         "Undo restores the original partial byte range");
+            editor->Send(Redo);
+            check();
+        }
+    }
+}
 void MergedCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     using enum Scintilla::EndOfLine;
@@ -572,6 +620,7 @@ public:
                 ProtectedEndings(frame);
                 BookmarkRows(editor);
                 ConversionAfterSearchError(editor);
+                PartialSelections(editor);
                 MergedCarets(editor);
                 History(frame);
                 ColumnConversions(frame);
