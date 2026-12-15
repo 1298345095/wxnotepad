@@ -7,30 +7,52 @@ inline void RemoveDuplicateCarets(Scintilla::Internal::Selection& selection) noe
         selection.RemoveDuplicates();
         return;
     }
-    // Ordered stream carets can meet after navigation or editing. Equal
-    // neighbors are contiguous in either direction of creation.
+    // Only empty ranges can merge. Ignore text selections when checking
+    // whether the carets are ordered in either direction.
     const auto count = selection.Count();
     if (count < 2) return;
-    const bool descending = selection.Range(count - 1).caret < selection.Range(0).caret;
-    auto previous = selection.Range(0).caret;
+    bool ascending = true;
+    bool descending = true;
+    bool duplicates = false;
+    size_t previous = count;
     for (size_t i = 0; i < count; ++i) {
         const auto& range = selection.Range(i);
-        if (!range.Empty() || (descending ? previous < range.caret : range.caret < previous)) {
-            selection.RemoveDuplicates();
-            return;
+        if (!range.Empty()) continue;
+        if (previous != count) {
+            const auto before = selection.Range(previous).caret;
+            if (range.caret < before)
+                ascending = false;
+            else if (before < range.caret)
+                descending = false;
+            else
+                duplicates = true;
+            if (!ascending && !descending) {
+                selection.RemoveDuplicates();
+                return;
+            }
         }
-        previous = range.caret;
+        previous = i;
     }
-    size_t last = 0;
+    if (!duplicates) return;
+    // Compact in creation order, transferring the main index to the
+    // retained caret even when text selections lie between equal carets.
+    previous = count;
+    size_t kept = 0;
     auto main = selection.Main();
-    for (size_t i = 1; i < count; ++i) {
-        if (selection.Range(i) != selection.Range(last)) {
-            ++last;
-            if (last != i) selection.Range(last) = selection.Range(i);
+    for (size_t i = 0; i < count; ++i) {
+        const auto& range = selection.Range(i);
+        if (range.Empty()) {
+            if (previous != count && range == selection.Range(previous)) {
+                if (i == main) main = previous;
+                continue;
+            }
+            previous = kept;
         }
-        if (i == main) main = last;
+        if (i == main) main = kept;
+        if (kept != i) selection.Range(kept) = range;
+        ++kept;
     }
-    while (selection.Count() > last + 1)
+    while (selection.Count() > kept)
         selection.DropSelection(selection.Count() - 1);
     selection.SetMain(main);
 }

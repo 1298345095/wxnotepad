@@ -336,6 +336,29 @@ void CheckOrderedCarets(EditorControl* editor) {
             "Undo restores the descending carets and main index");
     editor->Send(Redo);
     checkDescending();
+    editor->Send(Undo);
+    // Insert a reverse text selection between the two carets that will meet.
+    editor->Send(SetSelectionNAnchor, count - 3, 1);
+    editor->Send(SetSelectionNCaret, count - 3, 1);
+    editor->Send(SetSelectionNAnchor, count - 2, count);
+    editor->Send(SetSelectionNCaret, count - 2, count - 1);
+    const auto mixed = Clock::now();
+    editor->StripFirstCharacter();
+    std::println(stderr, "stripping with {} mixed ranges took {} ms", count,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - mixed).count());
+    const auto checkMixed = [&] {
+        Require(editor->Send(GetSelections) == count - 1 && editor->Send(GetMainSelection) == count - 3 &&
+                    editor->Send(GetCurrentPos) == 0 && editor->Send(GetSelectionNAnchor, count - 2) == count - 1 &&
+                    editor->Send(GetSelectionNCaret, count - 2) == count - 2,
+                "the two carets merge across a retained reverse selection");
+    };
+    checkMixed();
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == count && editor->Send(GetMainSelection) == count - 1 &&
+                editor->Send(GetSelectionNAnchor, count - 2) == count && !editor->Send(CanUndo),
+            "Undo restores all mixed ranges and the last main caret");
+    editor->Send(Redo);
+    checkMixed();
     editor->Send(SetAdditionalSelectionTyping, typing);
     editor->Send(ClearSelections);
 }
