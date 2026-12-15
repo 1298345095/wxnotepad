@@ -185,6 +185,7 @@ struct RtfStyle {
     std::array<std::string, 7> controls;
     unsigned background;
     bool eolFilled;
+    bool escapeNative = false;
 };
 
 unsigned ColorIndex(std::vector<unsigned>& colors, unsigned value, size_t first) {
@@ -197,6 +198,12 @@ std::vector<RtfStyle> AppendTables(std::string& output, const std::vector<Style>
     // RichEdit can use the system ANSI page for a default font even when
     // the RTF header names a different page. Bind that font to the text.
     const bool specifyPage = codePage != RtfAnsiCodePage();
+#ifdef __WXMSW__
+    auto pageCharset = Scintilla::CharacterSet::Default;
+    CHARSETINFO info{};
+    if (::TranslateCharsetInfo(reinterpret_cast<DWORD*>(static_cast<uintptr_t>(codePage)), &info, TCI_SRCCODEPAGE))
+        pageCharset = static_cast<Scintilla::CharacterSet>(info.ciCharset);
+#endif
     struct Font {
         wxString name;
         Scintilla::CharacterSet charset;
@@ -233,6 +240,9 @@ std::vector<RtfStyle> AppendTables(std::string& output, const std::vector<Style>
               style.strike ? R"(\strike)" : R"(\strike0)"},
              background,
              style.eolFilled});
+#ifdef __WXMSW__
+        records.back().escapeNative = charset != Default && charset != pageCharset;
+#endif
     }
     output += R"(}{\colortbl;)";
     for (const auto color : colors) {
@@ -337,7 +347,8 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
     const auto tabWidth = static_cast<size_t>(editor.Send(GetTabWidth));
     size_t column = 0;
     for (size_t offset = 0; offset < length; ++offset) {
-        paragraphs.Apply(output, styleAt(offset));
+        const auto& style = styleAt(offset);
+        paragraphs.Apply(output, style);
         const auto character = text[offset];
         ++column;
         if (offset < range.clippedStart || offset >= length - range.clippedEnd) {
@@ -365,7 +376,10 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
                 // Otherwise a dangling lead can consume the next RTF control.
                 AppendUnicode(output, Scintilla::Internal::unicodeReplacementChar);
             } else {
-                if (width == 2)
+                // RichEdit decodes raw bytes using the font charset ahead of the document code page.
+                if (style.escapeNative)
+                    AppendUnicode(output, NativeDefaultEncodingCharacter(bytes, codePage));
+                else if (width == 2)
                     AppendAnsiPair(output, bytes);
                 else
                     output += bytes.substr(0, width);
