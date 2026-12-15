@@ -209,7 +209,8 @@ void EditorControl::MoveLines(bool upwards) {
     const bool singleLine = caretLine == anchorLine;
     // Only a stream selection excludes a final endpoint at column zero.
     // Rectangular and thin selections include every row they span.
-    const bool includeLastRow = Send(Message::GetSelectionMode) != std::to_underlying(Scintilla::SelectionMode::Stream);
+    const auto mode = static_cast<Scintilla::SelectionMode>(Send(Message::GetSelectionMode));
+    const bool includeLastRow = mode != Scintilla::SelectionMode::Stream;
     auto first = std::min(caretLine, anchorLine);
     auto last = std::max(caretLine, anchorLine);
     if (!singleLine && !includeLastRow && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
@@ -230,9 +231,9 @@ void EditorControl::MoveLines(bool upwards) {
             const auto destination = caretLine + (upwards ? -1 : 1);
             const auto start = Send(Message::PositionFromLine, caretLine);
             const auto end = Send(Message::GetLineEndPosition, caretLine);
-            const bool align = !includeLastRow && !Send(Message::GetReadOnly);
+            const bool writable = !Send(Message::GetReadOnly);
             const auto offset = [&](intptr_t position, intptr_t other) {
-                if (!align) return position - start;
+                if (!writable || mode == Scintilla::SelectionMode::Lines) return position - start;
                 // Transpose moves content only. A byte inside CRLF belongs
                 // at the end of this row even when the destination uses LF.
                 const auto direction = position < other ? BoundaryDirection::Backward : BoundaryDirection::Forward;
@@ -240,17 +241,24 @@ void EditorControl::MoveLines(bool upwards) {
             };
             const auto anchorOffset = offset(anchor, caret);
             const auto caretOffset = offset(caret, anchor);
-            const auto original = core_->sel.RangeMain();
+            const auto original = core_->sel.IsRectangular() ? core_->sel.RectangularCopy() : core_->sel.RangeMain();
             if (!upwards) Send(Message::GotoLine, destination);
             Send(Message::LineTranspose);
             const auto target = Send(Message::PositionFromLine, destination);
             SetSelectionAfterEdit(*this, target + anchorOffset, target + caretOffset);
             // Transpose keeps the row's text. Restore each virtual endpoint
             // after SetSel has placed the physical bytes on the new row.
-            if (align && original.anchor.VirtualSpace())
-                Send(Message::SetSelectionNAnchorVirtualSpace, 0, original.anchor.VirtualSpace());
-            if (align && original.caret.VirtualSpace())
-                Send(Message::SetSelectionNCaretVirtualSpace, 0, original.caret.VirtualSpace());
+            if (writable) {
+                if (original.anchor.VirtualSpace())
+                    Send(Message::SetSelectionNAnchorVirtualSpace, 0, original.anchor.VirtualSpace());
+                if (original.caret.VirtualSpace())
+                    Send(Message::SetSelectionNCaretVirtualSpace, 0, original.caret.VirtualSpace());
+                // Rectangle copies the main range into the two corners.
+                // Thin only switches the mode, so initialize its corners first.
+                if (mode == Scintilla::SelectionMode::Thin)
+                    Send(Message::ChangeSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+                if (includeLastRow) Send(Message::ChangeSelectionMode, std::to_underlying(mode));
+            }
             Send(Message::ChooseCaretX);
         } else {
             const bool finalBlank = includeLastRow && Send(Message::PositionFromLine, last) == Send(Message::GetLength);

@@ -351,6 +351,26 @@ void WholeLineSelection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    for (const bool up : {false, true}) {
+        for (const bool blank : {false, true}) {
+            const auto input = blank ? "a\n\nz" : "a\nbc\nz";
+            const auto output = up ? (blank ? "\na\nz" : "bc\na\nz") : (blank ? "a\nz\n" : "a\nz\nbc");
+            TestEditor::ResetStream(editor, input, blank ? 2 : 4, 2, Scintilla::EndOfLine::Lf);
+            editor->Send(SetSelectionMode, lines);
+            const auto check = [&](const char* text, int start) {
+                Require(TestEditor::Text(editor) == text && editor->Send(GetSelectionMode) == lines &&
+                            editor->Send(GetAnchor) == start + (blank ? 0 : 2) && editor->Send(GetCurrentPos) == start,
+                        "moving one selected line keeps line mode and direction");
+            };
+            check(input, 2);
+            Menu(frame, up ? "Move Up" : "Move Down");
+            check(output, up ? 0 : 4);
+            editor->Send(Undo);
+            check(input, 2);
+            editor->Send(Redo);
+            check(output, up ? 0 : 4);
+        }
+    }
     struct Reversal {
         const char* before;
         intptr_t last;
@@ -418,6 +438,47 @@ void WholeLineSelection(EditorFrame* frame) {
 void RectangularSelection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::RectangularSelection));
+    for (const bool up : {false, true}) {
+        const auto input = up ? "ab\nx" : "x\nab";
+        const auto output = up ? "x\nab" : "ab\nx";
+        const int start = up ? 3 : 0;
+        const int target = up ? 0 : 3;
+        using enum Scintilla::SelectionMode;
+        struct Column {
+            int anchor;
+            int caret;
+            Scintilla::SelectionMode mode;
+        };
+        for (const auto [anchor, caret, mode] :
+             {Column{0, 1, Rectangle}, Column{1, 0, Rectangle}, Column{1, 1, Thin}}) {
+            constexpr int extra = 3;
+            TestEditor::ResetStream(editor, input, start, start);
+            editor->Send(SetRectangularSelectionAnchor, start + anchor);
+            editor->Send(SetRectangularSelectionCaret, start + caret);
+            if (anchor) editor->Send(SetRectangularSelectionAnchorVirtualSpace, extra);
+            if (caret) editor->Send(SetRectangularSelectionCaretVirtualSpace, extra);
+            if (mode == Thin) editor->Send(ChangeSelectionMode, std::to_underlying(mode));
+            const auto check = [&](const char* text, int rowStart) {
+                Require(TestEditor::Text(editor) == text &&
+                            editor->Send(GetSelectionMode) == std::to_underlying(mode) &&
+                            editor->Send(GetRectangularSelectionAnchor) == rowStart + anchor &&
+                            editor->Send(GetRectangularSelectionCaret) == rowStart + caret &&
+                            editor->Send(GetRectangularSelectionAnchorVirtualSpace) == (anchor ? extra : 0) &&
+                            editor->Send(GetRectangularSelectionCaretVirtualSpace) == (caret ? extra : 0),
+                        "a single-row rectangle keeps its direction and virtual corner when moved");
+            };
+            check(input, start);
+            Menu(frame, up ? "Move Up" : "Move Down");
+            check(output, target);
+            editor->Send(Undo);
+            check(input, start);
+            editor->Send(Redo);
+            check(output, target);
+        }
+    }
+    editor->Send(SetVirtualSpaceOptions, options);
     constexpr auto before = "A\nBB\nCC\nD\nE";
     for (const bool upwards : {true, false}) {
         for (const bool backwards : {true, false}) {
