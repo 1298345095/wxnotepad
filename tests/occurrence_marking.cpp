@@ -188,6 +188,27 @@ void CheckDetachedDocuments(EditorFrame* frame) {
             "the new document has its own unfolded view");
 }
 
+void CheckBookmarkNavigation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("hit\nhit\nmanual"));
+    editor.Send(SetSel, 0, 3);
+    editor.FlushPendingUIUpdate();
+    editor.Occurrences().SetOptions(MarkOccurrenceOption_Enabled | MarkOccurrenceOption_Bookmark);
+    const auto manual = editor.Send(MarkerAdd, 2, EditorMarker::Bookmark);
+    editor.GoToBookmark(true);
+    editor.FlushPendingUIUpdate();
+    Require(editor.Send(GetCurrentPos) == 4 && editor.Occurrences().MatchCount() == 2,
+            "jumping to a matching bookmark keeps automatic marks");
+    editor.Send(EditToggleOvertype);
+    editor.FlushPendingUIUpdate();
+    Require(editor.Send(MarkerLineFromHandle, manual) == 2 && editor.Occurrences().MatchCount() == 2 &&
+                editor.Send(IndicatorValueAt, 8, 0) && editor.Send(IndicatorValueAt, 8, 4),
+            "changing insertion mode after a bookmark jump keeps manual bookmarks and automatic marks");
+    editor.Send(SetSel, 8, 14);
+    editor.FlushPendingUIUpdate();
+    Ranges(&editor, {{8, 14}}, "a new selection after the jump still refreshes automatic marks");
+}
 void CheckBookmarkReuse(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -669,6 +690,7 @@ public:
                 CheckDetachedDocuments(frame);
                 CheckBatchChanges(frame);
                 CheckBookmarkReuse(frame);
+                CheckBookmarkNavigation(frame);
                 CheckFindAllBookmarkLifetime(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
