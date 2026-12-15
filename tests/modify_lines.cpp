@@ -529,6 +529,15 @@ void Protection(EditorFrame* frame) {
                 !editor->Send(Message::GetModify),
             "core read-only protection rejects insertion and preserves save point");
     TestEditor::RequireSelection(editor, 0, 5, "read-only command retains original whole-line selection repair");
+    editor->Send(Message::SetSel, 1, 4);
+    Visit(frame, [editor](wxDialog* dialog) {
+        editor->Send(Message::SetReadOnly, 0);
+        NativeSearch::Click(dialog, wxID_OK);
+    });
+    Require(TestEditor::Text(editor) == "ab\ncd" && !editor->Send(Message::CanUndo) &&
+                !editor->Send(Message::GetModify),
+            "Modify Lines opened read-only cannot edit a newly writable document");
+    TestEditor::RequireSelection(editor, 1, 4, "a change of access mode cancels whole-line selection repair");
     TestEditor::ResetStream(editor, "\n\n", 0, 2);
     editor->ModifyLines("[", "]", true);
     Require(TestEditor::Text(editor) == "\n\n" && !editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify),

@@ -31,6 +31,7 @@ wxString ClosingTag(const wxString& text, bool xml) {
 } // namespace
 
 void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor, SyntaxLanguage language) {
+    const auto targetIsCurrent = editor.CaptureEditTargetCheck();
     // Original Notepad4 89b8b36 Edit.cpp::EditInsertTagDlgProc and IDD_INSERTTAG.
     wxDialog dialog(parent, wxID_ANY, _("Insert HTML/XML Tag"), wxDefaultPosition, wxDefaultSize,
                     wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
@@ -50,12 +51,12 @@ void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor, SyntaxLanguage
     });
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, dialog.FromDIP(10));
     DialogLayout::Fit(dialog, contents, DialogLayout::Resize::Both);
-    const auto accept = [opening, closing, &editor, &dialog] {
+    const auto accept = [opening, closing, &editor, &dialog, &targetIsCurrent] {
         auto before = opening->GetValue();
         auto after = closing->GetValue();
         before.Replace("\n", "\r\n");
         after.Replace("\n", "\r\n");
-        if (!editor.EncloseSelection(before, after)) ShowRectangularSelectionWarning(&dialog);
+        if (targetIsCurrent() && !editor.EncloseSelection(before, after)) ShowRectangularSelectionWarning(&dialog);
         dialog.EndModal(wxID_OK);
     };
     dialog.Bind(wxEVT_BUTTON, [accept](wxCommandEvent&) { accept(); }, wxID_OK);

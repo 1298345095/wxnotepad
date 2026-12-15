@@ -173,6 +173,15 @@ void Keyboard(EditorFrame* frame, int id) {
         },
         true);
     Require(TestEditor::Text(editor) == "<tag>\r\nx</tag>", "native Alt+X and Enter enclose with original CRLF bytes");
+    TestEditor::ResetStream(editor, "x", 0, 1);
+    Dialog(frame, id, [editor](wxDialog* dialog) {
+        TestEditor::ResetStream(editor, "y", 0, 1);
+        FieldKey(Field(dialog, "Opening tag"), WXK_RETURN);
+    });
+    Require(TestEditor::Text(editor) == "y" && !editor->Send(Scintilla::Message::CanUndo) &&
+                !editor->Send(Scintilla::Message::GetModify),
+            "Enter cannot insert tags into replacement text at the same offsets");
+    TestEditor::RequireSelection(editor, 0, 1, "tag insertion preserves the replacement selection");
     bool opened = false;
     TagDriver driver([&](wxDialog* dialog) {
         opened = true;
