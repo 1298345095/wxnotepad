@@ -1987,6 +1987,35 @@ bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
     return true;
 }
 
+bool EditorControl::Core::PasteShapeProtected(const EditorClipboard::ReadResult& text, const AdjustedRanges& adjusted) {
+    if (!vs.ProtectionActive() || text.text.empty()) return false;
+    if (!text.rectangular) {
+        if (!text.lineCopy) return false;
+        const auto pos = pdoc->LineStartPosition(sel.MainCaret());
+        return IsProtectedEdit(window_, pos, pos);
+    }
+
+    // PasteRectangular projects the first insertion's pixel position
+    // onto later rows. Check these before it clears the selection.
+    const auto& main = adjusted.ranges.empty() ? sel.RangeMain() : adjusted.ranges[adjusted.main];
+    const auto start = sel.IsRectangular() ? sel.Start() : main.Start();
+    if (IsProtectedEdit(window_, start.Position(), start.Position())) return true;
+    auto line = pdoc->SciLineFromPosition(sel.IsRectangular() ? start.Position() : main.End().Position());
+    const auto x = XFromPosition(start);
+    std::string_view rows(text.text);
+    const auto last = rows.find_last_not_of("\r\n");
+    if (last == rows.npos) return false;
+    rows = rows.substr(0, last + 1);
+    while (line + 1 < pdoc->LinesTotal()) {
+        const auto eol = rows.find_first_of("\r\n");
+        if (eol == rows.npos) break;
+        rows.remove_prefix(eol + (rows.substr(eol).starts_with("\r\n") ? 2 : 1));
+        const auto pos = PositionFromLineX(++line, x);
+        if (IsProtectedEdit(window_, pos, pos)) return true;
+    }
+    return false;
+}
+
 bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePage,
                                             std::optional<intptr_t> selectFrom) {
     // Swap supplies the document's encoding context to the same native Paste
@@ -2004,7 +2033,9 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     AdjustedRanges adjusted;
     if (text) {
         const auto edit = multiPasteMode == Scintilla::MultiPaste::Each ? StreamEdit::InsertEach : StreamEdit::Insert;
-        if (!CollectStreamRanges(text->lineCopy ? StreamEdit::Selection : edit, adjusted)) return false;
+        const bool linePaste = text->lineCopy && !text->rectangular;
+        if (!CollectStreamRanges(linePaste ? StreamEdit::Selection : edit, adjusted)) return false;
+        if (!target.readOnly && PasteShapeProtected(*text, adjusted)) return false;
     }
     // A single stream insertion can move a byte caret to the next character
     // boundary. Measure its actual span before Paste repairs a joined CRLF.
