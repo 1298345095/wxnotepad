@@ -64,8 +64,41 @@ void CheckJoinedDeletion(EditorControl& editor, std::string_view scalar, intptr_
         }
     }
 }
+void CheckJoinedColumns(EditorControl& editor) {
+    using enum Message;
+    const std::string row = "\xe4X\xb8\xad";
+    const auto input = row + "\n" + row;
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, Cut}) {
+        for (const bool reverse : {false, true}) {
+            Load(editor, input);
+            editor.Send(SetRectangularSelectionAnchor, reverse ? 7 : 1);
+            editor.Send(SetRectangularSelectionCaret, reverse ? 1 : 7);
+            Require(editor.Send(GetSelections) == 2 && editor.Send(GetSelectionNStart, 0) == (reverse ? 6 : 1) &&
+                        editor.Send(GetSelectionNEnd, 0) == (reverse ? 7 : 2),
+                    "the column selects only the separating character on each row");
+            editor.Send(command);
+            const auto check = [&] {
+                Require(Text(editor) == "中\n中" && editor.Send(GetSelections) == 2,
+                        "both rows become complete UTF-8 characters");
+                Require(editor.Send(GetSelectionNCaret, 0) == (reverse ? 7 : 3) &&
+                            editor.Send(GetSelectionNCaret, 1) == (reverse ? 3 : 7) && editor.Send(GetSelectionEmpty),
+                        "both column carets follow the newly joined characters");
+            };
+            check();
+            editor.Send(Undo);
+            Require(Text(editor) == input && !editor.Send(CanUndo) && editor.Send(SelectionIsRectangle) &&
+                        editor.Send(GetRectangularSelectionAnchor) == (reverse ? 7 : 1) &&
+                        editor.Send(GetRectangularSelectionCaret) == (reverse ? 1 : 7),
+                    "Undo restores the original column over the two separators");
+            editor.Send(Redo);
+            check();
+        }
+    }
+    editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+}
 void CheckJoinedCharacters(EditorControl& editor, SearchSession& search) {
     using enum Message;
+    CheckJoinedColumns(editor);
     for (const std::string_view scalar : {"é", "中", "😀"})
         for (intptr_t split = 1; split < static_cast<intptr_t>(scalar.size()); ++split)
             CheckJoinedDeletion(editor, scalar, split);

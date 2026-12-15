@@ -2542,13 +2542,13 @@ void EditorControl::Core::SyncColumnCarets() {
 }
 
 void EditorControl::Core::SyncColumnRanges(core::Selection::SelTypes mode) {
-    // A deletion can join previously isolated native bytes on any row.
+    // A deletion can join UTF-8 fragments or native bytes on any row.
     // Correct each insertion point before deriving the two column corners.
-    if (window_.UsesNativeCharacterBoundaries()) {
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            auto& range = sel.Range(i);
-            if (range.Empty()) AlignCharacterRange(range);
-        }
+    const bool native = window_.UsesNativeCharacterBoundaries();
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        auto& range = sel.Range(i);
+        if (range.Empty() && (native || core::UTF8IsTrailByte(pdoc->UCharAt(range.caret.Position()))))
+            AlignCharacterRange(range);
     }
     // History only stores the two corners of a column. Even on consecutive
     // rows, tabs or uneven indentation can move the individual carets to
