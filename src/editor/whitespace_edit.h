@@ -76,8 +76,7 @@ public:
     void Apply(bool replaceIdentical = false) {
         if (!consumed_ && !replaceIdentical) return;
         CopyTo(bytes_.size());
-        if (!replaceIdentical && bytes_.find_first_of("\r\n") != bytes_.npos &&
-            !editor_.Send(Scintilla::Message::GetReadOnly))
+        if (bytes_.find_first_of("\r\n") != bytes_.npos && !editor_.Send(Scintilla::Message::GetReadOnly))
             return ApplyChanges();
         editor_.ReplaceRangeAndSelect(start_, start_ + static_cast<intptr_t>(bytes_.size()), output_,
                                       std::move(ranges_));

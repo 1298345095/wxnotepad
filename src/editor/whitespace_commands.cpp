@@ -27,6 +27,15 @@ void EditorControl::WhitespaceEdit::ApplyChanges() {
     using enum Scintilla::Message;
     const auto end = start_ + static_cast<intptr_t>(bytes_.size());
     if (IsProtectedEdit(editor_, start_, end)) return;
+    if (changes_.empty()) {
+        // Join Paragraphs deliberately records an identical replacement.
+        // Rewrite the paragraph bodies without deleting the breaks between them.
+        for (size_t begin = 0; (begin = bytes_.find_first_not_of("\r\n", begin)) != bytes_.npos;) {
+            const auto limit = std::min(bytes_.find_first_of("\r\n", begin), bytes_.size());
+            changes_.push_back({begin, limit, begin, limit});
+            begin = limit;
+        }
+    }
     const bool backwards = editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos);
     const auto resultEnd = start_ + static_cast<intptr_t>(output_.size());
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);

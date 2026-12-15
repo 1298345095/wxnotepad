@@ -215,6 +215,37 @@ void JoinEmptyRows(EditorFrame* frame) {
                 "a protected later break prevents the entire join");
     }
 }
+void ParagraphBookmarks(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool normalized : {false, true}) {
+        const auto before = normalized ? "A\n\nB\n\nC" : "A\n\nB\nD\n\nC";
+        const auto after = normalized ? "A\n\nB\n\nC" : "A\n\nB D\n\nC";
+        const auto length = normalized ? 7 : 9;
+        Set(editor, before, length, 0);
+        const auto middle = editor->Send(MarkerAdd, 2, 0);
+        const auto last = editor->Send(MarkerAdd, normalized ? 4 : 5, 0);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == after && editor->Send(GetModify),
+                    "joining paragraphs records the original normalized result");
+            Require(editor->Send(MarkerLineFromHandle, middle) == 2 && editor->Send(MarkerLineFromHandle, last) == 4,
+                    "joining paragraphs retains bookmarks across normalized breaks");
+        };
+        Join(frame, true);
+        check();
+        Range(editor, length, 0);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(MarkerLineFromHandle, middle) == 2 &&
+                    editor->Send(MarkerLineFromHandle, last) == (normalized ? 4 : 5),
+                "one Undo restores paragraph bookmarks and the save point");
+        Range(editor, length, 0);
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, middle);
+        editor->Send(MarkerDeleteHandle, last);
+    }
+}
 void JoinBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -452,6 +483,7 @@ public:
                 Fixtures(frame);
                 Shortcuts(frame);
                 JoinEmptyRows(frame);
+                ParagraphBookmarks(frame);
                 JoinBoundaries(frame);
                 Protection(frame);
                 SavedBytes(frame);
