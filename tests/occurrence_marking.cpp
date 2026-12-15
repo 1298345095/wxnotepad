@@ -81,6 +81,12 @@ void CheckSelectionSeparator(EditorControl* editor) {
     editor->FlushPendingUIUpdate();
     Ranges(editor, {{24, 31}}, "automatic marking joins the selected ranges with LF");
     const auto revision = editor->SelectionRevision();
+    separator("+");
+    Ranges(editor, {}, "the combined selection has no match yet");
+    editor->Send(AppendText, 8, reinterpret_cast<intptr_t>(" one+two"));
+    editor->FlushPendingUIUpdate();
+    Ranges(editor, {{40, 47}}, "an append introduces the first match without moving either selection");
+    Require(editor->SelectionRevision() == revision, "the append keeps both selection ranges");
     separator("|");
     Ranges(editor, {{8, 15}}, "custom separator refreshes the combined needle");
     separator(":");
