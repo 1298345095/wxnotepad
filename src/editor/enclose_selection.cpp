@@ -3,6 +3,7 @@
 #include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
 #include <ScintillaTypes.h>
+#include <string>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 namespace {
@@ -36,7 +37,13 @@ void EncloseTextRange(EditorControl& editor, intptr_t start, intptr_t end, std::
     const bool reversed = editor.Send(GetCurrentPos) < editor.Send(GetAnchor);
     const auto length = static_cast<intptr_t>(prefix.size());
     const TargetEditGroup group(editor);
-    if (!prefix.empty() && !group.Insert(start, prefix)) return;
-    if (!suffix.empty() && !group.Insert(end + length, suffix)) return;
+    if (start == end && !prefix.empty() && !suffix.empty()) {
+        // At a single insertion point the prefix must never meet the
+        // original suffix. A temporary CRLF can move the row's markers.
+        if (!group.Insert(start, std::string(prefix).append(suffix))) return;
+    } else {
+        if (!prefix.empty() && !group.Insert(start, prefix)) return;
+        if (!suffix.empty() && !group.Insert(end + length, suffix)) return;
+    }
     SetSelectionAfterEdit(editor, (reversed ? end : start) + length, (reversed ? start : end) + length);
 }
