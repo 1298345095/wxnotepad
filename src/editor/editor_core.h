@@ -163,7 +163,7 @@ private:
     void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
-    std::vector<Sci::Line> SelectedRowsBetweenCRAndLF() const;
+    std::vector<Sci::Line> SelectedRowsBetweenCRAndLF(bool overtype = false) const;
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;

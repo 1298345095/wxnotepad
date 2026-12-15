@@ -513,13 +513,18 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
 
 // Removing all text between a lone CR and LF merges the two line endings.
 // Keep these rows addressable until their replacement text is in place.
-std::vector<Sci::Line> EditorControl::Core::SelectedRowsBetweenCRAndLF() const {
+std::vector<Sci::Line> EditorControl::Core::SelectedRowsBetweenCRAndLF(bool overtype) const {
     std::vector<Sci::Line> rows;
     for (size_t i = 0; i < sel.Count(); ++i) {
         const auto& range = sel.Range(i);
         const auto start = range.Start().Position();
-        const auto end = range.End().Position();
-        if (!start || start == end || pdoc->CharAt(start - 1) != '\r' || pdoc->CharAt(end) != '\n') continue;
+        if (!start || pdoc->CharAt(start - 1) != '\r') continue;
+        auto end = range.End().Position();
+        if (overtype && range.Empty() && !pdoc->IsPositionInLineEnd(start)) {
+            end = window_.Send(Message::PositionAfter, start);
+            if (RangeContainsProtected(start, end)) continue;
+        }
+        if (start == end || pdoc->CharAt(end) != '\n') continue;
         const auto line = pdoc->SciLineFromPosition(start);
         if (end == pdoc->LineEnd(line)) rows.push_back(line);
     }
