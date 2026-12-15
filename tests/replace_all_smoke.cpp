@@ -4,6 +4,7 @@
 #include "app/editor_frame.h"
 #include "file_helpers.h"
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include "native_paint_helpers.h"
 #include "protected_style.h"
 #include "settings/settings_store.h"
@@ -80,6 +81,68 @@ void CheckMixedRowBookmarks(EditorFrame* frame) {
         verify("p\rb\na\n\nq", 3);
         editor.Send(Redo);
         verify("p\rword\n\nq", 2);
+    }
+}
+void CheckMultilineReplacement(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    SearchSession search(editor);
+    for (const bool regex : {false, true}) {
+        search.Configure({regex ? R"(X(\rkeep\n)Y)" : R"(X\rkeep\nY)",
+                          regex ? "long$1word" : R"(long\rkeep\nword)",
+                          {.regularExpression = regex, .transformBackslashes = true},
+                          false});
+        for (const bool selected : {false, true}) {
+            editor.Send(SetText, 0, reinterpret_cast<intptr_t>("aX\rkeep\nYb"));
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSel, 9, 1);
+            const auto middle = editor.Send(MarkerAdd, 1, 0);
+            const auto following = editor.Send(MarkerAdd, 2, 0);
+            const auto check = [&](const char* text) {
+                Require(Text(&editor) == text && editor.Send(MarkerLineFromHandle, middle) == 1 &&
+                            editor.Send(MarkerLineFromHandle, following) == 2,
+                        "multiline replacement keeps bookmarks on unchanged and edited rows");
+            };
+            const auto result = selected ? search.ReplaceInSelection() : search.ReplaceAll();
+            Require(result.status == ReplaceAllStatus::Completed && result.count == 1,
+                    "literal and captured multiline matches count once");
+            check("along\rkeep\nwordb");
+            if (selected)
+                Require(editor.Send(GetAnchor) == 15 && editor.Send(GetCurrentPos) == 1,
+                        "the replacement preserves the reversed selection");
+            editor.Send(Undo);
+            check("aX\rkeep\nYb");
+            Require(!editor.Send(CanUndo) && editor.Send(GetAnchor) == 9 && editor.Send(GetCurrentPos) == 1,
+                    "one Undo restores the complete match and its original endpoints");
+            editor.Send(Redo);
+            check("along\rkeep\nwordb");
+            editor.Send(MarkerDeleteHandle, middle);
+            editor.Send(MarkerDeleteHandle, following);
+        }
+    }
+    // Both rows contain C3 A9, but only the first is marked as native bytes.
+    // Swapping the captures must move that distinction without moving the row.
+    const std::string text = "é\né";
+    for (const bool all : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, text, {{0, 2}});
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SelectAll);
+        const auto marker = editor.Send(MarkerAdd, 1, 0);
+        search.Configure({wxString::FromUTF8(R"((é)(\n)(é))"), "$3$2$1", {.regularExpression = true}, false});
+        const auto check = [&](intptr_t start) {
+            Require(Text(&editor) == text && *editor.RawNativeBytes() == NativeByteRanges{{start, start + 2}} &&
+                        editor.Send(MarkerLineFromHandle, marker) == 1,
+                    "cross-row captures move native byte provenance while retaining identical text and bookmarks");
+        };
+        Require(all ? search.ReplaceAll().changed : search.ReplaceOne().changed,
+                "swapping identical UTF-8 and native bytes is a real change");
+        check(3);
+        editor.Send(Undo);
+        check(0);
+        Require(!editor.Send(CanUndo), "the two capture replacements undo together");
+        editor.Send(Redo);
+        check(3);
+        editor.Send(MarkerDeleteHandle, marker);
     }
 }
 void CheckColumnReplacement(EditorFrame* frame) {
@@ -243,6 +306,7 @@ public:
             try {
                 NativeSearch::AcceptFeedback feedback;
                 CheckMixedRowBookmarks(frame);
+                CheckMultilineReplacement(frame);
                 CheckColumnReplacement(frame);
                 CheckProtectedMatches(frame);
                 using Scintilla::Message;

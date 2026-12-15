@@ -465,13 +465,7 @@ std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(Editor
         }
     }
     if (undo) undo->Begin();
-    intptr_t inserted;
-    if (!output.raw.empty()) {
-        auto ranges = expanded ? std::move(expanded->raw) : replacement.raw;
-        inserted = editor.ReplaceTargetWithNativeBytes(bytes, std::move(ranges));
-    } else {
-        inserted = editor.Send(ReplaceTarget, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
-    }
+    const auto inserted = editor.ReplaceSearchTarget(bytes, expanded ? std::move(expanded->raw) : replacement.raw);
     // Zero is also a successful deletion. Read the status before the next
     // search clears it and advances using a length that was never applied.
     if (editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok))
