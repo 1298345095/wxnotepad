@@ -159,6 +159,23 @@ void CssEscapedCharacters(EditorFrame* frame) {
     }
     Require(correct, "CSS escaped characters remain part of the selector");
 }
+void CssDescendantTypes(EditorFrame* frame) {
+    Choose(frame, SyntaxLanguage::Css);
+    for (const std::string selector :
+         {":is([open] a:hover)", ":is(* a:hover)", ":is(:not(.gone) a:hover)", ":not([hidden] span)", ":has([open] a)",
+          ":is([open] *)", ":is([open] :hover)", "[open] \\61", "* \\61", ":not(.gone) \\61", "[hidden] |a",
+          "section |a", "* |a", ":is([open] |a)", "[open] svg|a", ":is([open] svg|a)", "section |*"}) {
+        auto spaced = selector;
+        spaced.insert(selector.find(' '), 2, ' ');
+        CheckCssSpacing(frame, "@media print { " + spaced + " { color : red; } }",
+                        [&](const std::string& text) { return text.contains(selector) || text.contains(spaced); });
+    }
+    for (const std::string selector : {"svg|a", "[lang|=en]", "col||td"}) {
+        CheckCssSpacing(frame, selector + " { color : red; }", [&](const std::string& text) {
+            return text.starts_with(selector) || (selector == "col||td" && text.starts_with("col || td"));
+        });
+    }
+}
 void CssNestedSelectors(EditorFrame* frame) {
     auto* editor = frame->Editor();
     Choose(frame, SyntaxLanguage::Css);
@@ -803,6 +820,7 @@ public:
                 TemplateContinuations(frame);
                 PartialComments(frame);
                 CssNestedSelectors(frame);
+                CssDescendantTypes(frame);
                 PrettyAfterLineComment(frame);
                 CssSlashBeforeLineComment(frame);
                 CssEscapedCharacters(frame);

@@ -92,6 +92,10 @@ across line breaks and ignore punctuation in comments and strings.
 Inside selector functions such as `:is()` and `:not()`, both commands
 keep a descendant space before a pseudo-class and keep the colon
 attached to its name. Media conditions still use property spacing.
+Type selectors also retain descendant spaces before escaped names,
+before a type with a pseudo-class inside a selector function, and
+before a leading namespace separator. For example, `section |a`
+must stay distinct from `section|a`.
 Both commands preserve escaped spaces and punctuation in CSS selectors,
 including when a selection starts just before or after the escaped byte.
 After a hexadecimal escape, the first space terminates the escape.
