@@ -1676,6 +1676,8 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
         RightButtonDownWithModifiers(point, MouseTime(), KeyModifiers(event));
     } else if (leftPress) {
         window_.SetFocus();
+        // A previous drag's autoscroll delay must not discard the first motion of this gesture.
+        autoScrollTimer.ticksToWait = 0;
         ButtonDownWithModifiers(point, MouseTime(), KeyModifiers(event));
         RepairFoldSelection();
     } else if (event.GetEventType() == wxEVT_LEFT_UP) {
@@ -1705,10 +1707,13 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
 }
 
 void EditorControl::Core::CaptureLost() {
+    if (inDragDrop == DragDrop::initial) inDragDrop = DragDrop::none;
     ChangeMouseCapture(false);
 }
 
 void EditorControl::Core::MouseDeparted() {
+    // Without a native grab the button may be released over another window.
+    if (mouseTracking_ == MouseTracking::Local) CaptureLost();
     MouseLeave();
 }
 
@@ -3158,14 +3163,22 @@ void EditorControl::Core::IdleWork() {
 }
 
 void EditorControl::Core::SetMouseCapture(bool on) noexcept {
-    if (on && !window_.HasCapture())
-        window_.CaptureMouse();
-    else if (!on && window_.HasCapture())
-        window_.ReleaseMouse();
+    // ScintillaWin tracks a selection gesture even when native capture is disabled.
+    if (on) {
+        if (mouseTracking_ != MouseTracking::None) return;
+        mouseTracking_ = MouseTracking::Local;
+        if (mouseDownCaptures && !window_.HasCapture()) {
+            window_.CaptureMouse();
+            mouseTracking_ = MouseTracking::Captured;
+        }
+    } else {
+        const auto previous = std::exchange(mouseTracking_, MouseTracking::None);
+        if (previous == MouseTracking::Captured && window_.HasCapture()) window_.ReleaseMouse();
+    }
 }
 
 bool EditorControl::Core::HaveMouseCapture() const noexcept {
-    return window_.HasCapture();
+    return mouseTracking_ != MouseTracking::None;
 }
 
 void EditorControl::Core::UpdateBaseElements() noexcept {

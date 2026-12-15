@@ -117,6 +117,25 @@ public:
                 NativeSelection::Mouse(editor, wxEVT_LEFT_UP, word);
                 Require(editor->Send(Message::GetSelectionStart) == 0 && editor->Send(Message::GetSelectionEnd) == 18,
                         "the third click selects the complete line including CRLF");
+                Reset(editor, "abcdefghij");
+                editor->Send(Message::SetMouseDownCaptures, 0);
+                NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, Point(editor, 1));
+                const bool captured = editor->HasCapture();
+                NativeSelection::Mouse(editor, wxEVT_MOTION, Point(editor, 5));
+                NativeSelection::Mouse(editor, wxEVT_LEFT_UP, Point(editor, 6));
+                Require(!captured && !editor->HasCapture() && editor->Send(Message::GetAnchor) == 1 &&
+                            editor->Send(Message::GetCurrentPos) == 6,
+                        "disabling native capture still lets the core finish a drag within the editor");
+                NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, Point(editor, 0));
+                Mouse(editor, wxEVT_LEAVE_WINDOW, {-1, 1});
+                NativeSelection::Mouse(editor, wxEVT_LEFT_UP, Point(editor, 4));
+                Require(editor->Send(Message::GetCurrentPos) == 0 && editor->Send(Message::GetSelectionEmpty),
+                        "leaving without capture ends tracking before a later button release");
+                editor->Send(Message::SetMouseDownCaptures, 1);
+                NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, Point(editor, 9));
+                const bool capturedAgain = editor->HasCapture();
+                NativeSelection::Mouse(editor, wxEVT_LEFT_UP, Point(editor, 9));
+                Require(capturedAgain && !editor->HasCapture(), "re-enabling capture grabs and releases the mouse");
                 Reset(editor, "abcd\r\nefgh\r\nijkl");
                 Drag(editor, Point(editor, 1), Point(editor, 15), false, false, true);
                 Require(editor->Send(Message::GetSelectionMode) ==

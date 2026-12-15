@@ -299,6 +299,8 @@ private:
     bool SetIdle(bool on) noexcept override;
     void QueueIdleWork(Scintilla::Internal::WorkItems items, Sci::Position upTo = 0) noexcept override;
     void IdleWork() override;
+    enum class MouseTracking { None, Local, Captured };
+    MouseTracking mouseTracking_ = MouseTracking::None;
     void SetMouseCapture(bool on) noexcept override;
     bool HaveMouseCapture() const noexcept override;
     void UpdateBaseElements() noexcept override;
