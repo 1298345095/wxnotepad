@@ -8,6 +8,11 @@ selection suppression and the delivered scheme's original operator/generic
 metadata. A failed tag attempt remains distinguishable for member-arrow word
 completion.
 
+In HTML, XML and the markup regions of PHP, wxnotepad uses the style just
+before the typed `>` to keep it literal inside a quoted attribute. This also
+covers an unfinished attribute at EOF. Typing `>` after the closing quote
+still runs the original tag scan, including its 511-byte limit.
+
 `tests/reference_capture/capture_auto_close_tags.py` drives the original executable
 on an inherited private Windows desktop. Pass the executable and an external
 output directory. It writes `original.json` there and regenerates

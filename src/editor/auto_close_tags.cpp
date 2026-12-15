@@ -7,6 +7,16 @@
 
 namespace {
 constexpr intptr_t TagLookBackBytes = 511;
+bool InsideQuotedAttribute(EditorControl& editor, intptr_t previous) {
+    using enum Scintilla::Message;
+    const auto style = editor.Send(GetStyleIndexAt, previous);
+    if (style != SCE_H_DOUBLESTRING && style != SCE_H_SINGLESTRING) return false;
+    // StyleBeforeInput supplies both quotes and their contents with the
+    // same style. Only the closing quote follows another byte of that style.
+    const char quote = style == SCE_H_DOUBLESTRING ? '"' : '\'';
+    return editor.Send(GetCharAt, previous) != quote || editor.Send(GetStyleIndexAt, previous - 1) != style;
+}
+
 bool IsPreprocessorLine(EditorControl& editor, intptr_t position) {
     using enum Scintilla::Message;
     auto lineStart = editor.Send(PositionFromLine, editor.Send(LineFromPosition, position));
@@ -32,6 +42,8 @@ bool TypingAssistance::CloseTag() {
         (currentStyle == 0 || currentStyle == styles.operatorStyle || currentStyle == styles.operatorStyle2))
         return false;
     if (styles.lexer == SCLEX_CPP && IsPreprocessorLine(editor_, position)) return false;
+    if ((styles.lexer == SCLEX_HTML || styles.lexer == SCLEX_PHPSCRIPT) && InsideQuotedAttribute(editor_, position - 2))
+        return true;
     std::array<char, TagLookBackBytes + 1> text{};
     for (intptr_t index = 0; index < size; ++index)
         text[index] = static_cast<char>(editor_.Send(Message::GetCharAt, start + index));
