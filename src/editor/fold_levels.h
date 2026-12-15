@@ -21,6 +21,12 @@ inline bool IndentationCommentLine(intptr_t state) {
     return (state & lineTypeMask) == commentLine;
 }
 
+inline bool IndentationGap(EditorControl& editor, intptr_t line) {
+    using enum Scintilla::Message;
+    return editor.Send(GetLineIndentPosition, line) == editor.Send(GetLineEndPosition, line) ||
+           IndentationCommentLine(editor.Send(GetLineState, line));
+}
+
 // Return the last line covered so forward scans can reuse lookahead.
 inline intptr_t EnsureFoldLevels(EditorControl& editor, intptr_t line, bool indentation) {
     using enum Scintilla::Message;
@@ -60,9 +66,7 @@ inline intptr_t LastFoldChild(EditorControl& editor, intptr_t header, bool inden
     // indentation of the next statement is known. Recheck that boundary.
     while (last + 1 < count && editor.Send(GetEndStyled) < length) {
         const auto next = last + 1;
-        if (editor.Send(GetLineIndentPosition, next) != editor.Send(GetLineEndPosition, next) &&
-            !IndentationCommentLine(editor.Send(GetLineState, next)))
-            break;
+        if (!IndentationGap(editor, next)) break;
         // Resolve just the first gap. Grow lookahead only by the distance
         // gained on retries, independent of the already resolved prefix.
         const auto through = last + std::min(last - firstBoundary, count - 1 - last);

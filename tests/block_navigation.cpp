@@ -253,6 +253,29 @@ void BlankLineLookahead(EditorFrame* frame) {
     check("def outer():\n    if ready:\n" + blanks + "        run()\n", 1, 1);
     Require(Scintilla::LevelIsHeader(static_cast<Scintilla::FoldLevel>(editor->Send(GetFoldLevel, 1))),
             "the first indented statement after blank lines establishes the Python header");
+    for (const auto command : {BlockNavigation::Next, BlockNavigation::NextSibling}) {
+        const std::string input = "start()\ndef nearby():\n    work()\n" + blanks + "other()\n";
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+        editor->Send(GotoPos, 0);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        editor->GoToBlock(command);
+        Require(editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 1),
+                "the next Python header is established before the long blank separator");
+        Require(editor->Send(GetEndStyled) < editor->Send(PositionFromLine, 4096),
+                "finding the nearby header does not scan through an unrelated blank separator");
+        std::string boundary;
+        for (int i = 0; i < 256; ++i)
+            boundary += "work()\n";
+        const auto header = static_cast<intptr_t>(boundary.size());
+        boundary += "def farther():\n    # note\n" + blanks + "    run()\n";
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(boundary.c_str()));
+        editor->Send(GotoPos, 0);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        editor->GoToBlock(command);
+        Require(editor->Send(GetCurrentPos) == header, "a pending header at the batch boundary is still visited");
+    }
     TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     check("void outer() {\n  work();\n" + blanks + "  more();\n}\n", 1, 0);
     Require(editor->Send(GetEndStyled) < editor->Send(PositionFromLine, 4096),

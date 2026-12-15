@@ -28,6 +28,18 @@ intptr_t PreviousBlock(EditorControl& editor, intptr_t current, intptr_t line, i
     return sibling && first >= 0 ? first : line;
 }
 
+intptr_t PrepareBlockCandidates(EditorControl& editor, intptr_t first, intptr_t count, bool indentation) {
+    constexpr intptr_t batchLines = 256;
+    const auto last = first + std::min(count - first, batchLines) - 1;
+    auto through = EnsureFoldLevels(editor, last, false);
+    if (!indentation || through >= count - 1) return through;
+    // A trailing gap leaves the preceding header undecided. Search the
+    // resolved prefix before looking beyond this batch for the next statement.
+    while (through >= first && IndentationGap(editor, through + 1))
+        --through;
+    return through >= first ? through : EnsureFoldLevels(editor, first, true);
+}
+
 intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intptr_t level, bool sibling,
                    bool indentation) {
     using enum Scintilla::Message;
@@ -43,12 +55,9 @@ intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intpt
     }
     level &= FoldNumber;
     // Scan beyond the viewport without forcing the lexer to process the entire file.
-    constexpr intptr_t BatchLines = 256;
     auto styledThrough = current;
     while (candidate < count) {
-        if (candidate > styledThrough) {
-            styledThrough = EnsureFoldLevels(editor, std::min(count - 1, candidate + BatchLines - 1), indentation);
-        }
+        if (candidate > styledThrough) styledThrough = PrepareBlockCandidates(editor, candidate, count, indentation);
         const auto candidateLevel = editor.Send(GetFoldLevel, candidate);
         if (!(candidateLevel & FoldHeader)) {
             ++candidate;
