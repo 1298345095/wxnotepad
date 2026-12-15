@@ -553,10 +553,18 @@ class Collector final {
         }
     }
 
-    void ShowCandidates(const CompletionCandidates& pWList, bool bIgnoreCase, bool autoInsert) {
+    bool ShowCandidates(const CompletionCandidates& pWList, bool bIgnoreCase, bool autoInsert) {
         using enum Scintilla::Message;
         const auto pList = pWList.Serialize();
-        if (autoInsert && pWList.Count() == 1) TrimSingleCompletion(editor_, pList.get(), pWList.Root().size());
+        if (autoInsert && pWList.Count() == 1) {
+            TrimSingleCompletion(editor_, pList.get(), pWList.Root().size());
+            // Reusing existing parentheses can leave exactly the typed prefix.
+            // Replacing it with itself would discard the document's Redo history.
+            if (pWList.Root() == pList.get()) {
+                Call(AutoCCancel);
+                return false;
+            }
+        }
         const auto fillUps = FillUps();
         Call(AutoCSetOptions, SC_AUTOCOMPLETE_FIXED_SIZE);
         Call(AutoCSetIgnoreCase, bIgnoreCase); // case sensitivity
@@ -568,6 +576,7 @@ class Collector final {
         Call(AutoCSetChooseSingle, autoInsert);
         Call(AutoCSetSeparator, '\n');
         Call(AutoCShow, pWList.Root().size(), pList.get());
+        return true;
     }
 
     struct SpecialSources {
@@ -692,7 +701,7 @@ public:
                 (condition == WordCompletionCondition::CharacterDeleted && state.previousItemCount < pWList.Count());
             bShow && updated) {
             state.previousItemCount = pWList.Count();
-            ShowCandidates(pWList, bIgnoreCase, autoInsert);
+            return ShowCandidates(pWList, bIgnoreCase, autoInsert);
         }
 
         return bShow;
