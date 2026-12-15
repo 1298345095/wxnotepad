@@ -85,7 +85,8 @@ void CheckNonTagContexts(EditorFrame* frame) {
     bool correct = true;
     for (const auto& fixture : {Fixture{InnoSetup, "#include <common.iss"}, Fixture{InnoSetup, " \t#include <defs"},
                                 Fixture{Verilog, "`include <header.vh"}, Fixture{Verilog, "\t`include <defs"},
-                                Fixture{Php, "<script>a<b"}, Fixture{Php, "<script> a <Widget"}}) {
+                                Fixture{Php, "<script>a<b"}, Fixture{Php, "<script> a <Widget"},
+                                Fixture{Html, "<x-组件"}, Fixture{Xml, "<ns:元素 id='a'"}, Fixture{Php, "<cafÉ"}}) {
         ApplySyntaxLanguage(*editor, fixture.language);
         editor->Send(SetText, 0, reinterpret_cast<intptr_t>(fixture.prefix));
         editor->Send(GotoPos, editor->Send(GetLength));
@@ -99,9 +100,9 @@ void CheckNonTagContexts(EditorFrame* frame) {
         }
         editor->Send(Undo);
         if (NativeSearch::Text(editor) != fixture.prefix || editor->Send(CanUndo) || editor->Send(GetModify))
-            throw std::runtime_error("one Undo restores the directive or comparison");
+            throw std::runtime_error("one Undo restores the input before the literal greater-than");
     }
-    if (!correct) throw std::runtime_error("preprocessor includes and JavaScript comparisons are not tags");
+    if (!correct) throw std::runtime_error("only a complete supported tag name may generate an end tag");
 }
 void CheckQuotedAttributes(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -126,7 +127,7 @@ void CheckQuotedAttributes(EditorFrame* frame) {
             }
         }
         for (const auto* prefix : {"<div title=\"\"", "<div title='x'", "<div v-if=\"x<limit\"", "<div title='a<b<c'",
-                                   "<div title=\"<br\""}) {
+                                   "<div title=\"<br\"", "<div title='中文'"}) {
             editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix));
             editor->Send(GotoPos, editor->Send(GetLength));
             Character(frame, '>', false);

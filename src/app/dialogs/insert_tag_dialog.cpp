@@ -18,6 +18,8 @@ size_t OpeningTagEnd(const wxString& text, size_t current, SyntaxLanguage langua
     using enum SyntaxLanguage;
     // Keep EditInsertTagDlgProc's first-'>' rule outside markup schemes.
     if (language != Xml && language != Html && language != Php) return text.find('>', current);
+    // The ASCII scanner stopped inside a name such as ns:元素.
+    if (current < text.length() && text[current].GetValue() >= 0x80) return wxString::npos;
     while ((current = text.find_first_of(">\"'", current)) != wxString::npos) {
         if (text[current] == '>') return current;
         current = text.find(text[current], current + 1);
