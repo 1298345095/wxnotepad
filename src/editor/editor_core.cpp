@@ -1268,34 +1268,44 @@ void EditorControl::Core::CancelStaleCompletion() {
 
 void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
     CancelStaleCompletion();
-    std::vector<Sci::Line> rows;
+    const auto insert = [&] { ScintillaBase::InsertCharacter(text, source); };
     if (source == Scintilla::CharacterSource::DirectInput && sel.Count() > 1 && additionalSelectionTyping &&
         !pdoc->IsReadOnly() && (inOverstrike || !sel.Empty()))
-        rows = SelectedRowsBetweenCRAndLF(inOverstrike);
+        EditWithinRows(inOverstrike, insert);
+    else
+        insert();
+}
+
+bool EditorControl::Core::EditWithinRows(bool overtype, const auto& edit) {
+    auto rows = SelectedRowsBetweenCRAndLF(overtype);
     // Row numbers stay stable only when no range removes a separator.
-    if (rows.empty()) return ScintillaBase::InsertCharacter(text, source);
-    for (size_t i = 0; i < sel.Count(); ++i) {
+    for (size_t i = 0; !rows.empty() && i < sel.Count(); ++i) {
         const auto range = sel.Range(i).AsSegment();
-        if (range.end.Position() > pdoc->LineEndPosition(range.start.Position()))
-            return ScintillaBase::InsertCharacter(text, source);
+        if (range.end.Position() > pdoc->LineEndPosition(range.start.Position())) rows.clear();
+    }
+    if (rows.empty()) {
+        edit();
+        return true;
     }
     const core::UndoGroup group(pdoc);
     size_t widened = 0;
-    RunNativeOperation([&] {
+    const bool completed = RunNativeOperation([&] {
         // Widen the following separator. Inserting at the row start
         // instead would leave an overtype caret inside the new CRLF.
         for (const auto line : rows) {
             if (!pdoc->InsertString(pdoc->LineEnd(line), "\r")) return;
             ++widened;
         }
-        ScintillaBase::InsertCharacter(text, source);
+        edit();
     });
     // Restore the separators before syncing a rectangular selection.
+    const bool edited = completed && widened == rows.size();
     while (widened) {
         const auto line = rows[--widened];
         const auto end = pdoc->LineEnd(line);
         if (end > pdoc->LineStart(line) && pdoc->IsCrLf(end)) pdoc->DeleteChars(end, 1);
     }
+    return edited;
 }
 
 void EditorControl::Core::TypeCharacter(std::string_view text) {
@@ -2728,7 +2738,12 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             if (shape == PasteShape::stream && !text.text.empty())
                 ReserveSelectionReplacement(!additionalSelectionTyping &&
                                             multiPasteMode != Scintilla::MultiPaste::Each);
-            insert();
+            if (pasteEach && sel.Count() > 1 && !sel.Empty() && !text.text.empty() &&
+                text.text.find_first_of("\r\n") == std::string::npos) {
+                if (!EditWithinRows(false, insert)) return;
+            } else {
+                insert();
+            }
         } else if (!*replaced) {
             return;
         }

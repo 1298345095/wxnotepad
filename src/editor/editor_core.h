@@ -164,6 +164,7 @@ private:
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
     std::vector<Sci::Line> SelectedRowsBetweenCRAndLF(bool overtype = false) const;
+    bool EditWithinRows(bool overtype, const auto& edit);
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;

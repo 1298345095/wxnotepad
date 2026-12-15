@@ -1040,6 +1040,38 @@ void OverlappingInsertions(EditorControl* editor) {
                 "one Undo restores the adjacent selections with their original directions");
         editor->Send(Redo);
         check();
+        for (const bool rectangle : {false, true}) {
+            constexpr auto original = "a\rb\nc\rd\ne";
+            Reset(editor, original, 0);
+            if (rectangle) {
+                editor->Send(SetRectangularSelectionAnchor, reverse ? 7 : 2);
+                editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 7);
+            } else {
+                editor->Send(SetSel, reverse ? 7 : 2, reverse ? 6 : 3);
+                editor->Send(AddSelection, reverse ? 2 : 7, reverse ? 3 : 6);
+            }
+            const auto first = editor->Send(MarkerAdd, 1, 0);
+            const auto third = editor->Send(MarkerAdd, 3, 0);
+            const auto checkRows = [&] {
+                Require(Text(editor) == (rectangle ? "a\rX\nX\rX\ne" : "a\rX\nc\rX\ne") &&
+                            editor->Send(GetSelectionNCaret, 0) == (reverse ? 7 : 3) &&
+                            editor->Send(GetSelectionNCaret, rectangle ? 2 : 1) == (reverse ? 3 : 7),
+                        "Paste Each keeps the original row order between CR and LF");
+                Require(editor->Send(MarkerLineFromHandle, first) == 1 &&
+                            editor->Send(MarkerLineFromHandle, third) == 3,
+                        "Paste Each leaves both bookmarks on the replaced rows");
+            };
+            editor->Send(Paste);
+            checkRows();
+            editor->Send(Undo);
+            Require(Text(editor) == original && !editor->Send(CanUndo) &&
+                        bool(editor->Send(SelectionIsRectangle)) == rectangle &&
+                        editor->Send(MarkerLineFromHandle, first) == 1 &&
+                        editor->Send(MarkerLineFromHandle, third) == 3,
+                    "one Undo restores the selections and bookmarks between CR and LF");
+            editor->Send(Redo);
+            checkRows();
+        }
     }
     Reset(editor, "abc", 1);
     editor->Send(AddSelection, 2, 2);
