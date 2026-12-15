@@ -56,9 +56,12 @@ bool TypingAssistance::CloseTag() {
     if (text[size - 2] == '/') return false;
     intptr_t opening = size - 2;
     while (opening >= 0) {
-        if (text[opening] == '>') return false;
-        // Attribute expressions such as v-if="x<limit" belong to the outer tag.
-        if (text[opening] == '<' && (!markup || !InsideQuotedAttribute(editor_, start + opening))) break;
+        // Neither angle bracket in a quoted attribute delimits the outer tag.
+        const char ch = text[opening];
+        if ((ch == '<' || ch == '>') && (!markup || !InsideQuotedAttribute(editor_, start + opening))) {
+            if (ch == '>') return false;
+            break;
+        }
         --opening;
     }
     if (opening < 0) return false;
