@@ -26,6 +26,33 @@ void WholeLines(EditorFrame* frame) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
     auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        constexpr auto before = "A\nB\n \nC\nD";
+        TestEditor::ResetStream(editor, before, reverse ? 5 : 2, reverse ? 2 : 5);
+        editor->SelectLines();
+        Menu(frame, false);
+        Require(TestEditor::Text(editor) == "A\nB\nC\nD", "remove the selected trailing blank row");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "A\nC\nD", "Delete cannot consume the unselected row after the blanks");
+        editor->Send(Undo);
+        Range(editor, reverse ? 3 : 2, reverse ? 2 : 3);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo both row edits separately");
+        editor->Send(Redo);
+        Range(editor, reverse ? 3 : 2, reverse ? 2 : 3);
+    }
+    TestEditor::ResetStream(editor, "A\r \n\nC", 2, 3);
+    editor->SelectLines();
+    Menu(frame, false);
+    Require(TestEditor::Text(editor) == "A\r\n\nC" &&
+                editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream) &&
+                !editor->Send(GetMoveExtendsSelection),
+            "removing every selected row leaves a normal caret before the unselected blank");
+    Range(editor, 3, 3);
+    editor->Send(Undo);
+    Require(editor->Send(GetSelectionMode) == lines && !editor->Send(CanUndo), "Undo restores the selected blank row");
+    editor->Send(Redo);
+    Range(editor, 3, 3);
     // The pinned stream result "A\r\nB" loses the unselected LF row.
     for (const auto [anchor, caret] : {std::pair{2, 2}, std::pair{2, 4}, std::pair{4, 2}}) {
         TestEditor::ResetStream(editor, "A\r \n\nB", anchor, caret);
