@@ -1044,7 +1044,9 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping)) return;
     if (message == Message::ReplaceRectangular) {
         const std::string_view rows(reinterpret_cast<const char*>(lParam), wParam);
-        if (vs.ProtectionActive() && !rows.empty() && RectangularPasteProtected(rows, sel.RangeMain())) return;
+        if (vs.ProtectionActive() && !rows.empty() &&
+            RectangularPasteProtected(rows, ClipboardLineRange(!additionalSelectionTyping).value_or(sel.RangeMain())))
+            return;
         if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular()) {
             EditorClipboard::ReadResult text{std::string(rows), true};
             PasteText(text, std::nullopt, PastePlacement::Selection);
@@ -2108,7 +2110,10 @@ bool EditorControl::Core::PasteShapeProtected(const EditorClipboard::ReadResult&
     }
 
     const auto& main = adjusted.ranges.empty() ? sel.RangeMain() : adjusted.ranges[adjusted.main];
-    return RectangularPasteProtected(text.text, main);
+    // ClearSelection removes the last EOL of a single line selection.
+    // Project subsequent rows from the actual end of that deletion.
+    const bool dropAdditional = !additionalSelectionTyping && multiPasteMode != Scintilla::MultiPaste::Each;
+    return RectangularPasteProtected(text.text, ClipboardLineRange(dropAdditional).value_or(main));
 }
 
 bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, const core::SelectionRange& main) {
