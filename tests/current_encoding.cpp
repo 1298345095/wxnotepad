@@ -360,6 +360,43 @@ void AnsiTransitionAfterModalEdit(EditorFrame* frame) {
     }
     std::puts("PASS: real modal encoding confirmation applies the replacement text and current document state");
 }
+void EncodingAfterFileSwitch(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    const auto path = TestFiles::TemporaryDirectory("different-document.txt");
+    TestFiles::WriteBytes(path, "other text");
+    auto* editor = frame->Editor();
+    const auto switchFile = [&] {
+        Require(frame->Open(TestFiles::Filename(path), FileEncoding::Utf8).status == OpenStatus::Opened,
+                "open a different document during the encoding dialog");
+        TestEditor::Append(frame, "!");
+        editor->Send(Undo);
+    };
+    const auto unchanged = [&] {
+        return frame->DocumentPath() == TestFiles::Filename(path) && frame->DocumentEncoding() == FileEncoding::Utf8 &&
+               !frame->DocumentIsModified() && TestEditor::Text(frame) == "other text" && editor->Send(CanRedo);
+    };
+    {
+        auto driver = EncodingDialogs::Picker::Current("UTF-16LE");
+        wxTheApp->CallAfter(switchFile);
+        Command(frame, "More...");
+        driver.Stop();
+        Require(driver.shown == 1 && driver.found && unchanged(),
+                "a previous file's encoding picker cannot change the newly opened document");
+    }
+    if (const auto native = NativeEncodingChoice()) {
+        const auto first = TestFiles::TemporaryDirectory("before-conversion.txt");
+        TestFiles::WriteBytes(first, "first");
+        Require(frame->Open(TestFiles::Filename(first), FileEncoding::Utf8).status == OpenStatus::Opened,
+                "open the source of the ANSI conversion prompt");
+        ConversionPrompt driver;
+        driver.accept = true;
+        driver.onPrompt = switchFile;
+        const bool changed = frame->SelectEncoding(*native);
+        driver.Stop();
+        Require(driver.shown == 1 && !changed && unchanged(),
+                "an ANSI warning for a different file cannot convert the new document or clear its history");
+    }
+}
 void SaveVariants(EditorFrame* frame) {
     const auto source = TestFiles::TemporaryDirectory("save-source.txt");
     const auto copy = TestFiles::TemporaryDirectory("save-copy.txt");
@@ -538,6 +575,7 @@ public:
                 BigEndian(frame, native);
                 AnsiTransition(frame);
                 AnsiTransitionAfterModalEdit(frame);
+                EncodingAfterFileSwitch(frame);
                 SaveVariants(frame);
                 EmptyRules(frame);
                 FormatOnlyDecisions(frame);

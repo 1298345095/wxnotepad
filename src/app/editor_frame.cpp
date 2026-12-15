@@ -1262,7 +1262,10 @@ bool EditorFrame::SelectEncoding(EncodingChoice choice) {
                     "clear the undo history, as it can't be synchronized with the new encoding. Continue?")
                 : _("Switching the file encoding from ANSI to non-ANSI (and vice versa) may replace unsupported text "
                     "with default characters, and the undo history will be cleared. Continue?");
-        accepted = ShowFeedbackMessage(empty ? Feedback::ConvertEmptyAnsi : Feedback::ConvertAnsi, message);
+        // The conversion applies to live edits, but only for the file that prompted it.
+        const auto path = document_.Path();
+        accepted = ShowFeedbackMessage(empty ? Feedback::ConvertEmptyAnsi : Feedback::ConvertAnsi, message) &&
+                   path == document_.Path();
         return accepted;
     });
     if (changed || accepted) {
