@@ -10,6 +10,7 @@
 #include "auto_close_tags_reference.h"
 #include "auto_close_tags_encoding_reference.h"
 #include <cstdio>
+#include <cstring>
 #include <print>
 #include <stdexcept>
 #include <utility>
@@ -72,6 +73,37 @@ void EncodedFile(EditorFrame* frame, size_t index) {
         throw std::runtime_error("tag closure preserves encoding, BOM and EOL metadata");
     if (document.Save().status != SaveStatus::Saved || TestFiles::Bytes(path) != TestFiles::Unhex(item.saved))
         throw std::runtime_error("tag closure saves exact original encoded bytes");
+}
+void CheckQuotedAttributes(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml, SyntaxLanguage::Php}) {
+        ApplySyntaxLanguage(*editor, language);
+        for (const auto* prefix : {"<div title=\"", "<div title='a ", "<div title=\"a '", "<div title='a\nb"}) {
+            for (const auto* suffix : {"", " data", "b\">", "b'>"}) {
+                const auto before = std::string(prefix) + suffix;
+                const auto position = std::strlen(prefix);
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>(before.c_str()));
+                editor->Send(GotoPos, position);
+                editor->Send(EmptyUndoBuffer);
+                editor->Send(SetSavePoint);
+                Character(frame, '>', false);
+                if (NativeSearch::Text(editor) != std::string(prefix) + '>' + suffix ||
+                    editor->Send(GetCurrentPos) != static_cast<intptr_t>(position + 1))
+                    throw std::runtime_error("typing > inside a quoted attribute must not insert a closing tag");
+                editor->Send(Undo);
+                if (NativeSearch::Text(editor) != before || editor->Send(GetModify) || editor->Send(CanUndo))
+                    throw std::runtime_error("one Undo restores the original attribute");
+            }
+        }
+        for (const auto* prefix : {"<div title=\"\"", "<div title='x'"}) {
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix));
+            editor->Send(GotoPos, editor->Send(GetLength));
+            Character(frame, '>', false);
+            if (NativeSearch::Text(editor) != std::string(prefix) + "></div>")
+                throw std::runtime_error("a completed attribute still allows automatic tag closure");
+        }
+    }
 }
 void CheckHtmlVoidTags(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -149,7 +181,10 @@ public:
 private:
     void Step() {
         try {
-            if (next_ == 0) CheckHtmlVoidTags(frame_);
+            if (next_ == 0) {
+                CheckQuotedAttributes(frame_);
+                CheckHtmlVoidTags(frame_);
+            }
             if (next_ < AutoCloseTagsReference::cases.size()) {
                 OriginalCase(frame_, next_++);
                 if (next_ == AutoCloseTagsReference::cases.size())
