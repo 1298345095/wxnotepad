@@ -474,7 +474,7 @@ std::expected<intptr_t, ReplaceAllStatus> PrepareAdjacentMatches(EditorControl& 
     const auto start = editor.Send(GetTargetStart);
     const auto firstEnd = editor.Send(GetTargetEnd);
     if (output.bytes.empty() && (!start || editor.Send(GetCharAt, start - 1) != '\r')) return 0;
-    if (firstEnd >= search.limit || editor.Send(GetCharAt, firstEnd) != '\n') return 0;
+    if (editor.Send(GetCharAt, firstEnd) != '\n') return 0;
     const auto lf = firstEnd - 1;
     const auto lineEnd = lf && editor.Send(GetCharAt, lf - 1) == '\r' ? lf - 1 : lf;
     const bool convert =
@@ -482,8 +482,10 @@ std::expected<intptr_t, ReplaceAllStatus> PrepareAdjacentMatches(EditorControl& 
     auto end = firstEnd;
     const bool regex = Scintilla::FlagSet(search.flags, Scintilla::FindOption::RegExp);
     const bool literal = !regex || search.pattern == "\n" || search.pattern == R"(\n)";
-    while (end < search.limit && editor.Send(GetCharAt, end) == '\n' && !IsProtectedEdit(editor, end, end + 1)) {
-        if (!literal || !convert) {
+    while (end <= search.limit && editor.Send(GetCharAt, end) == '\n') {
+        if (literal && convert) {
+            if (end == search.limit || IsProtectedEdit(editor, end, end + 1)) break;
+        } else {
             // Keep the full suffix for lookahead, even for Replace in Selection.
             if (!SearchTarget(editor, search.pattern, end, editor.Send(GetLength), search.flags)) {
                 const auto status = UnmatchedSearchStatus(editor);
@@ -492,7 +494,9 @@ std::expected<intptr_t, ReplaceAllStatus> PrepareAdjacentMatches(EditorControl& 
                 break;
             }
             const auto nextEnd = editor.Send(GetTargetEnd);
-            if (editor.Send(GetTargetStart) != end || nextEnd <= end || nextEnd > search.limit ||
+            // A zero-width match can insert at the selection end or before
+            // a protected LF. The regular cursor step advances it once.
+            if (editor.Send(GetTargetStart) != end || nextEnd < end || nextEnd > search.limit ||
                 IsProtectedEdit(editor, end, nextEnd))
                 break;
             auto next = regex ? editor.ExpandRegexReplacement(replacement) : std::optional{replacement};
