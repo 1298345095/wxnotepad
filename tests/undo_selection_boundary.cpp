@@ -461,6 +461,25 @@ void CheckOverlappingClipboard(EditorControl* editor) {
         editor->Send(SetAdditionalSelectionTyping, 1);
     }
     editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const bool tagged : {false, true}) {
+        for (const bool protectedSecondary : {false, true}) {
+            TestEditor::ResetStream(editor, "a\nbc\nde", 2, 3, Scintilla::EndOfLine::Lf);
+            editor->Send(AddSelection, 7, 6);
+            editor->Send(SetMainSelection, 0);
+            TestEditor::ProtectedStyle locked(editor);
+            if (protectedSecondary) locked.Protect(6);
+            editor->Send(CopyText, 4, reinterpret_cast<intptr_t>("keep"));
+            editor->Send(LineCut, tagged);
+            Require(TestEditor::Text(editor) == "a\nde" && editor->Send(GetSelections) == 1 &&
+                        EditorClipboard::ReadPlainText(*editor) == "bc\n",
+                    "Cut Line publishes only the deleted row regardless of its line tag or filtered protection");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\nbc\nde" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetMainSelection) == 0 && editor->Send(GetSelectionNCaret, 1) == 7 &&
+                        !editor->Send(CanUndo),
+                    "Undo restores the extra selection filtered by Cut Line");
+        }
+    }
     for (const auto command : {Cut, CutAllowLine}) {
         for (const bool blank : {false, true}) {
             const auto* input = blank ? "p\n\r\nq" : "p\nAB\r\nq";

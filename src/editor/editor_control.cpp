@@ -408,7 +408,7 @@ void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column
         window_.Send(Message::SetSel, end, start);
     else
         SetSelection(start, end);
-    const auto status = PrepareCut(lineCopy);
+    const auto status = PrepareCut(lineCopy, CutPurpose::ExpandedLines);
     if (status == CutStatus::Stale) return;
 
     const CommandUndoGroup group(*this, std::move(initial));

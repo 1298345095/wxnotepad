@@ -2440,7 +2440,7 @@ void EditorControl::Core::SetVerticalScrollPos() {
 }
 
 void EditorControl::Core::Copy(bool) const {
-    if (!sel.Empty()) WriteClipboardSelection(false, SelectedClipboardRows(false));
+    if (!sel.Empty()) WriteClipboardSelection(SelectedClipboardRows(false), true);
 }
 
 void EditorControl::Core::CopyToClipboard(const core::SelectionText& text) const {
@@ -2463,12 +2463,10 @@ std::optional<core::SelectionRange> EditorControl::Core::ReplacementLineRange(bo
     return LineSelectionRange(range.caret, range.anchor, true);
 }
 
-bool EditorControl::Core::WriteClipboardSelection(bool lineCopy,
-                                                  const std::optional<core::SelectionRange>& rows) const {
+bool EditorControl::Core::WriteClipboardSelection(const std::optional<core::SelectionRange>& rows, bool lineTag) const {
     core::SelectionText text;
-    if (rows || lineCopy) {
-        const auto& range = rows ? *rows : sel.RangeMain();
-        text.Copy(ClipboardRange(range.Start().Position(), range.End().Position()), pdoc->dbcsCodePage, false, true);
+    if (rows) {
+        text.Copy(ClipboardRange(rows->Start().Position(), rows->End().Position()), pdoc->dbcsCodePage, false, lineTag);
     } else {
         ClipboardSelection(text, true);
     }
@@ -2499,24 +2497,35 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy, Cu
     pdoc->CheckReadOnly();
     // Swap replaces all retained ranges through ClearSelection. Cut can
     // remove the complete selected row while keeping unrelated carets.
-    const auto rows = purpose == CutPurpose::Delete ? SelectedClipboardRows(!additionalSelectionTyping)
-                                                    : ReplacementLineRange(!additionalSelectionTyping);
+    auto rows = purpose == CutPurpose::Swap ? ReplacementLineRange(!additionalSelectionTyping)
+                                            : SelectedClipboardRows(!additionalSelectionTyping);
+    // CutLines has already expanded its main range. The clipboard tag
+    // controls how it will paste, independently of which ranges are cut.
+    if (rows) {
+        if (rows->Empty()) return CutStatus::Blocked;
+        lineCopy = true;
+    } else if (purpose == CutPurpose::ExpandedLines && !additionalSelectionTyping && !sel.IsRectangular()) {
+        rows = sel.RangeMain();
+    } else if (lineCopy) {
+        // A tagged offer carries only the main row. Publish the full
+        // selection instead when other ranges also contribute text.
+        if ((sel.IsRectangular() || additionalSelectionTyping) && sel.Length() > sel.RangeMain().Length())
+            lineCopy = false;
+        else
+            rows = sel.RangeMain();
+    }
     const auto blocked = [&] {
         if (pdoc->IsReadOnly()) return true;
-        if (rows) return rows->Empty() || RangeContainsProtected(*rows);
+        if (rows) return RangeContainsProtected(*rows);
         return SelectionContainsProtected() ||
                ((HasStreamRanges() || sel.IsRectangular()) && SelectionExpansionProtected());
     };
     if (blocked()) return CutStatus::Blocked;
     // Original Cut skips Copy on an empty stream but still filters carets.
-    if (sel.Empty() && !lineCopy) return CutStatus::Ready;
-    // A line offer carries only the main range. If ClearSelection also
-    // removes secondary text, publish the entire rectangle or stream.
-    if (lineCopy && (sel.IsRectangular() || additionalSelectionTyping) && sel.Length() > sel.RangeMain().Length())
-        lineCopy = false;
+    if (!lineCopy && (rows ? rows->Empty() : sel.Empty())) return CutStatus::Ready;
     const auto target = CaptureEditTarget();
     // Releasing the previous offer can synchronously change the editor.
-    const bool written = WriteClipboardSelection(lineCopy, rows);
+    const bool written = WriteClipboardSelection(rows, lineCopy);
     if (!IsCurrent(target) || blocked()) return CutStatus::Stale;
     return written ? CutStatus::Ready : CutStatus::Blocked;
 }
