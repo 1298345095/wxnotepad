@@ -23,6 +23,14 @@ the complete rectangle or combined stream using the usual selection
 separator. Empty secondary carets and ranges filtered out before deletion
 leave the line tag intact.
 
+Clipboard callbacks can change which ranges participate without moving
+any endpoints. For example, enabling additional selection typing while
+publishing a tagged Cut Line could delete a second range absent from
+the offer. wxnotepad cancels a pending multi-range stream edit if that
+setting changes. A delayed Paste also checks that its Once/Each mode
+is unchanged. `system_clipboard` exercises both settings during native
+clipboard reads and ownership changes.
+
 Windows publishes `CF_UNICODETEXT` together with the original tags:
 
 | Meaning | Formats |
