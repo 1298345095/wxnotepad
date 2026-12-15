@@ -73,8 +73,9 @@ void RepairJoinedCharacters(EditorControl& editor) {
                      [&](intptr_t anchor, intptr_t caret) { return OutsideJoinedCharacters(editor, anchor, caret); });
 }
 
-void RepairLineEditSelections(EditorControl& editor, uint64_t previousRevision, bool mayJoinLines) {
+void EditorControl::Core::RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines) {
     using enum Scintilla::Message;
+    auto& editor = window_;
     if (editor.DocumentRevision() == previousRevision) return;
     const bool stream = editor.Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream);
     const bool mayJoin = mayJoinLines || editor.UsesNativeCharacterBoundaries();
@@ -88,6 +89,13 @@ void RepairLineEditSelections(EditorControl& editor, uint64_t previousRevision, 
         }
         return mayJoin ? OutsideJoinedCharacters(editor, anchor, caret) : std::pair{anchor, caret};
     });
+    // Deleting the text between two carets can leave both at the same
+    // insertion point. Merge before EndUndoAction records the redo ranges.
+    if (stream && sel.Count() > 1) {
+        const auto count = sel.Count();
+        sel.RemoveDuplicates();
+        if (sel.Count() != count) InvalidateWholeSelection();
+    }
 }
 
 void FixSelectionBoundaries(EditorControl& editor) {

@@ -50,7 +50,7 @@ void EditorControl::Core::StripSelectedBlanks(bool leading) {
         editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
         // Both a rejected edit and a successful deletion return zero.
         if (editor.DocumentRevision() == revision) {
-            RepairLineEditSelections(editor, initialRevision, pdoc->LinesTotal() < lines);
+            RepairLineEditSelections(initialRevision, pdoc->LinesTotal() < lines);
             editor.Send(EndUndoAction);
             return;
         }
@@ -58,7 +58,7 @@ void EditorControl::Core::StripSelectedBlanks(bool leading) {
         line = pdoc->SciLineFromPosition(start);
     }
     if (editing) {
-        RepairLineEditSelections(editor, initialRevision, pdoc->LinesTotal() < lines);
+        RepairLineEditSelections(initialRevision, pdoc->LinesTotal() < lines);
         editor.Send(EndUndoAction);
         // The old deletion target may now be between the joined CR and LF.
         const auto end = SnapToCharacterBoundary(editor, editor.Send(GetTargetEnd), BoundaryDirection::Backward);
@@ -93,7 +93,7 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
         const auto start = leading ? lineStart : TrailingBlanksStart(*pdoc, lineStart, end);
         if (!RangeContainsProtected(start, end) && !DeleteTextRange(editor, start, end)) break;
     }
-    RepairLineEditSelections(editor, revision, editor.Send(GetLineCount) < lines);
+    RepairLineEditSelections(revision, editor.Send(GetLineCount) < lines);
     if (sel.IsRectangular() && editor.DocumentRevision() != revision) {
         // Trimming can move just the outer rows. Redo must not project
         // their new columns onto an unchanged selection in the middle.
@@ -143,7 +143,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
             lastLine -= deleted;
         }
     }
-    RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
+    core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     Send(Message::EndUndoAction);
     return true;
 }

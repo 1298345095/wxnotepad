@@ -204,7 +204,7 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
         // Adjacent markers can expose a blank LF row only after the closing marker is gone.
         if (newLine) opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
         DeleteTextRange(*this, start, opening.chrgText.cpMax);
-        RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
+        core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
         return true;
     }
     return enclose();
