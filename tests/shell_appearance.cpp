@@ -645,11 +645,22 @@ void CheckMultipleSelectionStatus(const EditorFrame* frame) {
     Require(status->GetStatusText(3) == "Sel 1 / 6", "multiple selection combines selected bytes and CRLF "
                                                      "separator with original main-range scalar count");
     editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(" / "));
+    NativePaint::Complete(editor);
+    Require(status->GetStatusText(StatusField::Selection) == "Sel 1 / 7",
+            "changing only the copy separator refreshes the selected byte count");
     editor->Send(SetSelectionNCaret, 1, 13);
     NativePaint::Complete(editor);
     Require(status->GetStatusText(3) == "Sel 2 / 11",
             "multiple selection byte count follows the configured copy separator");
     editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(""));
+    NativePaint::Complete(editor);
+    Require(status->GetStatusText(StatusField::Selection) == "Sel 2 / 10",
+            "clearing the copy separator restores the document EOL byte count");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    NativePaint::Complete(editor);
+    Require(status->GetStatusText(StatusField::Selection) == "Sel 2 / 9",
+            "changing only the document EOL updates the default selection separator length");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
 }
 
 #ifdef __WXMSW__

@@ -475,6 +475,15 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             }
             break;
         }
+        case Message::SetCopySeparator:
+        case Message::SetEOLMode: {
+            // Multiple ranges include the active separator in their copied byte count.
+            const auto before = SelectionSeparator().size();
+            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+            if (sel.Count() > 1 && before != SelectionSeparator().size())
+                window_.QueueStateChange(EditorStateChange::Selection);
+            return result;
+        }
         case Message::SetSelectionNCaret:
         case Message::SetSelectionNAnchor:
         case Message::SetSelectionNCaretVirtualSpace:
