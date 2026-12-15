@@ -912,6 +912,9 @@ void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
     // Converting consecutive LFs forwards temporarily creates a CRLF,
     // merging the empty row's markers into the previous row. Convert to
     // CR from the end so each logical line survives both edits and Undo.
+    // A previous command's sticky status must not skip selection repair
+    // after a successful conversion. New failures still take precedence.
+    const auto previousStatus = std::exchange(errorStatus, Scintilla::Status::Ok);
     if (vs.ProtectionActive() || mode != std::to_underlying(Scintilla::EndOfLine::CrLf)) {
         if (!ConvertEditableLineEndings(static_cast<Scintilla::EndOfLine>(mode)))
             errorStatus = Scintilla::Status::Failure;
@@ -919,6 +922,7 @@ void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
         ScintillaBase::WndProc(Message::ConvertEOLs, mode, 0);
     }
     if (errorStatus != Scintilla::Status::Ok) return;
+    errorStatus = previousStatus;
     bool changed = false;
     for (const auto& end : endpoints) {
         auto& range = rectangle ? sel.Rectangular() : sel.Range(end.index);
