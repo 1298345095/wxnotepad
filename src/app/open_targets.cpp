@@ -29,7 +29,7 @@
 
 namespace {
 using Scintilla::Message;
-bool MarkdownLinkTail(std::string_view tail) {
+bool MarkdownLinkTail(EditorControl& editor, std::string_view tail, intptr_t start) {
     // A title must be separated from the destination by spaces or tabs.
     if (tail.starts_with(')')) return true;
     const auto title = tail.find_first_not_of(" \t");
@@ -40,7 +40,7 @@ bool MarkdownLinkTail(std::string_view tail) {
     const auto closing = quote == '(' ? ')' : quote;
     size_t depth = 1;
     for (auto i = title + 1; i < tail.size(); ++i) {
-        if (tail[i] == '\\') {
+        if (tail[i] == '\\' && !editor.IsNativeTrailByte(start + static_cast<intptr_t>(i))) {
             ++i;
         } else if (quote == '(' && tail[i] == '(') {
             ++depth;
@@ -55,7 +55,11 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
                                                      intptr_t end, std::optional<intptr_t> selectionEnd = {}) {
     // Resolve the enclosing link before ordinary comma and semicolon boundaries.
     Scintilla::TextToFindFull link{{caret, start}, "](", 0, {0, 0}};
-    if (caret <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0) return {};
+    do {
+        if (link.chrg.cpMin <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0)
+            return {};
+        link.chrg.cpMin = link.chrgText.cpMin;
+    } while (editor.IsNativeTrailByte(link.chrgText.cpMin));
     const auto opening = link.chrgText.cpMax;
     if (opening >= end) return {};
     const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, opening, end - opening));
@@ -99,8 +103,10 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
         if (last == std::string_view::npos) return {};
     }
     const auto offset = static_cast<size_t>(caret - opening);
-    if (offset < first || offset > last || !MarkdownLinkTail(line.substr(last + (bracketed ? 1 : 0)))) return {};
+    if (offset < first || offset > last) return {};
     if (selectionEnd && (offset != first || *selectionEnd != opening + static_cast<intptr_t>(last))) return {};
+    const auto tail = last + (bracketed ? 1 : 0);
+    if (!MarkdownLinkTail(editor, line.substr(tail), opening + static_cast<intptr_t>(tail))) return {};
     auto target = editor.RangeUtf8(opening + static_cast<intptr_t>(first), opening + static_cast<intptr_t>(last));
     // Decode only syntax used for balancing. Keep Windows path separators
     // and doubled backslashes intact, including an initial UNC prefix.
