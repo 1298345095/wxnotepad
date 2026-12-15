@@ -187,6 +187,40 @@ void ApplicationAccelerators(EditorFrame* frame) {
 }
 void PasteAtColumnCarets(EditorControl* editor) {
     using enum Scintilla::Message;
+    const auto pasteMode = editor->Send(GetMultiPaste);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    enum class ColumnPaste { Plain, Rectangle, Direct };
+    for (const bool reverse : {false, true}) {
+        for (const auto command : {ColumnPaste::Plain, ColumnPaste::Rectangle, ColumnPaste::Direct}) {
+            if (command == ColumnPaste::Rectangle) {
+                Reset(editor, "X\nY", 0);
+                editor->Send(SetRectangularSelectionAnchor, 0);
+                editor->Send(SetRectangularSelectionCaret, 3);
+                editor->Send(Copy);
+            } else if (command == ColumnPaste::Plain) {
+                editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            }
+            Reset(editor, "ab\nab", 0);
+            const auto anchor = reverse ? 4 : 1;
+            const auto caret = reverse ? 1 : 4;
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, caret);
+            if (command == ColumnPaste::Direct)
+                editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            else
+                editor->Send(Paste);
+            const auto expected = command == ColumnPaste::Plain ? "aXb\nab" : "aXb\naYb";
+            Require(Text(editor) == expected, "paste into an empty column uses the top insertion");
+            editor->Send(Undo);
+            Require(Text(editor) == "ab\nab" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                        editor->Send(GetRectangularSelectionCaret) == caret,
+                    "Undo restores the original column before paste clears or thins the selection");
+            editor->Send(Redo);
+            Require(Text(editor) == expected && !editor->Send(CanRedo), "Redo repeats the entire column paste");
+        }
+    }
+    editor->Send(SetMultiPaste, pasteMode);
     const auto options = editor->Send(GetVirtualSpaceOptions);
     const auto tabs = editor->Send(GetUseTabs);
     const auto width = editor->Send(GetTabWidth);
