@@ -1016,6 +1016,41 @@ void ProtectedReplacements(EditorControl* editor) {
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Y"));
     checkInsertion("Paste", false, [&] { editor->Send(Paste); });
     Require(retained, "stream insertion cannot split a protected span");
+    const auto virtualOptions = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible) |
+                                             std::to_underlying(Scintilla::VirtualSpace::RectangularSelection));
+    const auto checkVirtual = [&](const auto& invoke) {
+        for (const bool column : {false, true}) {
+            Reset(editor, "abc\nabc\n", 3);
+            if (column) {
+                editor->Send(SetRectangularSelectionAnchor, 3);
+                editor->Send(SetRectangularSelectionCaret, 7);
+                editor->Send(SetRectangularSelectionAnchorVirtualSpace, 2);
+                editor->Send(SetRectangularSelectionCaretVirtualSpace, 5);
+            } else {
+                editor->Send(SetSelectionNAnchorVirtualSpace, 0, 5);
+                editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+            }
+            editor->Send(SetSavePoint);
+            editor->Send(StartStyling, column ? 6 : 2);
+            editor->Send(SetStyling, 2, protectedStyle);
+            Require(!editor->CanPasteText(true), "Paste is unavailable at a protected virtual selection");
+            invoke();
+            Require(Text(editor) == "abc\nabc\n" && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetSelections) == (column ? 2 : 1) &&
+                        editor->Send(GetSelectionNAnchorVirtualSpace, 0) == (column ? 2 : 5) &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == (column ? 5 : 2),
+                    "virtual selections cannot insert inside protected line endings");
+        }
+    };
+    checkVirtual(type);
+    editor->Send(SetOvertype, 1);
+    checkVirtual(type);
+    editor->Send(SetOvertype, 0);
+    checkVirtual([&] { editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("Y")); });
+    for (const auto command : {Paste, NewLine, FormFeed, Tab})
+        checkVirtual([&] { editor->Send(command); });
+    editor->Send(SetVirtualSpaceOptions, virtualOptions);
     Reset(editor, "aXXb 12", 0);
     editor->Send(SetSel, 5, 7);
     editor->Send(AddSelection, 2, 2);

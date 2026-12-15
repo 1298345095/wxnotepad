@@ -254,18 +254,18 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             range = core::SelectionRange(fixed);
             adjusted.removeDuplicates = true;
         } else {
-            if (!range.Length() && !(inserting && range.Empty())) {
+            if (!range.Length()) {
                 // A purely virtual selection collapses before any document
                 // notification can record its other endpoint for Undo.
                 if (!range.Empty()) adjusted.hasVirtualSelection = true;
-                continue;
+                if (!inserting && edit != StreamEdit::Overtype) continue;
             }
             // Mappings preserve a selection of an individual CR or LF.
             AlignCharacterRange(range, edit != StreamEdit::MapText);
-            // An empty selection has no protected bytes of its own. Check
+            // Carets and virtual selections have no protected bytes. Check
             // the actual insertion point, after aligning split characters.
-            if (inserting && vs.ProtectionActive() && range.Empty() &&
-                (i == sel.Main() || !FiltersStreamRanges(edit))) {
+            if (vs.ProtectionActive() && !range.Length() &&
+                (i == sel.Main() || (edit != StreamEdit::InsertMain && !FiltersStreamRanges(edit)))) {
                 const auto pos = range.caret.Position();
                 if (IsProtectedEdit(window_, pos, pos)) return false;
             }
