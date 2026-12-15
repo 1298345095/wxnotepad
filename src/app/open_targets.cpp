@@ -162,9 +162,41 @@ bool IsLocationComma(EditorControl& editor, intptr_t comma) {
         ++close;
     return close > comma + 1 && editor.Send(Message::GetCharAt, close) == ')';
 }
+constexpr auto attributeFlags =
+    static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Cxx11RegEx);
+bool HasMarkupAttributes(EditorControl& editor) {
+    const auto lexer = editor.Send(Message::GetLexer);
+    return lexer == SCLEX_HTML || lexer == SCLEX_PHPSCRIPT;
+}
+bool IsMarkupAttribute(EditorControl& editor, const Scintilla::CharacterRangeFull& match) {
+    const auto styled = editor.Send(Message::GetEndStyled);
+    if (match.cpMin >= styled) editor.Send(Message::Colourise, styled, match.cpMax);
+    const auto style = editor.Send(Message::GetStyleIndexAt, match.cpMin);
+    return style == SCE_H_ATTRIBUTE || style == SCE_H_ATTRIBUTEUNKNOWN;
+}
+std::optional<std::string> InlineDestination(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end,
+                                             std::optional<intptr_t> selectionEnd = {}) {
+    if (HasMarkupAttributes(editor)) {
+        // A quoted local href can contain ordinary token delimiters.
+        Scintilla::TextToFindFull find{{start, end}, R"((?<!\S)href\s*=\s*(?:'#[^']*'|"#[^"]*"))", 0, {0, 0}};
+        while (editor.Send(Message::FindTextFull, attributeFlags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+            const auto& match = find.chrgText;
+            if (match.cpMin >= caret) break;
+            find.chrg.cpMin = match.cpMax;
+            if (match.cpMax <= caret || !IsMarkupAttribute(editor, match)) continue;
+            const auto text = editor.RangeUtf8(match.cpMin, match.cpMax - 1);
+            const auto hash = text.find('#');
+            if (hash == std::string::npos) break;
+            const auto first = match.cpMin + static_cast<intptr_t>(hash);
+            if (caret < first || (selectionEnd && (caret != first || *selectionEnd != match.cpMax - 1))) break;
+            return text.substr(hash);
+        }
+    }
+    return InlineMarkdownDestination(editor, caret, start, end, selectionEnd);
+}
 struct TargetText {
     std::string text;
-    bool markdown = false;
+    bool inlineLink = false;
 };
 TargetText CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
@@ -178,7 +210,7 @@ TargetText CaretTarget(EditorControl& editor) {
     // Markdown styling also marks inline destinations as hotspots. Resolve
     // their syntax before falling back to the styled span.
     if (!hotspot || editor.Send(Message::GetLexer) == SCLEX_MARKDOWN) {
-        if (auto target = InlineMarkdownDestination(editor, caret, start, end)) return {std::move(*target), true};
+        if (auto target = InlineDestination(editor, caret, start, end)) return {std::move(*target), true};
     }
     if (hotspot) {
         // Adjacent lines can share the hotspot style, including the newline.
@@ -227,8 +259,7 @@ TargetText SelectedTarget(EditorControl& editor) {
         const auto end = editor.Send(Message::GetLineEndPosition, line);
         if (last < end) {
             const auto start = editor.Send(Message::PositionFromLine, line);
-            if (auto target = InlineMarkdownDestination(editor, first, start, end, last))
-                return {std::move(*target), true};
+            if (auto target = InlineDestination(editor, first, start, end, last)) return {std::move(*target), true};
         }
     }
     auto text = editor.SelectionUtf8();
@@ -237,17 +268,14 @@ TargetText SelectedTarget(EditorControl& editor) {
 }
 bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
     const auto value = fragment.utf8_string();
-    const auto lexer = editor.Send(Message::GetLexer);
-    const bool markup = lexer == SCLEX_HTML || lexer == SCLEX_PHPSCRIPT;
+    const bool markup = HasMarkupAttributes(editor);
     for (const char* attribute : {"name", "id"}) {
         // Match the attribute syntax only. Identical byte sequences can spell
         // different values in native spans and in the surrounding UTF-8 text.
         const auto pattern =
             std::string(R"((?<!\S))") + attribute + R"(\s*=\s*(?:'[^'\r\n]+'|"[^"\r\n]+"|[^\s'"<>]+?)(?=\s|/?>|$))";
         Scintilla::TextToFindFull find{{0, editor.Send(Message::GetLength)}, pattern.c_str(), 0, {0, 0}};
-        constexpr auto flags =
-            static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Cxx11RegEx);
-        while (editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+        while (editor.Send(Message::FindTextFull, attributeFlags, reinterpret_cast<intptr_t>(&find)) >= 0) {
             find.chrg.cpMin = find.chrgText.cpMax;
             const auto text = editor.RangeUtf8(find.chrgText.cpMin, find.chrgText.cpMax);
             const auto start = text.find_first_not_of(" \t\r\n\f\v", text.find('=') + 1);
@@ -256,12 +284,7 @@ bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
             if (candidate.front() == '\'' || candidate.front() == '"')
                 candidate = candidate.substr(1, candidate.size() - 2);
             if (candidate != value) continue;
-            if (markup) {
-                const auto styled = editor.Send(Message::GetEndStyled);
-                if (find.chrgText.cpMin >= styled) editor.Send(Message::Colourise, styled, find.chrgText.cpMax);
-                const auto style = editor.Send(Message::GetStyleIndexAt, find.chrgText.cpMin);
-                if (style != SCE_H_ATTRIBUTE && style != SCE_H_ATTRIBUTEUNKNOWN) continue;
-            }
+            if (markup && !IsMarkupAttribute(editor, find.chrgText)) continue;
             editor.Send(Message::EnsureVisible, editor.Send(Message::LineFromPosition, find.chrgText.cpMin));
             editor.JumpToPosition(find.chrgText.cpMax);
             editor.Send(Message::SetSel, find.chrgText.cpMin, find.chrgText.cpMax);
@@ -515,9 +538,9 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
         resolved = ResolvePath(target, document_.Path());
         if (resolved.path) break;
         if (FindAnchor(*editor_, target)) return true;
-        // The Markdown parser already removed the delimiters and title.
+        // The inline link parser already removed the delimiters and title.
         // Punctuation still inside the destination belongs to the link.
-        if (source.markdown) {
+        if (source.inlineLink) {
             if (auto path = EncodedMarkdownPath(target, document_.Path())) {
                 resolved = {std::move(path), {}};
             } else if (resolved.location.present) {
@@ -527,7 +550,7 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
             break;
         }
     }
-    if (!resolved.path && !source.markdown && target.EndsWith(".")) {
+    if (!resolved.path && !source.inlineLink && target.EndsWith(".")) {
         target.RemoveLast();
         resolved = ResolvePath(target, document_.Path());
         if (!resolved.path && FindAnchor(*editor_, target)) return true;

@@ -31,8 +31,13 @@ quotes, backticks or angle brackets. Unrecognized targets are a no-op.
 Local anchors search `name=` before `id=` and select the complete matching
 attribute. With the HTML, XML or PHP lexer active, only attribute names
 recognized by the lexer qualify. This skips examples in comments, scripts
-and other attribute values. Attribute names are case-insensitive and fragment
-values are case-sensitive. Literal fragments take precedence over percent
+and other attribute values. In these schemes, a single-line quoted local
+`href` keeps spaces, commas and semicolons in the fragment when the caret
+is inside it or the entire destination is selected. Partial selections
+still use just the selected text.
+Attribute names are case-insensitive and fragment values are case-sensitive.
+On Windows, attribute values are compared after decoding retained native
+bytes in the document's code page. Literal fragments take precedence over percent
 decoding. Values with spaces or angle brackets require quotes, and a quote
 inside the value requires the opposite delimiter.
 After checking for an existing file, a leading `#` keeps the
