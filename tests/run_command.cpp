@@ -61,6 +61,12 @@ void InitialCommand(EditorFrame* frame) {
         Require(run && !run->IsEnabled(), "empty first argument disables Run");
         input->SetValue("   \"\"   ignored");
         Require(!run->IsEnabled(), "an empty quoted program disables Run even with remaining text");
+#ifndef __WXMSW__
+        input->SetValue("\\\n  program");
+        Require(run->IsEnabled(), "a leading line continuation does not create an empty program name");
+        input->SetValue("\\\n  \"\" program");
+        Require(!run->IsEnabled(), "an explicitly empty program after a continuation still disables Run");
+#endif
         input->SetValue("program \"\"");
         Require(run->IsEnabled(), "a parsed executable enables Run");
         NativeSearch::Click(dialog, wxID_CANCEL);
@@ -85,7 +91,8 @@ void LaunchArguments(EditorFrame* frame) {
     child.SetFullName("run_command_child");
     const wxString arguments =
         wxString::FromUTF8(" 'two words' \"\" \"${WXNOTEPAD_RUN_VALUE}\" '中文' tail '$WXNOTEPAD_RUN_VALUE' "
-                           "\\$WXNOTEPAD_RUN_VALUE $WXNOTEPAD_RUN_VALUE ; | > '*.txt' '$(not-run)'");
+                           "\\$WXNOTEPAD_RUN_VALUE $WXNOTEPAD_RUN_VALUE ; | > '*.txt' '$(not-run)' "
+                           "left \\\n  mid\\\ndle \"\" \\\n right \"\\\n\" end");
 #endif
     if (!frame->DocumentPath().empty()) {
         const auto copiedFolder = directory / TestFiles::Utf8Path("program folder 中文");
@@ -136,6 +143,7 @@ void LaunchArguments(EditorFrame* frame) {
     auto expected = expectedDirectory.utf8_string() + "\ntwo words\n\nexpanded 中文 value\n中文\ntail\n";
 #ifndef __WXMSW__
     expected += "$WXNOTEPAD_RUN_VALUE\n$WXNOTEPAD_RUN_VALUE\nexpanded 中文 value\n;\n|\n>\n*.txt\n$(not-run)\n";
+    expected += "left\nmiddle\n\nright\n\nend\n";
 #endif
     if (observed != expected)
         std::println(stderr, "Observed child bytes: <{}> expected <{}>", observed.c_str(), expected.c_str());
