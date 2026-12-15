@@ -189,6 +189,17 @@ public:
                             editor->Send(Message::IndicatorValueAt, 8, 8),
                         "Find All marks every occurrence");
                 Selection(editor, 4, 7, "Find All preserves selection");
+                const auto overtype = editor->Send(Message::GetOvertype);
+                for (const bool direct : {false, true}) {
+                    if (direct)
+                        editor->Send(Message::SetOvertype, overtype);
+                    else
+                        editor->Send(Message::EditToggleOvertype);
+                    NativePaint::Complete(editor);
+                    Require(editor->Send(Message::GetOvertype) == (direct ? overtype : !overtype) &&
+                                result->GetLabel() == "3 matches" && editor->Occurrences().FindAllCount() == 3,
+                            "changing insertion mode preserves explicit Find All results");
+                }
                 Require(Text(editor) == "one one\none" && !editor->Send(Message::GetModify) &&
                             !editor->Send(Message::CanUndo),
                         "Find All preserves bytes and history");

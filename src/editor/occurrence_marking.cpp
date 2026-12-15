@@ -179,8 +179,13 @@ void OccurrenceMarking::Update(Scintilla::Update updated) {
     const bool changed = Scintilla::FlagSet(updated, Text | Content);
     if ((flags_ & FromFindAll) && documentRevision_ != editor_.DocumentRevision()) Clear();
     if (Scintilla::FlagSet(updated, Selection)) {
-        // A coalesced notification can include a later manual selection change.
-        if (std::exchange(ignoredSelection_, std::nullopt) == editor_.SelectionRevision()) return;
+        // Overtype toggles also report Selection. Keep explicit results
+        // until the selection really changes, even across repeated updates.
+        if (ignoredSelection_ == editor_.SelectionRevision()) {
+            if (!(flags_ & FromFindAll)) ignoredSelection_.reset();
+            return;
+        }
+        ignoredSelection_.reset();
         if (!(options_ & MarkOccurrenceOption_Enabled)) return;
         if (!editor_.Send(Message::GetSelectionEmpty)) {
             MarkSelection(changed);
@@ -263,6 +268,7 @@ void OccurrenceMarking::FindAll(std::string text, Scintilla::FindOption flags, b
           findFlags | FromFindAll | (multiline ? Multiline : 0) | (bookmarks ? Bookmark : 0) |
               (selectAll ? SelectMatches : 0),
           std::move(text));
+    if (flags_ & FromFindAll) IgnoreCurrentSelectionUpdate();
 }
 
 std::optional<size_t> OccurrenceMarking::FindAllCount() const {

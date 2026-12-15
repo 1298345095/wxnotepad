@@ -128,6 +128,14 @@ void MatchOptions(const FindControls& find) {
     Load(editor, "cat dog cat dog");
     SearchSession search(*editor);
     search.Configure({"cat"});
+    Require(search.FindAll(true).count == 2, "select matches before changing insertion mode");
+    editor->FlushPendingUIUpdate();
+    for (int i = 0; i < 2; ++i) {
+        editor->Send(Message::EditToggleOvertype);
+        editor->FlushPendingUIUpdate();
+        Require(search.MatchCount() == 2, "changing insertion mode retains Select All results");
+        Selections(editor, {{0, 3}, {8, 11}}, 1);
+    }
     Require(search.FindAll(true).count == 2, "select both matches before the next UI update");
     editor->Send(Message::SetSel, 4, 7);
     editor->FlushPendingUIUpdate();
