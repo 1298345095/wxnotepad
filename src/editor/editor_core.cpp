@@ -1938,6 +1938,20 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         pdoc->backspaceUnindents &= ~smartBackspace;
         nativeSmartBackspace_ = true;
         result = ScintillaBase::KeyCommand(message);
+    } else if (duplicate && sel.IsRectangular() && !duplicateColumn) {
+        // Duplicate uses the last byte of the bottom row as a corner.
+        // A rectangle drawn from the top right ends at the left edge
+        // instead. Let the per-row ranges track the original text.
+        const CommandUndoGroup history(*this);
+        {
+            auto& mode = sel.selType;
+            wxON_BLOCK_EXIT_SET(mode, mode);
+            mode = core::Selection::SelTypes::stream;
+            result = ScintillaBase::KeyCommand(message);
+        }
+        sel.Rectangular() = core::SelectionRange(sel.Range(sel.Count() - 1).caret, sel.Range(0).anchor);
+        SetRectangularRange();
+        RestoreNativeRectangleRanges();
     } else if (!handled) {
         result = ScintillaBase::KeyCommand(message);
     }

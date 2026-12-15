@@ -217,6 +217,28 @@ void RectangleDuplication(EditorFrame* frame) {
                 "rectangle restores original column span and vertical direction");
         History(editor, "ABC\nDEF", "ABCBC\nDEFEF");
         TestEditor::ResetStream(editor, "ABC\nDEF", 0, 0, Scintilla::EndOfLine::Lf);
+        Rectangle(editor, reverse ? 5 : 3, reverse ? 3 : 5);
+        Menu(frame, "Duplicate");
+        const auto checkOriginal = [&] {
+            Require(TestEditor::Text(editor) == "ABCBC\nDEFEF" && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 7 : 3) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 7),
+                    "Duplicate retains the top-right and bottom-left corners of the original columns");
+        };
+        checkOriginal();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABC\nDEF" && !editor->Send(CanUndo) &&
+                    editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 3) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 5),
+                "Undo restores the original right-to-left rectangle");
+        editor->Send(Redo);
+        checkOriginal();
+        Menu(frame, "Duplicate");
+        Require(TestEditor::Text(editor) == "ABCBCBC\nDEFEFEF",
+                "repeating Duplicate copies only the original columns again");
+        TestEditor::ResetStream(editor, "ABC\nDEF", 0, 0, Scintilla::EndOfLine::Lf);
         Rectangle(editor, reverse ? 7 : 1, reverse ? 1 : 7);
         Menu(frame, "Duplicate Line");
         Require(TestEditor::Text(editor) == "ABC\nABC\nDEF\nDEF" && editor->Send(SelectionIsRectangle),
