@@ -1655,7 +1655,7 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     // Deleting a row can merge its carets with the next row's first
     // caret. Compact stream ranges before recording the Redo selection.
     const bool multipleStream = sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream;
-    if (!whole && !multipleStream && deleteEnd == end) return false;
+    if (!whole && !multipleStream && !sel.IsRectangular() && deleteEnd == end) return false;
     if (start == end) return true;
 
     if (ac.Active()) AutoCompleteCancel();
@@ -1669,6 +1669,9 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     const core::UndoGroup group(pdoc);
     if (!pdoc->DeleteChars(start, deleteEnd - start)) return true;
     if (!whole) {
+        // Losing the caret row can leave a collapsed range that the
+        // original column corners can no longer reproduce on Redo.
+        SyncEditedColumn();
         RepairJoinedCharacters(window_);
         return true;
     }
