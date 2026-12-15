@@ -173,6 +173,8 @@ private:
                               bool singleLineOnly = false);
     int EnterAtStreamRanges(std::span<const size_t> order);
     std::vector<Sci::Line> SelectedRowsBetweenCRAndLF(bool overtype = false) const;
+    void WithTrackedSeparators(std::span<Scintilla::Internal::SelectionPosition> positions, char separator,
+                               const auto& edit);
     // Keep rows addressable through temporary deletions. The caller groups
     // the edits and must leave line numbers stable throughout the operation.
     template <typename Action> void WithSeparateRowEndings(std::span<const Sci::Line> rows, Action&& edit) {
@@ -309,7 +311,7 @@ private:
     } gb18030Index_{};
     enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces };
     KeyInsertion keyInsertion_ = KeyInsertion::None;
-    std::span<Scintilla::Internal::SelectionPosition> enterSeparators_;
+    std::span<Scintilla::Internal::SelectionPosition> trackedSeparators_;
     NativeByteRanges* typedEnclosure_ = nullptr;
     bool nativeSmartBackspace_ = false;
     std::optional<EditTarget> dragSource_;
