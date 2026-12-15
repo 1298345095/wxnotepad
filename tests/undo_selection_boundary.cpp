@@ -332,15 +332,20 @@ void CheckOverlappingClipboard(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, typing);
 }
 
-void CheckLineCopyWithCarets(EditorControl* editor) {
+void CheckLineEditsWithCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
     editor->Send(SetMultipleSelection, 1);
-    for (const int extra : {0, 7}) {
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    const auto select = [&](int caret, int anchor) {
         TestEditor::ResetStream(editor, "p\nAB\r\nq", 4, 2, Scintilla::EndOfLine::Lf);
-        editor->Send(AddSelection, extra, extra);
+        editor->Send(AddSelection, caret, anchor);
         editor->Send(SetMainSelection, 0);
         editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+    };
+    for (const int extra : {0, 7}) {
+        select(extra, extra);
         editor->Send(Copy);
         Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 1) == extra,
                 "copying the selected row retains unrelated carets");
@@ -352,7 +357,27 @@ void CheckLineCopyWithCarets(EditorControl* editor) {
                 "an empty secondary caret cannot add a blank row to the line clipboard");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "dest" && !editor->Send(CanUndo), "one Undo removes the copied row");
+        for (const auto command : {Cut, Clear, DeleteBack, DeleteBackNotLine}) {
+            select(extra, extra);
+            editor->Send(command);
+            if (command == Cut)
+                Require(EditorClipboard::ReadPlainText(*editor) == "AB\r\n",
+                        "Cut publishes the same complete row as Copy");
+            Require(TestEditor::Text(editor) == "p\nq" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 1) == (extra ? 3 : 0),
+                    "deleting the selected row preserves the other caret and removes the terminator");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "p\nAB\r\nq" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetMainSelection) == 0 && editor->Send(GetSelectionNCaret, 1) == extra &&
+                        !editor->Send(CanUndo),
+                    "Undo restores both line-mode ranges");
+        }
     }
+    select(7, 6);
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "p\n\r\n",
+            "two ranges containing text still delete their own bytes without expanding either range");
+    editor->Send(SetAdditionalSelectionTyping, typing);
     editor->Send(SetMultipleSelection, multiple);
 }
 
@@ -1028,7 +1053,7 @@ public:
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckPartialColumnText(frame->Editor());
                 CheckOverlappingClipboard(frame->Editor());
-                CheckLineCopyWithCarets(frame->Editor());
+                CheckLineEditsWithCarets(frame->Editor());
                 CheckPartialColumnReplacement(frame->Editor());
                 CheckPartialColumnTransform(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
