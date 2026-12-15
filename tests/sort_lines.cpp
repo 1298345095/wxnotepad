@@ -206,6 +206,16 @@ void DialogBehavior(EditorFrame* frame) {
         NativeSearch::Click(dialog, wxID_CANCEL);
     });
     Require(editor->Send(Scintilla::Message::CanRedo), "Cancel preserves pending Redo");
+    TestEditor::ResetStream(editor, "x\ny\nz", 0, 5, Scintilla::EndOfLine::Lf);
+    Dialog(frame, [editor](wxDialog* dialog) {
+        Choose(Radio(dialog, "Sort descending."));
+        TestEditor::ResetStream(editor, "a\nb\nc", 0, 5, Scintilla::EndOfLine::Lf);
+        NativeSearch::Click(dialog, wxID_OK);
+    });
+    Require(TestEditor::Text(editor) == "a\nb\nc" && !editor->Send(Scintilla::Message::CanUndo) &&
+                !editor->Send(Scintilla::Message::GetModify),
+            "Sort Lines cannot reorder replacement text with identical selection endpoints");
+    TestEditor::RequireSelection(editor, 0, 5, "Sort Lines preserves the replacement selection");
     std::puts("PASS: Alt+O, native Tab/OK/Cancel, exact option interactions, accepted-option recall and Cancel state");
 }
 void Fixtures(EditorControl* editor) {

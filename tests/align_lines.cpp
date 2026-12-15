@@ -10,6 +10,7 @@
 #include <wx/msgdlg.h>
 #include <array>
 #include <chrono>
+#include <functional>
 #include <vector>
 #include <utility>
 
@@ -183,12 +184,14 @@ public:
                 gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(chosen->GetHandle()), TRUE);
 #endif
             }
+            if (beforeClick) beforeClick();
             NativeSearch::Click(dialog, button_);
         });
         return wxID_NONE;
     }
     bool observed = false;
     int count = 0;
+    std::function<void()> beforeClick;
 
 private:
     AlignmentMode expected_;
@@ -226,6 +229,14 @@ void NativeDialog(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "a b\n12345678" && editor->Send(CanRedo) && !editor->Send(GetModify),
             "Cancel preserves previous accepted mode and pending Redo");
     Dialog(frame, Right, Left, wxID_OK);
+    TestEditor::ResetStream(editor, "a  b\nc  d", 0, 4);
+    AlignmentDialogDriver driver(Left, Left, wxID_OK);
+    driver.beforeClick = [editor] { editor->Send(SetSel, 9, 5); };
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Align Lines..."));
+    Require(driver.observed && TestEditor::Text(editor) == "a  b\nc  d" && !editor->Send(CanUndo) &&
+                !editor->Send(GetModify),
+            "Align Lines cannot edit a different selection after the dialog opens");
+    TestEditor::RequireSelection(editor, 9, 5, "Align Lines preserves the new reverse selection");
 }
 class AlignmentFeedback final : public wxModalDialogHook {
 public:

@@ -136,6 +136,7 @@ public:
                 auto* input = wxDynamicCast(wxWindow::FindWindowByName("Boundary", dialog), wxTextCtrl);
                 observed = input && input->GetValue() == expected_;
                 if (input) input->SetValue(chosen_);
+                if (beforeAction) beforeAction();
                 ApplyAction(dialog, input);
             } catch (const std::exception& error) {
                 failure = error.what();
@@ -152,6 +153,7 @@ public:
     }
     bool observed = false;
     std::string failure;
+    std::function<void()> beforeAction;
 
 private:
     void TraverseControls(wxDialog* dialog, wxTextCtrl* input) {
@@ -329,6 +331,16 @@ void DialogCases(EditorFrame* frame) {
     Dialog(frame, "12", wxString::FromUTF8("٢"), Accept);
     Dialog(frame, "2", wxString::FromUTF8("²"), Accept);
     Dialog(frame, "2", wxString::FromUTF8("𝟞"), Accept);
+    TestEditor::ResetStream(editor, "a  b\nc  d", 1, 4);
+    editor->Send(Message::AddSelection, 9, 6);
+    editor->Send(Message::SetMainSelection, 0);
+    WrapDriver driver("6", "6");
+    driver.beforeAction = [editor] { editor->Send(Message::SetSelectionNAnchor, 1, 5); };
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Column Wrap..."));
+    Require(driver.observed && driver.failure.empty() && TestEditor::Text(editor) == "a  b\nc  d" &&
+                !editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify) &&
+                editor->Send(Message::GetSelections) == 2 && editor->Send(Message::GetSelectionNAnchor, 1) == 5,
+            "Column Wrap preserves a changed secondary selection and does not reflow the main selection");
     std::puts("PASS: native OK/Return/Cancel/Esc/Tab, invalid refocus, unsigned conversion, bounds and recall");
 }
 void ProtectedSelections(EditorFrame* frame) {
