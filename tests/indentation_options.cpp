@@ -593,9 +593,34 @@ void VirtualTab(EditorControl* editor) {
             Require(editor->Send(GetSelectionNCaretVirtualSpace, reverse) == 1 &&
                         editor->Send(GetSelectionNCaretVirtualSpace, !reverse) == 3,
                     "Undo restores both virtual columns on the blank row");
+            editor->Send(SetTabIndents, 1);
+            editor->Send(Tab);
+            History(editor, literal ? "\t  \nend" : "      \nend", "  \nend");
+            Require(editor->Send(GetSelections) == 1 && editor->Send(GetColumn, editor->Send(GetCurrentPos)) == 6,
+                    "Tab indents once from the furthest virtual column");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, reverse) == 1 &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, !reverse) == 3,
+                    "Undo restores both virtual indentation carets");
+            editor->Send(SetTabIndents, 0);
         }
     }
     editor->Send(SetTabIndents, 1);
+    Reset(editor, "  \nend", 1, 1);
+    editor->Send(AddSelection, 4, 4);
+    editor->Send(AddSelection, 2, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 2, 3);
+    editor->Send(SetSelectionNCaretVirtualSpace, 2, 3);
+    editor->Send(Tab);
+    History(editor, "\t  \ne\tnd", "  \nend");
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                editor->Send(GetCurrentPos) == 3 && editor->Send(GetSelectionNCaret, 1) == 6,
+            "merging physical and virtual indentation carets keeps the main row and creation order");
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 2) == 3,
+            "Undo restores the virtual main caret and the other two carets");
     Reset(editor, "a\r  \nb", 4, 4);
     editor->Send(SetSelectionNAnchorVirtualSpace, 0, 4);
     editor->Send(SetSelectionNCaretVirtualSpace, 0, 4);

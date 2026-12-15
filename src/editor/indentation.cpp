@@ -83,6 +83,7 @@ struct IndentBlock {
     bool reverse;
     bool main;
     bool multiline;
+    Sci::Position virtualSpace = 0;
 };
 
 std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const core::Document& doc, Message message) {
@@ -100,7 +101,8 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         if (tabKey && !multiline) {
             // Preserve inline stops and single-line replacements. Only a
             // leading caret or BackTab inside indentation rewrites the row.
-            if (!doc.tabIndents || range.caret.VirtualSpace() || (message == Message::Tab && !range.Empty()) ||
+            if (!doc.tabIndents || (message == Message::BackTab && range.caret.VirtualSpace()) ||
+                (message == Message::Tab && !range.Empty()) ||
                 range.caret.Position() > doc.GetLineIndentPosition(first)) {
                 independent.push_back({first, last, i, false, i == selection.Main(), false});
                 continue;
@@ -111,7 +113,8 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         if (selection.selType == core::Selection::SelTypes::stream && first < last &&
             range.End().Position() == doc.LineStart(last))
             --last;
-        blocks.push_back({first, last, i, range.caret <= range.anchor, rectangle || i == selection.Main(), multiline});
+        blocks.push_back({first, last, i, range.caret <= range.anchor, rectangle || i == selection.Main(), multiline,
+                          range.caret.VirtualSpace()});
     }
     if (blocks.empty()) return independent;
 
@@ -131,6 +134,9 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         block.index = std::min(block.index, next.index);
         block.main |= next.main;
         block.multiline |= next.multiline;
+        // On a blank row Tab pads to the furthest caret before indenting
+        // the shared whitespace once. Keep the earliest index for ordering.
+        block.virtualSpace = std::max(block.virtualSpace, next.virtualSpace);
     }
     blocks.resize(current + 1);
     blocks.insert(blocks.end(), independent.begin(), independent.end());
@@ -212,6 +218,8 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
             // range as a block even when it covers just one complete row.
             ranges.emplace_back(pdoc->LineStart(block.last + 1), pdoc->LineStart(block.first));
             if (block.reverse) ranges.back().Swap();
+        } else if (block.virtualSpace) {
+            ranges.emplace_back(core::SelectionPosition(pdoc->LineEnd(block.first), block.virtualSpace));
         } else {
             ranges.push_back(sel.Range(block.index));
         }
