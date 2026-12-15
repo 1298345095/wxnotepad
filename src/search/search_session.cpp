@@ -375,12 +375,12 @@ void RepairReplacementSelection(EditorControl& editor, intptr_t replacementEnd, 
 
 class DeferredUndoAction {
 public:
-    explicit DeferredUndoAction(EditorControl& editor) : editor_(editor) {}
+    explicit DeferredUndoAction(EditorControl& editor) : editor_(editor), revision_(editor.DocumentRevision()) {}
     DeferredUndoAction(const DeferredUndoAction&) = delete;
     DeferredUndoAction& operator=(const DeferredUndoAction&) = delete;
     ~DeferredUndoAction() {
         if (started_) {
-            RepairJoinedCharacters(editor_);
+            editor_.RepairReplacementSelections(revision_);
             editor_.Send(Scintilla::Message::EndUndoAction);
         }
     }
@@ -394,6 +394,7 @@ public:
 
 private:
     EditorControl& editor_;
+    const uint64_t revision_;
     bool started_ = false;
 };
 

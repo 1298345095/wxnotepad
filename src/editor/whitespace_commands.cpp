@@ -94,11 +94,7 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
         if (!RangeContainsProtected(start, end) && !DeleteTextRange(editor, start, end)) break;
     }
     RepairLineEditSelections(revision, editor.Send(GetLineCount) < lines);
-    if (sel.IsRectangular() && editor.DocumentRevision() != revision) {
-        // Trimming can move just the outer rows. Redo must not project
-        // their new columns onto an unchanged selection in the middle.
-        RunNativeOperation([this] { SyncColumnRanges(sel.selType); });
-    }
+    if (editor.DocumentRevision() != revision) SyncEditedColumn();
     editor.Send(EndUndoAction);
 }
 
