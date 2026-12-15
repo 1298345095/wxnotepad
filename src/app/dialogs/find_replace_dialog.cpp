@@ -21,6 +21,22 @@
 #include <array>
 #include <utility>
 
+namespace {
+#ifdef __WXMSW__
+// wxTextCtrl normalizes CR and CRLF to LF even in single-line controls.
+// Read the native text for both submission and ChangeValue's equality check.
+class SearchTextCtrl final : public wxTextCtrl {
+public:
+    using wxTextCtrl::wxTextCtrl;
+
+private:
+    wxString DoGetValue() const override { return wxTextEntry::DoGetValue(); }
+};
+#else
+using SearchTextCtrl = wxTextCtrl;
+#endif
+} // namespace
+
 FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, SearchSession& search,
                                      std::function<void(const FindResult&)> reportFind,
                                      std::function<void(wxKeyEvent&)> onKey, int selectionOptions,
@@ -40,7 +56,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     const int gap = FromDIP(DialogLayout::GapDip);
     auto fields = std::make_unique<wxBoxSizer>(wxVERTICAL);
     fields->Add(new wxStaticText(this, wxID_ANY, _("Find &what:")), 0, wxBOTTOM, gap);
-    query_ = new wxTextCtrl(this, wxID_ANY, request.query, wxDefaultPosition, FromDIP(wxSize(320, -1)), textStyle);
+    query_ = new SearchTextCtrl(this, wxID_ANY, request.query, wxDefaultPosition, FromDIP(wxSize(320, -1)), textStyle);
     query_->SetMaxLength(0);
     query_->SetMinSize(wxSize(FromDIP(320), query_->GetCharHeight() + FromDIP(12)));
     query_->SetName("Find query");
@@ -77,7 +93,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     replacementLabel_ = new wxStaticText(this, wxID_ANY, _("Replace &with:"));
     fields->Add(replacementLabel_, 0, wxBOTTOM, gap);
     replacement_ =
-        new wxTextCtrl(this, wxID_ANY, request.replacement, wxDefaultPosition, FromDIP(wxSize(320, -1)), textStyle);
+        new SearchTextCtrl(this, wxID_ANY, request.replacement, wxDefaultPosition, FromDIP(wxSize(320, -1)), textStyle);
     replacement_->SetMaxLength(0);
     replacement_->SetMinSize(wxSize(FromDIP(320), replacement_->GetCharHeight() + FromDIP(12)));
     replacement_->SetName("Replacement text");
