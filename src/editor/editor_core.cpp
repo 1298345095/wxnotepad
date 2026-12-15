@@ -266,12 +266,11 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     });
 }
 
-bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::string_view item) const {
-    if (pdoc->IsReadOnly()) return false;
+bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::string_view label) const {
+    if (pdoc->IsReadOnly() || label.empty()) return false;
     // AutoCompleteStart skips AutoCSelection for a single choice. With
     // case-sensitive matching it appends only the suffix of the label.
     if (!ac.ignoreCase) {
-        const auto label = item.substr(0, item.find(ac.GetTypesep()));
         if (entered > label.size() ||
             (entered < label.size() && core::UTF8IsTrailByte(static_cast<unsigned char>(label[entered]))))
             return false;
@@ -313,14 +312,24 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
     try {
         if (message == Message::AutoCShow) {
             const auto* list = reinterpret_cast<const char*>(lParam);
+            const bool single = ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator());
+            const std::string_view item = single ? list : "";
+            const auto label = item.substr(0, item.rfind(ac.GetTypesep()));
             if ((wParam && sel.RangeMain().caret.VirtualSpace()) ||
-                (ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator()) &&
-                 !CanInsertSingleCompletion(wParam, list))) {
+                (single && !CanInsertSingleCompletion(wParam, label))) {
                 ac.Cancel();
                 window_.typing_.ResetCompletionState();
                 return 0;
             }
             window_.CompletionState().prefixEnd = sel.MainCaret();
+            // WxListBox strips the last type suffix. AutoCompleteStart
+            // would strip everything from the first marker instead.
+            if (label.contains(ac.GetTypesep())) {
+                const std::string literal(label);
+                wxON_BLOCK_EXIT_OBJ1(ac, core::AutoComplete::SetTypesep, ac.GetTypesep());
+                ac.SetTypesep('\0');
+                return ScintillaBase::WndProc(message, wParam, reinterpret_cast<intptr_t>(literal.c_str()));
+            }
         }
 #ifdef __WXGTK__
         if (message == Message::SetBidirectional) {

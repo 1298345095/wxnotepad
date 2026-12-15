@@ -41,6 +41,8 @@ character boundaries and protected text before any range is edited.
 When the core replaces the typed prefixes, overlapping ranges would let
 one deletion cut into a previous insertion. The adapter rejects the
 whole operation in that case. Adjacent prefixes remain valid.
+Both direct insertion and the popup strip only the final type suffix.
+An empty label dismisses completion without removing the typed prefix.
 
 The collector skips a caret inside a character or CRLF before a single
 choice can insert a partial suffix. A caret in virtual space has no
