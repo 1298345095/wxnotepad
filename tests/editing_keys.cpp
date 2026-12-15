@@ -892,6 +892,51 @@ void ProtectedReplacements(EditorControl* editor) {
             "inline Tab remains available beyond protected spaces");
     editor->Send(SetTabIndents, tabIndents);
     constexpr auto input = "aXXb\ncYYd";
+    const auto columnInsertion = [&](const char* name, bool protectMain, bool blocked, const auto& invoke) {
+        Reset(editor, input, 0);
+        editor->Send(SetRectangularSelectionAnchor, 2);
+        editor->Send(SetRectangularSelectionCaret, 7);
+        editor->Send(SetSavePoint);
+        editor->Send(StartStyling, protectMain ? 6 : 1);
+        editor->Send(SetStyling, 2, protectedStyle);
+        invoke();
+        if (!blocked) {
+            Require(Text(editor) != input && Text(editor).contains(protectMain ? "YY" : "XX") && editor->Send(CanUndo),
+                    "an unused protected column caret does not block insertion");
+            editor->Send(Undo);
+            Require(Text(editor) == input && !editor->Send(CanUndo), "undo an insertion on the writable row");
+        } else if (Text(editor) != input || editor->Send(GetModify) || editor->Send(CanUndo) ||
+                   !editor->Send(SelectionIsRectangle) || editor->Send(GetSelections) != 2 ||
+                   editor->Send(GetRectangularSelectionAnchor) != 2 ||
+                   editor->Send(GetRectangularSelectionCaret) != 7) {
+            std::println(stderr, "{} changed a protected column (main={}): <{}>", name, protectMain, Text(editor));
+            retained = false;
+        }
+    };
+    const auto pasteMode = editor->Send(GetMultiPaste);
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Z"));
+    for (const bool main : {false, true}) {
+        columnInsertion("typing", main, true, type);
+        columnInsertion("FormFeed", main, true, [&] { editor->Send(FormFeed); });
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        columnInsertion("typing on main row", main, main, type);
+        editor->Send(SetAdditionalSelectionTyping, additional);
+        columnInsertion("Enter", main, main, [&] { editor->Send(NewLine); });
+        columnInsertion("ReplaceSel", main, main,
+                        [&] { editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("Z")); });
+        editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+        columnInsertion("Paste each", main, true, [&] {
+            Require(!editor->CanPasteText(true) && !editor->Send(CanPaste), "a protected row blocks Paste Each");
+            editor->Send(Paste);
+        });
+        editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+        columnInsertion("Paste once", main, !main, [&] {
+            Require(editor->CanPasteText(true) == main, "Paste Once checks the top corner");
+            editor->Send(Paste);
+        });
+    }
+    editor->Send(SetMultiPaste, pasteMode);
+    Require(retained, "column edits check all participating insertion points before changing any row");
     for (const auto command : {Tab, NewLine}) {
         for (const bool column : {false, true}) {
             Reset(editor, input, 0);

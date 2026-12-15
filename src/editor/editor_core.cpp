@@ -74,6 +74,25 @@ std::optional<Scintilla::Keys> CoreKeyCode(int code) {
     }
 }
 
+// A zero-width rectangle has no selected bytes for RangeContainsProtected.
+// Enter and ReplaceSel use the main row, while Paste Once uses the top corner.
+enum class ColumnInsertion { Main, Each, Start };
+bool ColumnInsertionProtected(EditorControl& window, const core::Selection& selection, ColumnInsertion where) {
+    if (!selection.IsRectangular()) return false;
+    if (where == ColumnInsertion::Start) {
+        const auto pos = selection.Start().Position();
+        return IsProtectedEdit(window, pos, pos);
+    }
+    for (size_t i = 0; i < selection.Count(); ++i) {
+        if (where == ColumnInsertion::Main && i != selection.Main()) continue;
+        const auto& range = selection.Range(i);
+        if (!range.Empty()) continue;
+        const auto pos = range.caret.Position();
+        if (IsProtectedEdit(window, pos, pos)) return true;
+    }
+    return false;
+}
+
 bool HandleClipboardKey(EditorControl& window, const wxKeyEvent& event) {
     if (event.AltDown()) return false;
     switch (event.GetKeyCode()) {
@@ -1017,6 +1036,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     // The core collapses to the inserted byte end. A trailing CR or an
     // empty replacement can put that caret before a joined LF.
     const bool inserting = *reinterpret_cast<const char*>(lParam) != 0;
+    if (inserting && vs.ProtectionActive() && ColumnInsertionProtected(window_, sel, ColumnInsertion::Main)) return;
     const bool mayJoin = sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines ||
                          pdoc->CharAt(SelectionEnd().Position()) == '\n' ||
                          (!inserting && !sel.Empty() && window_.UsesNativeCharacterBoundaries());
@@ -1033,6 +1053,10 @@ void EditorControl::Core::Character(std::string_view text) {
 
 void EditorControl::Core::TypeCharacter(std::string_view text) {
     if (text.size() == 1) StyleBeforeInput(text.front());
+    if (vs.ProtectionActive() && !pdoc->IsReadOnly() &&
+        ColumnInsertionProtected(window_, sel,
+                                 additionalSelectionTyping ? ColumnInsertion::Each : ColumnInsertion::Main))
+        return;
     if (sel.IsRectangular() && sel.Count() > 1 && additionalSelectionTyping && !pdoc->IsReadOnly()) {
         const CommandUndoGroup group(*this);
         const auto revision = window_.DocumentRevision();
@@ -1290,13 +1314,19 @@ int EditorControl::Core::KeyCommand(Message message) {
 
 int EditorControl::Core::RunPreparedKeyCommand(Message message) {
     using enum Scintilla::Message;
+    if (message == FormFeed && vs.ProtectionActive() && !pdoc->IsReadOnly() &&
+        ColumnInsertionProtected(window_, sel,
+                                 additionalSelectionTyping ? ColumnInsertion::Each : ColumnInsertion::Main))
+        return 0;
     if ((message == Tab || message == BackTab || message == LineIndent || message == LineDedent ||
          message == NewLine) &&
         vs.ProtectionActive() && !pdoc->IsReadOnly() && !((message == Tab || message == NewLine) && ac.Active())) {
         if (message == NewLine) {
             // Enter inserts an EOL even if ClearSelection skips a protected
             // range. Check before dropping any secondary rows or corners.
-            if (ReplacementProtected(sel.IsRectangular() || !additionalSelectionTyping)) return 0;
+            if (ReplacementProtected(sel.IsRectangular() || !additionalSelectionTyping) ||
+                ColumnInsertionProtected(window_, sel, ColumnInsertion::Main))
+                return 0;
         } else if (IndentTouchesProtected(message)) {
             return 0;
         }
@@ -1951,6 +1981,10 @@ bool EditorControl::Core::CanPaste() const noexcept {
 
 bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
     if (!clipboardHasText || pdoc->IsReadOnly() || ClipboardSelectionProtected(multiPasteMode)) return false;
+    if (vs.ProtectionActive() && sel.IsRectangular())
+        return !ColumnInsertionProtected(window_, sel,
+                                         multiPasteMode == Scintilla::MultiPaste::Each ? ColumnInsertion::Each
+                                                                                       : ColumnInsertion::Start);
     if (vs.ProtectionActive() && sel.selType == core::Selection::SelTypes::stream) {
         for (size_t i = 0; i < sel.Count(); ++i) {
             if (i != sel.Main() && multiPasteMode != Scintilla::MultiPaste::Each) continue;
@@ -1990,7 +2024,10 @@ bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
 bool EditorControl::Core::PasteShapeProtected(const EditorClipboard::ReadResult& text, const AdjustedRanges& adjusted) {
     if (!vs.ProtectionActive() || text.text.empty()) return false;
     if (!text.rectangular) {
-        if (!text.lineCopy) return false;
+        if (!text.lineCopy)
+            return ColumnInsertionProtected(window_, sel,
+                                            multiPasteMode == Scintilla::MultiPaste::Each ? ColumnInsertion::Each
+                                                                                          : ColumnInsertion::Start);
         const auto pos = pdoc->LineStartPosition(sel.MainCaret());
         return IsProtectedEdit(window_, pos, pos);
     }
