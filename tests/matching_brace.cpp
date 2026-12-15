@@ -211,6 +211,31 @@ void NearbyUnpaintedBraces(EditorFrame* frame) {
     for (int i = 0; i < 8192; ++i)
         tail += "int value = 42;\n";
     const std::string distant = "[\n/* ]\n" + tail.substr(0, 12000) + "*/\n[0]\n]\n";
+    const std::string hidden = "[\n\"[\"\n" + tail.substr(0, 12000) + "]\n";
+    for (const auto gap : {hidden.size() / 2, hidden.size() + tail.size() / 2}) {
+        Load(editor, hidden + tail, 0, 0);
+        editor->Send(InsertText, gap, reinterpret_cast<intptr_t>(" "));
+        editor->Send(DeleteRange, gap, 1);
+        const auto before = editor->Send(GetGapPosition);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        editor->MatchBrace(false);
+        const auto target = static_cast<intptr_t>(hidden.rfind(']'));
+        Position(editor, target, target, "a quoted opener cannot hide a real match on either side of the gap");
+        Require(editor->Send(GetGapPosition) == before, "matching preserves the edit gap");
+    }
+    for (const auto* prefix : {"(\n", "[\n\"]\"\n", "{\n/* } */\n", "<\n// >\n"}) {
+        const auto input = prefix + tail;
+        for (const bool select : {false, true}) {
+            Load(editor, input, 0, 0);
+            editor->Send(ClearDocumentStyle);
+            editor->Send(StartStyling, 0);
+            editor->MatchBrace(select);
+            Position(editor, 0, 0, "an unmatched opening delimiter leaves the caret in place");
+            Require(editor->Send(GetEndStyled) < editor->Send(GetLength),
+                    "an unmatched brace skips the tail without closing delimiters");
+        }
+    }
     for (const std::string_view prefix :
          std::array<std::string_view, 5>{"[\n]\n", "[\n\"]\"\n]\n", "[\n\"[\"\n]\n", "[\n/* ] */\n[0]\n]\n", distant}) {
         const auto target = static_cast<intptr_t>(prefix.rfind(']'));
