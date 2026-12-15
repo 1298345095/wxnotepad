@@ -175,6 +175,15 @@ void CheckUnpaintedScopes(EditorFrame* frame) {
     editor->Send(AutoCCancel);
     Require(passed, "completion respects comment and string exclusions on both sides of an unpainted caret");
 
+    settings.completeOption = WordCompletionOption::Default;
+    for (const auto* text : {"/// @par ", "/// \\par "}) {
+        const auto caret = static_cast<intptr_t>(std::strlen(text)) - 1;
+        TestEditor::ResetStream(editor, text, caret, caret);
+        CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == text,
+                "disabled comment completion also suppresses special documentation keywords");
+    }
+    settings.completeOption |= WordCompletionOption::OnlyWordsInDocument;
     settings.completeScope = WordCompletionScope::All;
     std::string distant = "al\n/*\n";
     for (int line = 0; line < 1024; ++line)
@@ -184,6 +193,35 @@ void CheckUnpaintedScopes(EditorFrame* frame) {
     CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
     Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "alpine" + distant.substr(2),
             "scan-only exclusions follow block comments across incremental styling chunks");
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
+void CheckDocumentOnlyRetry(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "CSS Style Sheet", NativeSearch::Command);
+    WordCompletionSettings settings;
+    settings.completeOption |= WordCompletionOption::OnlyWordsInDocument;
+    const auto complete = [&](const std::string& text) {
+        editor->Send(AutoCCancel);
+        TestEditor::ResetStream(editor, text.c_str(), text.size(), text.size());
+        CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Css), settings);
+    };
+    for (const std::string prefix : {"site-backgro", "site-user-backgro"}) {
+        complete(prefix);
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == prefix,
+                "document-only completion cannot add CSS keywords after retrying a suffix");
+        const auto text = "backgroup " + prefix;
+        complete(text);
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == text + "up",
+                "a document-only retry still completes the suffix from document words");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == text, "Undo restores the original qualified prefix");
+    }
+    settings.completeOption &= ~WordCompletionOption::OnlyWordsInDocument;
+    complete("site-backgro");
+    Require(editor->Send(AutoCActive), "ordinary suffix retries still offer CSS keywords");
+    editor->Send(AutoCCancel);
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
@@ -437,6 +475,7 @@ public:
                 editor->Send(Message::Undo);
                 Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
+                CheckDocumentOnlyRetry(frame);
                 CheckFollowingMacros(frame);
                 FrozenBehaviors(frame, settings_, id);
                 CheckUnpaintedScopes(frame);
