@@ -2156,10 +2156,9 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
         if (!CollectStreamRanges(linePaste ? StreamEdit::Selection : edit, adjusted)) return false;
         if (!target.readOnly && PasteShapeProtected(*text, adjusted)) return false;
     }
-    // A single stream insertion can move a byte caret to the next character
-    // boundary. Measure its actual span before Paste repairs a joined CRLF.
-    std::optional<Sci::Position> start;
-    const auto before = pdoc->LengthNoExcept();
+    const bool selectInserted =
+        selectFrom && text && !target.readOnly && !text->rectangular &&
+        (text->lineCopy || (sel.selType == core::Selection::SelTypes::stream && !sel.RangeMain().caret.VirtualSpace()));
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     std::optional<CommandUndoGroup> aligned;
@@ -2168,18 +2167,13 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     if (text) {
         const auto paste = [&] {
             ApplyStreamRanges(adjusted);
-            if (selectFrom && !text->lineCopy && !text->rectangular && !target.readOnly &&
-                sel.selType == core::Selection::SelTypes::stream && sel.Count() == 1 &&
-                !sel.RangeMain().caret.VirtualSpace())
-                start = sel.MainCaret();
-            PasteText(*text, nativeCodePage, PastePlacement::Selection);
+            PasteText(*text, nativeCodePage,
+                      selectInserted ? PastePlacement::SelectInserted : PastePlacement::Selection);
         };
         // Reuse the validated pre-read selection to recover a rejected paste.
         if (!RunSelectionEdit(std::move(target.selection), paste)) return false;
     }
-    if (start) {
-        SetSelectionAfterEdit(window_, *start, *start + (pdoc->LengthNoExcept() - before));
-    } else if (selectFrom) {
+    if (selectFrom && !selectInserted) {
         const auto anchor = SnapToCharacterBoundary(window_, *selectFrom, BoundaryDirection::Backward);
         const auto caret =
             SnapToCharacterBoundary(window_, window_.Send(Message::GetCurrentPos), BoundaryDirection::Backward);
@@ -2258,7 +2252,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     const auto shape = text.rectangular ? PasteShape::rectangular
                        : text.lineCopy  ? PasteShape::line
                                         : PasteShape::stream;
-    const bool append = placement != PastePlacement::Selection;
+    const bool append = placement == PastePlacement::AppendWithNewlines || placement == PastePlacement::PasteBoard;
     const bool pasteEachRow = !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each &&
                               sel.IsRectangular() && !pdoc->IsReadOnly();
     const auto insert = [&] {
@@ -2282,14 +2276,15 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         RestoreRowEndings(mixedRows);
     };
     if (!append) {
+        const auto before = pdoc->LengthNoExcept();
+        const auto lineStart = shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
         // Line paste inserts above the caret line. Keep the first and
         // last pasted separators distinct from the document's own EOLs,
         // including a missing terminator that InsertPasteShape would add.
         if (shape == PasteShape::line && !text.text.empty() && !pdoc->IsReadOnly()) {
-            const auto start = pdoc->LineStartPosition(sel.MainCaret());
-            if (text.text.front() == '\n' && start > 0 && pdoc->CharAt(start - 1) == '\r')
+            if (text.text.front() == '\n' && lineStart > 0 && pdoc->CharAt(lineStart - 1) == '\r')
                 text.text.insert(text.text.begin(), '\r');
-            if (pdoc->CharAt(start) == '\n') {
+            if (pdoc->CharAt(lineStart) == '\n') {
                 if (text.text.back() == '\r')
                     text.text += '\n';
                 else if (text.text.back() != '\n' && pdoc->eolMode == Scintilla::EndOfLine::Cr)
@@ -2305,15 +2300,13 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             // InsertPasteShape collapses a line-start selection to one caret,
             // or consumes virtual columns on an empty row. Shift the original
             // carets by the actual insertion, including any supplied terminator.
-            const auto start = sel.MainCaret();
-            const auto before = pdoc->LengthNoExcept();
             auto original = sel;
             insert();
             const auto length = pdoc->LengthNoExcept() - before;
             sel = std::move(original);
             for (size_t i = 0; i < sel.Count(); ++i) {
                 auto& range = sel.Range(i);
-                if (range.caret.Position() >= start) {
+                if (range.caret.Position() >= lineStart) {
                     range.caret.Add(length);
                     range.anchor.Add(length);
                 }
@@ -2321,7 +2314,16 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         } else {
             insert();
         }
-        if (!pdoc->IsReadOnly()) {
+        if (placement == PastePlacement::SelectInserted) {
+            // Line paste adds a separator if needed. With Paste Each,
+            // earlier insertions shift the main caret. Measure its own
+            // span before selection repair moves it outside a joined CRLF.
+            if (shape == PasteShape::line)
+                SetSelectionAfterEdit(window_, lineStart, lineStart + (pdoc->LengthNoExcept() - before));
+            else
+                SetSelectionAfterEdit(window_, sel.MainCaret() - static_cast<Sci::Position>(text.text.size()),
+                                      sel.MainCaret());
+        } else if (!pdoc->IsReadOnly()) {
             RepairJoinedCharacters(window_);
             if ((pasteEachRow || shape == PasteShape::line) && sel.IsRectangular()) SyncColumnCarets();
         }

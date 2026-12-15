@@ -1876,7 +1876,9 @@ void SwapCharacterBoundaries(EditorControl* editor, Peer& peer) {
     peer.OfferText("中", "utility-offer-line");
     SwapNow(editor);
     Require(Text(editor) == "中\r\nAoldZ", "line Swap inserts the Unicode offer before the caret line");
-    TestEditor::RequireSelection(editor, 0, 7, "line Swap avoids starting inside a pasted character");
+    TestEditor::RequireSelection(editor, 0, 5, "line Swap selects the character and generated CRLF only");
+    editor->Send(Clear);
+    Require(Text(editor) == "AoldZ", "Delete after line Swap preserves the original line prefix");
 }
 
 void SwapBoundaries(EditorControl* editor, Peer& peer) {
@@ -2104,9 +2106,16 @@ void SwapShapes(EditorControl* editor, Peer& peer) {
         peer.OfferText("X\r\nY", marker);
         SwapNow(editor);
         Require(Text(editor) == "X\r\nY\r\nAoldZ", "caret Swap uses original tagged line insertion at line start");
-        TestEditor::RequireSelection(editor, 1, 8, "line Swap moves the old caret out of the pasted CRLF");
+        TestEditor::RequireSelection(editor, 0, 6, "line Swap selects the inserted rows and their final separator");
         Require(peer.Request("utility-formats") == "empty",
                 "tagged line Swap independently clears every native format");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == "AoldZ" && !editor->Send(Message::CanUndo), "Undo removes both inserted rows");
+        TestEditor::RequireSelection(editor, 2, 2, "Undo restores the column before line Swap");
+        editor->Send(Message::Redo);
+        TestEditor::RequireSelection(editor, 0, 6, "Redo selects the inserted lines above the caret");
+        editor->Send(Message::Clear);
+        Require(Text(editor) == "AoldZ", "clearing a line Swap leaves the original text intact");
     }
     for (const char* marker : {"utility-offer-rectangle", "utility-offer-both"}) {
         TestEditor::ResetStream(editor, "AA\r\nAA", 1, 1, Scintilla::EndOfLine::CrLf);
@@ -2184,9 +2193,16 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
         SwapNow(editor);
         Require(Text(editor) == (mode == Scintilla::MultiPaste::Once ? "abcd eQfgh" : "aQbcd eQfgh"),
                 "caret Swap retains original Once/Each multi-paste behavior");
-        TestEditor::RequireSelection(editor, 6, mode == Scintilla::MultiPaste::Once ? 7 : 8,
-                                     "multi-caret Swap selects the recorded old/new main caret span");
+        const auto start = mode == Scintilla::MultiPaste::Once ? 6 : 7;
+        TestEditor::RequireSelection(editor, start, start + 1, "multi-caret Swap selects just the main insertion");
         Require(peer.Request("utility-formats") == "empty", "multi-caret Swap clears independent native ownership");
+        editor->Send(Undo);
+        Require(Text(editor) == "abcd efgh" && !editor->Send(CanUndo), "Undo removes all caret insertions");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, start, start + 1, "Redo follows the shifted main insertion");
+        editor->Send(Clear);
+        Require(Text(editor) == (mode == Scintilla::MultiPaste::Once ? "abcd efgh" : "aQbcd efgh"),
+                "clearing the main insertion leaves the preceding original character intact");
     }
     editor->Send(SetMultipleSelection, 0);
     editor->Send(SetAdditionalSelectionTyping, 0);
