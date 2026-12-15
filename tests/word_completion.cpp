@@ -434,6 +434,60 @@ void CheckProtectedSingleChoice(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+void CheckDirectSingleChoice(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ProtectedStyle style(editor);
+    const auto choose = editor->Send(AutoCGetChooseSingle);
+    const auto ignoreCase = editor->Send(AutoCGetIgnoreCase);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto mode = editor->Send(AutoCGetMulti);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(AutoCSetChooseSingle, 1);
+    bool intact = true;
+    for (const bool each : {false, true}) {
+        editor->Send(AutoCSetMulti, std::to_underlying(each ? Scintilla::MultiAutoComplete::Each
+                                                            : Scintilla::MultiAutoComplete::Once));
+        const auto check = [&](const char* input, int caret, int protect, bool replace, const char* label = "alpha") {
+            TestEditor::ResetStream(editor, input, caret, caret);
+            if (each) editor->Send(AddSelection, editor->Send(GetLength), editor->Send(GetLength));
+            if (protect >= 0) {
+                style.Protect(protect);
+                if (!replace) style.Protect(protect + 1);
+            }
+            editor->Send(AutoCSetIgnoreCase, replace);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(label));
+            if (TestEditor::Text(editor) != input || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(AutoCActive) || editor->Send(GetSelections) != (each ? 2 : 1) ||
+                editor->Send(GetSelectionNCaret, 0) != caret) {
+                std::println(stderr, "direct completion changed [{}] at {} (each={}, replace={})", input, caret, each,
+                             replace);
+                intact = false;
+            }
+        };
+        check("al! al", 2, 0, true);
+        check("al! al", 2, 1, false);
+        check("中 al", 3, -1, true);
+        check("xx中 al", 3, -1, false);
+        check("al al", 2, -1, false, "a");
+        check("al al", 2, -1, false, "中");
+        check("x\r\na al", 4, -1, true);
+        check("x\na al", 3, -1, true);
+        TestEditor::ResetStream(editor, "al al", 2, 2);
+        if (each) editor->Send(AddSelection, 5, 5);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+        Require(TestEditor::Text(editor) == (each ? "alpha alpha" : "alpha al"),
+                "direct completion still inserts at every requested writable prefix");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "al al" && !editor->Send(CanUndo), "undo direct completion once");
+    }
+    editor->Send(AutoCSetMulti, mode);
+    editor->Send(SetMultipleSelection, multiple);
+    editor->Send(AutoCSetIgnoreCase, ignoreCase);
+    editor->Send(AutoCSetChooseSingle, choose);
+    Require(intact, "direct completion validates each prefix before inserting a single candidate");
+}
+
 void CheckDocumentOnlyRetry(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -553,6 +607,12 @@ void NativeDocumentCompletion(EditorFrame* frame) {
             Require(!editor.Send(AutoCActive) && TestEditor::Text(&editor) == before &&
                         *editor.RawNativeBytes() == *raw && !editor.Send(CanUndo) && !editor.Send(GetModify),
                     "a completion prefix cannot consume the lead byte before it");
+            editor.Send(AutoCSetChooseSingle, 1);
+            editor.Send(AutoCSetIgnoreCase, 1);
+            editor.Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            Require(!editor.Send(AutoCActive) && TestEditor::Text(&editor) == before &&
+                        *editor.RawNativeBytes() == *raw && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                    "direct completion cannot replace a prefix starting on a GBK trail byte");
         }
         CompleteWord(editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
         const auto expected = deleteLead ? "alpha alpha" : before;
@@ -731,6 +791,7 @@ public:
                 CheckStaleCompletion(frame);
                 CheckSplitPrefix(frame);
                 CheckProtectedSingleChoice(frame);
+                CheckDirectSingleChoice(frame);
                 CheckDocumentOnlyRetry(frame);
                 CheckFollowingMacros(frame);
                 FrozenBehaviors(frame, settings_, id);

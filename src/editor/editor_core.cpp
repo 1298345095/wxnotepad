@@ -28,6 +28,7 @@
 #include <wx/weakref.h>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <tuple>
 
 using Scintilla::Message;
@@ -264,14 +265,47 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     });
 }
 
+bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::string_view item) const {
+    // AutoCompleteStart skips AutoCSelection for a single choice. With
+    // case-sensitive matching it appends only the suffix of the label.
+    if (!ac.ignoreCase) {
+        const auto label = item.substr(0, item.find(ac.GetTypesep()));
+        if (entered > label.size() ||
+            (entered < label.size() && core::UTF8IsTrailByte(static_cast<unsigned char>(label[entered]))))
+            return false;
+    }
+    const auto valid = [&](Sci::Position end) {
+        if (entered > static_cast<uintptr_t>(end - pdoc->LineStartPosition(end))) return false;
+        const auto start = end - static_cast<Sci::Position>(entered);
+        return CharacterBoundary(start, -1) == start && CharacterBoundary(end, 1) == end &&
+               !IsProtectedEdit(window_, ac.ignoreCase ? start : end, end);
+    };
+    if (multiAutoCMode == Scintilla::MultiAutoComplete::Once) return valid(sel.MainCaret());
+    // AutoCompleteInsert uses the start of each range in Each mode.
+    // Check every destination before the first write.
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        if (!valid(sel.Range(i).Start().Position())) return false;
+    }
+    return true;
+}
+
 intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_t lParam) {
-    if (message == Message::AutoCShow) window_.CompletionState().prefixEnd = sel.MainCaret();
     if (message == Message::SetLexer || message == Message::ClearDocumentStyle || message == Message::Colourise)
         braceStyleChanged_ = true;
     // Original ScintillaWin::WndProc reports message failures through GetStatus.
     // Read-only enclosure can intentionally attempt a target beyond EOF after
     // the preceding insertion was rejected, then continue selection repair.
     try {
+        if (message == Message::AutoCShow) {
+            const auto* list = reinterpret_cast<const char*>(lParam);
+            if (ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator()) &&
+                !CanInsertSingleCompletion(wParam, list)) {
+                ac.Cancel();
+                window_.typing_.ResetCompletionState();
+                return 0;
+            }
+            window_.CompletionState().prefixEnd = sel.MainCaret();
+        }
 #ifdef __WXGTK__
         if (message == Message::SetBidirectional) {
             // WxSurface now owns a complete Pango screen-line layout; only
