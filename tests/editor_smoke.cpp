@@ -4,6 +4,7 @@
 #include "native_key_helpers.h"
 #include "native_scroll_helpers.h"
 #include <wx/wx.h>
+#include <algorithm>
 #include <cstdio>
 #include <print>
 #include <stdexcept>
@@ -48,8 +49,8 @@ void Mouse(EditorControl* editor, wxEventType type, int position) {
     editor->GetEventHandler()->ProcessEvent(event);
 }
 
-void Scroll(EditorControl* editor, int orientation, int position) {
-    wxScrollWinEvent event(wxEVT_SCROLLWIN_THUMBTRACK, position, orientation);
+void Scroll(EditorControl* editor, int orientation, int position, wxEventType type = wxEVT_SCROLLWIN_THUMBTRACK) {
+    wxScrollWinEvent event(type, position, orientation);
     event.SetEventObject(editor);
     editor->GetEventHandler()->ProcessEvent(event);
 }
@@ -192,6 +193,26 @@ void ScrollingAndCaret(EditorFrame* frame) {
             "native scrollbar events must move the core viewport on both axes");
     Require(editor->GetScrollPos(wxVERTICAL) == 30 && editor->GetScrollPos(wxHORIZONTAL) == 600,
             "native scrollbar positions must follow the core viewport");
+    const auto pageLines = std::max<intptr_t>(1, editor->Send(LinesOnScreen) - 1);
+    const int pagePixels = editor->GetScrollThumb(wxHORIZONTAL) * 2 / 3;
+    constexpr int arrowPixels = 20;
+    Scroll(editor, wxVERTICAL, 0, wxEVT_SCROLLWIN_PAGEDOWN);
+    const auto down = editor->Send(GetFirstVisibleLine);
+    Scroll(editor, wxVERTICAL, 0, wxEVT_SCROLLWIN_PAGEUP);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_PAGEDOWN);
+    const auto right = editor->Send(GetXOffset);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_PAGEUP);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_LINEUP);
+    const auto left = editor->Send(GetXOffset);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_LINEDOWN);
+    Require(down == 30 + pageLines && editor->Send(GetFirstVisibleLine) == 30,
+            "vertical paging retains one visible line and returns to the starting row");
+    Require(right == 600 + pagePixels && left == 600 - arrowPixels && editor->Send(GetXOffset) == 600,
+            "horizontal pages move two thirds of the text area and arrows move twenty pixels");
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_BOTTOM);
+    Require(editor->Send(GetXOffset) == editor->GetScrollRange(wxHORIZONTAL) - editor->GetScrollThumb(wxHORIZONTAL),
+            "the rightmost scroll position still uses the full text width");
+    Scroll(editor, wxHORIZONTAL, 600);
     const auto target = editor->Send(PositionFromLine, 32) + 100;
     Mouse(editor, wxEVT_LEFT_DOWN, static_cast<int>(target));
     Mouse(editor, wxEVT_LEFT_UP, static_cast<int>(target));

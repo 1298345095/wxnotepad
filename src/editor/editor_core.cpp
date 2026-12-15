@@ -1595,8 +1595,11 @@ void EditorControl::Core::Scroll(const wxScrollWinEvent& event) {
     const bool vertical = event.GetOrientation() == wxVERTICAL;
     int position = event.GetPosition();
     const int current = vertical ? static_cast<int>(topLine) : xOffset;
-    const int line = vertical ? 1 : std::max(1, static_cast<int>(vs.spaceWidth));
-    const int page = vertical ? static_cast<int>(LinesOnScreen()) : static_cast<int>(GetTextRectangle().Width());
+    // ScintillaWin leaves one line or one third of the text width visible between pages.
+    constexpr int HorizontalArrowPixels = 20;
+    const int line = vertical ? 1 : HorizontalArrowPixels;
+    const int width = vertical ? 0 : static_cast<int>(GetTextRectangle().Width());
+    const int page = vertical ? static_cast<int>(LinesToScroll()) : width * 2 / 3;
     const auto type = event.GetEventType();
     if (type == wxEVT_SCROLLWIN_LINEUP)
         position = current - line;
@@ -1613,7 +1616,7 @@ void EditorControl::Core::Scroll(const wxScrollWinEvent& event) {
     if (vertical)
         ScrollTo(position);
     else {
-        const int maximum = horizontalScrollBarVisible && !Wrapping() ? std::max(0, scrollWidth - page + 1) : 0;
+        const int maximum = horizontalScrollBarVisible && !Wrapping() ? std::max(0, scrollWidth - width + 1) : 0;
         HorizontalScrollTo(std::clamp(position, 0, maximum));
     }
 }
