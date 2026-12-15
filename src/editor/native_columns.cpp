@@ -347,7 +347,7 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         edit == StreamEdit::Insert || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
     const bool transform = edit == StreamEdit::SelectionEach || IsTextMapping(edit);
     const bool column = sel.IsRectangular() && (inserting || edit == StreamEdit::Overtype || transform);
-    if ((!column && sel.selType != core::Selection::SelTypes::stream) || pdoc->IsReadOnly()) return true;
+    if ((!column && !HasStreamRanges()) || pdoc->IsReadOnly()) return true;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
     const bool mainOnly = !column && FiltersStreamRanges(edit) && !(inserting && sel.Empty());
@@ -453,6 +453,12 @@ void EditorControl::Core::ApplyStreamRanges(const AdjustedRanges& adjusted) {
     }
     const auto previous = sel.RangeMain().caret;
     InvalidateWholeSelection();
+    // A merged stream range may now be the only selection. Don't let
+    // ClearSelection expand it again to include an unselected terminator.
+    if (sel.selType == core::Selection::SelTypes::lines && adjusted.ranges.size() < sel.Count()) {
+        sel.selType = core::Selection::SelTypes::stream;
+        sel.SetMoveExtends(false);
+    }
     sel.SetRanges(adjusted.ranges);
     sel.SetMain(adjusted.main);
     if (adjusted.removeDuplicates) RemoveDuplicateCarets(sel);

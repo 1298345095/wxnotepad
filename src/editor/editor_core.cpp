@@ -2483,8 +2483,7 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy, Cu
     if (sel.Empty() && !lineCopy) return CutStatus::Ready;
     // Check complete characters before publishing, without moving the selection
     // while clipboard acquisition can still fail or run a callback.
-    if ((sel.selType == core::Selection::SelTypes::stream || sel.IsRectangular()) && SelectionExpansionProtected())
-        return CutStatus::Blocked;
+    if ((HasStreamRanges() || sel.IsRectangular()) && SelectionExpansionProtected()) return CutStatus::Blocked;
     // A line offer carries only the main range. If ClearSelection also
     // removes secondary text, publish the entire rectangle or stream.
     if (lineCopy && (sel.IsRectangular() || additionalSelectionTyping) && sel.Length() > sel.RangeMain().Length())
@@ -2650,7 +2649,7 @@ bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
         return !ColumnInsertionProtected(window_, sel,
                                          multiPasteMode == Scintilla::MultiPaste::Each ? ColumnInsertion::Each
                                                                                        : ColumnInsertion::Start);
-    if (vs.ProtectionActive() && sel.selType == core::Selection::SelTypes::stream) {
+    if (vs.ProtectionActive() && HasStreamRanges()) {
         for (size_t i = 0; i < sel.Count(); ++i) {
             const bool insertHere = i == sel.Main() || multiPasteMode == Scintilla::MultiPaste::Each;
             if (!insertHere && !additionalSelectionTyping) continue;
@@ -3293,7 +3292,7 @@ std::string EditorControl::Core::ClipboardRange(Sci::Position start, Sci::Positi
 }
 
 void EditorControl::Core::ClipboardSelection(core::SelectionText& text, bool wholeCharacters) const {
-    const bool align = wholeCharacters && (sel.selType == core::Selection::SelTypes::stream || sel.IsRectangular());
+    const bool align = wholeCharacters && (HasStreamRanges() || sel.IsRectangular());
     if (sel.Empty() || (!align && (!window_.nativeBufferCodePage_ || nativeBytes_.Snapshot()->empty()))) {
         CopySelectionRange(text);
         return;
