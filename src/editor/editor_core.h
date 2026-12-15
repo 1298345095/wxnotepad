@@ -326,14 +326,14 @@ private:
     void SetVerticalScrollPos() override;
     enum class CutStatus { Ready, Blocked, Stale };
     enum class CutPurpose { Delete, Swap };
-    std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool mainOnly) const noexcept;
-    bool WriteClipboardSelection(bool lineCopy, bool mainOnly) const;
+    std::optional<Scintilla::Internal::SelectionRange> SelectedClipboardRows(bool dropAdditional) const noexcept;
+    std::optional<Scintilla::Internal::SelectionRange> ReplacementLineRange(bool mainOnly) const noexcept;
+    bool WriteClipboardSelection(bool lineCopy, const std::optional<Scintilla::Internal::SelectionRange>& rows) const;
     void ClearExactLineRange(Sci::Position start, Sci::Position end, bool keepAdditional);
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool PasteSelectionProtected() const noexcept;
     bool SelectionExpansionProtected() const noexcept;
     bool ClipboardRangeExpansionProtected(const Scintilla::Internal::SelectionRange& range) const noexcept;
-    bool ClipboardSelectionProtected(bool mainLine) const noexcept;
     CutStatus PrepareCut(bool lineCopy, CutPurpose purpose = CutPurpose::Delete);
     void ClearCutSelection(bool expandedRows = false);
     void ClipboardAllowLine(bool cut);

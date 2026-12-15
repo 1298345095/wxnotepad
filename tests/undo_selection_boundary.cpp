@@ -336,6 +336,40 @@ void CheckOverlappingClipboard(EditorControl* editor) {
         editor->Send(SetAdditionalSelectionTyping, 1);
     }
     editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const auto command : {Cut, CutAllowLine}) {
+        for (const bool blank : {false, true}) {
+            const auto* input = blank ? "p\n\r\nq" : "p\nAB\r\nq";
+            TestEditor::ResetStream(editor, input, 2, 2, Scintilla::EndOfLine::Lf);
+            editor->Send(AddSelection, 1, 0);
+            editor->Send(SetMainSelection, 0);
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+            TestEditor::ProtectedStyle locked(editor);
+            if (!blank) locked.Protect(0);
+            editor->Send(CopyText, 4, reinterpret_cast<intptr_t>("keep"));
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "p\nq" && editor->Send(GetSelections) == 1 &&
+                        EditorClipboard::ReadPlainText(*editor) == (blank ? "\r\n" : "AB\r\n"),
+                    "Cut checks and publishes only the main row when secondary text is filtered");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetMainSelection) == 0 && !editor->Send(CanUndo),
+                    "Undo restores the secondary text selection after a main-row cut");
+        }
+        for (const bool eof : {false, true}) {
+            const auto* input = eof ? "p\n" : "p\n\r\nq";
+            TestEditor::ResetStream(editor, input, 2, 2, Scintilla::EndOfLine::Lf);
+            editor->Send(AddSelection, 1, 0);
+            editor->Send(SetMainSelection, 0);
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+            TestEditor::ProtectedStyle locked(editor);
+            if (!eof) locked.Protect(3);
+            editor->Send(CopyText, 4, reinterpret_cast<intptr_t>("keep"));
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == input && editor->Send(GetSelections) == 2 && !editor->Send(CanUndo) &&
+                        EditorClipboard::ReadPlainText(*editor) == "keep",
+                    "a protected or absent terminator cannot publish the filtered secondary text");
+        }
+    }
     for (const auto command : {Cut, Clear, DeleteBack, DeleteBackNotLine}) {
         for (const bool secondary : {false, true}) {
             TestEditor::ResetStream(editor, "a\rbc\r\n\nd", 3, 3, Scintilla::EndOfLine::Lf);
