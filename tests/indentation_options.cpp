@@ -422,6 +422,48 @@ void MixedEndingIndent(EditorControl* editor) {
     Require(editor->Send(MarkerLineFromHandle, middle) == 1,
             "Tab preserves the bookmark when the selection exposes trailing whitespace");
     editor->Send(MarkerDeleteHandle, middle);
+    const auto saved = editor->Send(GetBackSpaceUnIndents);
+    editor->Send(SetBackSpaceUnIndents, 1);
+    for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        for (const bool column : {false, true}) {
+            // Equal space prefixes align the column even with a proportional font.
+            constexpr auto original = "  A\r    \n  B";
+            Reset(editor, original, 6, 6);
+            if (column) {
+                editor->Send(SetRectangularSelectionAnchor, 2);
+                editor->Send(SetRectangularSelectionCaret, 11);
+                Require(editor->Send(GetSelectionEmpty) && editor->Send(GetSelectionNCaret, 1) == 6,
+                        "the column has an empty caret inside the indentation");
+            }
+            const auto row = editor->Send(MarkerAdd, 1, 1);
+            editor->Send(command);
+            History(editor, column ? "A\r  \nB" : "  A\r  \n  B", original);
+            Require(editor->Send(MarkerLineFromHandle, row) == 1 &&
+                        editor->Send(GetSelectionNCaret, column ? 1 : 0) == (column ? 4 : 6),
+                    "partial Backspace unindent preserves the row's bookmark and caret");
+            editor->Send(Undo);
+            Require(editor->Send(MarkerLineFromHandle, row) == 1 && bool(editor->Send(SelectionIsRectangle)) == column,
+                    "Undo restores the partially unindented row with its original selection shape");
+            editor->Send(MarkerDeleteHandle, row);
+        }
+        constexpr auto original = "p\nA\r    \nB";
+        Reset(editor, original, 2, 2);
+        editor->Send(AddSelection, 8, 8);
+        const auto row = editor->Send(MarkerAdd, 2, 1);
+        editor->Send(command);
+        History(editor, command == DeleteBack ? "pA\r  \nB" : "p\nA\r  \nB", original);
+        Require(editor->Send(MarkerLineFromHandle, row) == (command == DeleteBack ? 1 : 2) &&
+                    editor->Send(GetCurrentPos) == (command == DeleteBack ? 5 : 6),
+                "the unindented row follows a simultaneous edit to an earlier newline");
+        editor->Send(MarkerDeleteHandle, row);
+        Reset(editor, original, 8, 8);
+        TestEditor::ProtectedStyle locked(editor);
+        locked.Protect(4);
+        editor->Send(command);
+        Require(NativeSearch::Text(editor) == original && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "rejected Backspace cannot leave a temporary separator in history");
+    }
+    editor->Send(SetBackSpaceUnIndents, saved);
     for (const auto command : {Tab, BackTab}) {
         constexpr auto original = "A\r    \nB";
         Reset(editor, original, 3, 3);

@@ -163,6 +163,7 @@ private:
         // whether to remove selected text or the preceding character.
         return !additionalSelectionTyping && !sel.IsRectangular() ? sel.RangeMain().Empty() : sel.Empty();
     }
+    int ApplyBackspace(Scintilla::Message message);
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     void RepairAfterDeletion(Sci::Line previousLineCount);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
