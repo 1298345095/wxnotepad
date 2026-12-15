@@ -234,6 +234,8 @@ private:
     void CancelStaleCompletion();
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
+    enum class ReplacementRange { Target, Selection };
+    std::optional<Sci::Position> ReplaceMixedRow(ReplacementRange source, std::string_view text);
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
     int ApplyIndent(Scintilla::Message message);

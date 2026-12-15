@@ -197,6 +197,37 @@ void CheckJoinedCarets(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckMixedRowReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto command : {Paste, ReplaceSel}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, "a\rXY\nb", reverse ? 4 : 2, reverse ? 2 : 4);
+            const auto middle = editor->Send(MarkerAdd, 1, 0);
+            const auto last = editor->Send(MarkerAdd, 2, 0);
+            const auto check = [&](const char* text, intptr_t anchor, intptr_t caret) {
+                Require(TestEditor::Text(editor) == text, "replacement edits the text on the middle row");
+                TestEditor::RequireSelection(editor, anchor, caret, "replacement keeps the expected selection");
+                Require(editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                            editor->Send(MarkerLineFromHandle, last) == 2,
+                        command == Paste ? "Paste keeps bookmarks on their mixed-ending rows"
+                                         : "ReplaceSel keeps bookmarks on their mixed-ending rows");
+            };
+            if (command == Paste) {
+                editor->Send(CopyText, 3, reinterpret_cast<intptr_t>("abc"));
+                editor->Send(Paste);
+            } else {
+                editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("abc"));
+            }
+            check("a\rabc\nb", 5, 5);
+            editor->Send(Undo);
+            check("a\rXY\nb", reverse ? 4 : 2, reverse ? 2 : 4);
+            Require(!editor->Send(CanUndo), "one Undo restores the selected row");
+            editor->Send(Redo);
+            check("a\rabc\nb", 5, 5);
+        }
+    }
+}
+
 void CheckOrderedCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     using Clock = std::chrono::steady_clock;
@@ -282,6 +313,7 @@ public:
                 CheckSelectedBlanks(frame->Editor());
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
+                CheckMixedRowReplacement(frame->Editor());
                 CheckOrderedCarets(frame->Editor());
                 for (const auto& sample : samples)
                     for (const bool grouped : {false, true})

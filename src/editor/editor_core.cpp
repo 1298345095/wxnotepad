@@ -525,32 +525,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly()) {
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            const auto start = targetRange.start.Position();
-            const auto end = targetRange.end.Position();
-            if (start > 0 && !targetRange.start.VirtualSpace() && pdoc->CharAt(start - 1) == '\r' &&
-                pdoc->CharAt(end) == '\n' && end == pdoc->LineEndPosition(start)) {
-                const auto text = ViewFromParams(lParam, wParam);
-                if (!text.empty() && text.find_first_of("\r\n") == std::string_view::npos) {
-                    // Deleting first would temporarily join CR and LF and
-                    // transfer the row's markers to the preceding line.
-                    auto ranges = sel;
-                    nativeBytes_.ReserveDeletionAfterInsertion(start, end, static_cast<intptr_t>(text.size()),
-                                                               pdoc->IsCollectingUndo());
-                    const core::UndoGroup group(pdoc);
-                    const auto inserted = pdoc->InsertString(start, text);
-                    if (!inserted || !pdoc->DeleteChars(start + inserted, end - start)) {
-                        errorStatus = Scintilla::Status::Failure;
-                        return 0;
-                    }
-                    // Preserve ReplaceTarget's delete-then-insert selection semantics.
-                    ranges.MovePositions(false, start, end - start);
-                    ranges.MovePositions(true, start, inserted);
-                    sel = std::move(ranges);
-                    targetRange = core::SelectionSegment(start, start + inserted);
-                    return inserted;
-                }
-            }
-            nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
+            if (const auto inserted = ReplaceMixedRow(ReplacementRange::Target, ViewFromParams(lParam, wParam)))
+                return *inserted;
+            nativeBytes_.ReserveReplacement(targetRange.start.Position(), targetRange.end.Position(),
+                                            pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
         if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&
@@ -1161,6 +1139,40 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
     return position;
 }
 
+std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRange source, std::string_view text) {
+    const bool target = source == ReplacementRange::Target;
+    if (!target && (sel.Count() != 1 || sel.selType != core::Selection::SelTypes::stream)) return std::nullopt;
+    const auto range = target ? targetRange : sel.RangeMain().AsSegment();
+    const auto start = range.start.Position();
+    const auto end = range.end.Position();
+    if (start <= 0 || end <= start || range.start.VirtualSpace() || pdoc->CharAt(start - 1) != '\r' ||
+        pdoc->CharAt(end) != '\n' || end != pdoc->LineEndPosition(start) || text.empty() ||
+        text.find_first_of("\r\n") != std::string_view::npos || pdoc->IsReadOnly())
+        return std::nullopt;
+
+    // Deleting first would temporarily join CR and LF and transfer
+    // the row's markers to the preceding line.
+    auto ranges = sel;
+    nativeBytes_.ReserveDeletionAfterInsertion(start, end, static_cast<intptr_t>(text.size()),
+                                               pdoc->IsCollectingUndo());
+    const core::UndoGroup group(pdoc);
+    const auto inserted = pdoc->InsertString(start, text);
+    if (!inserted || !pdoc->DeleteChars(start + inserted, end - start)) {
+        errorStatus = Scintilla::Status::Failure;
+        return 0;
+    }
+    if (target) {
+        // Preserve ReplaceTarget's delete-then-insert selection semantics.
+        ranges.MovePositions(false, start, end - start);
+        ranges.MovePositions(true, start, inserted);
+        sel = std::move(ranges);
+        targetRange = core::SelectionSegment(start, start + inserted);
+    } else {
+        SetEmptySelection(start + inserted);
+    }
+    return inserted;
+}
+
 void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, intptr_t lParam) {
     // ClearSelection can skip protected ranges after deleting writable rows.
     if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping)) return;
@@ -1188,6 +1200,11 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
                          (!inserting && !sel.Empty() && window_.UsesNativeCharacterBoundaries());
     const core::UndoGroup group(pdoc, mayJoin);
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+    if (inserting && mayJoin && ReplaceMixedRow(ReplacementRange::Selection, ConstCharPtrFromSPtr(lParam))) {
+        SetLastXChosen();
+        EnsureCaretVisible();
+        return;
+    }
     if (inserting && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
     ScintillaBase::WndProc(message, wParam, lParam);
     if (mayJoin) RepairJoinedCharacters(window_);
@@ -2596,10 +2613,17 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             }
         }
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-        if (shape == PasteShape::stream && !text.text.empty())
-            ReserveSelectionReplacement(!additionalSelectionTyping && multiPasteMode != Scintilla::MultiPaste::Each);
         const core::UndoGroup undo(pdoc);
-        insert();
+        const auto replaced =
+            shape == PasteShape::stream ? ReplaceMixedRow(ReplacementRange::Selection, text.text) : std::nullopt;
+        if (!replaced) {
+            if (shape == PasteShape::stream && !text.text.empty())
+                ReserveSelectionReplacement(!additionalSelectionTyping &&
+                                            multiPasteMode != Scintilla::MultiPaste::Each);
+            insert();
+        } else if (!*replaced) {
+            return;
+        }
         if (placement == PastePlacement::SelectInserted) {
             // Line paste adds a separator if needed. With Paste Each,
             // earlier insertions shift the main caret. Measure its own
