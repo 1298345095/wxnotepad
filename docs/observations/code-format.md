@@ -19,6 +19,10 @@ a block comment would join an unselected `*` and `/` into a closing
 delimiter, Compress leaves the text and Undo history unchanged. When a
 selection ends inside a JavaScript comment, Compress keeps a preceding
 division operator separate from the comment's opening slash.
+For partial block comments, Compress consumes each opening delimiter
+before looking for its closing delimiter. In `/*/ note */` the first star
+belongs to the opener. The comment ends only after `note`. Adjacent
+comments can share a lexer style and still have independent boundaries.
 
 Pretty uses the original brace stack and style-sensitive spacing, indentation,
 comment-line and statement rules. In the original `Bridge.cpp`, punctuation
@@ -29,6 +33,12 @@ tab width/use-tabs settings. It performs no syntax validation. Compress replaces
 only when the output is shorter; Pretty replaces only when the byte lengths
 differ. Thus equal-length Pretty output is intentionally discarded, even when
 the candidate bytes would differ.
+
+Both commands keep a unary sign separate from a prefix update in JavaScript
+expressions such as `+ ++y` and `- --y`. When a Pretty selection starts
+inside a template interpolation, the closing brace can have no matching
+opener in the selected text. Pretty keeps the following literal on the
+same line if it was there originally, including adjacent interpolations.
 
 Both commands complete styling through the main selection's range end before
 reading styles. Matching selection endpoints select the whole-document path;
