@@ -257,16 +257,22 @@ void EditorControl::SortLines(unsigned options) {
         }
     }
     if (output.ends_with('\r') && Send(Message::GetCharAt, targetEnd) == '\n') output += '\n';
-    const auto replaceEnd = output.empty() ? LineDeletionEnd(*this, targetStart, targetEnd) : targetEnd;
+    // Keep the last LF in place when deleting the block would join the
+    // preceding CR to an unselected blank row and move its bookmarks.
+    const auto replaceEnd = LineDeletionEnd(*this, targetStart, targetEnd);
+    std::string_view replacement = output;
+    const bool retainedLF = replaceEnd < targetEnd && !output.empty();
+    if (retainedLF) replacement.remove_suffix(1);
     Send(Message::SetTargetRange, targetStart, replaceEnd);
     // Ordinary replacement intentionally preserves the original identical-byte history.
     const auto revision = DocumentRevision();
-    const auto inserted = ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
+    const auto inserted = ReplaceTargetWithNativeBytes(replacement, std::move(outputRanges));
     // Deleting the old lines alone changes the revision even when the
     // sorted bytes could not be inserted.
-    if ((inserted != static_cast<intptr_t>(output.size()) || DocumentRevision() == revision) &&
+    if ((inserted != static_cast<intptr_t>(replacement.size()) || DocumentRevision() == revision) &&
         !Send(Message::GetReadOnly))
         return;
+    if (retainedLF && !Send(Message::GetReadOnly)) Send(Message::SetTargetEnd, targetStart + inserted + 1);
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);

@@ -321,6 +321,35 @@ void SelectionAndHistory(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "p\rb\n\nq", "undo restores mixed separators before sorting");
     editor->Send(Redo);
     TestEditor::RequireSelection(editor, 6, 2, "redo includes the sorted blank line");
+    for (const auto& [mode, sorted] :
+         {std::pair{Scintilla::EndOfLine::Lf, "a\nb\n"}, std::pair{Scintilla::EndOfLine::Cr, "a\rb\r\n"},
+          std::pair{Scintilla::EndOfLine::CrLf, "a\r\nb\r\n"}}) {
+        for (const bool merge : {false, true}) {
+            const auto before = merge ? "p\rb\na\nb\r\n\nq" : "p\rb\na\n\nq";
+            const auto after = std::string("p\r") + sorted + "\nq";
+            const auto blankLine = merge ? 4 : 3;
+            TestEditor::ResetStream(editor, before, merge ? 9 : 6, 2, mode);
+            const auto blank = editor->Send(MarkerAdd, blankLine, 0);
+            const auto last = editor->Send(MarkerAdd, blankLine + 1, 0);
+            const auto check = [&](const std::string& text, intptr_t line) {
+                Require(TestEditor::Text(editor) == text, "only the selected rows are sorted");
+                Require(editor->Send(MarkerLineFromHandle, blank) == line &&
+                            editor->Send(MarkerLineFromHandle, last) == line + 1,
+                        "sorting preserves the bookmarks on both following rows");
+                TestEditor::RequireSelection(editor, editor->Send(PositionFromLine, line), 2,
+                                             "the selection includes the full sorted block and its terminator");
+            };
+            editor->SortLines(merge ? unsigned(SortOption::MergeDuplicate) : 0u);
+            check(after, 3);
+            Require(editor->Send(GetTargetEnd) == editor->Send(PositionFromLine, 3),
+                    "the target includes the retained LF");
+            editor->Send(Undo);
+            check(before, blankLine);
+            Require(!editor->Send(CanUndo), "one Undo restores the original row order");
+            editor->Send(Redo);
+            check(after, 3);
+        }
+    }
     TestEditor::ResetStream(editor, "中\n中\nx", 9, 0, Scintilla::EndOfLine::Lf);
     editor->Send(SetReadOnly, 1);
     editor->SortLines(SortOption::RemoveDuplicate);
