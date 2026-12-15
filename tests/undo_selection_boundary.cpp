@@ -1089,6 +1089,32 @@ void CheckMixedRowReplacement(EditorControl* editor) {
 void CheckLineRangeEnter(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    for (const bool extra : {false, true}) {
+        TestEditor::ResetStream(editor, "a\n\nb", 2, 2);
+        if (extra) {
+            editor->Send(AddSelection, 4, 4);
+            editor->Send(SetMainSelection, 0);
+        }
+        editor->Send(SetSelectionMode, lines);
+        editor->Send(NewLine);
+        const auto check = [&] {
+            Require(editor->Send(GetLineCount) == (extra ? 5 : 4) &&
+                        editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 2) &&
+                        editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream) &&
+                        !editor->Send(GetMoveExtendsSelection),
+                    "Enter on a selected blank row leaves ordinary carets");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\n\nb" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionMode) == lines && editor->Send(GetSelections) == (extra ? 2 : 1),
+                "Undo restores the selected blank row before Enter");
+        editor->Send(Redo);
+        check();
+        editor->Send(CharRight);
+        Require(editor->Send(GetSelectionEmpty) && editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 3),
+                "Right after Enter does not select the following line");
+    }
     for (const bool whole : {false, true}) {
         constexpr auto original = "a\rX\nY\r\n\nb";
         TestEditor::ResetStream(editor, original, whole ? 5 : 7, 2);

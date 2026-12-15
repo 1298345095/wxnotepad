@@ -1973,7 +1973,15 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
             keyInsertion_ = KeyInsertion::NewLine;
             if (adjoining) return EnterAtStreamRanges(order);
-            return ScintillaBase::KeyCommand(message);
+            // NewLine skips ClearSelection when the retained rows are
+            // empty. Finish line mode before the new carets reach Redo.
+            const bool blank = sel.selType == core::Selection::SelTypes::lines && sel.RangeMain().Empty() &&
+                               !ac.Active() && !pdoc->IsReadOnly();
+            const core::UndoGroup group(pdoc, blank);
+            const auto revision = window_.DocumentRevision();
+            const auto result = ScintillaBase::KeyCommand(message);
+            if (blank && window_.DocumentRevision() != revision) sel.Reset();
+            return result;
         };
         int result = 0;
         if (!separators.empty()) {
