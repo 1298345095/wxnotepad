@@ -355,7 +355,7 @@ private:
         NativeByteRange range;
         std::vector<unsigned char> overlaps;
     } gb18030Index_{};
-    enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces };
+    enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces, CompletionPrefix };
     KeyInsertion keyInsertion_ = KeyInsertion::None;
     std::span<Scintilla::Internal::SelectionPosition> trackedSeparators_;
     NativeByteRanges* typedEnclosure_ = nullptr;

@@ -395,15 +395,19 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
         return 0;
     }
     window_.CompletionState().prefixEnd = sel.MainCaret();
+    if (!single) return ScintillaBase::WndProc(Message::AutoCShow, entered, listParam);
     const bool each = multiAutoCMode == Scintilla::MultiAutoComplete::Each;
     const auto show = [&] {
-        if (each && single && source == CompletionSource::Word) {
+        // A single case-insensitive choice deletes each prefix immediately
+        // before inserting its replacement, without a popup callback.
+        wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        if (ac.ignoreCase && entered) keyInsertion_ = KeyInsertion::CompletionPrefix;
+        if (each && source == CompletionSource::Word)
             CompleteEachCall(entered, label);
-            return intptr_t{};
-        }
-        return ScintillaBase::WndProc(Message::AutoCShow, entered, listParam);
+        else
+            ScintillaBase::WndProc(Message::AutoCShow, entered, listParam);
     };
-    if (!single) return show();
     const bool column = each && sel.IsRectangular();
     const auto complete = [&] {
         const bool padding = !entered && (each ? HasVirtualStart(sel) : sel.RangeMain().caret.VirtualSpace() != 0);
@@ -3565,10 +3569,10 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
                  (keyInsertion_ == KeyInsertion::NewLine || pdoc->IsLineStartPosition(pos))))
                 pdoc->ChangeInsertion("\r\n", 2);
         }
-        // Overtype can delete a whole native pair even when the caret is
-        // inside it. Use the actual deletion after selection filtering.
-        if (typedEnclosure_ && has(BeforeDelete)) {
-            if (!typedEnclosure_->empty()) {
+        // Reserve against the actual deletion after selection filtering.
+        // Each completion prefix can follow earlier edits in the same group.
+        if ((typedEnclosure_ || keyInsertion_ == KeyInsertion::CompletionPrefix) && has(BeforeDelete)) {
+            if (typedEnclosure_ && !typedEnclosure_->empty()) {
                 // The core surrounds the copied bytes with two ASCII delimiters.
                 constexpr intptr_t delimiterBytes = 2;
                 nativeBytes_.ExpectInsertion(modification.position, modification.length + delimiterBytes,
