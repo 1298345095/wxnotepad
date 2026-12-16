@@ -24,7 +24,15 @@
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
-constexpr int UnreachableSavePoint = -1;
+
+void MarkUnsavedAfterHistoryReset(EditorControl& editor) {
+    using enum Scintilla::Message;
+    // The saved version is unreachable and no retained action belongs to it.
+    // Without the detach point Scintilla treats future edits as already saved.
+    constexpr int UnreachableSavePoint = -1;
+    editor.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
+    editor.Send(SetUndoDetach, 0);
+}
 
 // A BOM is the entire contents of an otherwise empty file. UTF-16LE and
 // UTF-16BE have the same BOM length but different bytes.
@@ -719,7 +727,7 @@ bool DocumentSession::ConvertToLargeFileMode() {
     // User-approved #313 defect correction: original conversion loses unsaved
     // edits on New/Close by marking them clean. Keep an unreachable savepoint
     // after resetting history; current/source encoding identities stay intact.
-    if (textModified) editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
+    if (textModified) MarkUnsavedAfterHistoryReset(editor_);
     history->Restore(editor_);
     ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     // The wx ClearAll adapter resets width tracking. Original conversion keeps
@@ -796,7 +804,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
         editor_.Send(SetUndoCollection, 1);
         // EmptyUndoBuffer resets the save point too. An erased file still
         // needs saving even if the user switches back to its original format.
-        if (cleared) editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
+        if (cleared) MarkUnsavedAfterHistoryReset(editor_);
         if (!length && path_.empty()) editor_.Send(SetSavePoint);
         history->Restore(editor_);
         if (restoreLexer) ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);

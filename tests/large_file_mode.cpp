@@ -70,6 +70,7 @@ void DirtyConversion(EditorFrame& frame) {
     Require(frame.Open(TestFiles::Filename(source), FileEncoding::Utf8).status == OpenStatus::Opened,
             "the dirty conversion source opens");
     auto* editor = frame.Editor();
+    editor->ToggleChangeHistory();
     editor->Send(InsertText, 0, reinterpret_cast<intptr_t>("edit"));
     NativeSearch::Command(&frame, Command(frame, "File Mode"));
     frame.UpdateWindowUI(wxUPDATE_UI_RECURSE);
@@ -79,6 +80,14 @@ void DirtyConversion(EditorFrame& frame) {
                 frame.GetMenuBar()->IsEnabled(wxID_SAVE) && !editor->Send(CanUndo) && !editor->Send(CanRedo) &&
                 TestFiles::Bytes(source) == "original\r\n",
             "dirty conversion keeps unsaved text and Save enabled without retaining old undo history");
+    editor->Send(DeleteRange, 0, 1);
+    const auto modified = editor->Send(MarkerGet, 0);
+    editor->Send(Undo);
+    Require(modified && !editor->Send(MarkerGet, 0) && frame.DocumentIsModified(),
+            "undoing the first deletion after conversion restores the unmarked but unsaved buffer");
+    editor->Send(Redo);
+    Require(editor->Send(MarkerGet, 0) == modified, "redo after conversion keeps the deletion unsaved");
+    editor->Send(Undo);
     {
         NativeDialogs::FileCommandDriver driver(NativeDialogs::FileDialogProfile::Open, wxID_CANCEL);
         Require(!frame.NewDocument(), "New must ask before discarding converted unsaved text");
