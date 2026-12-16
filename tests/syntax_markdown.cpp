@@ -391,6 +391,18 @@ void NativeLinkDelimiters(EditorFrame* frame) {
                                      "a trail byte cannot escape the closing title delimiter");
     }
 #ifdef __WXMSW__
+    // GBK 81 7C and 81 60 contain the two ASCII-looking token delimiters.
+    for (const auto& [trail, character] : {std::pair{'|', "亅"}, std::pair{'`', "乣"}}) {
+        const auto text = std::string("#left\x81") + trail + "right\n<i id='left" + character + "right'>";
+        const auto lead = static_cast<intptr_t>(text.find('\x81'));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        for (const auto pos : {text.find("left"), text.find("right")}) {
+            editor->Send(GotoPos, pos);
+            Require(frame->OpenSelection(true), "resolve the complete native fragment on either side of a GBK pair");
+            TestEditor::RequireSelection(editor, text.find("id="), text.size() - 1,
+                                         "a GBK trail byte cannot split a caret target");
+        }
+    }
     // C3 A9 means 茅 in GBK and é in UTF-8. Only the name contains native bytes.
     for (const bool native : {false, true}) {
         const auto text = std::string(native ? "#茅" : "#é") + "\n<a name='\xc3\xa9'>\n<i id='é'>";
