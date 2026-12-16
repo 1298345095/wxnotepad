@@ -41,7 +41,6 @@ namespace core = Scintilla::Internal;
 
 namespace {
 constexpr uint8_t backspaceUnindent = 1;
-constexpr uint8_t smartBackspace = 2;
 unsigned MouseTime() {
     return static_cast<unsigned>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -1316,25 +1315,6 @@ void EditorControl::Core::StyleBeforeInput(int ch) {
 
 Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, bool backspace) {
     const auto byte = backspace ? position - 1 : position;
-    // Editor::BackspaceUnindent uses the UTF-8 document's column. Use the
-    // same column as the status bar, independently at each live caret.
-    if (backspace && nativeSmartBackspace_ && byte >= 0 && pdoc->CharAt(byte) == ' ') {
-        const auto line = pdoc->SciLineFromPosition(position);
-        const auto column = NativeColumn(Message::GetColumn, position, line);
-        const auto step = pdoc->IndentSize();
-        const auto count = column % step ? column % step : step;
-        const auto start = position - count;
-        if (count > 1 && start >= pdoc->LineStart(line)) {
-            auto pos = byte;
-            while (pos >= start && pdoc->CharAt(pos) == ' ')
-                --pos;
-            if (pos < start) {
-                if (RangeContainsProtected(start, position)) return position;
-                pdoc->DeleteChars(start, count);
-                return start;
-            }
-        }
-    }
     const auto raw = nativeBytes_.Snapshot();
     if (window_.nativeBufferCodePage_ && *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 &&
         NativeByteRuns::Intersects(*raw, byte, byte + 1) && !pdoc->IsPositionInLineEnd(byte)) {
@@ -1839,17 +1819,15 @@ bool EditorControl::Core::DeleteColumn(Message message) {
             const auto line = pdoc->SciLineFromPosition(end);
             start = pdoc->LineStart(line);
             if (!start || start == end || pdoc->CharAt(start - 1) != '\r') continue;
-            // Match Editor::BackspaceUnindent. A tab can be wider than one
-            // indent step, while several literal spaces can vanish together.
-            if ((pdoc->backspaceUnindents & backspaceUnindent) && end == pdoc->GetLineIndentPosition(line)) {
-                if (pdoc->GetLineIndentation(line) > pdoc->IndentSize()) continue;
-            } else if (window_.Send(Message::PositionBefore, end) != start) {
-                if (!(pdoc->backspaceUnindents & smartBackspace) || end - start > pdoc->IndentSize()) continue;
-                auto pos = start;
-                while (pos < end && pdoc->CharAt(pos) == ' ')
-                    ++pos;
-                if (pos != end) continue;
-            }
+            // Preserve the separator only if the core will erase the whole row.
+            // A single tab may occupy more than one indentation step.
+            const auto column = window_.Send(Message::GetColumn, end, line);
+            const auto edit = pdoc->PlanBackSpace(end, line, column, false);
+            using Kind = core::Document::BackSpaceEdit::Kind;
+            const bool clearsRow =
+                (edit.kind == Kind::Indent && edit.value == 0) || (edit.kind == Kind::Spaces && edit.value == start) ||
+                (edit.kind == Kind::Character && window_.Send(Message::PositionBefore, end) == start);
+            if (!clearsRow) continue;
         }
         if (end <= start || RangeContainsProtected(start, end)) continue;
         // When clearing the entire row, finish the preceding CR first so
@@ -1986,7 +1964,7 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
     case DeleteBackNotLine:
         // Preserve the core's coalescing of ordinary single-character edits.
         if (sel.Count() > 1 || !sel.Empty()) return true;
-        // BackspaceUnindent can remove up to an indent step of spaces or
+        // Smart backspace can remove up to an indent step of spaces or
         // tabs. Check the byte before that run as well as the last character.
         if (message != Clear && pdoc->backspaceUnindents && caret > 1) {
             const bool lf = pdoc->CharAt(caret) == '\n';
@@ -2019,20 +1997,8 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 }
 
 int EditorControl::Core::ApplyBackspace(Message message) {
-    if (!BackspaceAtCarets() || !pdoc->backspaceUnindents || pdoc->IsReadOnly())
-        return ScintillaBase::KeyCommand(message);
-    const auto erase = [&] {
-        if (!(pdoc->backspaceUnindents & smartBackspace) || !window_.UsesNativeCharacterBoundaries())
-            return ScintillaBase::KeyCommand(message);
-        // Leave leading indentation and selection iteration to the core.
-        // Only defer the smart space run to the native column calculation.
-        wxON_BLOCK_EXIT_SET(pdoc->backspaceUnindents, pdoc->backspaceUnindents);
-        wxON_BLOCK_EXIT_SET(nativeSmartBackspace_, nativeSmartBackspace_);
-        pdoc->backspaceUnindents &= ~smartBackspace;
-        nativeSmartBackspace_ = true;
-        return ScintillaBase::KeyCommand(message);
-    };
-    if (!(pdoc->backspaceUnindents & backspaceUnindent)) return erase();
+    const auto erase = [&] { return ScintillaBase::KeyCommand(message); };
+    if (!(pdoc->backspaceUnindents & backspaceUnindent) || !BackspaceAtCarets() || pdoc->IsReadOnly()) return erase();
     std::vector<core::SelectionPosition> separators;
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (!additionalSelectionTyping && i != sel.Main()) continue;
@@ -2044,7 +2010,7 @@ int EditorControl::Core::ApplyBackspace(Message message) {
         const auto end = pdoc->LineEnd(line);
         if (pdoc->CharAt(end) != '\n' || pdoc->GetLineIndentPosition(line) != end || RangeContainsProtected(start, end))
             continue;
-        // BackspaceUnindent rebuilds the whole prefix even from an interior
+        // Rewriting indentation rebuilds the whole prefix even from an interior
         // caret. Only a final stop within one step clears it permanently.
         if (caret.Position() == end && pdoc->GetLineIndentation(line) <= pdoc->IndentSize()) continue;
         separators.emplace_back(end);
@@ -3257,7 +3223,7 @@ void EditorControl::Core::PasteAtRanges(std::string_view text) {
             continue;
         }
         ClearSelectionRange(range);
-        const auto pos = RealizeVirtualSpace(start, range.caret.VirtualSpace());
+        const auto pos = RealizeVirtualSpace(core::SelectionPosition(start, range.caret.VirtualSpace())).Position();
         const auto inserted = pdoc->InsertString(pos, text);
         if (inserted > 0) range = core::SelectionRange(pos + inserted);
         range.ClearVirtualSpace();

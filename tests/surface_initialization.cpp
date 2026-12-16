@@ -1350,7 +1350,9 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     wxBitmap bitmap;
     Require(bitmap.Create(160, 100), "the borrowed-context fixture owns a native bitmap");
     wxMemoryDC borrowed(bitmap);
-    const auto font = core::Font::Allocate(core::FontParameters(core::Platform::DefaultFont(), 12));
+    const auto font = core::Font::Allocate(core::FontParameters(
+        core::Platform::DefaultFont(), 12, Scintilla::FontWeight::Normal, Scintilla::FontStretch::Normal, false,
+        Scintilla::FontQuality::QualityDefault, Scintilla::Technology::Default, Scintilla::CharacterSet::Default));
     CheckInitialization(*frame, borrowed, *font, true);
     CheckInitialization(*frame, borrowed, *font, false);
     CheckUnavailableContext(*frame, borrowed, *font);

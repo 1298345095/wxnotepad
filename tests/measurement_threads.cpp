@@ -160,7 +160,10 @@ void BuildFontReference(wxFrame& frame, core::Surface& surface, SurfaceCase& tes
     const bool italic = style == 2;
     const auto weight = bold ? Scintilla::FontWeight::Bold : Scintilla::FontWeight::Normal;
     test.fonts.push_back(
-        {core::Font::Allocate(core::FontParameters(family, size, weight, Scintilla::FontStretch::Normal, italic)), {}});
+        {core::Font::Allocate(core::FontParameters(family, size, weight, Scintilla::FontStretch::Normal, italic,
+                                                   Scintilla::FontQuality::QualityDefault,
+                                                   Scintilla::Technology::Default, Scintilla::CharacterSet::Default)),
+         {}});
     auto& font = test.fonts.back();
     // Each font's independent reference DC is used only on the GUI thread.
     wxBitmap referenceBitmap;
@@ -193,7 +196,9 @@ void CheckWorkers(core::Surface& surface, const SurfaceCase& test) {
 }
 
 void CheckTextEncoding(wxFrame& frame) {
-    const auto font = core::Font::Allocate(core::FontParameters(core::Platform::DefaultFont(), 12));
+    const auto font = core::Font::Allocate(core::FontParameters(
+        core::Platform::DefaultFont(), 12, Scintilla::FontWeight::Normal, Scintilla::FontStretch::Normal, false,
+        Scintilla::FontQuality::QualityDefault, Scintilla::Technology::Default, Scintilla::CharacterSet::Default));
     const core::PRectangle area(0, 0, BitmapWidth, BitmapHeight);
     const core::ColourRGBA black(0, 0, 0);
     constexpr std::string_view latin = "A\x{c3}\x{a9}Z";

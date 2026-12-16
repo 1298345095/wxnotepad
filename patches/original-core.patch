@@ -322,7 +322,7 @@
  }
 --- a/scintilla/src/Document.cxx
 +++ b/scintilla/src/Document.cxx
-@@ -28,7 +28,11 @@
+@@ -29,7 +29,11 @@
  #include <iterator>
  #include <memory>
  
@@ -334,7 +334,7 @@
  #if defined(BOOST_REGEX_STANDALONE)
  #include <boost/regex.hpp>
  #elif !defined(NO_CXX11_REGEX)
-@@ -1315,6 +1319,19 @@
+@@ -1321,6 +1325,19 @@
  	}
  }
  
@@ -354,7 +354,7 @@
  // Document only modified by gateways DeleteChars, InsertString, Undo, Redo, and SetStyleAt.
  // SetStyleAt does not change the persistent state of a document
  
-@@ -1329,17 +1346,17 @@
+@@ -1335,17 +1352,17 @@
  	if (enteredModification != 0) {
  		return false;
  	}
@@ -377,7 +377,7 @@
  		const Sci::Line prevLinesTotal = LinesTotal();
  		const bool startSavePoint = cb.IsSavePoint();
  		bool startSequence = false;
-@@ -1357,7 +1374,6 @@
+@@ -1363,7 +1380,6 @@
  				pos, len,
  				LinesTotal() - prevLinesTotal, text));
  	}
@@ -385,7 +385,7 @@
  	return !cb.IsReadOnly();
  }
  
-@@ -1393,7 +1409,7 @@
+@@ -1399,7 +1415,7 @@
  	if (enteredModification != 0) {
  		return 0;
  	}
@@ -394,7 +394,7 @@
  	insertionSet = false;
  	insertion.clear();
  	NotifyModified(
-@@ -1403,21 +1419,20 @@
+@@ -1409,21 +1425,20 @@
  			0, s));
  	if (insertionSet) {
  		if (insertion.empty()) {
@@ -420,7 +420,7 @@
  	const Sci::Line prevLinesTotal = LinesTotal();
  	const bool startSavePoint = cb.IsSavePoint();
  	bool startSequence = false;
-@@ -1444,7 +1459,6 @@
+@@ -1450,7 +1465,6 @@
  	if (insertionSet) {	// Free memory as could be large
  		std::string().swap(insertion);
  	}
@@ -428,7 +428,7 @@
  	return insertLength;
  }
  
-@@ -1477,7 +1491,7 @@
+@@ -1483,7 +1497,7 @@
  	Sci::Position newPos = -1;
  	CheckReadOnly();
  	if ((enteredModification == 0) && (cb.IsCollectingUndo())) {
@@ -437,7 +437,7 @@
  		if (!cb.IsReadOnly()) {
  			const bool startSavePoint = cb.IsSavePoint();
  			bool multiLine = false;
-@@ -1540,7 +1554,6 @@
+@@ -1546,7 +1560,6 @@
  			if (startSavePoint != endSavePoint)
  				NotifySavePoint(endSavePoint);
  		}
@@ -445,7 +445,7 @@
  	}
  	return newPos;
  }
-@@ -1549,7 +1562,7 @@
+@@ -1555,7 +1568,7 @@
  	Sci::Position newPos = -1;
  	CheckReadOnly();
  	if ((enteredModification == 0) && (cb.IsCollectingUndo())) {
@@ -454,7 +454,7 @@
  		if (!cb.IsReadOnly()) {
  			const bool startSavePoint = cb.IsSavePoint();
  			bool multiLine = false;
-@@ -1600,7 +1613,6 @@
+@@ -1606,7 +1619,6 @@
  			if (startSavePoint != endSavePoint)
  				NotifySavePoint(endSavePoint);
  		}
@@ -462,7 +462,57 @@
  	}
  	return newPos;
  }
-@@ -2216,7 +2228,12 @@
+@@ -1643,14 +1655,12 @@
+ 	}
+ }
+ 
+-Sci::Position Document::BackSpace(Sci::Position caretPosition, bool allowLineStartDeletion) {
+-	// Returns valid position only for complex cases where changing indentation may have
+-	// replaced text so the automatic selection movement may be wrong.
+-	const Sci::Line lineCurrentPos = SciLineFromPosition(caretPosition);
++Document::BackSpaceEdit Document::PlanBackSpace(Sci::Position caretPosition, Sci::Line lineCurrentPos, Sci::Position column, bool allowLineStartDeletion) const noexcept {
++	// The editor supplies the display column and checks the entire edit for protected styles.
++	using Kind = BackSpaceEdit::Kind;
+ 	if (allowLineStartDeletion || (LineStart(lineCurrentPos) != caretPosition)) {
+ 		const char chPrev = CharAt(caretPosition - 1);
+ 		if (IsSpaceOrTab(chPrev)) {
+-			const Sci::Position column = GetColumn(caretPosition, lineCurrentPos);
+ 			const int indentation = GetLineIndentation(lineCurrentPos);
+ 			if (column > 0 && (column <= indentation || chPrev == ' ')) {
+ 				const int indentationStep = IndentSize();
+@@ -1659,25 +1669,24 @@
+ 					indentationChange = indentationStep;
+ 				}
+ 				if (column <= indentation && (backspaceUnindents & 1)) {
+-					return SetLineIndentation(lineCurrentPos, indentation - indentationChange);
++					return {Kind::Indent, indentation - indentationChange};
+ 				}
+ 				if (indentationChange > 1 && (backspaceUnindents & 2)) {
+-					const Sci_Position minPos = std::max(lineCurrentPos, caretPosition - indentationChange);
++					const Sci_Position minPos = std::max(LineStart(lineCurrentPos), caretPosition - indentationChange);
+ 					Sci::Position pos = caretPosition - 1;
+ 					while (pos >= minPos && CharAt(pos) == ' ') {
+ 						--pos;
+ 					}
+ 					++pos;
+ 					if (pos == minPos) {
+-						DeleteChars(pos, indentationChange);
+-						return pos;
++						return {Kind::Spaces, pos};
+ 					}
+ 				}
+ 			}
+ 		}
+-		DelCharBack(caretPosition);
+-	}
+-	return Sci::invalidPosition;
++		return {Kind::Character};
++	}
++	return {Kind::None};
+ }
+ 
+ int SCI_METHOD Document::GetLineIndentation(Sci_Line line) const noexcept {
+@@ -2259,7 +2268,12 @@
  			charBytes[b] = cb.UCharAt(position + b);
  		}
  		const CharacterExtracted charExtracted = CharacterExtracted(charBytes.data(), widthCharBytes);
@@ -475,7 +525,7 @@
  		charInfo.lenCharacters = len;
  		charInfo.lenBytes = charExtracted.widthBytes;
  	} else {
-@@ -2505,9 +2522,9 @@
+@@ -2548,9 +2562,9 @@
  	return -1;
  }
  
@@ -487,7 +537,7 @@
  	return nullptr;
  }
  
-@@ -3395,7 +3412,7 @@
+@@ -3439,7 +3453,7 @@
  
  	Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, FindOption flags, Sci::Position *length) override;
  
@@ -496,17 +546,17 @@
  
  #if defined(BOOST_REGEX_STANDALONE) || !defined(NO_CXX11_REGEX)
  	Sci::Position CxxRegexFindText(const Document *doc, const RESearchRange &resr, const char *pattern, FindOption flags, Sci::Position *length);
-@@ -3586,6 +3603,9 @@
+@@ -3629,6 +3643,9 @@
+ 		boost::regex_constants::match_flag_type flagsMatch = MatchFlags(doc, resr.startPos, resr.endPos, lineStartPos, lineEndPos);
  		if (FlagSet(flags, FindOption::RegexDotAll)) {
  			flagsMatch = flagsMatch & ~boost::regex_constants::match_not_dot_newline;
- 		}
++		}
 +		if (FlagSet(flags, FindOption::RegexNotBol)) {
 +			flagsMatch |= boost::regex_constants::match_not_bol;
-+		}
+ 		}
  		matched = boost::regex_search(itStart, itEnd, match, regexp, flagsMatch);
  	} else {
- 		// Line by line.
-@@ -3878,7 +3898,7 @@
+@@ -3922,7 +3939,7 @@
  	return pos;
  }
  
@@ -515,7 +565,7 @@
  	// boost::regex or std::regex version of this function should be substituted by wrapping format method of
  	// match_results for max compatibility. eg. catch group $0-$9. see detail:
  	// https://www.boost.org/doc/libs/release/libs/regex/doc/html/boost_regex/format/boost_format_syntax.html
-@@ -3934,6 +3951,7 @@
+@@ -3978,6 +3995,7 @@
  				const Sci::Position len = search.eopat[patNum] - startPos;
  				if (len > 0) {	// Will be null if try for a match that did not occur
  					const size_t size = substituted.length();
@@ -548,7 +598,20 @@
  };
  
  /// Factory function for RegexSearchBase
-@@ -686,7 +693,7 @@
+@@ -612,7 +619,11 @@
+ 
+ 	void DelChar(Sci::Position pos);
+ 	void DelCharBack(Sci::Position pos);
+-	Sci::Position BackSpace(Sci::Position caretPosition, bool allowLineStartDeletion);
++	struct BackSpaceEdit {
++		enum class Kind { None, Character, Indent, Spaces } kind;
++		Sci::Position value = 0;
++	};
++	BackSpaceEdit PlanBackSpace(Sci::Position caretPosition, Sci::Line lineCurrentPos, Sci::Position column, bool allowLineStartDeletion) const noexcept;
+ 
+ 	char CharAt(Sci::Position position) const noexcept {
+ 		return cb.CharAt(position);
+@@ -688,7 +699,7 @@
  	bool HasCaseFolder() const noexcept;
  	void SetCaseFolder(std::unique_ptr<CaseFolder> pcf_) noexcept;
  	Sci::Position FindText(Sci::Position minPos, Sci::Position maxPos, const char *search, Scintilla::FindOption flags, Sci::Position *length);
@@ -635,7 +698,7 @@
  	void CopyRangeToClipboard(Sci::Position start, Sci::Position end, bool lineCopy = false) const;
 --- a/scintilla/src/Editor.cxx
 +++ b/scintilla/src/Editor.cxx
-@@ -25,10 +25,16 @@
+@@ -26,10 +26,16 @@
  #include <algorithm>
  #include <iterator>
  #include <memory>
@@ -652,7 +715,7 @@
  #include "ScintillaTypes.h"
  #include "ScintillaMessages.h"
  #include "ScintillaStructures.h"
-@@ -260,7 +266,15 @@
+@@ -261,7 +267,15 @@
  			vs.Refresh(*surface, pdoc->tabInChars);
  		}
  		SetScrollBars();
@@ -668,7 +731,7 @@
  	}
  }
  
-@@ -1103,7 +1117,7 @@
+@@ -1104,7 +1118,7 @@
  	}
  	SetSelection(selectionStart, selectionEnd);
  
@@ -677,7 +740,7 @@
  
  	const Point currentLocation = LocationFromPosition(CurrentPosition());
  	const Sci::Line currentLine = LineFromLocation(currentLocation);
-@@ -1117,7 +1131,7 @@
+@@ -1118,7 +1132,7 @@
  		pdoc->InsertString(pdoc->LengthNoExcept(), eol);
  	GoToLine(currentLine + lineDelta);
  
@@ -686,7 +749,7 @@
  	if (appendEol) {
  		const Sci::Position lengthInserted = pdoc->InsertString(CurrentPosition() + selectionLength, eol);
  		selectionLength += lengthInserted;
-@@ -1618,7 +1632,9 @@
+@@ -1619,7 +1633,9 @@
  		length = std::min(length/(blockSize/2), linesBeingWrapped);
  		const uint32_t threadCount = std::min(static_cast<uint32_t>(length), model.hardwareConcurrency);
  
@@ -697,7 +760,7 @@
  		std::vector<std::future<void>> features;
  		for (uint32_t i = 0; i < threadCount; i++) {
  			features.push_back(std::async(std::launch::async, [this] {
-@@ -1683,7 +1699,7 @@
+@@ -1684,7 +1700,7 @@
  		wrappedBytesAllThread.fetch_add(wrappedBytesOneThread, std::memory_order_relaxed);
  	}
  
@@ -706,16 +769,16 @@
  	static VOID CALLBACK WorkCallback([[maybe_unused]] PTP_CALLBACK_INSTANCE instance, PVOID context, [[maybe_unused]] PTP_WORK work) {
  		WrapBlockWorker *worker = static_cast<WrapBlockWorker *>(context);
  		worker->DoWork();
-@@ -2145,7 +2161,7 @@
- 	if (virtualSpace > 0) {
- 		const Sci::Line line = pdoc->SciLineFromPosition(position);
- 		const Sci::Position indent = pdoc->GetLineIndentPosition(line);
--		if (indent == position) {
-+		if (indent == position && !RangeContainsProtected(pdoc->LineStart(line), indent)) {
- 			return pdoc->SetLineIndentation(line, pdoc->GetLineIndentation(line) + virtualSpace);
- 		}
- 		const std::string spaceText(virtualSpace, ' ');
-@@ -2181,7 +2197,7 @@
+@@ -2150,7 +2166,7 @@
+ 	}
+ 	const Sci::Line line = pdoc->SciLineFromPosition(position.Position());
+ 	const Sci::Position indent = pdoc->GetLineIndentPosition(line);
+-	if (indent == position.Position()) {
++	if (indent == position.Position() && !RangeContainsProtected(pdoc->LineStart(line), indent)) {
+ 		return SelectionPosition(pdoc->SetLineIndentation(line, pdoc->GetLineIndentation(line) + position.VirtualSpace()));
+ 	}
+ 	const std::string spaceText(position.VirtualSpace(), ' ');
+@@ -2179,7 +2195,7 @@
  	bool handled = false;
  	bool wrapOccurred = false;
  	{
@@ -724,7 +787,7 @@
  		// enclose selection on typing punctuation, empty selection will be handled in Notification::CharAdded.
  		char encloseCh = '\0';
  		if (charSource == CharacterSource::DirectInput && sv.length() == 1 && !sel.Empty() && !sel.IsRectangular()) {
-@@ -2204,17 +2220,20 @@
+@@ -2202,37 +2218,44 @@
  			SelectionRange *currentSel = *rit;
  			if (!RangeContainsProtected(*currentSel)) {
  				Sci::Position positionInsert = currentSel->Start().Position();
@@ -750,7 +813,6 @@
  						}
  					}
  					ClearSelectionRange(*currentSel);
-@@ -2221,19 +2240,23 @@
  				} else if (inOverstrike) {
  					if (positionInsert < pdoc->LengthNoExcept()) {
  						if (!pdoc->IsPositionInLineEnd(positionInsert)) {
@@ -764,7 +826,9 @@
  						}
  					}
  				}
- 				positionInsert = RealizeVirtualSpace(positionInsert, currentSel->caret.VirtualSpace());
+-				const SelectionPosition selInsert = RealizeVirtualSpace(currentSel->Start());
++				const SelectionPosition selInsert = RealizeVirtualSpace(SelectionPosition(positionInsert, currentSel->Start().VirtualSpace()));
+ 				positionInsert = selInsert.Position();
 -				if (text.empty()) {
 +				if (text.bytes.empty()) {
  					const Sci::Position lengthInserted = pdoc->InsertString(positionInsert, sv);
@@ -777,7 +841,7 @@
  					if (lengthInserted > 0) {
  						handled = true;
  						if (forward) {
-@@ -2558,7 +2577,7 @@
+@@ -2555,7 +2578,7 @@
  					caretPosition = sel.Range(r).caret.Position();
  				}
  				if ((sel.Count() == 1) || !pdoc->IsPositionInLineEnd(caretPosition)) {
@@ -786,7 +850,7 @@
  					sel.Range(r).ClearVirtualSpace();
  				}  // else multiple selection so don't eat line ends
  			} else {
-@@ -2579,6 +2598,30 @@
+@@ -2576,6 +2599,30 @@
  }
  
  void Editor::RestoreSelection(Sci::Position newPos, UndoRedo history) {
@@ -817,7 +881,7 @@
  	EnsureModelState();
  	if (FlagSet(undoSelectionHistoryOption, UndoSelectionHistoryOption::Enabled) && modelState) {
  		// Undo wants the element after the current as it just undid it
-@@ -2586,14 +2629,17 @@
+@@ -2583,14 +2630,17 @@
  		const SelectionWithScroll selAndLine = modelState->SelectionFromStack(index, history);
  		if (!selAndLine.selection.empty()) {
  			if (FlagSet(undoSelectionHistoryOption, UndoSelectionHistoryOption::Scroll)) {
@@ -837,7 +901,7 @@
  				// Restore main if possible.
  				if (mainForRectangular < sel.Count()) {
  					sel.SetMain(mainForRectangular);
-@@ -2605,7 +2651,13 @@
+@@ -2602,7 +2652,13 @@
  	}
  	if (newPos >= 0)
  		SetEmptySelection(newPos);
@@ -852,29 +916,7 @@
  }
  
  void Editor::Undo() {
-@@ -2637,6 +2689,10 @@
- 		}
- 		if (column <= indentation && (pdoc->backspaceUnindents & 1)) {
- 			//const UndoGroup ugInner(pdoc);
-+			if (vs.ProtectionActive() && RangeContainsProtected(pdoc->LineStart(lineCurrentPos), pdoc->GetLineIndentPosition(lineCurrentPos))) {
-+				*posSelect = caretPosition;
-+				return true;
-+			}
- 			*posSelect = pdoc->SetLineIndentation(lineCurrentPos, indentation - indentationChange);
- 			return true;
- 		}
-@@ -2648,6 +2704,10 @@
- 			}
- 			++pos;
- 			if (pos == minPos) {
-+				if (RangeContainsProtected(pos, caretPosition)) {
-+					*posSelect = caretPosition;
-+					return true;
-+				}
- 				pdoc->DeleteChars(pos, indentationChange);
- 				*posSelect = pos;
- 				return true;
-@@ -2665,7 +2725,21 @@
+@@ -2626,18 +2682,45 @@
  		allowLineStartDeletion = false;
  	const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty());
  	if (sel.Empty()) {
@@ -890,24 +932,47 @@
 +		for (size_t i = 0; i < sel.Count(); ++i) {
 +			const size_t r = order.empty() ? i : order[i].second;
  			const Sci::Position caretPosition = sel.Range(r).caret.Position();
+-			if (!RangeContainsProtected(caretPosition - 1, caretPosition)) {
+-				if (!sel.Range(r).BackSpaceVirtual()) {
+-					const Sci::Position posSelect = pdoc->BackSpace(caretPosition, allowLineStartDeletion);
+-					if (posSelect >= 0) {
+-						// SetEmptySelection
+-						sel.Range(r) = SelectionRange(posSelect);
+-					}
 +			// An edit to the right can move this caret only if it covered it.
 +			if (i && !order.empty() && caretPosition != order[i].first) {
 +				sel.Range(r) = sel.Range(order[i - 1].second);
 +				continue;
 +			}
--			if (!RangeContainsProtected(caretPosition - 1, caretPosition)) {
-+			if (sel.Range(r).caret.VirtualSpace() || !RangeContainsProtected(caretPosition - 1, caretPosition)) {
- 				if (const Sci::Position virtualSpace = sel.Range(r).caret.VirtualSpace()) {
-@@ -2679,7 +2753,7 @@
- 							// SetEmptySelection
- 							sel.Range(r) = SelectionRange(posSelect);
- 						} else {
--							pdoc->DelCharBack(caretPosition);
-+							DeleteCharacterAt(caretPosition, true);
- 						}
- 					}
++			if (sel.Range(r).BackSpaceVirtual() || RangeContainsProtected(caretPosition - 1, caretPosition))
++				continue;
++			const Sci::Line line = pdoc->SciLineFromPosition(caretPosition);
++			const Sci::Position column = pdoc->backspaceUnindents && IsSpaceOrTab(pdoc->CharAt(caretPosition - 1))
++				? WndProc(Message::GetColumn, caretPosition, line) : 0;
++			const auto edit = pdoc->PlanBackSpace(caretPosition, line, column, allowLineStartDeletion);
++			using Kind = Document::BackSpaceEdit::Kind;
++			switch (edit.kind) {
++			case Kind::Indent:
++				if (!RangeContainsProtected(pdoc->LineStart(line), pdoc->GetLineIndentPosition(line)))
++					sel.Range(r) = SelectionRange(pdoc->SetLineIndentation(line, static_cast<int>(edit.value)));
++				break;
++			case Kind::Spaces:
++				if (!RangeContainsProtected(edit.value, caretPosition)) {
++					pdoc->DeleteChars(edit.value, caretPosition - edit.value);
++					sel.Range(r) = SelectionRange(edit.value);
  				}
-@@ -2990,6 +3042,27 @@
+-			} else {
+-				sel.Range(r).ClearVirtualSpace();
++				break;
++			case Kind::Character:
++				DeleteCharacterAt(caretPosition, true);
++				break;
++			case Kind::None:
++				break;
+ 			}
+ 		}
+ 		ThinRectangularRange();
+@@ -2943,6 +3026,27 @@
  }
  
  void Editor::NotifyModified(Document *, DocModification mh, void *) {
@@ -935,7 +1000,7 @@
  	// omitted ContainerNeedsUpdate(Update::Content);
  	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
  		ContainerNeedsUpdate(Update::Text);
-@@ -3059,7 +3132,7 @@
+@@ -3012,7 +3116,7 @@
  		}
  		if (FlagSet(mh.modificationType, (ModificationFlags::BeforeInsert | ModificationFlags::BeforeDelete)) && pcs->HiddenLines()) {
  			// Some lines are hidden so may need shown.
@@ -944,7 +1009,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Update contraction state for inserted and removed lines
-@@ -3078,7 +3151,7 @@
+@@ -3031,7 +3135,7 @@
  			const Sci::Line lineDoc = pdoc->SciLineFromPosition(mh.position);
  			if (vs.annotationVisible != AnnotationVisible::Hidden) {
  				if (pcs->SetHeight(lineDoc, pcs->GetHeight(lineDoc) + static_cast<int>(mh.annotationLinesAdded))) {
@@ -953,7 +1018,7 @@
  				}
  				Redraw();
  			}
-@@ -3089,7 +3162,7 @@
+@@ -3042,7 +3146,7 @@
  			}
  		}
  		if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
@@ -962,7 +1027,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Avoid scrolling of display if change before current display
-@@ -3097,7 +3170,7 @@
+@@ -3050,7 +3154,7 @@
  				const Sci::Line newTop = std::clamp<Sci::Line>(topLine + mh.linesAdded, 0, MaxScrollPos());
  				if (newTop != topLine) {
  					SetTopLine(newTop);
@@ -971,7 +1036,7 @@
  				}
  			}
  
-@@ -3121,7 +3194,7 @@
+@@ -3074,7 +3178,7 @@
  	}
  
  	if (mh.linesAdded != 0 && !CanDeferToLastStep(mh)) {
@@ -980,7 +1045,7 @@
  	}
  
  	if (FlagSet(mh.modificationType, (ModificationFlags::ChangeMarker | ModificationFlags::ChangeMargin))) {
-@@ -3135,12 +3208,12 @@
+@@ -3088,12 +3192,12 @@
  		}
  	}
  	if ((FlagSet(mh.modificationType, ModificationFlags::ChangeFold)) && (FlagSet(foldAutomatic, AutomaticFold::Change))) {
@@ -995,7 +1060,7 @@
  		Redraw();
  	}
  
-@@ -3422,17 +3495,17 @@
+@@ -3375,17 +3479,17 @@
  		const UndoGroup ug(pdoc);
  
  		const Sci::Position startPrevious = pdoc->LineStart(line - 1);
@@ -1022,7 +1087,7 @@
  		// Move caret to start of current line
  		MovePositionTo(SelectionPosition(startCurrent));
  	}
-@@ -3452,15 +3525,15 @@
+@@ -3405,15 +3509,15 @@
  		const Sci::Line lineNum1 = lineStart + i;
  		Sci::Position lineStart2 = pdoc->LineStart(lineNum2);
  		const Sci::Position lineStart1 = pdoc->LineStart(lineNum1);
@@ -1044,7 +1109,7 @@
  	}
  	// Wholly select all affected lines
  	sel.RangeMain() = SelectionRange(pdoc->LineStart(lineStart),
-@@ -3484,11 +3557,11 @@
+@@ -3437,11 +3541,11 @@
  			start = SelectionPosition(pdoc->LineStart(line));
  			end = SelectionPosition(pdoc->LineEnd(line));
  		}
@@ -1058,7 +1123,8 @@
  	}
  	if (sel.Count() && sel.IsRectangular()) {
  		SelectionPosition last = sel.Last();
-@@ -4395,14 +4468,16 @@
+@@ -4347,15 +4451,17 @@
+ 				}
  			} else {
  				const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
 -				const Sci::Position column = pdoc->GetColumn(caretPosition, lineCurrentPos);
@@ -1078,7 +1144,7 @@
  				}
  			}
  		} else {	// Multiline or LineIndent
-@@ -4731,7 +4804,8 @@
+@@ -4684,7 +4790,8 @@
  	if (inDragDrop == DragDrop::dragging)
  		dropWentOutside = false;
  
@@ -1088,7 +1154,7 @@
  
  	const bool positionOnEdgeOfSelection =
  		(position == SelectionStart()) || (position == SelectionEnd());
-@@ -4744,6 +4818,7 @@
+@@ -4697,6 +4804,7 @@
  
  		const UndoGroup ug(pdoc);
  
@@ -1096,7 +1162,7 @@
  		SelectionPosition positionAfterDeletion = position;
  		if ((inDragDrop == DragDrop::dragging) && moving) {
  			// Remove dragged out text
-@@ -4766,17 +4840,14 @@
+@@ -4719,17 +4827,14 @@
  		}
  		position = positionAfterDeletion;
  
@@ -1116,7 +1182,7 @@
  			if (lengthInserted > 0) {
  				SelectionPosition posAfterInsertion = position;
  				posAfterInsertion.Add(lengthInserted);
-@@ -6118,6 +6189,12 @@
+@@ -6069,6 +6174,12 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(technology);
  	surf->Init(wMain.GetID());
@@ -1129,7 +1195,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -6128,6 +6205,11 @@
+@@ -6079,6 +6190,11 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(printing ? Technology::Default : technology);
  	surf->Init(sid, wMain.GetID(), printing);
@@ -1141,7 +1207,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -8455,16 +8537,23 @@
+@@ -8399,16 +8515,23 @@
  		return AsInteger<sptr_t>(pdoc->AsDocumentEditable());
  
  	case Message::SetDocPointer:
@@ -1172,7 +1238,7 @@
  		}
  
  	case Message::AddRefDocument:
-@@ -8477,15 +8566,6 @@
+@@ -8421,15 +8544,6 @@
  
  	case Message::GetDocumentOptions:
  		return static_cast<sptr_t>(pdoc->Options());

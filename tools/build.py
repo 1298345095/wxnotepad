@@ -13,7 +13,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-REVISION = "89b8b36e0ee2c23f73be922315f17261ccfbbe1a"
+REVISION = "35f165be2a32f5942772b088b9b991f633bfd676"
 UPSTREAM = "https://github.com/zufuliu/notepad4.git"
 ROOT = Path(__file__).resolve().parents[1]
 LF_GIT = ("git", "-c", "core.autocrlf=false", "-c", "core.eol=lf")
