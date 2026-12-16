@@ -104,6 +104,12 @@ prefix into a complete end tag through Undo and Redo.
 
 The patch has these narrowly scoped purposes:
 
+- `CellBuffer` tells `ChangeHistory` when temporary IME edits begin and end.
+  Cancelling a preview restores the affected reversion markers and cannot
+  start a reversion merely because the preview has no reachable save point.
+  `ChangeLog::SaveRange` records each affected run even when saved and
+  unsaved text are adjacent. Check `windows_ime_geometry` alongside
+  `original_bookmark_history`.
 - `Document::ModifiedAt` restarts styling at the preceding character when
   deleting through EOF. Direct deletion, Undo, Redo and IME cancellation
   must all restyle the final token. Check trailing URL punctuation in

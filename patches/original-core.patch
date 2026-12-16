@@ -329,6 +329,120 @@
  	void TentativeStart() noexcept;
  	void TentativeCommit() noexcept;
  	[[nodiscard]] bool TentativeActive() const noexcept;
+--- a/scintilla/src/CellBuffer.cxx
++++ b/scintilla/src/CellBuffer.cxx
+@@ -723,10 +723,14 @@
+ 
+ void CellBuffer::TentativeStart() noexcept {
+ 	uh->TentativeStart();
++	if (changeHistory)
++		changeHistory->SetTentative(true);
+ }
+ 
+ void CellBuffer::TentativeCommit() noexcept {
+ 	uh->TentativeCommit();
++	if (changeHistory)
++		changeHistory->SetTentative(false);
+ }
+ 
+ int CellBuffer::TentativeSteps() noexcept {
+--- a/scintilla/src/ChangeHistory.h
++++ b/scintilla/src/ChangeHistory.h
+@@ -85,6 +85,7 @@
+ 	ChangeLog changeLog;
+ 	std::unique_ptr<ChangeLog> changeLogReversions;
+ 	int historicEpoch = -1;
++	bool tentative = false;
+ 
+ public:
+ 	explicit ChangeHistory(Sci::Position length=0);
+@@ -93,6 +94,7 @@
+ 	void DeleteRange(Sci::Position position, Sci::Position deleteLength, bool reverting);
+ 	void DeleteRangeSavingHistory(Sci::Position position, Sci::Position deleteLength, bool beforeSave, bool isDetached);
+ 
++	void SetTentative(bool active) noexcept { tentative = active; }
+ 	void StartReversion();
+ 	void EndReversion() noexcept;
+ 
+--- a/scintilla/src/ChangeHistory.cxx
++++ b/scintilla/src/ChangeHistory.cxx
+@@ -212,17 +212,14 @@
+ void ChangeLog::SaveRange(Sci::Position position, Sci::Position length) {
+ 	// Save insertEdition range into undo stack
+ 	changeStack.AddStep();
+-	Sci::Position positionInsertion = position;
+-	const ptrdiff_t editionStart = insertEdition.ValueAt(positionInsertion);
+-	if (editionStart == 0) {
+-		positionInsertion = insertEdition.EndRun(positionInsertion);
+-	}
+ 	const Sci::Position positionMax = position + length;
+-	while (positionInsertion < positionMax) {
+-		const Sci::Position positionEndInsertion = insertEdition.EndRun(positionInsertion);
+-		changeStack.PushInsertion(positionInsertion, std::min(positionEndInsertion, positionMax) - positionInsertion,
+-			insertEdition.ValueAt(positionInsertion));
+-		positionInsertion = insertEdition.EndRun(positionEndInsertion);
++	// Saved and unsaved runs can touch. Skip only unchanged runs.
++	for (Sci::Position pos = position; pos < positionMax;) {
++		const Sci::Position end = std::min(insertEdition.EndRun(pos), positionMax);
++		const int edition = insertEdition.ValueAt(pos);
++		if (edition != 0)
++			changeStack.PushInsertion(pos, end - pos, edition);
++		pos = end;
+ 	}
+ 	Sci::Position positionDeletion = position + 1;
+ 	while (positionDeletion <= positionMax) {
+@@ -362,8 +359,13 @@
+ 	assert(DeletionCount(position, deleteLength-1) == 0);
+ 	changeLog.DeleteRange(position, deleteLength);
+ 	if (changeLogReversions) {
+-		changeLogReversions->DeleteRangeSavingHistory(position, deleteLength);
+-		if (reverting) {
++		// Rolling back a preview insertion must not push another undo
++		// step above the reversion spans saved for the replaced text.
++		if (tentative)
++			changeLogReversions->DeleteRange(position, deleteLength);
++		else
++			changeLogReversions->DeleteRangeSavingHistory(position, deleteLength);
++		if (reverting && !tentative) {
+ 			changeLogReversions->PushDeletionAt(position, { changeRevertedOriginal, 1 });
+ 		}
+ 	}
+@@ -374,16 +376,22 @@
+ 	changeLog.DeleteRangeSavingHistory(position, deleteLength);
+ 	changeLog.PushDeletionAt(position, { beforeSave ? changeSaved : changeModified, 1 });
+ 	if (changeLogReversions) {
+-		if (isDetached) {
++		if (tentative || isDetached) {
+ 			changeLogReversions->SaveHistoryForDelete(position, deleteLength);
+ 		}
+ 		changeLogReversions->DeleteRange(position, deleteLength);
++		if (tentative) {
++			// Pair with PopDeletion, including ranges with no prior marks.
++			changeLogReversions->PushDeletionAt(position, { changeRevertedOriginal, 1 });
++		}
+ 	}
+ 	Check();
+ }
+ 
+ void ChangeHistory::StartReversion() {
+-	if (!changeLogReversions) {
++	// Preview history may have an unreachable save point. Its rollback
++	// never crosses a real save point or starts a new reversion log.
++	if (!tentative && !changeLogReversions) {
+ 		changeLogReversions = std::make_unique<ChangeLog>();
+ 		changeLogReversions->Clear(changeLog.Length());
+ 	}
+@@ -406,7 +414,9 @@
+ 	changeLog.PopDeletion(position, deleteLength);
+ 	if (changeLogReversions) {
+ 		changeLogReversions->InsertSpace(position, deleteLength);
+-		if (!isDetached) {
++		if (tentative) {
++			changeLogReversions->PopDeletion(position, deleteLength);
++		} else if (!isDetached) {
+ 			changeLogReversions->Insert(position, deleteLength, 1);
+ 		}
+ 	}
 --- a/scintilla/src/Debugging.h
 +++ b/scintilla/src/Debugging.h
 @@ -64,6 +64,9 @@

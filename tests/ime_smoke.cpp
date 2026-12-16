@@ -364,6 +364,41 @@ void CheckPreeditConversions(EditorControl* editor) {
             "both conversions work again after cancellation");
 }
 
+void CheckPreeditChangeMarkers(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::ChangeHistoryOption;
+    const auto previous = editor->Send(GetChangeHistory);
+    const auto check = [&](bool reverted) {
+        editor->Send(SetChangeHistory, std::to_underlying(Disabled));
+        TestEditor::ResetStream(editor, "first\nsecond");
+        editor->Send(SetChangeHistory, std::to_underlying(Enabled) | std::to_underlying(Markers));
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        if (reverted) {
+            editor->Send(SetSavePoint);
+            editor->Send(Undo);
+        }
+        const auto text = TestEditor::Text(editor);
+        const auto first = editor->Send(MarkerGet, 0);
+        const auto second = editor->Send(MarkerGet, 1);
+        Require(!first && second && !!editor->Send(CanRedo) == reverted, "only the second row has a change marker");
+        for (const auto end : {text.find('\n'), text.size(), size_t{0}}) {
+            editor->Send(SetSel, 0, end);
+            EditorCoreObservation::Preedit(*editor);
+            EditorCoreObservation::Cancel(*editor);
+            Require(editor->Send(MarkerGet, 0) == first && editor->Send(MarkerGet, 1) == second &&
+                        TestEditor::Text(editor) == text && !!editor->Send(CanRedo) == reverted,
+                    "cancelling a preview restores the exact change markers on either side of a save point");
+        }
+        editor->Send(reverted ? Redo : Undo);
+        Require(TestEditor::Text(editor) == (reverted ? "first\nsecond!" : "first\nsecond") &&
+                    !editor->Send(GetModify) && !editor->Send(MarkerGet, 0),
+                "the original history still reaches its saved state after preedit");
+    };
+    check(false);
+    check(true);
+    editor->Send(SetChangeHistory, previous);
+}
+
 void CheckPreeditLink(EditorControl* editor) {
     using enum Scintilla::Message;
     ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
@@ -557,6 +592,7 @@ public:
                 CheckPreviewMarkers(editor);
                 CheckPreeditDrop(editor);
                 CheckPreeditLink(editor);
+                CheckPreeditChangeMarkers(editor);
                 CheckPreeditConversions(editor);
                 CheckPreeditDiscard();
                 result_ = 0;
