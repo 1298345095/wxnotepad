@@ -193,6 +193,19 @@ void AnchorAttributes(EditorFrame* frame) {
             Require(frame->OpenSelection(true), "resolve a local href after a commented example");
             TestEditor::RequireSelection(editor, overlapping.rfind("id="), overlapping.size() - 1,
                                          "a commented quote cannot truncate a later local href");
+            if (language != SyntaxLanguage::Xml) {
+                for (const std::string href : {"href=#part;two", "HREF = #part,two"}) {
+                    const auto fragment = href.substr(href.find('#') + 1);
+                    const auto text = "<a " + href + ">go</a>\n<i id=part>\n<i id=" + fragment + ">";
+                    for (const auto caret : {text.find("part"), text.find("two"), text.find('>')}) {
+                        TestEditor::ResetStream(editor, text.c_str(), caret, caret);
+                        if (styled) editor->Send(Message::Colourise, 0, -1);
+                        Require(frame->OpenSelection(true), "resolve an unquoted local href");
+                        TestEditor::RequireSelection(editor, text.rfind("id="), text.size() - 1,
+                                                     "an unquoted href preserves its full fragment");
+                    }
+                }
+            }
             for (const auto& [href, name] :
                  {std::pair{"href='#part;two'", "part;two"}, std::pair{"HREF = \"#part,two\"", "part,two"},
                   std::pair{"href='#part two'", "part two"}}) {

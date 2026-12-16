@@ -226,17 +226,22 @@ bool NextAttributeCandidate(EditorControl& editor, Scintilla::TextToFindFull& fi
 std::optional<std::string> InlineDestination(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end,
                                              std::optional<intptr_t> selectionEnd = {}) {
     if (HasMarkupAttributes(editor)) {
-        // A quoted local href can contain ordinary token delimiters.
-        Scintilla::TextToFindFull find{{start, end}, R"((?<!\S)href\s*=\s*(?:'#[^']*'|"#[^"]*"))", 0, {0, 0}};
+        // Local hrefs can contain token delimiters even without quotes.
+        // Use the same unquoted boundaries as name and id below.
+        constexpr auto pattern = R"((?<!\S)href\s*=\s*(?:'#[^']*'|"#[^"]*"|#[^\s'"<>]+?(?=\s|/?>|$)))";
+        Scintilla::TextToFindFull find{{start, end}, pattern, 0, {0, 0}};
         while (NextAttributeCandidate(editor, find, true)) {
             const auto& match = find.chrgText;
             if (match.cpMin >= caret) break;
-            if (match.cpMax <= caret || !IsMarkupAttribute(editor, match)) continue;
-            const auto text = editor.RangeUtf8(match.cpMin, match.cpMax - 1);
+            if (match.cpMax < caret || !IsMarkupAttribute(editor, match)) continue;
+            const auto last = editor.Send(Message::GetCharAt, match.cpMax - 1);
+            const auto valueEnd = match.cpMax - (last == '\'' || last == '"');
+            if (caret > valueEnd) continue;
+            const auto text = editor.RangeUtf8(match.cpMin, valueEnd);
             const auto hash = text.find('#');
             if (hash == std::string::npos) break;
             const auto first = match.cpMin + static_cast<intptr_t>(hash);
-            if (caret < first || (selectionEnd && (caret != first || *selectionEnd != match.cpMax - 1))) break;
+            if (caret < first || (selectionEnd && (caret != first || *selectionEnd != valueEnd))) break;
             return text.substr(hash);
         }
     }
