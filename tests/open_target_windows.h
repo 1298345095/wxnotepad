@@ -52,8 +52,8 @@ class OwnedTargetAssociations final {
 public:
     OwnedTargetAssociations() {
         try {
-            // Keep the entire protocol inside HighlightUrl's 32-byte lookback,
-            // including the :// separator, even on machines with long uptimes.
+            // Keep the scheme within HighlightUrl's 32-byte limit even on
+            // machines with long uptimes.
             scheme_ = std::format(L"wxnp{:x}x{:x}", GetCurrentProcessId(), GetTickCount64());
             protocolKey_ = LR"(Software\Classes\)" + scheme_;
             extensionKey_ = LR"(Software\Classes\.)" + scheme_;

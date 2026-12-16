@@ -1503,6 +1503,70 @@
  
  	case Message::SetModEventMask:
  		modEventMask = static_cast<ModificationFlags>(wParam);
+--- a/scintilla/src/ScintillaBase.cxx
++++ b/scintilla/src/ScintillaBase.cxx
+@@ -1399,39 +1399,34 @@
+ 			uint8_t chPrev = cbView.CharAt(startPos - 3);
+ 			chNext = cbView[++startPos];
+ 			if (ch == '/') {
+-				if (startPos > 5 && (kUrlCharClass[chPrev] & UrlCharMask_SchemeName) && !(kUrlCharClass[chNext] & UrlCharMask_Invalid)) {
+-					const int initStyle = StyleIndexAt(startPos - 3);
+-					if (!BitTestEx(urlIgnoreStyle, initStyle) && StyleIndexAt(startPos - 4) == initStyle) {
+-						// backtrack to find scheme name before '://', this is more efficient than forward check every word
+-						constexpr int kMinSchemeNameLength = 2;
+-						constexpr int kMaxSchemeNameLength = 32;
+-						Sci_PositionU pos = startPos - 5;
+-						while (true) {
+-							ch = cbView[pos];
++				// Count the scheme itself, excluding the :// already consumed.
++				constexpr Sci_PositionU kMinSchemeNameLength = 2;
++				constexpr Sci_PositionU kMaxSchemeNameLength = 32;
++				const Sci_PositionU schemeEnd = startPos - 3;
++				if (schemeEnd >= backPos + kMinSchemeNameLength && (kUrlCharClass[chPrev] & UrlCharMask_SchemeName) && !(kUrlCharClass[chNext] & UrlCharMask_Invalid)) {
++					const int initStyle = StyleIndexAt(schemeEnd);
++					if (!BitTestEx(urlIgnoreStyle, initStyle) && StyleIndexAt(schemeEnd - 1) == initStyle) {
++						Sci_PositionU pos = schemeEnd;
++						chPrev = 0;
++						while (pos > backPos) {
++							ch = cbView[pos - 1];
+ 							if (!(kUrlCharClass[ch] & UrlCharMask_SchemeName)) {
++								if (!IsDBCSLeadByte(ch))
++									chPrev = ch;
+ 								break;
+ 							}
+-							if (StyleIndexAt(pos) != initStyle) {
+-								++pos;
+-								ch = chPrev;
++							if (StyleIndexAt(pos - 1) != initStyle)
+ 								break;
+-							}
+-							if (pos == backPos || pos + kMaxSchemeNameLength < startPos) {
++							--pos;
++							if (schemeEnd - pos > kMaxSchemeNameLength)
+ 								break;
+-							}
+-							chPrev = ch;
+-							--pos;
+ 						}
+-						if (IsDBCSLeadByte(ch)) {
+-							++pos;
+-							ch = chPrev;
+-						}
+-						chPrev = '\0';
+-						while (pos < startPos && !IsAlpha(ch)) {
+-							chPrev = ch;
+-							ch = cbView[++pos];
+-						}
+-						if (startPos >= pos + kMinSchemeNameLength && !(kUrlCharClass[chPrev] & UrlCharMask_Identifier)) {
++						// Never highlight a suffix as a different protocol.
++						if (schemeEnd - pos > kMaxSchemeNameLength)
++							continue;
++						while (pos < schemeEnd && !IsAlpha(cbView[pos]))
++							chPrev = cbView[pos++];
++						if (schemeEnd - pos >= kMinSchemeNameLength && !(kUrlCharClass[chPrev] & UrlCharMask_Identifier)) {
+ 							result = AutoLink::Path;
+ 							linkStyle = initStyle;
+ 							backPos = pos;
 --- a/scintilla/src/Selection.cxx
 +++ b/scintilla/src/Selection.cxx
 @@ -651,7 +651,9 @@

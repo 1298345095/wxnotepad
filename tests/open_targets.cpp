@@ -567,6 +567,30 @@ void MailTargets(EditorFrame* frame) {
                       "mailto:reader@example.invalid?subject=test%20value");
     std::puts("PASS: real mailto handler preserves bare email and explicit mail URI bytes");
 }
+void CheckSchemeBounds(EditorFrame* frame) {
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    auto* editor = frame->Editor();
+    bool correct = true;
+    for (const int length : {1, 2, 3, 30, 31, 32, 33, 64}) {
+        const auto address = std::string(length, 'a') + "://host/first,second";
+        for (const auto& prefix : {std::string{}, std::string{"See "}, std::string{"https://example.invalid "}}) {
+            const auto input = prefix + address;
+            const auto first = static_cast<intptr_t>(prefix.size());
+            const auto caret = first + length + 4;
+            TestEditor::ResetStream(editor, input.c_str(), caret, caret);
+            Require(frame->OpenSelection(true), "resolve the indicator without shell dispatch");
+            const bool marked = editor->Send(Message::IndicatorValueAt, link, caret);
+            const auto start = editor->Send(Message::IndicatorStart, link, caret);
+            const auto end = editor->Send(Message::IndicatorEnd, link, caret);
+            const bool valid = length >= 2 && length <= 32;
+            if (marked != valid || (marked && (start != first || end != std::ssize(input)))) {
+                std::println(stderr, "scheme length {} at {} marked={} span={}..{}", length, first, marked, start, end);
+                correct = false;
+            }
+        }
+    }
+    Require(correct, "measure only the scheme name and never turn a long name into a different short scheme");
+}
 void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& extension,
                    bool standardSchemes = false) {
     const auto run = [frame](const std::string& input, const std::string& expected, intptr_t caret = -1) {
@@ -575,6 +599,7 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
     const auto protocol = scheme.utf8_string();
     // Exercise a plain-text command before the event loop can paint the new URL.
     auto* editor = frame->Editor();
+    CheckSchemeBounds(frame);
     const auto address = protocol + "://host/path(one)";
     const auto sentence = "See (" + address + ").";
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(sentence.c_str()));
