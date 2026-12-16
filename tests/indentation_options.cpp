@@ -504,6 +504,13 @@ void MixedEndingIndent(EditorControl* editor) {
     editor->Send(SetUseTabs, 0);
     editor->Send(SetTabIndents, 1);
     for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {
+        Reset(editor, "    ", 2, 2);
+        const auto only = editor->Send(MarkerAdd, 0, 1);
+        editor->Send(command);
+        History(editor, command == Tab || command == LineIndent ? "      " : "  ", "    ");
+        Require(editor->Send(MarkerLineFromHandle, only) == 0,
+                "rewriting the only row's indentation keeps its bookmark across Undo and Redo");
+        editor->Send(MarkerDeleteHandle, only);
         constexpr auto original = "A\r    \nB";
         Reset(editor, original, 3, 3);
         const auto row = editor->Send(MarkerAdd, 1, 1);

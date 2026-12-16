@@ -199,6 +199,11 @@ The patch has these narrowly scoped purposes:
   entire indentation or space run for protected styles before writing.
   Rectangular deletion uses the same plan to prevent CR/LF joins. Check
   `indentation_options` and `original_delete_menu_1033` on upgrades.
+- `Document::SetLineIndentation` writes new indentation before deleting the
+  old prefix when that prefix fills the entire document. Clearing the buffer
+  would reset the only row's bookmarks. Check Tab, BackTab, line indentation
+  and virtual columns with `indentation_options` and
+  `native_undo_selection_command_boundary` on upgrades.
 - `Editor::Indent` uses the host's column queries for BackTab. A virtual
   caret follows the new line end when another caret rewrites the indentation,
   so the same row is dedented only once. Check short rectangular rows, blank
