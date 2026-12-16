@@ -907,21 +907,31 @@
  }
  
  void Editor::Undo() {
-@@ -2626,18 +2682,45 @@
+@@ -2626,18 +2682,73 @@
  		allowLineStartDeletion = false;
  	const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty());
  	if (sel.Empty()) {
 -		for (size_t r = 0; r < sel.Count(); r++) {
 +		// Resolve smart tab stops from right to left without reordering the selections.
 +		std::vector<std::pair<Sci::Position, size_t>> order;
-+		if (sel.Count() > 1 && sel.selType == Selection::SelTypes::stream) {
++		// Deletion notifications clear virtual space even at the start of a deletion.
++		// Keep virtual moves separate so a line join cannot turn one into a text edit.
++		std::vector<std::pair<Sci::Position, size_t>> virtualMoves;
++		const bool multiple = sel.Count() > 1 && sel.selType == Selection::SelTypes::stream;
++		if (multiple) {
 +			order.reserve(sel.Count());
-+			for (size_t i = 0; i < sel.Count(); ++i)
-+				order.emplace_back(sel.Range(i).caret.Position(), i);
++			for (size_t i = 0; i < sel.Count(); ++i) {
++				const SelectionPosition caret = sel.Range(i).caret;
++				if (caret.VirtualSpace())
++					virtualMoves.emplace_back(caret.VirtualSpace(), i);
++				else
++					order.emplace_back(caret.Position(), i);
++			}
 +			std::sort(order.rbegin(), order.rend());
 +		}
-+		for (size_t i = 0; i < sel.Count(); ++i) {
-+			const size_t r = order.empty() ? i : order[i].second;
++		const size_t count = multiple ? order.size() : sel.Count();
++		for (size_t i = 0; i < count; ++i) {
++			const size_t r = multiple ? order[i].second : i;
  			const Sci::Position caretPosition = sel.Range(r).caret.Position();
 -			if (!RangeContainsProtected(caretPosition - 1, caretPosition)) {
 -				if (!sel.Range(r).BackSpaceVirtual()) {
@@ -931,7 +941,7 @@
 -						sel.Range(r) = SelectionRange(posSelect);
 -					}
 +			// An edit to the right can move this caret only if it covered it.
-+			if (i && !order.empty() && caretPosition != order[i].first) {
++			if (i && multiple && caretPosition != order[i].first) {
 +				sel.Range(r) = sel.Range(order[i - 1].second);
 +				continue;
 +			}
@@ -943,10 +953,21 @@
 +			const auto edit = pdoc->PlanBackSpace(caretPosition, line, column, allowLineStartDeletion);
 +			using Kind = Document::BackSpaceEdit::Kind;
 +			switch (edit.kind) {
-+			case Kind::Indent:
-+				if (!RangeContainsProtected(pdoc->LineStart(line), pdoc->GetLineIndentPosition(line)))
-+					sel.Range(r) = SelectionRange(pdoc->SetLineIndentation(line, static_cast<int>(edit.value)));
++			case Kind::Indent: {
++				const Sci::Position start = pdoc->LineStart(line);
++				if (RangeContainsProtected(start, pdoc->GetLineIndentPosition(line)))
++					break;
++				const Sci::Position end = pdoc->SetLineIndentation(line, static_cast<int>(edit.value));
++				sel.Range(r) = SelectionRange(end);
++				// Replacing a blank line's indentation leaves its old end at the insertion point.
++				if (!virtualMoves.empty() && pdoc->IsLineEndPosition(end)) {
++					for (const auto &move : virtualMoves) {
++						if (sel.Range(move.second).caret.Position() == start)
++							sel.Range(move.second) = SelectionRange(end);
++					}
++				}
 +				break;
++			}
 +			case Kind::Spaces:
 +				if (!RangeContainsProtected(edit.value, caretPosition)) {
 +					pdoc->DeleteChars(edit.value, caretPosition - edit.value);
@@ -962,8 +983,15 @@
 +				break;
  			}
  		}
++		for (const auto &[space, i] : virtualMoves) {
++			const Sci::Position pos = sel.Range(i).caret.Position();
++			if (pdoc->IsLineEndPosition(pos)) {
++				sel.Range(i) = SelectionRange(SelectionPosition(pos, space));
++				sel.Range(i).BackSpaceVirtual();
++			}
++		}
  		ThinRectangularRange();
-@@ -2943,6 +3026,27 @@
+@@ -2943,6 +3054,27 @@
  }
  
  void Editor::NotifyModified(Document *, DocModification mh, void *) {
@@ -991,7 +1019,7 @@
  	// omitted ContainerNeedsUpdate(Update::Content);
  	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
  		ContainerNeedsUpdate(Update::Text);
-@@ -3012,7 +3116,7 @@
+@@ -3012,7 +3144,7 @@
  		}
  		if (FlagSet(mh.modificationType, (ModificationFlags::BeforeInsert | ModificationFlags::BeforeDelete)) && pcs->HiddenLines()) {
  			// Some lines are hidden so may need shown.
@@ -1000,7 +1028,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Update contraction state for inserted and removed lines
-@@ -3031,7 +3135,7 @@
+@@ -3031,7 +3163,7 @@
  			const Sci::Line lineDoc = pdoc->SciLineFromPosition(mh.position);
  			if (vs.annotationVisible != AnnotationVisible::Hidden) {
  				if (pcs->SetHeight(lineDoc, pcs->GetHeight(lineDoc) + static_cast<int>(mh.annotationLinesAdded))) {
@@ -1009,7 +1037,7 @@
  				}
  				Redraw();
  			}
-@@ -3042,7 +3146,7 @@
+@@ -3042,7 +3174,7 @@
  			}
  		}
  		if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
@@ -1018,7 +1046,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Avoid scrolling of display if change before current display
-@@ -3050,7 +3154,7 @@
+@@ -3050,7 +3182,7 @@
  				const Sci::Line newTop = std::clamp<Sci::Line>(topLine + mh.linesAdded, 0, MaxScrollPos());
  				if (newTop != topLine) {
  					SetTopLine(newTop);
@@ -1027,7 +1055,7 @@
  				}
  			}
  
-@@ -3074,7 +3178,7 @@
+@@ -3074,7 +3206,7 @@
  	}
  
  	if (mh.linesAdded != 0 && !CanDeferToLastStep(mh)) {
@@ -1036,7 +1064,7 @@
  	}
  
  	if (FlagSet(mh.modificationType, (ModificationFlags::ChangeMarker | ModificationFlags::ChangeMargin))) {
-@@ -3088,12 +3192,12 @@
+@@ -3088,12 +3220,12 @@
  		}
  	}
  	if ((FlagSet(mh.modificationType, ModificationFlags::ChangeFold)) && (FlagSet(foldAutomatic, AutomaticFold::Change))) {
@@ -1051,7 +1079,7 @@
  		Redraw();
  	}
  
-@@ -3375,17 +3479,17 @@
+@@ -3375,17 +3507,17 @@
  		const UndoGroup ug(pdoc);
  
  		const Sci::Position startPrevious = pdoc->LineStart(line - 1);
@@ -1078,7 +1106,7 @@
  		// Move caret to start of current line
  		MovePositionTo(SelectionPosition(startCurrent));
  	}
-@@ -3405,15 +3509,15 @@
+@@ -3405,15 +3537,15 @@
  		const Sci::Line lineNum1 = lineStart + i;
  		Sci::Position lineStart2 = pdoc->LineStart(lineNum2);
  		const Sci::Position lineStart1 = pdoc->LineStart(lineNum1);
@@ -1100,7 +1128,7 @@
  	}
  	// Wholly select all affected lines
  	sel.RangeMain() = SelectionRange(pdoc->LineStart(lineStart),
-@@ -3437,11 +3541,11 @@
+@@ -3437,11 +3569,11 @@
  			start = SelectionPosition(pdoc->LineStart(line));
  			end = SelectionPosition(pdoc->LineEnd(line));
  		}
@@ -1114,7 +1142,7 @@
  	}
  	if (sel.Count() && sel.IsRectangular()) {
  		SelectionPosition last = sel.Last();
-@@ -4347,15 +4451,17 @@
+@@ -4347,15 +4479,17 @@
  				}
  			} else {
  				const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
@@ -1135,7 +1163,7 @@
  				}
  			}
  		} else {	// Multiline or LineIndent
-@@ -4684,7 +4790,8 @@
+@@ -4684,7 +4818,8 @@
  	if (inDragDrop == DragDrop::dragging)
  		dropWentOutside = false;
  
@@ -1145,7 +1173,7 @@
  
  	const bool positionOnEdgeOfSelection =
  		(position == SelectionStart()) || (position == SelectionEnd());
-@@ -4697,6 +4804,7 @@
+@@ -4697,6 +4832,7 @@
  
  		const UndoGroup ug(pdoc);
  
@@ -1153,7 +1181,7 @@
  		SelectionPosition positionAfterDeletion = position;
  		if ((inDragDrop == DragDrop::dragging) && moving) {
  			// Remove dragged out text
-@@ -4719,17 +4827,14 @@
+@@ -4719,17 +4855,14 @@
  		}
  		position = positionAfterDeletion;
  
@@ -1173,7 +1201,7 @@
  			if (lengthInserted > 0) {
  				SelectionPosition posAfterInsertion = position;
  				posAfterInsertion.Add(lengthInserted);
-@@ -6069,6 +6174,12 @@
+@@ -6069,6 +6202,12 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(technology);
  	surf->Init(wMain.GetID());
@@ -1186,7 +1214,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -6079,6 +6190,11 @@
+@@ -6079,6 +6218,11 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(printing ? Technology::Default : technology);
  	surf->Init(sid, wMain.GetID(), printing);
@@ -1198,7 +1226,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -8399,16 +8515,23 @@
+@@ -8399,16 +8543,23 @@
  		return AsInteger<sptr_t>(pdoc->AsDocumentEditable());
  
  	case Message::SetDocPointer:
@@ -1229,7 +1257,7 @@
  		}
  
  	case Message::AddRefDocument:
-@@ -8421,15 +8544,6 @@
+@@ -8421,15 +8572,6 @@
  
  	case Message::GetDocumentOptions:
  		return static_cast<sptr_t>(pdoc->Options());

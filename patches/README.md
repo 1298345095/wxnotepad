@@ -125,7 +125,9 @@ The patch has these narrowly scoped purposes:
   surviving caret when the two coincide. Check nonadjacent selection
   indices with `original_navigation_bindings` and `indentation_options`.
 - `Editor::DelCharBack` processes stream carets from right to left so
-  earlier edits cannot shift a later tab stop. `Document::PlanBackSpace`
+  earlier edits cannot shift a later tab stop. It records virtual moves
+  before any deletion clears their columns and applies them at surviving
+  line ends, including rebuilt blank indentation. `Document::PlanBackSpace`
   uses the host's display column to choose the edit. The editor checks the
   entire indentation or space run for protected styles before writing.
   Rectangular deletion uses the same plan to prevent CR/LF joins. Check

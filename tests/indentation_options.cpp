@@ -328,6 +328,68 @@ void OverlappingBackspace(EditorControl* editor) {
     }
     editor->Send(SetBackSpaceUnIndents, saved);
 }
+void VirtualBackspace(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto saved = editor->Send(GetBackSpaceUnIndents);
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->SetIndentationWidths(4, 4);
+    editor->Send(SetUseTabs, 0);
+    for (const bool reverse : {false, true}) {
+        const int index = reverse ? 1 : 0;
+        const auto check = [&](const char* text, int end, int physical, Message command, const char* expected,
+                               int after, int space) {
+            const int first = reverse ? physical : end;
+            const int second = reverse ? end : physical;
+            Reset(editor, text, first, first);
+            editor->Send(AddSelection, second, second);
+            editor->Send(SetSelectionNAnchorVirtualSpace, index, 3);
+            editor->Send(SetSelectionNCaretVirtualSpace, index, 3);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty),
+                    "physical and virtual carets start independently");
+            const auto matches = [&] {
+                if (NativeSearch::Text(editor) != expected || editor->Send(GetSelections) != (space ? 2 : 1))
+                    return false;
+                const int remaining = space ? index : 0;
+                return editor->Send(GetSelectionEmpty) && editor->Send(GetMainSelection) == (space ? 1 : 0) &&
+                       editor->Send(GetSelectionNCaret, remaining) == after &&
+                       editor->Send(GetSelectionNCaret, space ? 1 - index : 0) == after &&
+                       !editor->Send(GetSelectionNCaretVirtualSpace, space ? 1 - index : 0) &&
+                       editor->Send(GetSelectionNCaretVirtualSpace, remaining) == space &&
+                       editor->Send(GetSelectionNAnchorVirtualSpace, remaining) == space;
+            };
+            editor->Send(command);
+            Require(matches(), "Backspace moves virtual carets without an extra physical deletion");
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == text && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaret, index) == end &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, index) == 3 &&
+                        editor->Send(GetSelectionNAnchorVirtualSpace, index) == 3 &&
+                        editor->Send(GetSelectionNCaret, 1 - index) == physical &&
+                        !editor->Send(GetSelectionNCaretVirtualSpace, 1 - index),
+                    "Undo restores the original virtual and physical carets");
+            editor->Send(Redo);
+            Require(matches(), "Redo repeats only the physical deletion and virtual movement");
+        };
+        editor->Send(SetBackSpaceUnIndents, 0);
+        check("abc\nxyz", 3, 4, DeleteBack, "abcxyz", 3, 0);
+        check("abc\r\nxyz", 3, 5, DeleteBack, "abcxyz", 3, 0);
+        check("abc\n", 3, 4, DeleteBack, "abc", 3, 2);
+        for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+            editor->Send(SetBackSpaceUnIndents, 0);
+            check("abc\nxyz", 3, 3, command, "ab\nxyz", 2, 2);
+            editor->Send(SetBackSpaceUnIndents, 2);
+            check("abc     ", 8, 8, command, "abc ", 4, 2);
+            editor->Send(SetBackSpaceUnIndents, 1);
+            check("      \nxyz", 6, 6, command, "    \nxyz", 4, 2);
+            check("      \nxyz", 6, 2, command, "    \nxyz", 4, 2);
+        }
+    }
+    editor->Send(SetBackSpaceUnIndents, saved);
+    editor->Send(SetVirtualSpaceOptions, options);
+}
 void CoincidentBackTab(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetIndentationWidths(4, 2);
@@ -1073,6 +1135,7 @@ public:
                 MixedEndingIndent(editor);
                 CoincidentBackTab(editor);
                 OverlappingBackspace(editor);
+                VirtualBackspace(editor);
                 RectangleTab(editor);
                 VirtualTab(editor);
                 NativeTabStops(frame, directory / "native.txt");
