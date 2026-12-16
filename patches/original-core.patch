@@ -1142,13 +1142,35 @@
  	}
  	if (sel.Count() && sel.IsRectangular()) {
  		SelectionPosition last = sel.Last();
-@@ -4347,15 +4479,17 @@
+@@ -4317,6 +4449,18 @@
+ 	if (sel.IsRectangular()) {
+ 		sel.selType = Selection::SelTypes::stream;
+ 	}
++	// A previous BackTab can replace the entire indentation of a blank row.
++	// Remember which later carets should move to a stop instead of dedenting again.
++	std::vector<Sci::Position> virtualColumns;
++	if (!forwards && !lineIndent && pdoc->tabIndents && sel.Count() > 1) {
++		for (size_t r = 0; r < sel.Count(); ++r) {
++			if (const Sci::Position space = sel.Range(r).caret.VirtualSpace()) {
++				if (virtualColumns.empty())
++					virtualColumns.resize(sel.Count());
++				virtualColumns[r] = space;
++			}
++		}
++	}
+ 	for (size_t r = 0; r < sel.Count(); r++) {
+ 		const Sci::Position anchorPosition = sel.Range(r).anchor.Position();
+ 		Sci::Line lineOfAnchor = pdoc->SciLineFromPosition(anchorPosition);
+@@ -4347,15 +4491,20 @@
  				}
  			} else {
  				const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
 -				const Sci::Position column = pdoc->GetColumn(caretPosition, lineCurrentPos);
++				const Sci::Position virtualSpace = virtualColumns.empty() ? sel.Range(r).caret.VirtualSpace() : virtualColumns[r];
++				if (virtualSpace && !sel.Range(r).caret.VirtualSpace())
++					caretPosition = pdoc->LineEnd(lineCurrentPos);
 +				const Sci::Position textColumn = WndProc(Message::GetColumn, caretPosition, lineCurrentPos);
-+				const Sci::Position column = textColumn + sel.Range(r).caret.VirtualSpace();
++				const Sci::Position column = textColumn + virtualSpace;
  				if (column <= indentation && pdoc->tabIndents) {
  					const Sci::Position posSelect = pdoc->SetLineIndentation(lineCurrentPos, indentation - indentationStep);
  					sel.Range(r) = SelectionRange(posSelect);
@@ -1163,7 +1185,7 @@
  				}
  			}
  		} else {	// Multiline or LineIndent
-@@ -4684,7 +4818,8 @@
+@@ -4684,7 +4833,8 @@
  	if (inDragDrop == DragDrop::dragging)
  		dropWentOutside = false;
  
@@ -1173,7 +1195,7 @@
  
  	const bool positionOnEdgeOfSelection =
  		(position == SelectionStart()) || (position == SelectionEnd());
-@@ -4697,6 +4832,7 @@
+@@ -4697,6 +4847,7 @@
  
  		const UndoGroup ug(pdoc);
  
@@ -1181,7 +1203,7 @@
  		SelectionPosition positionAfterDeletion = position;
  		if ((inDragDrop == DragDrop::dragging) && moving) {
  			// Remove dragged out text
-@@ -4719,17 +4855,14 @@
+@@ -4719,17 +4870,14 @@
  		}
  		position = positionAfterDeletion;
  
@@ -1201,7 +1223,7 @@
  			if (lengthInserted > 0) {
  				SelectionPosition posAfterInsertion = position;
  				posAfterInsertion.Add(lengthInserted);
-@@ -6069,6 +6202,12 @@
+@@ -6069,6 +6217,12 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(technology);
  	surf->Init(wMain.GetID());
@@ -1214,7 +1236,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -6079,6 +6218,11 @@
+@@ -6079,6 +6233,11 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(printing ? Technology::Default : technology);
  	surf->Init(sid, wMain.GetID(), printing);
@@ -1226,7 +1248,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -8399,16 +8543,23 @@
+@@ -8399,16 +8558,23 @@
  		return AsInteger<sptr_t>(pdoc->AsDocumentEditable());
  
  	case Message::SetDocPointer:
@@ -1257,7 +1279,7 @@
  		}
  
  	case Message::AddRefDocument:
-@@ -8421,15 +8572,6 @@
+@@ -8421,15 +8587,6 @@
  
  	case Message::GetDocumentOptions:
  		return static_cast<sptr_t>(pdoc->Options());

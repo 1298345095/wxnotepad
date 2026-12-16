@@ -418,6 +418,41 @@ void CoincidentBackTab(EditorControl* editor) {
     editor->Send(SetTabIndents, 1);
     editor->Send(SetUseTabs, 0);
     editor->Send(SetAdditionalSelectionTyping, 1);
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const bool mixed : {false, true}) {
+        const auto original = mixed ? "a\r      \nend" : "a\n      \nend";
+        for (const bool tabs : {true, false}) {
+            editor->Send(SetUseTabs, tabs);
+            const auto expected =
+                tabs ? (mixed ? "a\r\t\nend" : "a\n\t\nend") : (mixed ? "a\r    \nend" : "a\n    \nend");
+            const auto end = tabs ? 3 : 6;
+            for (const int index : {0, 1}) {
+                const int first = index ? 4 : 8;
+                const int second = index ? 8 : 4;
+                Reset(editor, original, first, first);
+                editor->Send(AddSelection, second, second);
+                editor->Send(SetSelectionNAnchorVirtualSpace, index, 5);
+                editor->Send(SetSelectionNCaretVirtualSpace, index, 5);
+                editor->Send(BackTab);
+                History(editor, expected, original);
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetSelectionNCaret, index) == end &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, index) == 4 &&
+                            editor->Send(GetSelectionNAnchorVirtualSpace, index) == 4 &&
+                            editor->Send(GetSelectionNCaret, 1 - index) == end &&
+                            !editor->Send(GetSelectionNCaretVirtualSpace, 1 - index),
+                        "BackTab dedents once and moves the virtual caret to the preceding tab stop");
+                editor->Send(Undo);
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetSelectionNCaret, index) == 8 &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, index) == 5 &&
+                            editor->Send(GetSelectionNCaret, 1 - index) == 4,
+                        "Undo restores the shared indentation and both BackTab carets");
+            }
+        }
+    }
+    editor->Send(SetVirtualSpaceOptions, options);
     for (const bool dedent : {false, true}) {
         const auto original = dedent ? "      abcdef\nXYZ" : "abcdefghi\nXYZ";
         const int first = dedent ? 2 : 5;
