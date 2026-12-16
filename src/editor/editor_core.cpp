@@ -704,9 +704,9 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 return inserted;
             }
             const bool virtualTarget = start == end && targetRange.start.VirtualSpace() && pdoc->CharAt(start) == '\n';
-            const bool replaceRange = wParam && start < end &&
-                                      (message == Message::ReplaceTarget || BetweenCRAndLF(*pdoc, targetRange) ||
-                                       CoversOnlyRow(*pdoc, targetRange));
+            // Even an ordinary regex match can precede marked native bytes.
+            // Reserve their new positions before deleting the old match.
+            const bool replaceRange = wParam && start < end;
             if (!virtualTarget && !replaceRange) return ScintillaBase::WndProc(message, wParam, lParam);
             auto text = ViewFromParams(lParam, wParam);
             if (message == Message::ReplaceTargetRE) {
@@ -726,7 +726,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 return ScintillaBase::WndProc(message, wParam, lParam);
             }
             if (const auto inserted = TryInsertBeforeRemoval(ReplacementRange::Target, text)) return *inserted;
-            nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
+            if (!text.empty()) nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
         if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&

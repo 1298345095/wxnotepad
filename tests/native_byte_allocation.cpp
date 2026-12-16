@@ -372,9 +372,9 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
         std::string_view operation;
         bool filtered = false;
     };
-    constexpr Replacement cases[]{{"target"},         {"native"},      {"selection"},      {"typing"},
-                                  {"enter"},          {"tab"},         {"overtype"},       {"typing", true},
-                                  {"overtype", true}, {"enter", true}, {"selection", true}};
+    constexpr Replacement cases[]{
+        {"target"}, {"minimal"},  {"regex"},        {"native"},         {"selection"},   {"typing"},         {"enter"},
+        {"tab"},    {"overtype"}, {"typing", true}, {"overtype", true}, {"enter", true}, {"selection", true}};
     for (const auto& [operation, filtered] : cases) {
         const bool native = operation == "native";
         const bool overwrite = operation == "overtype";
@@ -389,13 +389,25 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
         } else {
             editor.Send(SetSel, anchor, 0);
         }
-        editor.Send(SetTargetStart, 0);
-        editor.Send(SetTargetEnd, 2);
+        if (operation == "regex") {
+            const auto flags = editor.Send(GetSearchFlags);
+            editor.Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp));
+            editor.Send(TargetWholeDocument);
+            Require(editor.Send(SearchInTarget, 2, reinterpret_cast<intptr_t>("é")) == 0,
+                    "find the first raw run for a regex replacement");
+            editor.Send(SetSearchFlags, flags);
+        } else {
+            editor.Send(SetTargetRange, 0, 2);
+        }
         // Inserting after removal of the first run needs a spare slot plus
         // the remaining runs and any native ranges in the inserted text.
         const auto replace = [&] {
             if (native)
                 EditorCoreObservation::ReplaceNativeTarget(editor, "X", {{0, 1}});
+            else if (operation == "regex")
+                editor.Send(ReplaceTargetRE, 1, reinterpret_cast<intptr_t>("X"));
+            else if (operation == "minimal")
+                editor.Send(ReplaceTargetMinimal, 1, reinterpret_cast<intptr_t>("X"));
             else if (operation == "selection")
                 editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
             else if (overwrite || operation == "typing")
