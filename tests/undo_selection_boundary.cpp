@@ -1420,7 +1420,8 @@ void CheckMixedTargetReplacement(EditorControl* editor) {
     }
     TestEditor::ResetStream(editor, "a\rXZY\nb", 5, 2);
     editor->Send(SetTargetRange, 2, 5);
-    Require(editor->Send(ReplaceTargetMinimal, 3, reinterpret_cast<intptr_t>("XZY")) == 0 && !editor->Send(CanUndo),
+    Require(editor->Send(ReplaceTargetMinimal, 3, reinterpret_cast<intptr_t>("XZY")) == 0 && !editor->Send(CanUndo) &&
+                editor->Send(GetTargetStart) == 5 && editor->Send(GetTargetEnd) == 5,
             "an identical minimal replacement leaves no undo step");
     editor->Send(SetTargetRange, 2, 5);
     Require(editor->Send(ReplaceTargetMinimal, 3, reinterpret_cast<intptr_t>("X-Y")) == 1 &&

@@ -685,6 +685,14 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 return 0;
             }
             if (pdoc->IsReadOnly()) return ScintillaBase::WndProc(message, wParam, lParam);
+            // Ordering and trimming are tentative until the first write.
+            // A retry must see the caller's full, directed target.
+            const auto original = targetRange;
+            const auto revision = window_.DocumentRevision();
+            bool needsChange = start != end;
+            wxON_BLOCK_EXIT0([&] {
+                if (needsChange && window_.DocumentRevision() == revision) targetRange = original;
+            });
             targetRange = ordered;
             if (message == Message::ReplaceTargetMinimal) {
                 // Trimming may expose an entire row between CR and LF.
@@ -694,7 +702,8 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 pdoc->TrimReplacement(text, range);
                 if (range.start != start) targetRange.start.SetPosition(range.start);
                 targetRange.end.SetPosition(range.end);
-                const auto revision = window_.DocumentRevision();
+                // Identical input successfully produces an empty target.
+                needsChange = !range.Empty() || !text.empty();
                 const core::UndoGroup group(pdoc);
                 const auto inserted =
                     WndProc(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
