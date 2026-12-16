@@ -3232,6 +3232,30 @@ void CheckPendingPasteBoard(EditorFrame* frame, EditorControl* editor, Peer& pee
     SettleClipboard();
     Require(Text(editor) == "one two" && !editor->Send(CanUndo) && !editor->Send(GetModify),
             "a pending external offer must not make Paste Board import its own copy");
+#ifdef __WXMSW__
+    const auto mode = editor->Send(GetEOLMode);
+    TestEditor::ResetStream(editor, "one two", 3, 0, Scintilla::EndOfLine::Lf);
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
+    peer.OfferText("earlier");
+    board.Changed();
+    SettleClipboard();
+    SettleClipboard();
+    peer.OfferText("external");
+    board.Changed();
+    SettleClipboard();
+    SettleClipboard();
+    const bool untouched = Text(editor) == "one two" && editor->Send(GetAnchor) == 3 &&
+                           editor->Send(GetCurrentPos) == 0 && !editor->Send(CanUndo);
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(untouched, "Paste Board must not move the IME target or append inside a composition");
+    SettleClipboard();
+    SettleClipboard();
+    Require(Text(editor) == "one two\nexternal\n", "Paste Board resumes with one pending append after IME input");
+    editor->Send(Undo);
+    Require(Text(editor) == "one two" && !editor->Send(CanUndo), "the deferred append has its own undo step");
+    editor->Send(SetEOLMode, mode);
+#endif
 }
 
 #ifdef __WXGTK__
@@ -3330,6 +3354,21 @@ void CheckDeferredImports(EditorControl* editor) {
         }
     }
     Require(retained, "clipboard imports skip replaced or newly protected documents without moving the caret");
+#ifdef __WXMSW__
+    TestEditor::ResetStream(editor, "one two", 0, 3);
+    auto callback = std::make_shared<std::function<void()>>();
+    {
+        wxClipboardLocker lock;
+        Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish delayed text before IME");
+    }
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    *callback = [window] { SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0); };
+    const auto result = editor->CapturePasteBoardClipboard();
+    *callback = {};
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(result == StartupClipboardResult::Deferred && Text(editor) == "one two" && !editor->Send(CanUndo),
+            "Paste Board rechecks composition started during delayed rendering");
+#endif
 }
 
 void ClipboardRoundtrip(EditorFrame* frame, EditorControl* editor, Peer& peer) {

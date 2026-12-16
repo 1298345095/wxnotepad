@@ -3162,6 +3162,10 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
 }
 
 StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoard) {
+    // DocumentEnd would redirect an active composition, and the IME would
+    // roll back the append along with any inline preview when it ends.
+    const auto composing = [&] { return window_.InputMethodComposing() || pdoc->TentativeActive(); };
+    if (composing()) return StartupClipboardResult::Deferred;
     if (!core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
     const auto revision = window_.DocumentRevision();
     EditorClipboard::StartupReadResult text;
@@ -3171,6 +3175,7 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
         return StartupClipboardResult::Failed;
     // Append to the document that requested the offer. Rendering delayed
     // data can replace that document or make it read-only.
+    if (composing()) return StartupClipboardResult::Deferred;
     if (window_.DocumentRevision() != revision || !core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
     if (text.status == EditorClipboard::StartupReadStatus::NoText) return StartupClipboardResult::Skipped;
     if (text.status != EditorClipboard::StartupReadStatus::Ready) return StartupClipboardResult::Failed;
