@@ -75,11 +75,19 @@ void PasteBoard::Capture() {
 #ifdef __WXMSW__
     const auto sequence = ::GetClipboardSequenceNumber();
     if (sequence == sequence_) return;
-    sequence_ = sequence;
 #endif
     capturing_ = true;
     const auto result = frame_.Editor()->CapturePasteBoardClipboard();
     capturing_ = false;
+    if (result == StartupClipboardResult::Deferred) {
+        // Leave the offer unconsumed. A newer publication can still replace
+        // it while the user finishes composing text.
+        pending_ = true;
+        return;
+    }
+#ifdef __WXMSW__
+    sequence_ = sequence;
+#endif
     if (result == StartupClipboardResult::EditFailed)
         // TRANSLATORS: Appending clipboard text failed, possibly after inserting part of it.
         frame_.SetStatusText(_("Could not finish inserting clipboard text."));
