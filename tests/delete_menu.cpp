@@ -580,6 +580,52 @@ void SharedWordDeletionColumns(EditorControl* editor) {
     editor->Send(SetUseTabs, tabs);
     editor->Send(SetTabWidth, width);
 }
+void ProtectedDeletionRanges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto spaces = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    bool correct = true;
+    for (const auto command : {DelLineLeft, DelWordLeft, DelLineRight, DelWordRight, DelWordRightEnd}) {
+        const bool left = command == DelLineLeft || command == DelWordLeft;
+        for (const bool multiple : {false, true}) {
+            constexpr auto original = "abcd\nxy";
+            const int anchor = left ? 4 : 0;
+            const int caret = left ? 4 : 1;
+            const int gap = left ? 2 : 0;
+            TestEditor::ResetStream(editor, original, anchor, caret);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, gap);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, gap);
+            if (multiple) editor->Send(AddSelection, left ? 7 : 5, left ? 7 : 5);
+            TestEditor::ProtectedStyle locked(editor);
+            locked.Protect(2);
+            const auto retained = [&] {
+                return editor->Send(GetSelections) == (multiple ? 2 : 1) &&
+                       editor->Send(GetSelectionNAnchor, 0) == anchor && editor->Send(GetSelectionNCaret, 0) == caret &&
+                       editor->Send(GetSelectionNAnchorVirtualSpace, 0) == gap &&
+                       editor->Send(GetSelectionNCaretVirtualSpace, 0) == gap;
+            };
+            Require(retained(), "protected range starts with a directed selection or a virtual caret");
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == (multiple ? "abcd\n" : original) && !!editor->Send(CanUndo) == multiple,
+                    "only the writable row can change");
+            if (!retained()) {
+                std::println(stderr, "blocked deletion {} multiple={} lost the protected range",
+                             std::to_underlying(command), multiple);
+                correct = false;
+            }
+            if (multiple) {
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == original && retained(), "Undo restores both original ranges");
+                editor->Send(Redo);
+                correct &= retained();
+            }
+        }
+    }
+    editor->Send(SetVirtualSpaceOptions, spaces);
+    Require(correct, "a blocked word or line deletion preserves its own anchor and virtual columns");
+}
 void VirtualForwardDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto spaces = editor->Send(GetVirtualSpaceOptions);
@@ -1783,6 +1829,7 @@ private:
             const auto commands = MenuCommands(frame, language);
             WordDeletionAtCarets(frame, commands);
             SharedVirtualDeletion(frame, commands[2]);
+            ProtectedDeletionRanges(frame->Editor());
             VirtualForwardDeletion(frame->Editor());
             InteriorCharacterCarets(frame->Editor());
             OvertypeOverlappingCharacter(frame->Editor());
