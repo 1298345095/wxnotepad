@@ -16,6 +16,7 @@
 #include <wx/menu.h>
 #include <wx/translation.h>
 #include <wx/uri.h>
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -114,6 +115,25 @@ std::optional<std::string> MarkdownDestinationAt(EditorControl& editor, std::str
     }
     return target;
 }
+size_t FirstPossibleBareLink(std::string_view line, size_t caret) {
+    // A bare destination enclosing the caret must balance every opening
+    // parenthesis before it. Stop at whitespace, allowing one final close
+    // after a title. Count ambiguous escapes in favor of a possible match.
+    const auto space = line.find_first_of(" \t", caret);
+    size_t closes = space != std::string_view::npos;
+    for (auto pos = std::min(space, line.size()); pos > 0;) {
+        --pos;
+        if (line[pos] == ')') {
+            ++closes;
+        } else if (line[pos] == '(' && (!pos || line[pos - 1] != '\\')) {
+            if (closes)
+                --closes;
+            else if (pos < caret)
+                return pos;
+        }
+    }
+    return 0;
+}
 std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intptr_t caret, intptr_t start,
                                                      intptr_t end, std::optional<intptr_t> selectionEnd = {}) {
     // A balanced or angle-bracketed destination may itself contain ](.
@@ -126,10 +146,17 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
     if (!bytes) return {};
     const std::string_view line(bytes, static_cast<size_t>(end - first));
     const auto prefix = line.substr(0, static_cast<size_t>(caret - first));
+    const auto firstBare = prefix.find(delimiter, delimiter.size()) == std::string_view::npos
+                               ? 0
+                               : FirstPossibleBareLink(line, prefix.size());
     for (size_t pos = 0; pos != std::string_view::npos; pos = prefix.find(delimiter, pos + delimiter.size())) {
         const auto marker = first + static_cast<intptr_t>(pos);
         if (editor.IsNativeTrailByte(marker)) continue;
         const auto after = pos + delimiter.size();
+        if (pos < firstBare) {
+            const auto firstByte = line.find_first_not_of(" \t", after);
+            if (firstByte == std::string_view::npos || line[firstByte] != '<') continue;
+        }
         if (auto target = MarkdownDestinationAt(editor, line.substr(after), first + static_cast<intptr_t>(after), caret,
                                                 selectionEnd))
             return target;

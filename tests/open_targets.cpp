@@ -431,8 +431,21 @@ void Anchor(EditorFrame* frame) {
     NativeSearch::Command(frame, open);
     TestEditor::RequireSelection(editor, markdown.find("id="), markdown.size() - 1,
                                  "a Markdown fragment resolves locally with balanced parentheses");
-    for (const std::string destination : {"#part](#inner)", "<#part](#inner)>"}) {
-        const auto link = "[one](#first)[two](" + destination + " 'title')\n<i id='inner'>\n<i id='part](#inner)'>";
+    constexpr int incompleteLinks = 32'000;
+    std::string longLine;
+    for (int i = 0; i < incompleteLinks; ++i)
+        longLine += "](";
+    longLine += "[go](#target)\n<i id='target'>";
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(longLine.c_str()));
+    editor->Send(Message::GotoPos, longLine.find("target"));
+    Require(frame->OpenSelection(true), "resolve a fragment after incomplete links");
+    TestEditor::RequireSelection(editor, longLine.rfind("id="), longLine.size() - 1,
+                                 "an incomplete prefix cannot hide a complete Markdown destination");
+    for (const auto& [destination, id] :
+         {std::pair{"#part](#inner)", "part](#inner)"}, std::pair{"<#part](#inner)>", "part](#inner)"},
+          std::pair{"<#part](#inner>", "part](#inner"}, std::pair{R"(#part\((#inner))", "part((#inner)"}}) {
+        const auto link =
+            std::string("[one](#first)[two](") + destination + " 'title')\n<i id='inner'>\n<i id='" + id + "'>";
         editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
         for (const auto caret : {link.find("part"), link.find("inner")}) {
             editor->Send(Message::GotoPos, caret);
