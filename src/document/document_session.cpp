@@ -698,6 +698,8 @@ bool DocumentSession::IsLargeFileMode() const {
 bool DocumentSession::ConvertToLargeFileMode() {
     using enum Scintilla::Message;
     if (IsLargeFileMode()) return true;
+    // Installing a copy resets the undo history that owns the IME preview.
+    if (HasTentativeInput()) return false;
     const bool textModified = editor_.Send(GetModify) != 0;
     const auto length = editor_.Send(GetLength);
     const auto options = editor_.Send(GetDocumentOptions) | std::to_underlying(Scintilla::DocumentOption::TextLarge);
@@ -735,7 +737,7 @@ void DocumentSession::SetCurrentEncoding(EncodingChoice choice) {
 bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChangeDecision& decide) {
     using enum Scintilla::Message;
     // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
-    if (choice == CurrentEncoding()) return false;
+    if (choice == CurrentEncoding() || HasTentativeInput()) return false;
     // A legacy ANSI fallback and a native UTF-8 buffer both carry the
     // default flag, but changing between them also converts the buffer.
     const auto changesAnsi = [&] {
@@ -750,7 +752,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     }
     // Confirmation can run a modal event loop. Apply the choice to the live
     // document, including changes to its encoding, text or history while waiting.
-    if (choice == CurrentEncoding()) return false;
+    if (choice == CurrentEncoding() || HasTentativeInput()) return false;
     const bool crossesAnsi = changesAnsi();
     const auto length = editor_.Send(GetLength);
     const bool cleared = !length && !path_.empty() && editor_.Send(GetModify);
