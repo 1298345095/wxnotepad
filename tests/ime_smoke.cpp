@@ -154,10 +154,19 @@ void CheckRejectedInput(EditorControl* editor) {
         TestEditor::ProtectedStyle locked(editor);
         locked.Protect(1);
         locked.Protect(2);
+        constexpr int mark = 37;
+        editor->Send(SetIndicatorCurrent, EditorIndicator::Occurrence);
+        editor->Send(SetIndicatorValue, mark);
         EditorCoreObservation::Preedit(*editor);
         Require(editor->Send(IndicatorValueAt, indicator, edge) && editor->Send(IndicatorValueAt, indicator, edge + 1),
                 "preedit marks both letters at a writable edge");
+        Require(editor->Send(GetIndicatorCurrent) == EditorIndicator::Occurrence &&
+                    editor->Send(GetIndicatorValue) == mark,
+                "painting the composition preserves the caller's indicator and value");
         EditorCoreObservation::Cancel(*editor);
+        Require(editor->Send(GetIndicatorCurrent) == EditorIndicator::Occurrence &&
+                    editor->Send(GetIndicatorValue) == mark,
+                "cancelling the composition preserves the caller's indicator and value");
         EditorCoreObservation::Commit(*editor);
         Require(TestEditor::Text(editor) == std::string("abcd").insert(edge, "中文"),
                 "IME allows insertion on either side of a protected span");

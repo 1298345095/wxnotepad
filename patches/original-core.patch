@@ -567,6 +567,69 @@
  void Assert(const char *c, const char *file, int line) noexcept CLANG_ANALYZER_NORETURN;
  
  }
+--- a/scintilla/src/Decoration.h
++++ b/scintilla/src/Decoration.h
+@@ -34,7 +34,7 @@
+ 	virtual int GetCurrentValue() const noexcept = 0;
+ 
+ 	// Returns with changed=true if some values may have changed
+-	virtual FillResult<Sci::Position> FillRange(Sci::Position position, int value, Sci::Position fillLength) = 0;
++	virtual FillResult<Sci::Position> FillRange(int indicator, Sci::Position position, int value, Sci::Position fillLength) = 0;
+ 	virtual void InsertSpace(Sci::Position position, Sci::Position insertLength) = 0;
+ 	virtual void DeleteRange(Sci::Position position, Sci::Position deleteLength) = 0;
+ 	virtual void DeleteLexerDecorations() = 0;
+--- a/scintilla/src/Decoration.cxx
++++ b/scintilla/src/Decoration.cxx
+@@ -120,7 +120,7 @@
+ 	}
+ 
+ 	// Returns changed=true if some values may have changed
+-	FillResult<Sci::Position> FillRange(Sci::Position position, int value, Sci::Position fillLength) override;
++	FillResult<Sci::Position> FillRange(int indicator, Sci::Position position, int value, Sci::Position fillLength) override;
+ 
+ 	void InsertSpace(Sci::Position position, Sci::Position insertLength) override;
+ 	void DeleteRange(Sci::Position position, Sci::Position deleteLength) override;
+@@ -157,7 +157,6 @@
+ 
+ template <typename POS>
+ Decoration<POS> *DecorationList<POS>::Create(int indicator, Sci::Position length) {
+-	currentIndicator = indicator;
+ 	auto decoNew = std::make_unique<Decoration<POS>>(indicator);
+ 	decoNew->rs.InsertSpace(0, pos_cast(length));
+ 
+@@ -186,7 +185,6 @@
+ template <typename POS>
+ void DecorationList<POS>::SetCurrentIndicator(int indicator) noexcept {
+ 	currentIndicator = indicator;
+-	current = DecorationFromIndicator(indicator);
+ 	currentValue = 1;
+ }
+ 
+@@ -196,18 +194,19 @@
+ }
+ 
+ template <typename POS>
+-FillResult<Sci::Position> DecorationList<POS>::FillRange(Sci::Position position, int value, Sci::Position fillLength) {
+-	if (!current) {
+-		current = DecorationFromIndicator(currentIndicator);
++FillResult<Sci::Position> DecorationList<POS>::FillRange(int indicator, Sci::Position position, int value, Sci::Position fillLength) {
++	// Cache the last fill independently of the indicator selected by the container.
++	if (!current || current->Indicator() != indicator) {
++		current = DecorationFromIndicator(indicator);
+ 		if (!current) {
+-			current = Create(currentIndicator, lengthDocument);
++			current = Create(indicator, lengthDocument);
+ 		}
+ 	}
+ 	// Converting result from POS to Sci::Position as callers not polymorphic.
+ 	const FillResult<POS> frInPOS = current->rs.FillRange(pos_cast(position), value, pos_cast(fillLength));
+ 	const FillResult<Sci::Position> fr{ frInPOS.changed, frInPOS.position, frInPOS.fillLength };
+ 	if (current->Empty()) {
+-		Delete(currentIndicator);
++		Delete(indicator);
+ 	}
+ 	return fr;
+ }
 --- a/scintilla/src/Document.cxx
 +++ b/scintilla/src/Document.cxx
 @@ -29,7 +29,11 @@
@@ -919,7 +982,21 @@
  	return nullptr;
  }
  
-@@ -3439,7 +3452,7 @@
+@@ -2859,8 +2872,11 @@
+ }
+ 
+ void SCI_METHOD Document::DecorationFillRange(Sci_Position position, int value, Sci_Position fillLength) {
+-	const FillResult<Sci::Position> fr = decorations->FillRange(
+-		position, value, fillLength);
++	FillIndicator(decorations->GetCurrentIndicator(), position, value, fillLength);
++}
++
++void Document::FillIndicator(int indicator, Sci::Position position, int value, Sci::Position fillLength) {
++	const FillResult<Sci::Position> fr = decorations->FillRange(indicator, position, value, fillLength);
+ 	if (fr.changed) {
+ 		const DocModification mh(ModificationFlags::ChangeIndicator | ModificationFlags::User,
+ 			fr.position, fr.fillLength);
+@@ -3439,7 +3455,7 @@
  
  	Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, FindOption flags, Sci::Position *length) override;
  
@@ -928,7 +1005,7 @@
  
  #if defined(BOOST_REGEX_STANDALONE) || !defined(NO_CXX11_REGEX)
  	Sci::Position CxxRegexFindText(const Document *doc, const RESearchRange &resr, const char *pattern, FindOption flags, Sci::Position *length);
-@@ -3629,6 +3642,9 @@
+@@ -3629,6 +3645,9 @@
  		boost::regex_constants::match_flag_type flagsMatch = MatchFlags(doc, resr.startPos, resr.endPos, lineStartPos, lineEndPos);
  		if (FlagSet(flags, FindOption::RegexDotAll)) {
  			flagsMatch = flagsMatch & ~boost::regex_constants::match_not_dot_newline;
@@ -938,7 +1015,7 @@
  		}
  		matched = boost::regex_search(itStart, itEnd, match, regexp, flagsMatch);
  	} else {
-@@ -3922,7 +3938,7 @@
+@@ -3922,7 +3941,7 @@
  	return pos;
  }
  
@@ -947,7 +1024,7 @@
  	// boost::regex or std::regex version of this function should be substituted by wrapping format method of
  	// match_results for max compatibility. eg. catch group $0-$9. see detail:
  	// https://www.boost.org/doc/libs/release/libs/regex/doc/html/boost_regex/format/boost_format_syntax.html
-@@ -3978,6 +3994,7 @@
+@@ -3978,6 +3997,7 @@
  				const Sci::Position len = search.eopat[patNum] - startPos;
  				if (len > 0) {	// Will be null if try for a match that did not occur
  					const size_t size = substituted.length();
@@ -1036,6 +1113,14 @@
  	Scintilla::LineCharacterIndexType LineCharacterIndex() const noexcept;
  	void AllocateLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
  	void ReleaseLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
+@@ -720,6 +735,7 @@
+ 		return styleClock;
+ 	}
+ 	void IncrementStyleClock() noexcept;
++	void FillIndicator(int indicator, Sci::Position position, int value, Sci::Position fillLength);
+ 	void SCI_METHOD DecorationSetCurrentIndicator(int indicator) noexcept override;
+ 	void SCI_METHOD DecorationFillRange(Sci_Position position, int value, Sci_Position fillLength) override;
+ 	LexInterface *GetLexInterface() const noexcept;
 --- a/scintilla/src/PerLine.h
 +++ b/scintilla/src/PerLine.h
 @@ -45,6 +45,29 @@
@@ -1768,7 +1853,29 @@
  		modEventMask = static_cast<ModificationFlags>(wParam);
 --- a/scintilla/src/ScintillaBase.cxx
 +++ b/scintilla/src/ScintillaBase.cxx
-@@ -1399,39 +1399,34 @@
+@@ -254,10 +254,9 @@
+ 	if (ind < IndicatorNumbers::Container || ind > IndicatorNumbers::Max) {
+ 		return;
+ 	}
+-	pdoc->DecorationSetCurrentIndicator(indicator);
+ 	for (size_t r = 0; r < sel.Count(); r++) {
+ 		const Sci::Position positionInsert = sel.Range(r).Start().Position();
+-		pdoc->DecorationFillRange(positionInsert - len, 1, len);
++		pdoc->FillIndicator(indicator, positionInsert - len, 1, len);
+ 	}
+ }
+ 
+@@ -1276,8 +1275,7 @@
+ 
+ void Document::HighlightUrl(Sci_PositionU startPos, Sci_Position length, const uint32_t (&urlIgnoreStyle)[8]) {
+ 	// ignore lexer backtracking, which is usually used to reconstruct lexer state and rarely change style
+-	DecorationSetCurrentIndicator(INDICATOR_LINK);
+-	DecorationFillRange(startPos, 0, length); // clear all
++	FillIndicator(INDICATOR_LINK, startPos, 0, length); // clear all
+ 	// Markdown https://github.github.com/gfm/#autolinks-extension-
+ 	enum class AutoLink {
+ 		None,
+@@ -1399,39 +1397,34 @@
  			uint8_t chPrev = cbView.CharAt(startPos - 3);
  			chNext = cbView[++startPos];
  			if (ch == '/') {
@@ -1830,7 +1937,7 @@
  							result = AutoLink::Path;
  							linkStyle = initStyle;
  							backPos = pos;
-@@ -1456,6 +1451,7 @@
+@@ -1456,6 +1449,7 @@
  
  		if (result != AutoLink::None) {
  			int parenCount = 0;
@@ -1838,7 +1945,7 @@
  			uint8_t chNext = cbView[startPos];
  			do {
  				const uint8_t ch = chNext;
-@@ -1464,8 +1460,14 @@
+@@ -1464,8 +1458,14 @@
  					++parenCount;
  				} else if (ch == ')') {
  					--parenCount;
@@ -1854,7 +1961,7 @@
  				const bool punctuation = (kUrlCharClass[ch] & UrlCharMask_Punctuation);
  				if (!invalid && (kUrlCharClass[chNext] & UrlCharMask_Punctuation)) {
  					// avoid highlight style delimiter as URL, TODO: using info from lexer style
-@@ -1488,7 +1490,8 @@
+@@ -1488,9 +1488,10 @@
  					}
  				}
  				if (invalid) {
@@ -1862,8 +1969,11 @@
 +					const bool paired = (ch == ')' && parenCount == 0) || (ch == ']' && bracketCount == 0);
 +					const int offset = (!punctuation || ch == '/' || paired) ? 0 : 1;
  					const Sci::Position linkLen = startPos - backPos - offset;
- 					DecorationFillRange(backPos, 1, linkLen);
+-					DecorationFillRange(backPos, 1, linkLen);
++					FillIndicator(INDICATOR_LINK, backPos, 1, linkLen);
  					backPos = startPos;
+ 					result = AutoLink::None;
+ 					break;
 --- a/scintilla/src/Selection.cxx
 +++ b/scintilla/src/Selection.cxx
 @@ -651,7 +651,9 @@
