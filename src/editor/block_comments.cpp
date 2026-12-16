@@ -293,8 +293,16 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
     };
     const auto selectionStart = Send(Message::GetSelectionStart);
     const auto selectionEnd = Send(Message::GetSelectionEnd);
-    auto [start, end] = core_->BlockCommentRange(selectionStart, commentStyleLast);
-    if (start == end || end < selectionEnd) return enclose();
+    // Standalone markers own indentation and the trailing line break even
+    // when the lexer only styles the marker. Test containment on the full
+    // delimiter lines in FindBlockPair, not on the narrower style run.
+    auto probe = selectionStart;
+    if (newLine) {
+        const auto indent = Send(Message::GetLineIndentPosition, Send(Message::LineFromPosition, selectionStart));
+        if (selectionStart < indent && indent < selectionEnd) probe = indent;
+    }
+    auto [start, end] = core_->BlockCommentRange(probe, commentStyleLast);
+    if (start == end || (!newLine && end < selectionEnd)) return enclose();
     // Adjacent comments can share one uninterrupted style run.
     const auto openLength = static_cast<Scintilla::Position>(std::strlen(open));
     const auto closeLength = static_cast<Scintilla::Position>(std::strlen(close));
