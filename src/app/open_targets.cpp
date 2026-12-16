@@ -86,16 +86,23 @@ std::optional<std::string> MarkdownDestinationAt(EditorControl& editor, std::str
         if (ch == ')') --depth;
     }
     if (depth) return {};
-    if (bracketed && (last == line.size() || line[last] != '>')) {
-        // A Windows directory can end with a backslash just before the closing bracket.
-        last = line.find('>', first);
-        if (last == std::string_view::npos) return {};
-    }
     const auto offset = static_cast<size_t>(caret - opening);
     if (offset < first || offset > last) return {};
+    const auto validTail = [&](size_t pos) {
+        return MarkdownLinkTail(editor, line.substr(pos), opening + static_cast<intptr_t>(pos));
+    };
+    if (bracketed) {
+        // A Windows directory may end in a backslash. Reconsider escaped
+        // closing brackets only within this destination, never past another '<'.
+        auto close = line.rfind('>', last);
+        while (close != std::string_view::npos && close >= offset && !validTail(close + 1))
+            close = line.rfind('>', close - 1);
+        if (close == std::string_view::npos || close < offset) return {};
+        last = close;
+    } else if (!validTail(last)) {
+        return {};
+    }
     if (selectionEnd && (offset != first || *selectionEnd != opening + static_cast<intptr_t>(last))) return {};
-    const auto tail = last + (bracketed ? 1 : 0);
-    if (!MarkdownLinkTail(editor, line.substr(tail), opening + static_cast<intptr_t>(tail))) return {};
     auto target = editor.RangeUtf8(opening + static_cast<intptr_t>(first), opening + static_cast<intptr_t>(last));
     // Decode only syntax used for balancing. Keep Windows path separators
     // and doubled backslashes intact, including an initial UNC prefix.
