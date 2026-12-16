@@ -307,6 +307,7 @@ private:
     bool InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                        std::span<const unsigned char> indicators = {});
     bool imeComposing_ = false;
+    bool insertingImePhrase_ = false;
     void* systemCaretBitmap_ = nullptr;
     int systemCaretWidth_ = 0;
     int systemCaretHeight_ = 0;

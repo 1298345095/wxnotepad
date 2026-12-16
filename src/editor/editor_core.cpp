@@ -3753,6 +3753,13 @@ void EditorControl::Core::ListNotify(core::ListBoxEvent* event) {
 
 void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification) const noexcept {
     RecordNotificationChanges(notification);
+#ifdef __WXMSW__
+    // Overtype needs one insertion per scalar, but typing assistance must
+    // not add brackets, whitespace or completions inside a committed phrase.
+    if (insertingImePhrase_ && notification.nmhdr.code == Scintilla::Notification::CharAdded &&
+        notification.characterSource == Scintilla::CharacterSource::ImeResult)
+        return;
+#endif
     try {
         const bool confirming = notification.nmhdr.code == Scintilla::Notification::AutoCSelection;
         // The document can become read-only or the caret can move into
