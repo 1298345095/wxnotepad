@@ -156,27 +156,28 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
     const auto closeLength = static_cast<Scintilla::Position>(std::strlen(close));
     Scintilla::TextToFindFull opening{{start, end}, open, openLength, {0, 0}};
     Scintilla::TextToFindFull closing{{start, end}, close, closeLength, {0, 0}};
-    if (std::strcmp(open, close) == 0) {
-        // SGML uses -- at both ends. Consume non-overlapping pairs from
-        // the start of the style run, including either marker in its pair.
-        if (!openLength) return enclose();
-        for (;;) {
-            start = FindDelimiter(*this, opening, newLine);
-            if (start < 0 || start > selectionStart) return enclose();
-            closing.chrg.cpMin = opening.chrgText.cpMax;
-            end = FindDelimiter(*this, closing, newLine);
-            if (end < 0) return enclose();
-            if (selectionStart < closing.chrgText.cpMax) break;
-            opening.chrg.cpMin = closing.chrgText.cpMax;
-        }
-        if (selectionEnd > closing.chrgText.cpMax) return enclose();
-    } else {
-        // Include a delimiter overlapping the selection or under the caret.
-        const auto lastSelected = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
-        closing.chrg.cpMin = std::max(start, selectionStart - closeLength + 1);
-        opening.chrg = {std::min(end, lastSelected + openLength), start};
+    // Consume each marker once. A slash at either edge of the body
+    // can otherwise form a false delimiter with the adjacent marker.
+    if (!openLength || !closeLength) return enclose();
+    for (;;) {
+        start = FindDelimiter(*this, opening, newLine);
+        if (start < 0) return enclose();
+        const auto first = newLine ? Send(Message::PositionFromLine, Send(Message::LineFromPosition, start)) : start;
+        if (first > selectionStart) return enclose();
+        closing.chrg.cpMin = opening.chrgText.cpMax;
         end = FindDelimiter(*this, closing, newLine);
         if (end < 0) return enclose();
+        // A standalone marker owns the entire line, including trailing whitespace.
+        if (newLine) closing.chrgText.cpMax = Send(Message::PositionFromLine, Send(Message::LineFromPosition, end) + 1);
+        if (selectionStart < closing.chrgText.cpMax) break;
+        opening.chrg.cpMin = closing.chrgText.cpMax;
+    }
+    if (selectionEnd > closing.chrgText.cpMax) return enclose();
+    if (start <= selectionStart && std::strcmp(open, close) != 0) {
+        // Prefer an inner opener touched by the selection, but never
+        // borrow bytes from the closing marker or the previous block.
+        const auto lastSelected = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
+        opening.chrg = {std::min(end, lastSelected + openLength), start};
         start = FindDelimiter(*this, opening, newLine);
     }
     if (start >= 0 && opening.chrgText.cpMax <= end) {
@@ -187,7 +188,6 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
             start = Send(Message::PositionFromLine, firstLine);
             end = Send(Message::PositionFromLine, lastLine);
             opening.chrgText.cpMax = Send(Message::PositionFromLine, firstLine + 1);
-            closing.chrgText.cpMax = Send(Message::PositionFromLine, lastLine + 1);
         }
         // Check both markers before removing either half of the pair.
         if (core_->RangeContainsProtected(start, opening.chrgText.cpMax) ||

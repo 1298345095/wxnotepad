@@ -44,7 +44,7 @@ void Cases(EditorFrame* frame) {
         intptr_t newAnchor;
         intptr_t newCaret;
     };
-    const std::array<Case, 33> cases = {{
+    const std::array<Case, 39> cases = {{
         {"/*中文*/", 3, 3, "中文", 3, 3},
         {"/*中文*/", 4, 6, "中文", 0, 6},
         {"/*中文*/", 6, 4, "中文", 6, 0},
@@ -77,6 +77,12 @@ void Cases(EditorFrame* frame) {
         {"/*a*//*b*/", 5, 4, "a/*b*/", 1, 1},
         {"/*a*//*b*/", 5, 6, "/*a*/b", 5, 5},
         {"/*a*//*b*/", 6, 5, "/*a*/b", 5, 5},
+        {"/*/abc*/", 2, 2, "/abc", 0, 0},
+        {"/*abc/*/", 5, 5, "abc/", 3, 3},
+        {"/*/abc/*/", 7, 2, "/abc/", 5, 0},
+        {"/*/abc/*/", 0, 9, "/abc/", 0, 5},
+        {"/*/abc/*//*x*/", 1, 1, "/abc//*x*/", 0, 0},
+        {"/*x*//*/abc/*/", 13, 13, "/*x*//abc/", 10, 10},
         {"//alpha", 3, 3, "//a/**/lpha", 5, 5},
     }};
     for (const char* language : {"C/C++", "JSON"}) {

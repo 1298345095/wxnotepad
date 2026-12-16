@@ -239,6 +239,15 @@ void MarkerLikeText(EditorFrame* frame) {
             }
         }
     }
+    constexpr auto spaced = "#cs  \nalpha\n  #ce  \nnext";
+    for (const auto caret : {16, 17, 18}) {
+        TestEditor::ResetStream(editor, spaced, caret, caret, Scintilla::EndOfLine::Lf);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, true);
+        Text(editor, "alpha\nnext", "trailing whitespace belongs to the standalone closing marker");
+        editor->Send(Undo);
+        Text(editor, spaced, "Undo restores the whitespace around both markers");
+    }
     const auto check = [&](const std::string& body) {
         const std::string original = "#cs\r\n" + body + "#ce\r\nnext";
         const auto start = static_cast<intptr_t>(original.find("alpha"));
