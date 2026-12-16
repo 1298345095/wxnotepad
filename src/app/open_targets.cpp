@@ -491,7 +491,7 @@ ResolvedPath ResolvePath(const wxString& target, const wxString& document) {
     return {std::move(path), std::move(location)};
 }
 bool IsBareWebAddress(const wxString& target) {
-    if (!target.StartsWith("www.")) return false;
+    if (LowerAscii(target.Left(4)) != "www.") return false;
     const auto authority = target.substr(0, target.find_first_of("/?#"));
     if (authority.Contains('@')) return false;
     const auto port = authority.AfterFirst(':');

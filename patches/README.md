@@ -121,7 +121,9 @@ The patch has these narrowly scoped purposes:
   the scheme before the colon. Both pinned revisions included the separator
   in length checks and could mark a suffix of a long scheme as a different
   protocol. Track square brackets alongside parentheses to keep the closing
-  bracket of an IPv6 host and stop at an outer delimiter. Check
+  bracket of an IPv6 host and stop at an outer delimiter. Match `www.`
+  without regard to ASCII case in both the vector scan and the scalar
+  check, in sync with `IsBareWebAddress` in `src/app/open_targets.cpp`. Check
   `original_markup_schemes` and `original_open_targets` for both the indicator
   range and the address passed to a desktop handler.
 - `Document::FillIndicator` passes the target indicator directly to
