@@ -441,6 +441,26 @@ void Anchor(EditorFrame* frame) {
     Require(frame->OpenSelection(true), "resolve a fragment after incomplete links");
     TestEditor::RequireSelection(editor, longLine.rfind("id="), longLine.size() - 1,
                                  "an incomplete prefix cannot hide a complete Markdown destination");
+    for (const std::string prefix : {"[bad](<#open ", "[bad](<#open\\>text ", "[dir](<#path\\>) "}) {
+        const auto link = prefix + "[go](<#part;two>)\n<i id='part'>\n<i id='part;two'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        for (const auto caret : {link.find("part"), link.find("two")}) {
+            editor->Send(Message::GotoPos, caret);
+            Require(frame->OpenSelection(true), "resolve a bracketed link after an earlier opening bracket");
+            TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                         "an earlier angle bracket cannot consume the current destination");
+        }
+    }
+    for (const auto& [destination, id] :
+         {std::pair{R"(#path\)", R"(path\)"}, std::pair{R"(#path\>item\)", R"(path>item\)"},
+          std::pair{R"(#path\<item\>)", "path<item>"}}) {
+        const auto link = std::string("[go](<") + destination + ">)\n<i id='" + id + "'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        editor->Send(Message::GotoPos, link.find("path"));
+        Require(frame->OpenSelection(true), "resolve a bracketed target with escaped characters");
+        TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                     "a trailing backslash preserves escaped angle brackets inside the target");
+    }
     for (const auto& [destination, id] :
          {std::pair{"#part](#inner)", "part](#inner)"}, std::pair{"<#part](#inner)>", "part](#inner)"},
           std::pair{"<#part](#inner>", "part](#inner"}, std::pair{R"(#part\((#inner))", "part((#inner)"}}) {
