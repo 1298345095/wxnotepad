@@ -246,6 +246,39 @@ void CheckSingleChoiceCalls(EditorFrame* frame) {
         }
     }
     Require(matched, "a sole candidate reuses existing call delimiters without consuming the outer call");
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto mode = editor->Send(AutoCGetMulti);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool each : {false, true}) {
+        editor->Send(AutoCSetMulti, std::to_underlying(each ? Scintilla::MultiAutoComplete::Each
+                                                            : Scintilla::MultiAutoComplete::Once));
+        for (const bool ignoreCase : {false, true}) {
+            settings.ignoreCase = ignoreCase;
+            constexpr auto before = "foobar()\nfo 1)";
+            TestEditor::ResetStream(editor, before, 0, 0);
+            editor->Send(AddSelection, 11, 11);
+            if (each) {
+                editor->Send(SetSelectionNAnchor, 0, 11);
+                editor->Send(SetSelectionNCaret, 0, 11);
+            }
+            Require(editor->Send(GetSelections) == 2, "two carets before main-only or coincident completion");
+            CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "foobar()\nfoobar( 1)" && editor->Send(GetSelections) == 1 &&
+                            editor->Send(GetCurrentPos) == 16,
+                        "a discarded caret cannot prevent reuse of the closing parenthesis");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == (each ? 11 : 0) && editor->Send(GetCurrentPos) == 11,
+                    "Undo restores the main prefix and the discarded caret");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(AutoCSetMulti, mode);
+    editor->Send(SetMultipleSelection, multiple);
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
