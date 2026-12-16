@@ -974,6 +974,22 @@ void MixedByteEdges(EditorControl* editor) {
         }
     }
     Require(valid, "movement and deletion stop between retained ANSI bytes and incomplete UTF-8");
+    for (intptr_t marked = 0; marked < 4; ++marked) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("😀", {{marked, marked + 1}});
+        CheckRelativeOffsets(editor, {0, 1, 2, 3, 4}, {0, 1, 2, 3, 4});
+        for (intptr_t pos = 0; pos <= 4; ++pos) {
+            Scintilla::CharacterRangeFull byteColumn{0, pos};
+            Require(editor->Send(FindColumnEx, std::to_underlying(Scintilla::ColumnType::Byte),
+                                 reinterpret_cast<intptr_t>(&byteColumn)) == pos,
+                    "byte columns retain boundaries where the source encoding changes");
+            Scintilla::TextToFindFull count{{0, pos}, nullptr, 0, {0, 0}};
+            editor->Send(CountCharactersAndColumns, 0, reinterpret_cast<intptr_t>(&count));
+            Require(count.chrgText.cpMin == pos && count.chrgText.cpMax == pos && editor->Send(GetColumn, pos) == pos &&
+                        editor->Send(FindColumn, 0, pos) == pos,
+                    "partial queries keep all bytes of a mixed-encoding sequence separate");
+        }
+    }
 }
 
 void NativeColumns(EditorFrame* frame) {
