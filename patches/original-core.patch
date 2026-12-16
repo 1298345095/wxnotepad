@@ -778,15 +778,6 @@
  		return SelectionPosition(pdoc->SetLineIndentation(line, pdoc->GetLineIndentation(line) + position.VirtualSpace()));
  	}
  	const std::string spaceText(position.VirtualSpace(), ' ');
-@@ -2179,7 +2195,7 @@
- 	bool handled = false;
- 	bool wrapOccurred = false;
- 	{
--		const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty() || inOverstrike);
-+		const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty() || inOverstrike || sel.RangeMain().caret.VirtualSpace());
- 		// enclose selection on typing punctuation, empty selection will be handled in Notification::CharAdded.
- 		char encloseCh = '\0';
- 		if (charSource == CharacterSource::DirectInput && sv.length() == 1 && !sel.Empty() && !sel.IsRectangular()) {
 @@ -2202,37 +2218,44 @@
  			SelectionRange *currentSel = *rit;
  			if (!RangeContainsProtected(*currentSel)) {

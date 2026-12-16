@@ -470,8 +470,9 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
         editor->Send(AddSelection, other, other);
         NativeSearch::Command(frame, commands[left ? 2 : 3]);
         Require(TestEditor::Text(editor) == after, "a virtual caret cannot borrow the other row's deletion command");
-        Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == remainingSpace,
-                "Backspace on an empty row retreats by one virtual space");
+        Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == remainingSpace &&
+                    editor->Send(GetSelectionNAnchorVirtualSpace, 0) == remainingSpace,
+                "word deletion keeps the caret and anchor together in virtual space");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
                     editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,

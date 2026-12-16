@@ -1677,10 +1677,13 @@ bool EditorControl::Core::PrepareVirtualInsertions(bool multiple) {
 void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
     CancelStaleCompletion();
     const auto insert = [&] { ScintillaBase::InsertCharacter(text, source); };
-    if (source != Scintilla::CharacterSource::DirectInput || pdoc->IsReadOnly() || text.empty()) return insert();
+    if (pdoc->IsReadOnly() || text.empty()) return insert();
     const bool multiple = sel.Count() > 1 && additionalSelectionTyping;
     const bool padding = multiple ? HasVirtualStart(sel) : sel.RangeMain().Start().VirtualSpace() != 0;
+    // Both typing and IME input can materialize virtual space inside the core.
+    // Keep that padding and any earlier host-side preparation in the same edit.
     const core::UndoGroup paddingGroup(pdoc, padding);
+    if (source != Scintilla::CharacterSource::DirectInput) return insert();
     if (padding && !PrepareVirtualInsertions(multiple)) return;
     if (!multiple) return insert();
     if (!inOverstrike && sel.Empty()) return insert();
