@@ -194,6 +194,19 @@ void AnchorAttributes(EditorFrame* frame) {
             TestEditor::RequireSelection(editor, overlapping.rfind("id="), overlapping.size() - 1,
                                          "a commented quote cannot truncate a later local href");
             if (language != SyntaxLanguage::Xml) {
+                for (const auto eol : {"\n", "\r", "\r\n"}) {
+                    const auto text = std::string("<a href=#part;") + eol + " title='go'>go</a>\n<i id=part>";
+                    const auto hash = text.find('#');
+                    const auto end = text.find(';') + 1;
+                    for (const auto& [anchor, caret] :
+                         {std::pair{end, end}, std::pair{hash, end}, std::pair{end, hash}}) {
+                        TestEditor::ResetStream(editor, text.c_str(), anchor, caret);
+                        if (styled) editor->Send(Message::Colourise, 0, -1);
+                        Require(frame->OpenSelection(true), "resolve a local href ending at a line break");
+                        TestEditor::RequireSelection(editor, anchor, caret,
+                                                     "a line break cannot shorten a selected fragment to another ID");
+                    }
+                }
                 for (const std::string href : {"href=#part;two", "HREF = #part,two"}) {
                     const auto fragment = href.substr(href.find('#') + 1);
                     const auto text = "<a " + href + ">go</a>\n<i id=part>\n<i id=" + fragment + ">";
