@@ -374,7 +374,9 @@ TargetText SelectedTarget(EditorControl& editor) {
         const auto last = editor.Send(Message::GetSelectionEnd);
         const auto line = editor.Send(Message::LineFromPosition, first);
         const auto end = editor.Send(Message::GetLineEndPosition, line);
-        if (last < end) {
+        // An unquoted attribute can end exactly at the line break. The
+        // exclusive selection end then equals the line's end position.
+        if (last <= end) {
             const auto start = editor.Send(Message::PositionFromLine, line);
             if (auto target = InlineDestination(editor, first, start, end, last)) return {std::move(*target), true};
         }
