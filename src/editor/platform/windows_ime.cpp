@@ -3,6 +3,7 @@
 // and licenses/Notepad4.txt for redistribution terms.
 #include "editor/editor_core.h"
 #include "editor/display_units.h"
+#include "editor/target_edit.h"
 #include "directwrite_surface.h"
 #include <imm.h>
 #include <cwchar>
@@ -136,10 +137,39 @@ void EditorControl::Core::UndoImePreedit() {
     preeditSelection_.reset();
 }
 
-void EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
+bool EditorControl::Core::ImeEditProtected(std::wstring_view text) const {
+    if (!vs.ProtectionActive()) return false;
+    // An IME result is one word. Check every destination before starting
+    // tentative history or overwriting even the first character.
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        if (!additionalSelectionTyping && i != sel.Main()) continue;
+        auto range = sel.Range(i);
+        if (inOverstrike && range.Empty())
+            range = core::SelectionRange(CharacterBoundary(range.caret.Position(), -1));
+        else
+            AlignCharacterRange(range);
+        const auto start = range.Start().Position();
+        auto end = range.End().Position();
+        if (inOverstrike) {
+            // The first scalar replaces a selection. Subsequent scalars
+            // overwrite whole characters only up to the end of the line.
+            const auto lineEnd = pdoc->LineEndPosition(end);
+            size_t index = range.Empty() ? 0 : core::UTF16CharLength(text.front());
+            while (index < text.size() && end < lineEnd) {
+                end = CharacterBoundary(end + 1, 1);
+                index += core::UTF16CharLength(text[index]);
+            }
+        }
+        if (IsProtectedEdit(window_, start, end)) return true;
+    }
+    return false;
+}
+
+bool EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                                         std::span<const unsigned char> indicators) {
-    if (text.empty()) return;
     const bool tentative = source == Scintilla::CharacterSource::TentativeInput;
+    if (text.empty() || pdoc->IsReadOnly() || (tentative && !pdoc->IsCollectingUndo()) || ImeEditProtected(text))
+        return false;
     if (tentative) {
         // Include selection replacement and virtual padding in the preedit
         // so cancellation leaves no permanent changes.
@@ -152,23 +182,35 @@ void EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::Chara
         char encoded[16]{};
         const int bytes = WideCharToMultiByte(CP_UTF8, 0, character.data(), static_cast<int>(character.size()), encoded,
                                               sizeof(encoded) - 1, nullptr, nullptr);
+        const auto revision = window_.DocumentRevision();
         Character(std::string_view(encoded, bytes), source);
+        if (window_.DocumentRevision() == revision) {
+            if (tentative) UndoImePreedit();
+            return false;
+        }
         if (!indicators.empty()) DrawImeIndicator(indicators[index], bytes);
         index += character.size();
     }
+    return true;
 }
 
 intptr_t EditorControl::Core::InlineComposition(uintptr_t flags) {
     const InputContext context(static_cast<HWND>(window_.GetHandle()));
     if (!context) return 0;
-    if (pdoc->IsReadOnly() || SelectionContainsProtected()) {
+    if (pdoc->IsReadOnly()) {
         ImmNotifyIME(context.Get(), NI_COMPOSITIONSTR, CPS_CANCEL, 0);
         return 0;
     }
     const core::DelaySavePoint delay(pdoc);
     UndoImePreedit();
     view.imeCaretBlockOverride = false;
-    if (flags & GCS_RESULTSTR) InsertImeText(context.Text(GCS_RESULTSTR), Scintilla::CharacterSource::ImeResult);
+    if (flags & GCS_RESULTSTR) {
+        const auto result = context.Text(GCS_RESULTSTR);
+        if (!result.empty() && !InsertImeText(result, Scintilla::CharacterSource::ImeResult)) {
+            ImmNotifyIME(context.Get(), NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+            return 0;
+        }
+    }
     if (flags & GCS_COMPSTR) {
         const auto text = context.Text(GCS_COMPSTR);
         if (text.empty()) {
@@ -179,7 +221,13 @@ intptr_t EditorControl::Core::InlineComposition(uintptr_t flags) {
                           systemCaretHeight_);
         auto attributes = context.Attributes(text.size());
         const auto mask = MapIndicators(attributes);
-        InsertImeText(text, Scintilla::CharacterSource::TentativeInput, attributes);
+        if (!InsertImeText(text, Scintilla::CharacterSource::TentativeInput, attributes)) {
+            // With history disabled there is no way to roll back a preview.
+            // Keep the input session alive for the confirmed result.
+            if (pdoc->IsCollectingUndo()) ImmNotifyIME(context.Get(), NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+            ShowCaretAtCurrentPosition();
+            return 0;
+        }
         constexpr unsigned targetMask = 1U << (core::IndicatorTarget - core::IndicatorInput);
         if (mask != targetMask) {
             Sci::Position offset = -static_cast<Sci::Position>(text.size());

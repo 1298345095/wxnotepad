@@ -51,8 +51,10 @@ with the existing Save Settings On Exit / Save Settings Now rules.
 
 `windows_ime_geometry` also calls the Windows adapter directly with preedit
 and result strings. It checks shared virtual columns, bookmarks between CR
-and LF, cancellation of a selection replacement and Undo/Redo. This part of
-the test does not switch keyboard layouts.
+and LF, cancellation of a selection replacement and Undo/Redo. It verifies
+that protected destinations reject a whole word before any caret edits text,
+marks a character or clears pending Redo. With undo recording disabled, only
+confirmed text enters the document. These checks do not switch keyboard layouts.
 
 The new `windows_inline_ime_input` test uses actual native Pinyin keyboard
 input and observes the OS composition/result messages. It checks that preedit
