@@ -1618,14 +1618,18 @@ void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterS
         auto end = range.end.Position();
         // InsertCharacter clears the stored range without expanding a line
         // selection through its EOL. Multiple retained rows are handled below.
-        if (!ReplacesMainRangeOnly(sel, additionalSelectionTyping) || !start || pdoc->CharAt(start - 1) != '\r' ||
-            pdoc->IsReadOnly()) {
+        const bool followsCR = start && pdoc->CharAt(start - 1) == '\r';
+        if (!ReplacesMainRangeOnly(sel, additionalSelectionTyping) || pdoc->IsReadOnly() ||
+            (!followsCR && !vs.ProtectionActive())) {
             TypeCharacter(text, source);
             return;
         }
         if (inOverstrike && range.Empty() && !pdoc->IsPositionInLineEnd(start))
             end = window_.Send(Message::PositionAfter, start);
-        if (end == start || pdoc->CharAt(end) != '\n' || RangeContainsProtected(start, end)) {
+        // InsertCharacter filters secondary selections before checking protection.
+        // Reject the actual replacement before filtering or reporting CharAdded.
+        if (RangeContainsProtected(start, end)) return;
+        if (!followsCR || end == start || pdoc->CharAt(end) != '\n') {
             TypeCharacter(text, source);
             return;
         }
