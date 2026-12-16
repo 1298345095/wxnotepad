@@ -2311,6 +2311,49 @@ void ProtectedReplacements(EditorControl* editor) {
     Require(Text(editor) != "  tag  text" && editor->Send(CanUndo),
             "inline Tab remains available beyond protected spaces");
     editor->Send(SetTabIndents, tabIndents);
+    const auto columnEol = editor->Send(GetEOLMode);
+    const auto columnOvertype = editor->Send(GetOvertype);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    enum class Input { Type, Overtype, FormFeed, Enter };
+    for (const auto command : {Input::Type, Input::Overtype, Input::FormFeed, Input::Enter}) {
+        editor->Send(SetOvertype, command == Input::Overtype);
+        for (const bool each : {false, true}) {
+            editor->Send(SetAdditionalSelectionTyping, each);
+            constexpr auto original = "中\nabc";
+            Reset(editor, original, 0);
+            editor->Send(StartStyling, 2);
+            editor->Send(SetStyling, 1, protectedStyle);
+            editor->Send(SetRectangularSelectionAnchor, 0);
+            editor->Send(SetRectangularSelectionCaret, 5);
+            editor->Send(SetSelectionNAnchor, 0, 0);
+            editor->Send(SetSelectionNCaret, 0, 1);
+            Require(editor->Send(GetSelectionNCaret, 0) == 1 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNStart, 1) == 4 && editor->Send(GetSelectionNEnd, 1) == 5,
+                    "only the secondary row splits a protected character");
+            if (command == Input::FormFeed || command == Input::Enter)
+                editor->Send(command == Input::Enter ? NewLine : FormFeed);
+            else
+                type();
+            if (each && command != Input::Enter) {
+                Require(Text(editor) == original && !editor->Send(CanUndo),
+                        "participating column rows must not expand into protected bytes");
+            } else {
+                const auto expected = command == Input::Enter      ? "中\n\nbc"
+                                      : command == Input::FormFeed ? "中\n\fbc"
+                                                                   : "中\nYbc";
+                Require(Text(editor) == expected && editor->Send(GetSelections) == 1,
+                        "a discarded column row cannot block the main replacement");
+                editor->Send(Undo);
+            }
+            Require(Text(editor) == original && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == 0 &&
+                        editor->Send(GetRectangularSelectionCaret) == 5,
+                    "rejection or Undo preserves the original column corners");
+        }
+    }
+    editor->Send(SetEOLMode, columnEol);
+    editor->Send(SetOvertype, columnOvertype);
+    editor->Send(SetAdditionalSelectionTyping, additional);
     constexpr auto input = "aXXb\ncYYd";
     const auto columnInsertion = [&](const char* name, bool protectMain, bool blocked, const auto& invoke) {
         Reset(editor, input, 0);
