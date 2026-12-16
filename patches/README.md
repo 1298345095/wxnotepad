@@ -78,14 +78,21 @@ When updating Scintilla, compare these paths even if the patch applies cleanly.
 
 ## Review of the 89b8b36e to 35f165be upgrade
 
-The upgrade touched ten of the nineteen paths in `original-core.patch`.
+The upgrade touched ten of the nineteen paths then in `original-core.patch`.
 The following table groups those ten paths by the upstream change. The
 remaining nine paths had no upstream diff, including the wx-only regex traits
 file. The application commands above live outside the archived core.
 
-The archive also brings in the unmodified `LexHTML.cxx`. Keep
+The upgrade brought in upstream's `LexHTML.cxx` fixes. Keep
 `original_markup_schemes` covering unquoted numeric attributes and division
 after postfix `++` or `--` in embedded JavaScript, including partial recoloring.
+
+Both upstream revisions match embedded end tags by prefix. The subsequent
+wxnotepad change shares `MatchHtmlEndTagName` in `DocUtils.h` between
+`LexHTML.cxx` and `LexPHP.cxx`. Keep the delimiter check until both lexers
+leave longer names such as `</scripture` and `</style-preview>` in the embedded
+language. `original_markup_schemes` covers partial coloring and editing a
+prefix into a complete end tag through Undo and Redo.
 
 | Changed upstream paths | What the new core provides | What wxnotepad still needs |
 | --- | --- | --- |

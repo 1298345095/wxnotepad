@@ -1869,3 +1869,43 @@
  }
  
  void SurfaceD2D::DrawTextCommon(PRectangle rc, const Font *font_, XYPOSITION ybase, std::string_view text, int codePageOverride, UINT fuOptions) {
+--- a/scintilla/lexlib/DocUtils.h
++++ b/scintilla/lexlib/DocUtils.h
+@@ -11,6 +11,15 @@
+ 
+ constexpr bool IsHtmlTagChar(int ch) noexcept {
+ 	return IsAlphaNumeric(ch) || ch == '-' || ch == ':';
++}
++
++// A raw text end tag needs a delimiter after its complete name.
++inline bool MatchHtmlEndTagName(const LexAccessor &styler, Sci_Position pos, const char *tag) noexcept {
++	if (!styler.MatchLowerCase(pos, tag)) {
++		return false;
++	}
++	const int delimiter = styler.SafeGetCharAt(pos + static_cast<Sci_Position>(strlen(tag)));
++	return AnyOf(delimiter, '>', '/', ' ', '\t', '\n', '\f', '\r');
+ }
+ 
+ constexpr bool IsHtmlAttrStart(int ch) noexcept {
+--- a/scintilla/lexers/LexHTML.cxx
++++ b/scintilla/lexers/LexHTML.cxx
+@@ -624,7 +624,7 @@
+ 		else if ((inScriptType == eNonHtmlScript) && (ch == '<' && chNext == '/') && stateTerminateScript(state)) {
+ 			// Check if it's the end of the script tag (or any other HTML tag)
+ 			const char *tag = (scriptLanguage == eScriptCSS)? "style" : "script";
+-			const bool match = styler.MatchLowerCase(i + 2, tag);
++			const bool match = MatchHtmlEndTagName(styler, i + 2, tag);
+ 			if (match) {
+ 				// closing tag of the script (it's a closing HTML tag anyway)
+ 				styler.ColorTo(i, state);
+--- a/scintilla/lexers/LexPHP.cxx
++++ b/scintilla/lexers/LexPHP.cxx
+@@ -275,7 +275,7 @@
+ 	}
+ 
+ 	const char *tag = (block == HtmlTextBlock::Script)? "script" : "style";
+-	const bool match = sc.styler.MatchLowerCase(sc.currentPos + 2, tag);
++	const bool match = MatchHtmlEndTagName(sc.styler, sc.currentPos + 2, tag);
+ 	if (match) {
+ 		kwType = KeywordType::None;
+ 		tagType = HtmlTagType::None;

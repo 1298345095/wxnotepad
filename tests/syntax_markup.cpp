@@ -61,6 +61,41 @@ void EmbeddedScriptOperators(EditorControl* editor) {
                 "a regular expression after assignment retains its own style");
     }
 }
+void EmbeddedClosingTags(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr std::string_view script =
+        "<script>\nconst hit = x</scripture/.test(s);\nconst n = 123;\n</ScRiPt >\n<div>after</div>";
+    constexpr std::string_view style =
+        "<style>\n.box { --fragment: </style-preview>;\nz-index: 123; }\n</StYlE\t>\n<div>after</div>";
+    for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Php}) {
+        ApplySyntaxLanguage(*editor, language);
+        for (const auto input : {script, style}) {
+            TestEditor::ResetStream(editor, input.data(), 0, 0);
+            const auto number = input == script ? js_style(SCE_JS_NUMBER) : css_style(SCE_CSS_NUMBER);
+            const auto check = [&](size_t start) {
+                editor->Send(Colourise, start, -1);
+                Require(editor->Send(GetStyleIndexAt, input.find("123")) == number,
+                        "a longer tag name cannot end embedded JavaScript or CSS");
+                Require(editor->Send(GetStyleIndexAt, input.find("div")) == SCE_H_TAG,
+                        "mixed-case closing tags with whitespace restore markup styles");
+            };
+            for (const auto start : {size_t{0}, input.find("</"), input.find("123")})
+                check(start);
+            const auto end = input.find(input == script ? "ure/" : "-preview");
+            const auto checkClosed = [&] {
+                editor->Send(Colourise, end, -1);
+                Require(editor->Send(GetStyleIndexAt, input.find("123") + 1) == SCE_H_DEFAULT,
+                        "completing the earlier end tag returns the next line to markup");
+            };
+            editor->Send(InsertText, end, reinterpret_cast<intptr_t>(">"));
+            checkClosed();
+            editor->Send(Undo);
+            check(end);
+            editor->Send(Redo);
+            checkClosed();
+        }
+    }
+}
 void AnchorAttributes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml, SyntaxLanguage::Php}) {
@@ -725,6 +760,7 @@ public:
                 ManualMarkupFamilies(families);
                 MarkupValues(families->Editor());
                 EmbeddedScriptOperators(families->Editor());
+                EmbeddedClosingTags(families->Editor());
                 AnchorAttributes(families);
                 families->Destroy();
                 result_ = 0;
