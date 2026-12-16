@@ -104,6 +104,11 @@ prefix into a complete end tag through Undo and Redo.
 
 The patch has these narrowly scoped purposes:
 
+- `AutoComplete::ItemLabel` separates the image number at the last type
+  marker. Sorting, prefix lookup, the wx popup and single-choice insertion
+  must agree on the visible label. Both upstream revisions use the first
+  marker for sorting and single-choice insertion. Keep the literal marker
+  cases for automatic and custom ordering in `original_completion_popup`.
 - `CellBuffer` tells `ChangeHistory` when temporary IME edits begin and end.
   Cancelling a preview restores the affected reversion markers and cannot
   start a reversion merely because the preview has no reachable save point.

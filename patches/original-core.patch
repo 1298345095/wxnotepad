@@ -308,6 +308,73 @@
  
  #if defined(__aarch64__) || defined(_M_ARM64)
  	#define NP2_TARGET_ARM		1
+--- a/scintilla/src/AutoComplete.h
++++ b/scintilla/src/AutoComplete.h
+@@ -39,6 +39,11 @@
+ 	 *  Ordering::Custom:      Handle non-alphabetical entries; start up performance cost for generating a sorted lookup table
+ 	 */
+ 	Scintilla::Ordering autoSort = Scintilla::Ordering::PreSorted;
++
++	// Only the final type marker separates the label from its image number.
++	static constexpr std::string_view ItemLabel(std::string_view item, char typeSeparator) noexcept {
++		return item.substr(0, item.rfind(typeSeparator));
++	}
+ 
+ 	AutoComplete();
+ 	// Deleted so AutoComplete objects can not be copied.
+--- a/scintilla/src/AutoComplete.cxx
++++ b/scintilla/src/AutoComplete.cxx
+@@ -81,35 +81,21 @@
+ 	std::vector<int> indices;
+ 
+ 	Sorter(const AutoComplete *ac, const char *list_) : ignoreCase{ac->ignoreCase}, list(list_) {
+-		int i = 0;
+-		if (!list[i]) {
+-			// Empty list has a single empty member
+-			indices.push_back(i); // word start
+-			indices.push_back(i); // word end
+-		}
+-		const char separator = ac->GetSeparator();
+-		const char typesep = ac->GetTypesep();
+-		while (list[i]) {
+-			indices.push_back(i); // word start
+-			while (list[i] != typesep && list[i] != separator && list[i]) {
+-				++i;
+-			}
+-			indices.push_back(i); // word end
+-			if (list[i] == typesep) {
+-				while (list[i] != separator && list[i]) {
+-					++i;
+-				}
+-			}
+-			if (list[i] == separator) {
+-				++i;
+-				// preserve trailing separator as blank entry
+-				if (!list[i]) {
+-					indices.push_back(i);
+-					indices.push_back(i);
+-				}
+-			}
+-		}
+-		indices.push_back(i); // index of last position
++		// Keep full item offsets for reordering, but compare the labels
++		// the list box displays. A trailing separator adds an empty item.
++		std::string_view items(list);
++		for (;;) {
++			const int start = static_cast<int>(items.data() - list);
++			const size_t end = items.find(ac->GetSeparator());
++			const auto label = AutoComplete::ItemLabel(items.substr(0, end), ac->GetTypesep());
++			indices.push_back(start);
++			indices.push_back(start + static_cast<int>(label.size()));
++			if (end == items.npos) {
++				indices.push_back(start + static_cast<int>(items.size()));
++				break;
++			}
++			items.remove_prefix(end + 1);
++		}
+ 	}
+ 
+ 	bool operator()(int a, int b) const noexcept {
 --- a/scintilla/src/CellBuffer.h
 +++ b/scintilla/src/CellBuffer.h
 @@ -74,7 +74,7 @@
@@ -1875,6 +1942,15 @@
  	}
  }
  
+@@ -294,7 +293,7 @@
+ 		if (list && !strchr(list, ac.GetSeparator())) {
+ 			// list contains just one item so choose it
+ 			const std::string_view item(list);
+-			const std::string_view choice = item.substr(0, item.find_first_of(ac.GetTypesep()));
++			const std::string_view choice = AutoComplete::ItemLabel(item, ac.GetTypesep());
+ 			if (ac.ignoreCase) {
+ 				// May need to convert the case before invocation, so remove lenEntered characters
+ 				AutoCompleteInsert(sel.MainCaret() - lenEntered, lenEntered, choice);
 @@ -1276,8 +1275,7 @@
  
  void Document::HighlightUrl(Sci_PositionU startPos, Sci_Position length, const uint32_t (&urlIgnoreStyle)[8]) {

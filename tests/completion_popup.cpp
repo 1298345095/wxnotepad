@@ -276,6 +276,20 @@ void CheckLiteralCandidates(EditorControl* editor) {
     }
     editor->Send(AutoCSetChooseSingle, choose);
     editor->Send(AutoCSetIgnoreCase, ignoreCase);
+    const auto order = editor->Send(AutoCGetOrder);
+    for (const auto sorting : {Scintilla::Ordering::PerformSort, Scintilla::Ordering::Custom}) {
+        editor->Send(AutoCSetOrder, std::to_underlying(sorting));
+        TestEditor::ResetStream(editor, "a?", 2, 2);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("a?b?1\na!?2\nz?3"));
+        const int index = sorting == Scintilla::Ordering::Custom ? 0 : 1;
+        Require(editor->Send(AutoCActive) && editor->Send(AutoCGetCurrent) == index,
+                "completion lookup sorts by the entire displayed label before the final type marker");
+        editor->Send(AutoCComplete);
+        Require(TestEditor::Text(editor) == "a?b", "sorted completion retains an embedded type marker");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a?" && !editor->Send(CanUndo), "Undo restores the literal prefix");
+    }
+    editor->Send(AutoCSetOrder, order);
     for (const char* choices : {"\nready", "?2\nready"}) {
         TestEditor::ResetStream(editor, "re!", 2, 2);
         editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(choices));
