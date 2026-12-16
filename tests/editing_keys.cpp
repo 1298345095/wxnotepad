@@ -9,6 +9,9 @@
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
 #include <wx/ffile.h>
+#ifdef __WXGTK__
+#include <glib-object.h>
+#endif
 #include "steady_stopwatch.h"
 #include <cstdio>
 #include <print>
@@ -84,6 +87,34 @@ void NativeKey(EditorControl* editor, int key, const char* gesture, bool control
     Require(received, "actual private-display key reaches editor");
 #endif
     wxYield();
+}
+void CompositionKeys(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const int key : {WXK_BACK, WXK_DELETE, WXK_RETURN, WXK_TAB, WXK_LEFT, WXK_HOME}) {
+        Reset(editor, "draft", 4);
+        editor->Send(SetSel, 4, 1);
+#ifdef __WXMSW__
+        const auto window = static_cast<HWND>(editor->GetHandle());
+        SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
+#else
+        g_signal_emit_by_name(editor->m_imContext, "preedit-start");
+#endif
+        Require(editor->InputMethodComposing(), "composition starts on the native editor");
+        if (key == WXK_BACK)
+            NativeKey(editor, key, "BackSpace");
+        else
+            Key(editor, key);
+#ifdef __WXMSW__
+        SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+#else
+        g_signal_emit_by_name(editor->m_imContext, "preedit-end");
+#endif
+        Require(!editor->InputMethodComposing() && Text(editor) == "draft" && editor->Send(GetAnchor) == 4 &&
+                    editor->Send(GetCurrentPos) == 1 && !editor->Send(CanUndo),
+                "candidate editing and navigation keys leave the selected document text untouched");
+    }
+    Key(editor, WXK_BACK);
+    Require(Text(editor) == "dt" && editor->Send(CanUndo), "Backspace edits the document again after composition");
 }
 void WordAndLineEditing(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -889,7 +920,7 @@ void DirectTextInsertion(EditorControl* editor) {
             editor->Send(Undo);
             Require(Text(editor) == "a\nend" && !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 1 &&
                         editor->Send(GetAnchor) == anchor &&
-                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == virtualCaret,
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == (virtualCaret ? 1 : 0),
                     "Undo restores the original directed range or virtual caret");
             editor->Send(Redo);
             check();
@@ -2661,6 +2692,7 @@ public:
                 WordAndLineEditing(frame);
                 ApplicationAccelerators(frame);
                 NativeClipboardKeys(frame);
+                CompositionKeys(frame->Editor());
                 ReadOnlyCompletion(frame->Editor());
                 CompletionAtMultipleCarets(frame->Editor());
                 EnterInColumn(frame->Editor());

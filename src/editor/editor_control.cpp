@@ -1001,8 +1001,9 @@ bool EditorControl::InputMethodComposing() const noexcept {
 }
 
 void EditorControl::OnKeyDown(wxKeyEvent& event) {
-    if (event.GetKeyCode() == WXK_ESCAPE && InputMethodComposing()) {
-        // wxGTK filters IM keys after KEY_DOWN; let preedit/candidates own Escape.
+    if (InputMethodComposing()) {
+        // wxGTK offers the key to the input method after KEY_DOWN. Running
+        // editor commands here would edit the document underneath the candidates.
         event.Skip();
         return;
     }
