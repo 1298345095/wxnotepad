@@ -610,7 +610,7 @@ public:
         for (;;) {
             const auto end = items.find(separator);
             const auto item = items.substr(0, end);
-            const auto label = item.substr(0, item.rfind(typeSeparator));
+            const auto label = AutoComplete::ItemLabel(item, typeSeparator);
             list_->labels.push_back(wxString::FromUTF8(label.data(), label.size()));
             if (end == items.npos) break;
             items.remove_prefix(end + 1);

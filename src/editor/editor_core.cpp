@@ -382,7 +382,7 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
     const auto* list = reinterpret_cast<const char*>(listParam);
     const bool single = ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator());
     const std::string_view item = single ? list : "";
-    const auto label = item.substr(0, item.rfind(ac.GetTypesep()));
+    const auto label = core::AutoComplete::ItemLabel(item, ac.GetTypesep());
     std::vector<core::SelectionPosition> separators;
     // The popup reads its prefix as soon as it opens, before the later
     // confirmation checks. Each mode validates its own insertion points.
@@ -394,18 +394,8 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
         return 0;
     }
     window_.CompletionState().prefixEnd = sel.MainCaret();
-    if (!single) return ScintillaBase::WndProc(Message::AutoCShow, entered, listParam);
-    const auto show = [&] {
-        // WxListBox strips the last type suffix. AutoCompleteStart
-        // would strip everything from the first marker instead.
-        if (label.contains(ac.GetTypesep())) {
-            const std::string literal(label);
-            wxON_BLOCK_EXIT_OBJ1(ac, core::AutoComplete::SetTypesep, ac.GetTypesep());
-            ac.SetTypesep('\0');
-            return ScintillaBase::WndProc(Message::AutoCShow, entered, reinterpret_cast<intptr_t>(literal.c_str()));
-        }
-        return ScintillaBase::WndProc(Message::AutoCShow, entered, listParam);
-    };
+    const auto show = [&] { return ScintillaBase::WndProc(Message::AutoCShow, entered, listParam); };
+    if (!single) return show();
     const bool each = multiAutoCMode == Scintilla::MultiAutoComplete::Each;
     const bool column = each && sel.IsRectangular();
     const auto complete = [&] {
