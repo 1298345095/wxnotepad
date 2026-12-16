@@ -613,6 +613,12 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
             "the command resolves a complete plain-text URL before paint");
     run(protocol + "://host:4321/path%20name", protocol + "://host:4321/path%20name");
     run("[" + protocol + "://[2001:db8::1]/path]next", protocol + "://[2001:db8::1]/path", 3);
+    const auto nested = protocol + "://host/one," + protocol + "://host/two";
+    run(nested + "\tmore", nested, std::ssize(nested));
+    run(nested, nested, std::ssize(nested));
+    const auto parameters = protocol + "://host/one;v=2";
+    run(parameters + "\r\nnext", parameters, std::ssize(parameters));
+    run(parameters + " after", parameters, std::ssize(parameters));
     run("[alt](" + protocol + "://host/selected%20target.txt)", protocol + "://host/selected%20target.txt", 12);
     run(protocol + "://host/path(one)", protocol + "://host/path(one)");
     run(sentence, address, 10);

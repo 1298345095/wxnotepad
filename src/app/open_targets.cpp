@@ -261,7 +261,13 @@ TargetText CaretTarget(EditorControl& editor) {
         (lexer != SCLEX_NULL ||
          editor.Send(Message::IndicGetStyle, link) == std::to_underlying(Scintilla::IndicatorStyle::TextFore)))
         editor.Send(Message::Colourise, styled, lineEnd);
-    const auto style = editor.Send(Message::GetStyleIndexAt, caret);
+    // A caret just after a pasted target points at the following separator.
+    // Look up the last character of the target without crossing a line boundary.
+    const auto chAtCaret = editor.Send(Message::GetCharAt, caret);
+    const auto probe = caret > start && (caret == lineEnd || chAtCaret == ' ' || chAtCaret == '\t')
+                           ? editor.Send(Message::PositionBefore, caret)
+                           : caret;
+    const auto style = editor.Send(Message::GetStyleIndexAt, probe);
     const bool hotspot = editor.Send(Message::StyleGetHotSpot, style);
     // Markdown styling also marks inline destinations as hotspots. Resolve
     // their syntax before falling back to the styled span.
@@ -270,14 +276,14 @@ TargetText CaretTarget(EditorControl& editor) {
     }
     // EditGetStringAroundCaret at 35f165be uses the lexer's URL range
     // before falling back to token delimiters such as commas.
-    if (editor.Send(Message::IndicatorValueAt, link, caret)) {
-        const auto first = editor.Send(Message::IndicatorStart, link, caret);
-        const auto last = editor.Send(Message::IndicatorEnd, link, caret);
+    if (editor.Send(Message::IndicatorValueAt, link, probe)) {
+        const auto first = editor.Send(Message::IndicatorStart, link, probe);
+        const auto last = editor.Send(Message::IndicatorEnd, link, probe);
         return {editor.RangeUtf8(first, last)};
     }
     if (hotspot) {
         // Adjacent lines can share the hotspot style, including the newline.
-        auto first = std::min(caret, lineEnd);
+        auto first = std::min(probe, lineEnd);
         end = first;
         while (first > start && editor.Send(Message::GetStyleIndexAt, first - 1) == style)
             --first;

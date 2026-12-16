@@ -9,7 +9,10 @@ The core update to `35f165be` follows the revised `EditGetStringAroundCaret`.
 A selection stops at its first CR, LF or tab. With an empty selection, a
 complete inline destination keeps its own syntax. For ordinary URLs the
 editor uses the link indicator before token delimiters, preserving internal
-commas and balanced parentheses while excluding surrounding punctuation.
+commas and balanced parentheses and brackets while excluding surrounding
+punctuation. At the end of a line or immediately before a space or tab,
+the editor checks the preceding character on the same line for a link
+or hotspot. This keeps the whole address available after pasting it.
 Incomplete Markdown destinations require `](` so a
 folder name such as `logs(test` stays intact. A hotspot
 keeps spaces within the styled text but stops at the current line boundaries.
