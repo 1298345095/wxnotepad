@@ -51,15 +51,23 @@ intptr_t Gb18030Width(const core::Document& doc, intptr_t position, intptr_t end
     return std::max(1, NativeLegacyCharacterWidth({bytes, static_cast<size_t>(count)}, Gb18030CodePage));
 }
 
+// A valid-looking UTF-8 sequence cannot span a change of encoding.
+// Its unmarked fragments are incomplete and each byte stands alone.
+bool MixedUtf8(const core::Document& doc, const NativeByteRanges& raw, intptr_t pos) {
+    if (raw.empty() || !core::UTF8IsTrailByte(doc.UCharAt(pos))) return false;
+    Sci::Position start = pos;
+    Sci::Position end = pos;
+    return doc.InGoodUTF8(pos, start, end) && NativeByteRuns::Intersects(raw, start, end);
+}
+
 // Relative queries count CR and LF separately. Only marked bytes use
 // the original code page, even when a run also spells valid UTF-8.
 intptr_t RelativeStep(EditorControl& editor, const core::Document& doc, const NativeByteRanges& raw, int page,
                       intptr_t pos, int direction, bool codeUnits) {
     const auto byte = direction < 0 ? pos - 1 : pos;
     if (!NativeByteRuns::Intersects(raw, byte, byte + 1)) {
+        if (MixedUtf8(doc, raw, direction < 0 ? byte : pos + 1)) return pos + direction;
         const auto next = codeUnits ? doc.NextPositionUTF16(pos, direction) : doc.NextPosition(pos, direction);
-        if (std::abs(next - pos) > 1 && NativeByteRuns::Intersects(raw, std::min(pos, next), std::max(pos, next)))
-            return pos + direction;
         return next;
     }
     const auto next = editor.NativeCharacterBoundary(pos + direction, direction);
@@ -187,8 +195,10 @@ Sci::Position EditorControl::Core::PositionFromLineX(Sci::Line line, int x) {
 Sci::Position EditorControl::Core::CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd) const {
     // Adjacent literal bytes can resemble UTF-8. Only the native code
     // page determines boundaries inside a marked span.
-    if (NativeByteRuns::Intersects(*RawNativeBytes(), position, position + 1) && !pdoc->IsCrLf(position - 1))
+    const auto raw = RawNativeBytes();
+    if (NativeByteRuns::Intersects(*raw, position, position + 1) && !pdoc->IsCrLf(position - 1))
         return window_.NativeCharacterBoundary(position, direction);
+    if (MixedUtf8(*pdoc, *raw, position)) return position;
     return pdoc->MovePositionOutsideChar(position, direction, checkLineEnd);
 }
 
@@ -578,8 +588,9 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
             if (edge != next) next = DisplayBoundary(*pdoc, message, from, edge);
             caret = MovePositionSoVisible(next, next < from ? -1 : 1);
         } else if (next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
-                   !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
-                   RangeContainsProtected(next - 1, next + 1)) {
+                   (!NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) &&
+                    !MixedUtf8(*pdoc, *RawNativeBytes(), next)) ||
+                   pdoc->IsPositionInLineEnd(next) || RangeContainsProtected(next - 1, next + 1)) {
             caret = MovePositionSoVisible(moved, moved < range.caret ? -1 : 1);
         } else {
             caret = core::SelectionPosition(NativeColumn(right ? PositionAfter : PositionBefore, from, 0));
@@ -732,13 +743,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         const auto length = pdoc->LengthNoExcept();
         if (wParam > static_cast<uintptr_t>(length)) return original();
         const auto step = message == Message::PositionAfter ? 1 : -1;
-        const auto next = static_cast<intptr_t>(wParam) + step;
-        // The UTF-8 core may split a native pair or join bytes belonging to
-        // different native characters. Keep the core's CRLF and edge handling.
-        if (next <= 0 || next >= length || pdoc->CharAt(next) == '\n' ||
-            !NativeByteRuns::Intersects(*raw, next, next + 1))
-            return original();
-        return window_.NativeCharacterBoundary(next, step);
+        return CharacterBoundary(static_cast<intptr_t>(wParam) + step, step);
     }
     if (message == Message::CountCharacters || message == Message::CountCharactersAndColumns) {
         auto* count = message == Message::CountCharactersAndColumns

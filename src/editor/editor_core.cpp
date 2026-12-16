@@ -1326,12 +1326,13 @@ void EditorControl::Core::StyleBeforeInput(int ch) {
 Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, bool backspace) {
     const auto byte = backspace ? position - 1 : position;
     const auto raw = nativeBytes_.Snapshot();
-    if (window_.nativeBufferCodePage_ && *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 &&
-        NativeByteRuns::Intersects(*raw, byte, byte + 1) && !pdoc->IsPositionInLineEnd(byte)) {
+    if (window_.nativeBufferCodePage_ && *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 && !raw->empty() &&
+        (pdoc->UCharAt(byte) >= 0x80 || NativeByteRuns::Intersects(*raw, byte, byte + 1)) && byte >= 0 &&
+        byte < pdoc->LengthNoExcept() && !pdoc->IsPositionInLineEnd(byte)) {
         // Native pairs may contain ASCII or form a valid UTF-8 sequence across
         // adjacent characters. Overtype must insert at the actual deletion start.
-        const auto start = window_.NativeCharacterBoundary(byte, -1);
-        const auto end = window_.NativeCharacterBoundary(start + 1, 1);
+        const auto start = CharacterBoundary(byte, -1, false);
+        const auto end = CharacterBoundary(byte + 1, 1, false);
         if (RangeContainsProtected(start, end)) return Sci::invalidPosition;
         pdoc->DeleteChars(start, end - start);
         return start;
