@@ -83,6 +83,7 @@ public:
     void RestoreNativeRectangleRanges(bool refreshStyles = false);
     void FlushPendingUIUpdate() { NotifyUpdateUI(); }
     void DpiChanged();
+    bool CommitImeText(std::string_view encoded);
     void Character(std::string_view text, Scintilla::CharacterSource source = Scintilla::CharacterSource::DirectInput);
 #ifdef __WXMSW__
     // Original main-range Korean dictionary conversion; false reports an unavailable service.
@@ -285,6 +286,10 @@ private:
     class TextDropTarget;
     class CallTipPopup;
     void DestroyCallTipWindow() noexcept;
+    bool insertingImePhrase_ = false;
+    bool ImeEditProtected(size_t characters) const;
+    bool InsertImeCharacters(std::string_view encoded, Scintilla::CharacterSource source,
+                             std::span<const unsigned char> indicators);
     Scintilla::Internal::SelectionPosition DropPositionAt(int x, int y);
     void ShowDropFeedback(int x, int y);
     void ClearDropFeedback();
@@ -302,12 +307,10 @@ private:
         NativeByteHistory nativeBytes;
     };
     std::unique_ptr<ImePreedit> preedit_;
-    bool ImeEditProtected(std::wstring_view text) const;
     bool PositionImeCarets(std::wstring_view text, intptr_t cursor);
     bool InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                        std::span<const unsigned char> indicators = {});
     bool imeComposing_ = false;
-    bool insertingImePhrase_ = false;
     void* systemCaretBitmap_ = nullptr;
     int systemCaretWidth_ = 0;
     int systemCaretHeight_ = 0;

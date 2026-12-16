@@ -243,6 +243,7 @@ private:
     wxTimer caretTimer_;
 #ifdef __WXGTK__
     bool inputMethodComposing_ = false;
+    unsigned long commitHandler_ = 0;
     unsigned long preeditStartHandler_ = 0;
     unsigned long preeditEndHandler_ = 0;
     void GTKHandleRealized() override;
