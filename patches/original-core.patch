@@ -346,8 +346,38 @@
  }
  
  int CellBuffer::TentativeSteps() noexcept {
+@@ -1495,7 +1499,7 @@
+ 	const Action previousStep = uh->GetUndoStep();
+ 	// PreviousBeforeSavePoint and AfterDetachPoint are called since acting on the previous action,
+ 	// that is currentAction-1
+-	if (changeHistory && uh->PreviousBeforeSavePoint()) {
++	if (changeHistory && uh->PreviousBeforeSavePoint() && !uh->AfterDetachPoint()) {
+ 		changeHistory->StartReversion();
+ 	}
+ 	if (previousStep.at == ActionType::insert) {
+@@ -1544,10 +1548,10 @@
+ 		}
+ 		BasicDeleteChars(actionStep.position, actionStep.lenData);
+ 	}
++	uh->CompletedRedoStep();
+ 	if (changeHistory && uh->AfterSavePoint()) {
+ 		changeHistory->EndReversion();
+ 	}
+-	uh->CompletedRedoStep();
+ }
+ 
+ int CellBuffer::UndoActions() const noexcept {
 --- a/scintilla/src/ChangeHistory.h
 +++ b/scintilla/src/ChangeHistory.h
+@@ -69,7 +69,7 @@
+ 	void PushDeletionAt(Sci::Position position, EditionCount ec);
+ 	void InsertFrontDeletionAt(Sci::Position position, EditionCount ec);
+ 	void SaveRange(Sci::Position position, Sci::Position length);
+-	void PopDeletion(Sci::Position position, Sci::Position deleteLength);
++	void PopDeletion(Sci::Position position, Sci::Position deleteLength, bool popMarker = true);
+ 	void SaveHistoryForDelete(Sci::Position position, Sci::Position deleteLength);
+ 	void DeleteRangeSavingHistory(Sci::Position position, Sci::Position deleteLength);
+ 	void SetSavePoint();
 @@ -85,6 +85,7 @@
  	ChangeLog changeLog;
  	std::unique_ptr<ChangeLog> changeLogReversions;
@@ -391,34 +421,72 @@
  	}
  	Sci::Position positionDeletion = position + 1;
  	while (positionDeletion <= positionMax) {
-@@ -362,8 +359,13 @@
+@@ -237,15 +234,19 @@
+ 	}
+ }
+ 
+-void ChangeLog::PopDeletion(Sci::Position position, Sci::Position deleteLength) {
+-	// Just performed InsertSpace(position, deleteLength) so *this* element in
+-	// deleteEdition moved forward by deleteLength
+-	EditionSetOwned eso = deleteEdition.Extract(position + deleteLength);
+-	deleteEdition.SetValueAt(position, std::move(eso));
++void ChangeLog::PopDeletion(Sci::Position position, Sci::Position deleteLength, bool popMarker) {
++	// InsertSpace shifted any collapsed markers to the end of the range.
++	// Detached edits save existing reversions without adding a marker.
+ 	const EditionSetOwned empty{};
+-	const EditionSetOwned &editions = deleteEdition.ValueOr(position, empty);
+-	assert(editions);
+-	EditionSetPop(*editions);
++	EditionSetOwned editions;
++	if (deleteEdition.ValueOr(position + deleteLength, empty)) {
++		// Re-inserting other markers may reallocate the sparse vector.
++		editions = deleteEdition.Extract(position + deleteLength);
++	}
++	if (popMarker) {
++		assert(editions);
++		EditionSetPop(*editions);
++	}
+ 	const int inserts = changeStack.PopStep();
+ 	for (int i = 0; i < inserts;) {
+ 		const ChangeSpan span = changeStack.PopSpan(inserts - i);
+@@ -267,8 +268,8 @@
+ 		}
+ 	}
+ 
+-	if (editions->empty()) {
+-		deleteEdition.SetValueAt(position, EditionSetOwned{});
++	if (editions && !editions->empty()) {
++		deleteEdition.SetValueAt(position, std::move(editions));
+ 	}
+ }
+ 
+@@ -362,9 +363,12 @@
  	assert(DeletionCount(position, deleteLength-1) == 0);
  	changeLog.DeleteRange(position, deleteLength);
  	if (changeLogReversions) {
 -		changeLogReversions->DeleteRangeSavingHistory(position, deleteLength);
 -		if (reverting) {
-+		// Rolling back a preview insertion must not push another undo
-+		// step above the reversion spans saved for the replaced text.
-+		if (tentative)
-+			changeLogReversions->DeleteRange(position, deleteLength);
-+		else
-+			changeLogReversions->DeleteRangeSavingHistory(position, deleteLength);
++		// Only undo of a saved insertion has a matching PopDeletion on redo.
 +		if (reverting && !tentative) {
++			changeLogReversions->DeleteRangeSavingHistory(position, deleteLength);
  			changeLogReversions->PushDeletionAt(position, { changeRevertedOriginal, 1 });
++		} else {
++			changeLogReversions->DeleteRange(position, deleteLength);
  		}
  	}
-@@ -374,16 +376,22 @@
+ 	Check();
+@@ -374,16 +378,19 @@
  	changeLog.DeleteRangeSavingHistory(position, deleteLength);
  	changeLog.PushDeletionAt(position, { beforeSave ? changeSaved : changeModified, 1 });
  	if (changeLogReversions) {
 -		if (isDetached) {
+-			changeLogReversions->SaveHistoryForDelete(position, deleteLength);
+-		}
+-		changeLogReversions->DeleteRange(position, deleteLength);
 +		if (tentative || isDetached) {
- 			changeLogReversions->SaveHistoryForDelete(position, deleteLength);
- 		}
- 		changeLogReversions->DeleteRange(position, deleteLength);
-+		if (tentative) {
-+			// Pair with PopDeletion, including ranges with no prior marks.
-+			changeLogReversions->PushDeletionAt(position, { changeRevertedOriginal, 1 });
++			changeLogReversions->DeleteRangeSavingHistory(position, deleteLength);
++		} else {
++			changeLogReversions->DeleteRange(position, deleteLength);
 +		}
  	}
  	Check();
@@ -432,17 +500,19 @@
  		changeLogReversions = std::make_unique<ChangeLog>();
  		changeLogReversions->Clear(changeLog.Length());
  	}
-@@ -406,7 +414,9 @@
+@@ -406,8 +413,10 @@
  	changeLog.PopDeletion(position, deleteLength);
  	if (changeLogReversions) {
  		changeLogReversions->InsertSpace(position, deleteLength);
 -		if (!isDetached) {
-+		if (tentative) {
-+			changeLogReversions->PopDeletion(position, deleteLength);
-+		} else if (!isDetached) {
- 			changeLogReversions->Insert(position, deleteLength, 1);
+-			changeLogReversions->Insert(position, deleteLength, 1);
++		if (tentative || isDetached) {
++			changeLogReversions->PopDeletion(position, deleteLength, false);
++		} else {
++			changeLogReversions->Insert(position, deleteLength, changeRevertedOriginal);
  		}
  	}
+ 	Check();
 --- a/scintilla/src/Debugging.h
 +++ b/scintilla/src/Debugging.h
 @@ -64,6 +64,9 @@

@@ -108,8 +108,10 @@ The patch has these narrowly scoped purposes:
   Cancelling a preview restores the affected reversion markers and cannot
   start a reversion merely because the preview has no reachable save point.
   `ChangeLog::SaveRange` records each affected run even when saved and
-  unsaved text are adjacent. Check `windows_ime_geometry` alongside
-  `original_bookmark_history`.
+  unsaved text are adjacent. Redo ends reversion upon reaching the save
+  point. When an edit replaces the redo branch, its undo restores the
+  previous markers without adding a new reversion. Check
+  `windows_ime_geometry` alongside `original_bookmark_history`.
 - `Document::ModifiedAt` restarts styling at the preceding character when
   deleting through EOF. Direct deletion, Undo, Redo and IME cancellation
   must all restyle the final token. Check trailing URL punctuation in
