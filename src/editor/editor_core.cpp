@@ -218,7 +218,7 @@ public:
             editor_.ClearDropFeedback();
             return wxDragCopy;
         }
-        if (editor_.pdoc->IsReadOnly() || (result != wxDragCopy && result != wxDragMove)) {
+        if (!editor_.CanReceiveText() || (result != wxDragCopy && result != wxDragMove)) {
             editor_.ClearDropFeedback();
             return wxDragNone;
         }
@@ -231,7 +231,7 @@ public:
         return result;
     }
     void OnLeave() override { editor_.ClearDropFeedback(); }
-    bool OnDrop(wxCoord, wxCoord) override { return FilesOffered() || !editor_.pdoc->IsReadOnly(); }
+    bool OnDrop(wxCoord, wxCoord) override { return FilesOffered() || editor_.CanReceiveText(); }
     wxDragResult OnData(wxCoord x, wxCoord y, wxDragResult result) override {
         const auto action = OnDragOver(x, y, result);
         // OnDragOver resolved the drop caret before any scroll or delayed rendering.
@@ -945,7 +945,7 @@ EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_
 #ifdef __WXGTK__
     gtkDragDrop_ = std::make_unique<GtkTextDragDrop>(
         window_, GtkTextDragDrop::Callbacks{
-                     [this] { return pdoc->IsReadOnly(); },
+                     [this] { return !CanReceiveText(); },
                      [this](int x, int y) {
                          std::optional<TextDropPosition> target;
                          RunNativeOperation([&] {
@@ -2739,6 +2739,7 @@ bool EditorControl::Core::ClipboardRangeExpansionProtected(const core::Selection
 }
 
 EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy, CutPurpose purpose) {
+    if (window_.InputMethodComposing()) return CutStatus::Blocked;
     pdoc->CheckReadOnly();
     // Swap replaces all retained ranges through ClearSelection. Cut can
     // remove the complete selected row while keeping unrelated carets.
@@ -2774,6 +2775,7 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy, Cu
 }
 
 void EditorControl::Core::ClipboardAllowLine(bool cut) {
+    if (cut && window_.InputMethodComposing()) return;
     // Editor::CopyLineRange appends the document EOL even to a final line
     // without a terminator. LineCopy instead copies the actual separators.
     if (!sel.Empty()) {
@@ -2913,7 +2915,7 @@ bool EditorControl::Core::PasteSelectionProtected() const noexcept {
 }
 
 bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
-    if (!clipboardHasText || pdoc->IsReadOnly() || PasteSelectionProtected()) return false;
+    if (!clipboardHasText || !CanReceiveText() || PasteSelectionProtected()) return false;
     if (vs.ProtectionActive() && sel.IsRectangular())
         return !ColumnInsertionProtected(window_, sel,
                                          multiPasteMode == Scintilla::MultiPaste::Each ? ColumnInsertion::Each
@@ -2942,6 +2944,9 @@ EditorControl::Core::EditTarget EditorControl::Core::CaptureEditTarget() const {
 }
 
 bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
+    // An IME can claim the selection during a delayed transfer before it
+    // inserts any bytes. Its temporary history must never own another edit.
+    if (window_.InputMethodComposing()) return false;
     // Read-only changes need not move the selection or edit the text. A
     // delayed command must keep the access mode it started with.
     const auto& original = target.selection;
@@ -3108,6 +3113,7 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
 
 bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePage,
                                             std::optional<intptr_t> selectFrom) {
+    if (window_.InputMethodComposing()) return false;
     // Swap supplies the document's encoding context to the same native Paste
     // boundary; ordinary Paste keeps its existing UTF-8 behavior.
     // Original ScintillaWin::Paste repairs selections even when document writes
@@ -3164,8 +3170,7 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
 StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoard) {
     // DocumentEnd would redirect an active composition, and the IME would
     // roll back the append along with any inline preview when it ends.
-    const auto composing = [&] { return window_.InputMethodComposing() || pdoc->TentativeActive(); };
-    if (composing()) return StartupClipboardResult::Deferred;
+    if (window_.InputMethodComposing()) return StartupClipboardResult::Deferred;
     if (!core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
     const auto revision = window_.DocumentRevision();
     EditorClipboard::StartupReadResult text;
@@ -3175,7 +3180,7 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
         return StartupClipboardResult::Failed;
     // Append to the document that requested the offer. Rendering delayed
     // data can replace that document or make it read-only.
-    if (composing()) return StartupClipboardResult::Deferred;
+    if (window_.InputMethodComposing()) return StartupClipboardResult::Deferred;
     if (window_.DocumentRevision() != revision || !core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
     if (text.status == EditorClipboard::StartupReadStatus::NoText) return StartupClipboardResult::Skipped;
     if (text.status != EditorClipboard::StartupReadStatus::Ready) return StartupClipboardResult::Failed;
@@ -4132,7 +4137,7 @@ bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view t
     const bool internal = inDragDrop == DragDrop::dragging;
     // A rejected self-drop must not be finalized as an outgoing move.
     if (internal) dropWentOutside = false;
-    if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly()) return false;
+    if (window_.DocumentRevision() != target.revision || !CanReceiveText()) return false;
     // DropAt adjusts the destination after deleting the source and skips
     // protected text only when the caret gives it a direction to move.
     if (IsProtectedEdit(window_, target.offset, target.offset)) return false;

@@ -7,6 +7,7 @@
 #include "protected_style.h"
 #include <wx/wx.h>
 #include <wx/modalhook.h>
+#include <wx/dnd.h>
 #include <imm.h>
 #include <cstdio>
 #include <stdexcept>
@@ -362,6 +363,24 @@ void CheckPreeditConversions(EditorControl* editor) {
             "both conversions work again after cancellation");
 }
 
+void CheckPreeditDrop(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "draft", 0, 5);
+    EditorCoreObservation::Preedit(*editor);
+    wxTextDataObject data("offer");
+    auto* target = editor->GetDropTarget();
+    target->MSWSetDataSource(data.GetInterface());
+    const auto action = target->OnData(50, 5, wxDragMove);
+    target->MSWSetDataSource(nullptr);
+    const auto preview = TestEditor::Text(editor);
+    EditorCoreObservation::Cancel(*editor);
+    if (action != wxDragNone)
+        std::fprintf(stderr, "drop action=%d preview=<%s> after cancellation=<%s>\n", static_cast<int>(action),
+                     preview.c_str(), TestEditor::Text(editor).c_str());
+    Require(action == wxDragNone && preview == "zh" && TestEditor::Text(editor) == "draft" && !editor->Send(CanUndo),
+            "reject moves into temporary text before the sender deletes its copy");
+}
+
 void CheckPreeditDiscard() {
     using enum Scintilla::Message;
     class CancelDiscard final : public wxModalDialogHook {
@@ -518,6 +537,7 @@ public:
                 CheckImeScalars(editor);
                 CheckPreeditSave(editor);
                 CheckPreviewMarkers(editor);
+                CheckPreeditDrop(editor);
                 CheckPreeditConversions(editor);
                 CheckPreeditDiscard();
                 result_ = 0;
