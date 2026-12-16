@@ -144,7 +144,7 @@ public:
     void SyncSystemCaret();
 #ifdef __WXMSW__
     void RenderingSettingsChanged(bool force);
-    bool InputMethodComposing() const noexcept { return imeComposing_; }
+    bool InputMethodComposing() const noexcept { return imeComposing_ || pdoc->TentativeActive(); }
     std::optional<intptr_t> ImeMessage(unsigned message, uintptr_t wParam, intptr_t& lParam);
 #endif
     void RepairFoldSelection();
@@ -354,6 +354,7 @@ private:
     const DropPreparation* pendingDrop_ = nullptr;
     bool DragSourceUnchanged() const;
     Scintilla::Internal::SelectionRange DragRange() const;
+    bool CanReceiveText() const noexcept { return !pdoc->IsReadOnly() && !window_.InputMethodComposing(); }
     bool DropTextAt(TextDropPosition target, std::string_view text, bool move);
     int verticalWheel_ = 0;
     int horizontalWheel_ = 0;

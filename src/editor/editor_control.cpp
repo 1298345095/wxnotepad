@@ -358,6 +358,7 @@ StartupClipboardResult EditorControl::CapturePasteBoardClipboard() {
 }
 
 void EditorControl::SwapClipboard(std::optional<unsigned> nativeCodePage) {
+    if (InputMethodComposing()) return;
     // Notepad4.cpp::IDM_EDIT_SWAP at 89b8b36; see licenses/Notepad4.txt.
     core_->RunNativeOperation([&] {
         if (Send(Message::GetSelectionEmpty)) {
@@ -394,6 +395,7 @@ void EditorControl::Cut() {
 }
 
 void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column) {
+    if (window_.InputMethodComposing()) return;
     const auto mode = window_.GetLineSelectionMode();
     auto original = sel;
     auto initial = CommandUndoGroup::Capture(*this);

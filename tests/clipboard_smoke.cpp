@@ -2736,6 +2736,31 @@ private:
 };
 
 #ifdef __WXMSW__
+void CheckComposingClipboard(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    peer.OfferText("offer");
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    const auto check = [&](int anchor, auto transfer) {
+        TestEditor::ResetStream(editor, "draft", anchor, 0);
+        SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
+        const bool canPaste = editor->CanPasteText(true);
+        transfer();
+        SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+        Require(!canPaste && Text(editor) == "draft" && !editor->Send(CanUndo) &&
+                    EditorClipboard::ReadPlainText(*editor) == "offer",
+                "clipboard transfers cannot change either side during composition");
+        TestEditor::RequireSelection(editor, anchor, 0, "a blocked transfer keeps the IME target");
+    };
+    check(0, [&] { editor->SwapClipboard(); });
+    check(3, [&] { editor->SwapClipboard(); });
+    check(3, [&] { editor->Send(Paste); });
+    check(3, [&] { editor->Send(Cut); });
+    check(3, [&] { editor->Send(LineCut); });
+    check(0, [&] { editor->Send(CutAllowLine); });
+    editor->SwapClipboard();
+    Require(Text(editor) == "offerdraft", "a caret swap works again after composition");
+}
+
 void CheckDeferredOleDrop(EditorControl* editor) {
     using enum Scintilla::Message;
     auto* target = editor->GetDropTarget();
@@ -2766,6 +2791,18 @@ void CheckDeferredOleDrop(EditorControl* editor) {
         editor->Send(SetReadOnly, 0);
     }
     Require(retained, "a rejected OLE drop cannot request deletion of the source text");
+
+    TestEditor::ResetStream(editor, "draft", 3, 0);
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    auto compose =
+        std::make_shared<std::function<void()>>([window] { SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0); });
+    DeferredText late(compose);
+    target->MSWSetDataSource(late.GetInterface());
+    const auto move = target->OnData(50, 5, wxDragMove);
+    target->MSWSetDataSource(nullptr);
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(!*compose && move == wxDragNone && Text(editor) == "draft" && !editor->Send(CanUndo),
+            "an IME session started during OLE rendering owns the destination");
 
     std::string contents = "left right";
     for (int i = 0; i < 100; ++i)
@@ -3790,6 +3827,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
 #endif
 #ifdef __WXMSW__
             CheckDeferredOleDrop(editor);
+            CheckComposingClipboard(editor, peer);
 #endif
             CheckPartialNativeCut(frame, editor, peer);
         }
