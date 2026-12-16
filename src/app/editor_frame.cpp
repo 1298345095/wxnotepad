@@ -1275,7 +1275,9 @@ bool EditorFrame::CanDiscardUntitledWhitespace() const {
     // Pinned Notepad4 FileSave/IsASpace: only short ASCII-whitespace Untitled
     // documents bypass the lifecycle prompt; explicit Save still writes them.
     constexpr intptr_t UntitledWhitespacePromptThresholdBytes = 2048;
-    if (!document_.Path().empty()) return false;
+    // An inline preview can temporarily replace the entire unsaved draft
+    // with a space. Only committed bytes qualify for silent discard.
+    if (!document_.Path().empty() || document_.HasTentativeInput()) return false;
     const auto length = editor_->Send(Scintilla::Message::GetLength);
     if (length == 0) return true;
     if (length >= UntitledWhitespacePromptThresholdBytes) return false;
