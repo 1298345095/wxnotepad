@@ -323,12 +323,31 @@ void CheckMixedRowReplacement(EditorControl& editor) {
     editor.Send(EmptyUndoBuffer);
     editor.Send(SetSavePoint);
     editor.Send(SetSel, 4, 2);
-    editor.Send(SetTargetRange, 2, 4);
+    const auto length = static_cast<intptr_t>(original.size());
+    for (const bool reverse : {false, true}) {
+        const auto start = reverse ? length : 0;
+        const auto end = reverse ? 0 : length;
+        editor.Send(SetTargetRange, start, end);
+        const auto minimal = [&] { editor.Send(ReplaceTargetMinimal, 5, reinterpret_cast<intptr_t>("a\rX\nb")); };
+        RejectAllocation(&editor, raw.size() + 2, minimal);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    editor.Send(GetTargetStart) == start && editor.Send(GetTargetEnd) == end,
+                "a rejected minimal replacement retains both original target endpoints");
+        minimal();
+        Require(TestEditor::Text(&editor) == "a\rX\nb" && editor.Send(GetTargetStart) == 2 &&
+                    editor.Send(GetTargetEnd) == 3 && *editor.RawNativeBytes() == NativeByteRanges{{4, 5}},
+                "retrying the same minimal replacement trims the original target once");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && *editor.RawNativeBytes() == raw,
+                "one Undo restores the native row after a retried minimal replacement");
+    }
+    editor.Send(SetTargetRange, 4, 2);
     const auto replace = [&] { editor.Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("X")); };
     // Reject the space for deleting the original run after inserting X.
     RejectAllocation(&editor, raw.size() + 2, replace);
     Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
-                !editor.Send(GetModify) && editor.Send(GetAnchor) == 4 && editor.Send(GetCurrentPos) == 2,
+                !editor.Send(GetModify) && editor.Send(GetAnchor) == 4 && editor.Send(GetCurrentPos) == 2 &&
+                editor.Send(GetTargetStart) == 4 && editor.Send(GetTargetEnd) == 2,
             "failed mixed-row replacement keeps both the text and its byte origins");
     replace();
     Require(TestEditor::Text(&editor) == "a\rX\nb" && *editor.RawNativeBytes() == NativeByteRanges{{4, 5}} &&
