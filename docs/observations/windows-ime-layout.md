@@ -23,8 +23,11 @@ Inline-to-Windowed path where Space could discard the uncommitted composition.
 Preedit characters use the core's tentative document text, normal styles and
 wrapping. The system composition window is suppressed in inline mode; native
 candidate positioning follows the original Chinese/Japanese/Korean rules.
-Cancellation rolls back tentative text. A committed result uses the original
-IME-result insertion and undo operations.
+The Windows adapter starts tentative editing before replacing the selection
+or padding virtual columns. Every update restores the original selections,
+including their order and direction. Committing a word uses the same range
+and indentation handling as typing, preserves the IME character source and
+groups the entire result into one undo action.
 
 Windowed composition font height now comes from the current style's zoomed
 point size and window DPI. The previous adapter used the complete line height,
@@ -45,6 +48,11 @@ is saved as `AutoShrinkScrollWidth` in the separate `[wxnotepad]` INI section,
 with the existing Save Settings On Exit / Save Settings Now rules.
 
 ## Verification
+
+`windows_ime_geometry` also calls the Windows adapter directly with preedit
+and result strings. It checks shared virtual columns, bookmarks between CR
+and LF, cancellation of a selection replacement and Undo/Redo. This part of
+the test does not switch keyboard layouts.
 
 The new `windows_inline_ime_input` test uses actual native Pinyin keyboard
 input and observes the OS composition/result messages. It checks that preedit
