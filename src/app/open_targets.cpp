@@ -246,16 +246,36 @@ struct TargetText {
     std::string text;
     bool inlineLink = false;
 };
+std::optional<intptr_t> TargetDelimiter(EditorControl& editor, intptr_t from, intptr_t limit) {
+    if (from == limit) return {};
+    const auto first = std::min(from, limit);
+    const auto length = std::max(from, limit) - first;
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, first, length));
+    if (!bytes) return {};
+    const std::string_view text(bytes, static_cast<size_t>(length));
+    constexpr std::string_view delimiters = " \t\r\n\f\v'`\"<>|*,;";
+    const bool forward = from < limit;
+    // The same byte can be punctuation in UTF-8 or part of a native character.
+    for (intptr_t offset = 0; offset < length; ++offset) {
+        const auto index = forward ? offset : length - 1 - offset;
+        const auto ch = text[static_cast<size_t>(index)];
+        const auto pos = first + index;
+        if (delimiters.contains(ch) && !editor.IsNativeTrailByte(pos) && !(ch == ',' && IsLocationComma(editor, pos)))
+            return pos;
+    }
+    return {};
+}
 intptr_t EnclosingLinkStart(EditorControl& editor, intptr_t lineStart, intptr_t linkStart) {
     // The scanner recognizes :// and www., so it can mark just the inner
     // address of a protocol-relative URL or mailto URI.
     if (linkStart <= lineStart) return linkStart;
-    const auto length = linkStart - lineStart;
-    const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, lineStart, length));
+    const auto separator = TargetDelimiter(editor, linkStart, lineStart);
+    const auto first = separator ? *separator + 1 : lineStart;
+    if (first == linkStart) return linkStart;
+    const auto length = linkStart - first;
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, first, length));
     if (!bytes) return linkStart;
-    std::string_view prefix(bytes, static_cast<size_t>(length));
-    const auto separator = prefix.find_last_of(" \t'`\"<>|*,;");
-    if (separator != std::string_view::npos) prefix.remove_prefix(separator + 1);
+    const std::string_view prefix(bytes, static_cast<size_t>(length));
     constexpr std::string_view mail = "mailto:";
     const bool mailto = std::ranges::equal(prefix.substr(0, mail.size()), mail, std::equal_to{}, Ascii::Lower);
     if (!mailto) {
@@ -263,7 +283,7 @@ intptr_t EnclosingLinkStart(EditorControl& editor, intptr_t lineStart, intptr_t 
         const auto authorityEnd = prefix.find_first_of("/?#", 2);
         if (authorityEnd == std::string_view::npos || authorityEnd == 2) return linkStart;
     }
-    return linkStart - std::ssize(prefix);
+    return first;
 }
 TargetText CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
@@ -311,28 +331,14 @@ TargetText CaretTarget(EditorControl& editor) {
             ++end;
         return {editor.RangeUtf8(first, end)};
     }
-    constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
-    Scintilla::TextToFindFull find{{caret, end}, "[\\s'`\"<>|*,;]", 0, {0, 0}};
-    const auto findDelimiter = [&](intptr_t limit) {
-        const bool forward = caret < limit;
-        find.chrg = {caret, limit};
-        while (find.chrg.cpMin != limit &&
-               editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find)) >= 0) {
-            if (!IsLocationComma(editor, find.chrgText.cpMin)) return true;
-            // Keep scanning past the comma. A literal filename can have an
-            // extension after the closing parenthesis.
-            find.chrg.cpMin = forward ? find.chrgText.cpMax : find.chrgText.cpMin;
-        }
-        return false;
-    };
-    if (findDelimiter(end)) {
-        const auto position = find.chrgText.cpMax;
-        const auto ch = editor.Send(Message::GetCharAt, position);
-        end = editor.Send(Message::GetCharAt, position - 1) == ',' && ch >= '0' && ch <= '9'
-                  ? editor.Send(Message::WordEndPosition, position, true)
-                  : editor.Send(Message::PositionBefore, position);
+    if (const auto delimiter = TargetDelimiter(editor, caret, end)) {
+        const auto next = *delimiter + 1;
+        const auto ch = editor.Send(Message::GetCharAt, next);
+        end = editor.Send(Message::GetCharAt, *delimiter) == ',' && ch >= '0' && ch <= '9'
+                  ? editor.Send(Message::WordEndPosition, next, true)
+                  : *delimiter;
     }
-    if (findDelimiter(start)) start = editor.Send(Message::PositionAfter, find.chrgText.cpMin);
+    if (const auto delimiter = TargetDelimiter(editor, caret, start)) start = *delimiter + 1;
     return {MarkdownTarget(editor, caret, start, end, lineEnd)};
 }
 TargetText SelectedTarget(EditorControl& editor) {

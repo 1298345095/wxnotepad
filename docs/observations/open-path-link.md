@@ -25,6 +25,9 @@ keeps spaces within the styled text but stops at the current line boundaries.
 A comma between the two numbers in `(line,column)` stays inside the token
 when the caret is on either number. Scanning continues past the closing
 parenthesis to preserve literal names such as `log42(2,4).txt`.
+The left and right scans share the same character boundaries. A pipe
+or backtick inside a retained GBK character cannot split a filename,
+anchor or enclosing address.
 An inline Markdown destination can be a sibling file or a local fragment
 without a slash. A closing parenthesis on a later line cannot extend a URL.
 For single-line inline links, the destination retains commas and semicolons.
