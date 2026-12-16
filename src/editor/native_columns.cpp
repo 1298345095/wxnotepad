@@ -376,13 +376,15 @@ void EditorControl::Core::RepairFoldSelection() {
 
 bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
     const bool inserting =
-        edit == StreamEdit::Insert || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
+        edit == StreamEdit::InsertFiltered || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
     const bool transform = edit == StreamEdit::SelectionEach || IsTextMapping(edit);
     const bool column = sel.IsRectangular() && (inserting || edit == StreamEdit::Overtype || transform);
     if ((!column && !HasStreamRanges()) || pdoc->IsReadOnly()) return true;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
-    const bool mainOnly = !column && FiltersStreamRanges(edit) && !(inserting && sel.Empty());
+    // ReplaceSel and Paste Once clear the whole rectangle. Typing and
+    // Enter can discard its other rows before even looking at their bytes.
+    const bool mainOnly = FiltersStreamRanges(edit) && !(column && edit == StreamEdit::InsertMain);
     const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && DeletingAtCarets());
     auto& ranges = adjusted.ranges;
     const auto copyRanges = [&] {
@@ -448,7 +450,7 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         adjusted.main = sel.Main();
         return true;
     }
-    const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
+    const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::InsertEach;
     // Overlap can predate character alignment. Transform each selected byte
     // once, keeping separate insertion points only for commands that use them.
     const auto mode = each                           ? RangeMerge::Insertion

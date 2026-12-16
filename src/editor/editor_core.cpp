@@ -1608,7 +1608,8 @@ bool EditorControl::Core::InsertImeCharacters(std::string_view encoded, Scintill
 }
 
 void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterSource source) {
-    RunStreamEdit(inOverstrike ? StreamEdit::Overtype : StreamEdit::Insert, [&] {
+    const auto insertion = additionalSelectionTyping ? StreamEdit::InsertEach : StreamEdit::InsertFiltered;
+    RunStreamEdit(inOverstrike ? StreamEdit::Overtype : insertion, [&] {
         const auto range = sel.RangeMain().AsSegment();
         const auto start = range.start.Position();
         auto end = range.end.Position();
@@ -2139,7 +2140,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     else if (message == Tab)
         mode = StreamEdit::InsertEach;
     else if (message == NewLine)
-        mode = StreamEdit::Insert;
+        mode = sel.IsRectangular() || !additionalSelectionTyping ? StreamEdit::InsertFiltered : StreamEdit::InsertEach;
     else
         return RunPreparedKeyCommand(message);
 

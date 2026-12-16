@@ -229,8 +229,8 @@ private:
         Selection,
         SelectionEach,
         CutLines,
-        Insert,
-        InsertMain,
+        InsertFiltered, // Drop secondary rows before replacing the main one.
+        InsertMain,     // Insert once, but clear the participating ranges first.
         InsertEach,
         MapText,
         MapUnion,
@@ -247,9 +247,10 @@ private:
         return sel.selType == SelTypes::stream || (sel.selType == SelTypes::lines && sel.Count() > 1);
     }
     bool FiltersStreamRanges(StreamEdit edit) const noexcept {
+        if (edit == StreamEdit::InsertFiltered) return true;
         return !additionalSelectionTyping &&
-               (edit == StreamEdit::Selection || edit == StreamEdit::CutLines || edit == StreamEdit::Insert ||
-                edit == StreamEdit::InsertMain || edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
+               (edit == StreamEdit::Selection || edit == StreamEdit::CutLines || edit == StreamEdit::InsertMain ||
+                edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
     }
     struct AdjustedRanges {
         std::vector<Scintilla::Internal::SelectionRange> ranges;
