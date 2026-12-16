@@ -295,13 +295,13 @@ void EditorControl::Core::RunPreparedStreamEdit(StreamEdit mode, const AdjustedR
         edit();
         return;
     }
-    // Aligned or merged ranges are tentative until the document changes.
-    // Protection checks can reject an insertion at its prepared destination.
-    // Without range adjustments, commands such as virtual Backspace can
-    // legitimately move the caret without editing any text.
-    const bool physicalBackspace = filtered && mode == StreamEdit::Backspace && !sel.RangeMain().caret.VirtualSpace();
-    const auto commit =
-        !adjusted.ranges.empty() || physicalBackspace ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess;
+    // Filtering a deletion is tentative, just like widening or merging ranges.
+    // Only a wholly virtual selection or caret can move without deleting bytes.
+    const auto& main = sel.RangeMain();
+    const bool virtualOnly = !main.Length() && (main.caret.VirtualSpace() || main.anchor.VirtualSpace());
+    const bool filteredDeletion = filtered && (mode == StreamEdit::Backspace || mode == StreamEdit::Selection);
+    const bool needsChange = !adjusted.ranges.empty() || (filteredDeletion && !virtualOnly);
+    const auto commit = needsChange ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess;
     RunSelectionEdit(
         [&] {
             std::optional<CommandUndoGroup> group;
