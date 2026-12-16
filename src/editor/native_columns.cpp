@@ -429,6 +429,11 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             }
             // Mappings preserve a selection of an individual CR or LF.
             AlignCharacterRange(range, !IsTextMapping(edit));
+            // Only the start column determines where replacement text goes.
+            // An end beyond the last selected byte would absorb a temporary
+            // separator inserted at that byte boundary before the edit.
+            if ((inserting || edit == StreamEdit::Overtype) && range.Length() && range.End().VirtualSpace())
+                range.EndSet(core::SelectionPosition(range.End().Position()));
             // Carets and virtual selections have no protected bytes. Check
             // the actual insertion point, after aligning split characters.
             if (vs.ProtectionActive() && !range.Length() &&

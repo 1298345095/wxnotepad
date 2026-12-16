@@ -766,8 +766,9 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 ScintillaBase::WndProc(message, wParam, lParam);
             }
             // Direct edits return before the core's final Redo snapshot.
-            // An outer undo group defers it until its own selection is ready.
-            RememberCurrentSelectionForRedoOntoStack();
+            // Enter owns the snapshot for its nested indentation edits:
+            // AddText can insert a closing line past the intended caret.
+            if (keyInsertion_ != KeyInsertion::NewLine) RememberCurrentSelectionForRedoOntoStack();
             return 0;
         }
         switch (message) {
@@ -1644,8 +1645,9 @@ void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterS
         // selection through its EOL. It also filters rectangles to their
         // main row when additional typing is off.
         const bool followsCR = start && pdoc->CharAt(start - 1) == '\r';
+        const bool mayClearBuffer = start == 0 && (end != 0 || inOverstrike);
         if ((additionalSelectionTyping && sel.Count() > 1) || pdoc->IsReadOnly() ||
-            (!followsCR && !vs.ProtectionActive())) {
+            (!followsCR && !mayClearBuffer && !vs.ProtectionActive())) {
             TypeCharacter(text, source);
             return;
         }
@@ -1654,6 +1656,12 @@ void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterS
         // InsertCharacter filters secondary selections before checking protection.
         // Reject the actual replacement before filtering or reporting CharAdded.
         if (RangeContainsProtected(start, end)) return;
+        if (!text.empty() && CoversOnlyRow(*pdoc, {start, end})) {
+            // The core removes the old selection or overwritten scalar
+            // before inserting the character or enclosing the selection.
+            core::SelectionPosition separator(end);
+            return WithTrackedSeparators({&separator, 1}, '\r', [&] { TypeCharacter(text, source); });
+        }
         if (!followsCR || end == start || pdoc->CharAt(end) != '\n') {
             TypeCharacter(text, source);
             return;
