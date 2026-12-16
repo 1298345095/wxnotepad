@@ -104,6 +104,11 @@ prefix into a complete end tag through Undo and Redo.
 
 The patch has these narrowly scoped purposes:
 
+- `Document::HighlightUrl` in `ScintillaBase.cxx` counts the 2–32 bytes of
+  the scheme before the colon. Both pinned revisions included the separator
+  in length checks and could mark a suffix of a long scheme as a different
+  protocol. Keep `original_open_targets` covering the start of the buffer,
+  surrounding prose and a preceding link when updating the scanner.
 - `Document.h` exposes the existing marker table to the Windows IME adapter.
   `PerLine.h` saves the marker sets affected by temporary row removal,
   including their handles. After cancelling a multi-line or whole-document
