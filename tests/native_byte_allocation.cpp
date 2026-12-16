@@ -372,6 +372,55 @@ void CheckMixedRowReplacement(EditorControl& editor) {
     Require(*editor.RawNativeBytes() == replaced, "Redo restores the native replacement runs");
 }
 
+void CheckSingleCompletionFailure(EditorControl& editor) {
+    const auto choose = editor.Send(AutoCGetChooseSingle);
+    const auto ignoreCase = editor.Send(AutoCGetIgnoreCase);
+    const auto mode = editor.Send(AutoCGetMulti);
+    editor.Send(AutoCSetChooseSingle, 1);
+    editor.Send(AutoCSetIgnoreCase, 1);
+    const std::string original = "fo é é é é é";
+    const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
+    enum class Action { Once, Each, Call };
+    for (const auto action : {Action::Once, Action::Each, Action::Call}) {
+        const auto multi =
+            action == Action::Once ? Scintilla::MultiAutoComplete::Once : Scintilla::MultiAutoComplete::Each;
+        editor.Send(AutoCSetMulti, std::to_underlying(multi));
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto anchor = action == Action::Call ? 3 : 2;
+        editor.Send(SetSel, anchor, 2);
+        const auto complete = [&] {
+            if (action == Action::Call)
+                InsertSingleCompletion(editor, "foobar()", "fo");
+            else
+                editor.Send(AutoCShow, 2, reinterpret_cast<intptr_t>("foobar"));
+        };
+        RejectAllocation(&editor, raw.size(), complete);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    !editor.Send(GetModify) && !editor.Send(AutoCActive) && editor.Send(GetCurrentPos) == 2 &&
+                    editor.Send(GetAnchor) == anchor,
+                "failed completion preserves the prefix and its native byte origins");
+        complete();
+        const auto expected = (action == Action::Call ? "foobar()" : "foobar") + original.substr(2);
+        const auto caret = action == Action::Call ? 8 : 6;
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == expected && editor.RawNativeBytes()->size() == raw.size() - 1 &&
+                        editor.RawNativeBytes()->front().start == caret + 1 && editor.Send(GetCurrentPos) == caret,
+                    "retry completes the original prefix and shifts the remaining native runs");
+        };
+        check();
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo restores the prefix after a retried completion");
+        editor.Send(Redo);
+        check();
+    }
+    editor.Send(AutoCSetMulti, mode);
+    editor.Send(AutoCSetIgnoreCase, ignoreCase);
+    editor.Send(AutoCSetChooseSingle, choose);
+}
+
 void CheckReplacementInsertionFailure(EditorControl& editor) {
     const std::string original = "é é é é é é";
     const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
@@ -1285,6 +1334,7 @@ public:
                 CheckCaretMergeFallback(*frame->Editor());
                 CheckRejectedReplacements(*frame->Editor());
                 CheckMixedRowReplacement(*frame->Editor());
+                CheckSingleCompletionFailure(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedMultiCaretKeys(*frame->Editor());
                 CheckRejectedCaretKeys(*frame->Editor());
