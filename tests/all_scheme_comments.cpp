@@ -271,6 +271,32 @@ void WholeLineBlocks(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     Choose(frame, 39);
+    for (const std::string_view block : {"#cs\nalpha\n#ce\n", "  #cs\r\nalpha\n  #ce\r\n", "#cs\ralpha\n#ce  \r"}) {
+        const auto input = std::string(block) + "next";
+        const auto end = static_cast<intptr_t>(block.size());
+        for (const bool reverse : {false, true}) {
+            const auto anchor = reverse ? end : 0;
+            const auto caret = reverse ? 0 : end;
+            TestEditor::ResetStream(editor, input.c_str(), anchor, caret, Scintilla::EndOfLine::Lf);
+            editor->Send(Colourise, 0, -1);
+            Toggle(frame, true);
+            Text(editor, "alpha\nnext", "a complete selection includes the closing marker's line ending");
+            TestEditor::RequireSelection(editor, reverse ? 6 : 0, reverse ? 0 : 6, "the body stays selected");
+            editor->Send(Undo);
+            Text(editor, input.c_str(), "Undo restores both marker lines with their original separators");
+            TestEditor::RequireSelection(editor, anchor, caret, "Undo restores the complete comment selection");
+            editor->Send(Redo);
+            Text(editor, "alpha\nnext", "Redo retains the line after the closing marker");
+        }
+    }
+    constexpr std::string_view beyond = "#cs\nalpha\n#ce\nnext";
+    const auto pastMarker = static_cast<intptr_t>(beyond.find("next") + 1);
+    TestEditor::ResetStream(editor, beyond.data(), 0, pastMarker, Scintilla::EndOfLine::Lf);
+    editor->Send(Colourise, 0, -1);
+    Toggle(frame, true);
+    Text(editor, "#cs\n#cs\nalpha\n#ce\nn\n#ce\next", "selection beyond the marker line encloses the entire range");
+    editor->Send(Undo);
+    Text(editor, beyond.data(), "Undo restores both the existing comment and the following text");
     struct Fixture {
         const char* text;
         intptr_t anchor;
