@@ -1890,11 +1890,12 @@ void EditsWithFilteredSelection(EditorControl* editor) {
     editor->Send(Redo);
     Require(Text(editor) == "abc\ndXYef" && editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 7,
             "Redo follows both typed characters at the main caret");
-    for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
+    for (const std::string unit : {"X", "é", "中", "😀", "\r\n"}) {
         const auto before = "a" + unit + "bc";
         const auto end = static_cast<intptr_t>(unit.size() + 1);
-        for (intptr_t pos = 2; pos < end; ++pos) {
-            for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        for (intptr_t pos = 1; pos < end; ++pos) {
+            for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+                if (pos == 1 && command != Clear) continue;
                 Reset(editor, before.c_str(), 0);
                 editor->Send(SetSel, end + 2, end + 1);
                 editor->Send(AddSelection, pos, pos);
@@ -1903,13 +1904,16 @@ void EditsWithFilteredSelection(EditorControl* editor) {
                 editor->Send(command);
                 const bool keepLine = command == DeleteBackNotLine && unit == "\r\n";
                 Require(Text(editor) == (keepLine ? before : "abc"),
-                        "filtered Backspace acts on a complete character at the main caret");
+                        "filtered deletion acts on a complete character at the main caret");
                 if (keepLine) {
                     Require(!editor->Send(CanUndo), "Backspace without line joining preserves CRLF");
                     continue;
                 }
                 editor->Send(Undo);
-                Require(Text(editor) == before && !editor->Send(CanUndo), "Undo restores the complete character");
+                Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetCurrentPos) == pos && editor->Send(GetSelectionNAnchor, 0) == end + 2 &&
+                            editor->Send(GetSelectionNCaret, 0) == end + 1,
+                        "Undo restores the complete character and both ranges");
                 editor->Send(Redo);
                 Require(Text(editor) == "abc" && editor->Send(GetCurrentPos) == 1,
                         "Redo leaves the caret at the deletion boundary");

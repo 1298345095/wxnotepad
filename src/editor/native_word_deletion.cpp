@@ -218,7 +218,7 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     if (sel.IsRectangular() && additionalSelectionTyping && (message == DelLineLeft || message == DelLineRight))
         return false;
     const bool stream = sel.selType == core::Selection::SelTypes::stream;
-    if (message == Clear && (!stream || !sel.Empty())) return false;
+    if (message == Clear && (!stream || !DeletingAtCarets())) return false;
     const bool filtered = !additionalSelectionTyping && sel.Count() > 1;
     // Let DeleteWord select its single-caret command (including virtual
     // Backspace and empty-line deletion) before filtering the other ranges.
