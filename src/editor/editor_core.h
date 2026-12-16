@@ -175,9 +175,9 @@ private:
     bool InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator);
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
-    bool BackspaceAtCarets() const noexcept {
-        // DelCharBack filters secondary selections before deciding
-        // whether to remove selected text or the preceding character.
+    bool DeletingAtCarets() const noexcept {
+        // Decide between selected text and adjacent characters using only
+        // the ranges that survive filtering for Delete and Backspace.
         return !additionalSelectionTyping && !sel.IsRectangular() ? sel.RangeMain().Empty() : sel.Empty();
     }
     int ApplyBackspace(Scintilla::Message message);

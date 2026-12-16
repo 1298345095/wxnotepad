@@ -2080,7 +2080,7 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::ApplyBackspace(Message message) {
     const auto erase = [&] { return ScintillaBase::KeyCommand(message); };
-    if (!(pdoc->backspaceUnindents & backspaceUnindent) || !BackspaceAtCarets() || pdoc->IsReadOnly()) return erase();
+    if (!(pdoc->backspaceUnindents & backspaceUnindent) || !DeletingAtCarets() || pdoc->IsReadOnly()) return erase();
     std::vector<core::SelectionPosition> separators;
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (!additionalSelectionTyping && i != sel.Main()) continue;
