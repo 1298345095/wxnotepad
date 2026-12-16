@@ -12,6 +12,7 @@
 #include "native_fold_helpers.h"
 #include "native_selection_helpers.h"
 #include <SciLexer.h>
+#include <ScintillaStructures.h>
 #include <wx/statusbr.h>
 #include <wx/textctrl.h>
 #include <wx/dialog.h>
@@ -81,6 +82,18 @@ void PartialSelectionCounts(EditorControl* editor, intptr_t start, intptr_t end)
         }
     }
 }
+void CheckCountBounds(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto length = editor->Send(GetLength);
+    Scintilla::TextToFindFull count{{-1, length + 5}, nullptr, 0, {7, 1}};
+    editor->Send(CountCharactersAndColumns, 0, reinterpret_cast<intptr_t>(&count));
+    Require(count.chrgText.cpMin == 12 && count.chrgText.cpMax == 8 && count.chrg.cpMin == -1 &&
+                count.chrg.cpMax == length + 5,
+            "clipped counts preserve the query and accumulate only existing characters and columns");
+    Require(editor->Send(CountCharacters, 0, length + 5) == 5 && editor->Send(CountCharacters, length, length + 5) == 0,
+            "a stale character range stops at the current end of the document");
+}
+
 void RelativePositions(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::ResetStream(editor, "a😀中\r\n🌲z");
@@ -102,6 +115,11 @@ void RelativePositions(EditorControl* editor) {
         std::fprintf(stderr, "relative positions=%d counts=%d clipped=%d\n", positioned, counted, clipped);
     Require(positioned && counted && clipped,
             "UTF-16 positions and counts agree at every half-surrogate and document edge");
+    TestEditor::ResetStream(editor, "\tab中x");
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetTabWidth, 4);
+    CheckCountBounds(editor);
+    editor->Send(SetTabWidth, width);
 }
 
 void PartialCaretStatus(EditorFrame* frame) {
@@ -918,6 +936,7 @@ void NativeColumns(EditorFrame* frame) {
     editor->Send(SetTabWidth, 4);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("\tab\x81]x", {{3, 5}});
+    CheckCountBounds(editor);
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
     const auto check = [&](const char* line, const char* column, intptr_t expected) {

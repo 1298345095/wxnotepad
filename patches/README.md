@@ -104,6 +104,10 @@ prefix into a complete end tag through Undo and Redo.
 
 The patch has these narrowly scoped purposes:
 
+- `Document::CountCharacters` and `CountCharactersAndColumns` clamp both
+  ends to the current document, as does [native column measurement](../src/editor/native_columns.cpp).
+  A stale range must stop at EOF and preserve any accumulated counts. Check
+  `live_position_selection_status` for UTF-8 and GBK.
 - `Document::NextPositionUTF16` shares one step between code-unit counts and
   relative offsets. A supplementary character has a valid midpoint for this
   API. `Editor::WndProc` clips relative messages at document boundaries,
