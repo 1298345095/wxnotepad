@@ -230,6 +230,14 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     // deletion. Resolve split characters before even the first edit,
     // including on secondary ranges retained in line mode.
     const auto split = [&](Sci::Position pos) { return CharacterBoundary(pos, -1) != pos; };
+    const auto hasVirtualCaret = [&] {
+        for (size_t i = 0; i < sel.Count(); ++i)
+            if (sel.Range(i).caret.VirtualSpace()) return true;
+        return false;
+    };
+    // The core collapses forward selections and clears leftward virtual
+    // columns before checking protection. Plan those edits per range first.
+    if (stream && message != Clear && vs.ProtectionActive() && (!sel.Empty() || hasVirtualCaret())) return erase();
     if (sel.Count() == 1 || (!additionalSelectionTyping && message != Clear)) {
         const auto caret = sel.RangeMain().caret;
         // Dropping rectangle rows also requires dropping their corners.
@@ -245,11 +253,6 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     const auto hasSplitCaret = [&] {
         for (size_t i = 0; i < sel.Count(); ++i)
             if (split(sel.Range(i).caret.Position())) return true;
-        return false;
-    };
-    const auto hasVirtualCaret = [&] {
-        for (size_t i = 0; i < sel.Count(); ++i)
-            if (sel.Range(i).caret.VirtualSpace()) return true;
         return false;
     };
     // In line mode a secondary caret may overlap the main row's deletion.
@@ -301,22 +304,20 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
                                 toWordEnd ? WordScan::NextEnd : WordScan::NextStart);
         return toWordEnd ? pdoc->NextWordEnd(pos, 1) : pdoc->NextWordStart(pos, left ? -1 : 1);
     };
-    if (!left) {
+    const bool pad = !left && message != DelLineRight && (message != Clear || sel.Count() == 1);
+    if (pad) {
         std::vector<core::SelectionRange*> carets;
-        const bool pad = message != DelLineRight && (message != Clear || sel.Count() == 1);
         for (size_t i = 0; i < sel.Count(); ++i) {
             auto& range = sel.Range(i);
-            if (!range.caret.VirtualSpace() && range.Empty()) continue;
             const auto pos = range.caret.Position();
-            if (pad && range.caret.VirtualSpace() && pos != pdoc->LengthNoExcept()) {
-                if (vs.ProtectionActive() && RangeContainsProtected(pos, boundaryAt(pos))) continue;
-                // On an empty row Ctrl+Delete removes the row without padding it.
-                if (wordShortcut && pdoc->IsLineStartPosition(pos))
-                    range.ClearVirtualSpace();
-                else
-                    carets.push_back(&range);
-            }
+            if (!range.caret.VirtualSpace() || pos == pdoc->LengthNoExcept()) continue;
+            if (vs.ProtectionActive() && RangeContainsProtected(pos, boundaryAt(pos))) continue;
             range = core::SelectionRange(range.caret);
+            // On an empty row Ctrl+Delete removes the row without padding it.
+            if (wordShortcut && pdoc->IsLineStartPosition(pos))
+                range.ClearVirtualSpace();
+            else
+                carets.push_back(&range);
         }
         if (!carets.empty()) {
             // Rebuilding a blank prefix can move even a physical caret on
@@ -345,13 +346,17 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
             if (range.Empty() && range.caret.VirtualSpace()) virtualCarets.emplace_back(i, range.caret.VirtualSpace());
             continue;
         }
-        if (left) range.ClearVirtualSpace();
         const auto pos = CharacterBoundary(caret.Position(), left ? 1 : -1);
         // Multiple Delete never removes a line ending.
         if (message == Clear && sel.Count() > 1 && pdoc->IsPositionInLineEnd(pos)) continue;
         const auto boundary = boundaryAt(pos);
         const auto [from, to] = std::minmax(pos, boundary);
-        if (from < to && !RangeContainsProtected(from, to)) ranges.emplace_back(from, to);
+        if (RangeContainsProtected(from, to)) continue;
+        if (left)
+            range.ClearVirtualSpace();
+        else if (message != Clear)
+            range = core::SelectionRange(caret);
+        if (from < to) ranges.emplace_back(from, to);
     }
     std::ranges::sort(ranges);
     size_t count = 0;
