@@ -288,6 +288,56 @@ void ColumnPasteOverOnlyRow(EditorControl* editor) {
     }
     editor->Send(SetEOLMode, mode);
 }
+void PlainTextOverColumnRow(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto paste = editor->Send(GetMultiPaste);
+    enum class Operation { Replace, PasteOnce, PasteEach, Swap };
+    for (const bool mixed : {false, true}) {
+        const auto input = mixed ? "a\rabc\nb" : "abc";
+        const auto start = mixed ? 2 : 0;
+        const auto line = mixed ? 1 : 0;
+        for (const auto command : {Operation::Replace, Operation::PasteOnce, Operation::PasteEach, Operation::Swap}) {
+            editor->Send(SetMultiPaste,
+                         std::to_underlying(command == Operation::PasteEach ? Scintilla::MultiPaste::Each
+                                                                            : Scintilla::MultiPaste::Once));
+            for (const bool reverse : {false, true}) {
+                Reset(editor, input, 0);
+                editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+                const auto anchor = start + (reverse ? 3 : 0);
+                const auto caret = start + (reverse ? 0 : 3);
+                editor->Send(SetRectangularSelectionAnchor, anchor);
+                editor->Send(SetRectangularSelectionCaret, caret);
+                const auto marker = editor->Send(MarkerAdd, line, 0);
+                if (command == Operation::Replace)
+                    editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+                else if (command == Operation::Swap)
+                    editor->SwapClipboard();
+                else
+                    editor->Send(Paste);
+                const auto check = [&] {
+                    const auto swap = command == Operation::Swap;
+                    Require(Text(editor) == (mixed ? "a\rX\nb" : "X") &&
+                                editor->Send(GetAnchor) == start + (swap && !reverse ? 0 : 1) &&
+                                editor->Send(GetCurrentPos) == start + (swap && reverse ? 0 : 1),
+                            "plain text replaces one rectangular row with the command's selection direction");
+                    Require(editor->Send(MarkerLineFromHandle, marker) == line,
+                            "plain text over a one-row rectangle preserves the original bookmark");
+                };
+                check();
+                editor->Send(Undo);
+                Require(Text(editor) == input && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                            editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                            editor->Send(GetRectangularSelectionCaret) == caret &&
+                            editor->Send(MarkerLineFromHandle, marker) == line,
+                        "Undo restores both corners and the original row");
+                editor->Send(Redo);
+                check();
+                editor->Send(MarkerDeleteHandle, marker);
+            }
+        }
+    }
+    editor->Send(SetMultiPaste, paste);
+}
 void ColumnReplacementHistory(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto pasteMode = editor->Send(GetMultiPaste);
@@ -884,6 +934,7 @@ void NativeClipboardKeys(EditorFrame* frame) {
     const auto mode = editor->Send(Message::GetEOLMode);
     editor->Send(Message::SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
     ColumnPasteOverOnlyRow(editor);
+    PlainTextOverColumnRow(editor);
     ColumnReplacementHistory(editor);
     PasteAtColumnCarets(editor);
     ColumnInputAcrossTabs(editor);

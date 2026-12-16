@@ -1441,7 +1441,9 @@ Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci
 std::optional<Sci::Position> EditorControl::Core::TryInsertBeforeRemoval(ReplacementRange source,
                                                                          std::string_view text) {
     const bool target = source == ReplacementRange::Target;
-    if (!target && sel.IsRectangular()) return std::nullopt;
+    // A one-row rectangle has the same physical replacement span as a
+    // stream. Only a multi-row column needs separate deletions.
+    if (!target && sel.IsRectangular() && sel.Count() > 1) return std::nullopt;
     const bool multiple = !target && additionalSelectionTyping && sel.Count() > 1;
     const auto range = target ? targetRange : StreamReplacementRange(additionalSelectionTyping);
     if (!NeedsInsertionFirst(*pdoc, range, text)) return std::nullopt;
@@ -3384,10 +3386,11 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     const bool pasteEach =
         !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each && !pdoc->IsReadOnly();
     const bool pasteEachRow = pasteEach && sel.IsRectangular();
+    const bool separateInsertions = pasteEach && (sel.IsRectangular() || sel.Count() > 1);
     const bool keepAdditional = additionalSelectionTyping || multiPasteMode == Scintilla::MultiPaste::Each;
     const auto lineStart = !append && shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
     const auto insert = [&] {
-        if (pasteEach && !text.text.empty() && (pasteEachRow || sel.Count() > 1)) {
+        if (separateInsertions && !text.text.empty()) {
             // With multiple ranges even line mode replaces only the stored
             // bytes. Keep each row intact until its replacement is ready.
             PasteAtRanges(text.text);
@@ -3495,7 +3498,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         const core::UndoGroup undo(pdoc);
         // Paste Each retains secondary ranges even when typing would drop them.
-        const auto replaced = shape == PasteShape::stream && !(pasteEach && sel.Count() > 1)
+        const auto replaced = shape == PasteShape::stream && !separateInsertions
                                   ? TryInsertBeforeRemoval(ReplacementRange::Selection, text.text)
                                   : std::nullopt;
         if (!replaced) {
