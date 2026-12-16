@@ -177,6 +177,47 @@ void CheckQuotedAttributes(EditorFrame* frame) {
             throw std::runtime_error("a quoted less-than at the look-back limit cannot start a tag");
     }
 }
+void CheckPhpAttributes(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Php);
+    const auto check = [&](const std::string& before, bool close) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(before.c_str()));
+        const auto pos = editor->Send(GetLength);
+        editor->Send(GotoPos, pos);
+        editor->Send(EmptyUndoBuffer);
+        Character(frame, '>', false);
+        const auto expected = before + (close ? "></div>" : ">");
+        if (NativeSearch::Text(editor) != expected || editor->Send(GetCurrentPos) != pos + 1) {
+            std::println(stderr, "PHP attribute expected [{}] actual [{}]", expected, NativeSearch::Text(editor));
+            throw std::runtime_error("close only the outer HTML tag after embedded PHP");
+        }
+        if (close) {
+            editor->Send(Undo);
+            if (NativeSearch::Text(editor) != before + '>')
+                throw std::runtime_error("the first Undo removes only the generated closing tag after PHP");
+        }
+        editor->Send(Undo);
+        if (NativeSearch::Text(editor) != before || editor->Send(CanUndo))
+            throw std::runtime_error("Undo leaves the PHP expression and attribute intact");
+    };
+    check("<div title=\"<?= $title ?>\"", true);
+    check("<div class='x<?php echo $x; ?>y'", true);
+    check("<div <?= $x > 0 ? 'hidden' : '' ?>", true);
+    check("<div title='<?= $a ?><?= $b ?>'", true);
+    check("<div title=\"<?= '<?php ?> <span>' ?>\" id='x'", true);
+    check("<div title=\"<?= $title ?>", false);
+    check("<div title='x<?php echo $x; ?>y", false);
+    check("<div title='<?= $a ?><?= $b ?>", false);
+    check("<div><?= $title ?>", false);
+    check("<?xml version='1.0' ?>", false);
+    check("<div <?= $attrs ?> /", false);
+    constexpr size_t MaxPrefixBytes = 511 - 1; // The typed '>' is part of the scan window.
+    const std::string tag = "<div", suffix = "<?= $attrs ?>";
+    const auto limit = tag + std::string(MaxPrefixBytes - tag.size() - suffix.size(), ' ') + suffix;
+    check(limit, true);
+    check(limit + " ", false);
+}
 void CheckHtmlVoidTags(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -274,6 +315,7 @@ private:
             if (next_ == 0) {
                 CheckNonTagContexts(frame_);
                 CheckQuotedAttributes(frame_);
+                CheckPhpAttributes(frame_);
                 CheckHtmlVoidTags(frame_);
             }
             if (next_ < AutoCloseTagsReference::cases.size()) {

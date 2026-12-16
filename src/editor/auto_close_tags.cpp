@@ -4,17 +4,12 @@
 #include <SciLexer.h>
 #include <algorithm>
 #include <array>
+#include <string_view>
 
 namespace {
 constexpr intptr_t TagLookBackBytes = 511;
-bool InsideQuotedAttribute(EditorControl& editor, intptr_t previous) {
-    using enum Scintilla::Message;
-    const auto style = editor.Send(GetStyleIndexAt, previous);
-    if (style != SCE_H_DOUBLESTRING && style != SCE_H_SINGLESTRING) return false;
-    // StyleBeforeInput supplies both quotes and their contents with the
-    // same style. Only the closing quote follows another byte of that style.
-    const char quote = style == SCE_H_DOUBLESTRING ? '"' : '\'';
-    return editor.Send(GetCharAt, previous) != quote || editor.Send(GetStyleIndexAt, previous - 1) != style;
+bool IsAttributeString(intptr_t style) {
+    return style == SCE_H_DOUBLESTRING || style == SCE_H_SINGLESTRING;
 }
 
 bool IsPreprocessorLine(EditorControl& editor, intptr_t position, int lexer) {
@@ -49,23 +44,48 @@ bool TypingAssistance::CloseTag() {
         return false;
     if (IsPreprocessorLine(editor_, position, styles.lexer)) return false;
     const bool markup = styles.lexer == SCLEX_HTML || styles.lexer == SCLEX_PHPSCRIPT;
-    if (markup && InsideQuotedAttribute(editor_, position - 2)) return true;
     std::array<char, TagLookBackBytes + 1> text{};
     for (intptr_t index = 0; index < size; ++index)
         text[index] = static_cast<char>(editor_.Send(Message::GetCharAt, start + index));
-    if (text[size - 2] == '/') return false;
-    intptr_t opening = size - 2;
+    const auto styleAt = [&](intptr_t index) { return editor_.Send(Message::GetStyleIndexAt, start + index); };
+    // PHP temporarily interrupts the surrounding HTML style. Walk back over
+    // complete blocks only, ignoring delimiter text inside PHP strings.
+    const auto previous = [&](intptr_t index) {
+        if (styles.lexer != SCLEX_PHPSCRIPT) return index - 1;
+        auto prefix = std::string_view(text.data(), index);
+        while (prefix.ends_with("?>") && styleAt(index - 1) == SCE_H_QUESTION) {
+            auto begin = prefix.rfind("<?");
+            while (begin != std::string_view::npos && styleAt(begin) != SCE_H_QUESTION)
+                begin = prefix.substr(0, begin).rfind("<?");
+            if (begin == std::string_view::npos) break;
+            const auto block = prefix.substr(begin);
+            if (!block.starts_with("<?=") && !block.starts_with("<?php")) break;
+            index = static_cast<intptr_t>(begin);
+            prefix = prefix.substr(0, begin);
+        }
+        return index - 1;
+    };
+    intptr_t opening = previous(size - 1);
+    if (opening < 0 || text[opening] == '/') return false;
+    if (const auto style = styleAt(opening); markup && IsAttributeString(style)) {
+        // Both quotes have the attribute style. Only a closing quote
+        // follows another byte of that style in the surrounding HTML.
+        const char quote = style == SCE_H_DOUBLESTRING ? '"' : '\'';
+        const auto before = previous(opening);
+        if (text[opening] != quote || before < 0 || styleAt(before) != style) return true;
+        opening = before;
+    }
     while (opening >= 0) {
         // Neither angle bracket in a quoted attribute delimits the outer tag.
         const char ch = text[opening];
-        if ((ch == '<' || ch == '>') && (!markup || !InsideQuotedAttribute(editor_, start + opening))) {
+        if ((ch == '<' || ch == '>') && (!markup || !IsAttributeString(styleAt(opening)))) {
             if (ch == '>') return false;
             break;
         }
-        --opening;
+        opening = previous(opening);
     }
     if (opening < 0) return false;
-    const auto style = editor_.Send(Message::GetStyleIndexAt, start + opening);
+    const auto style = styleAt(opening);
     if (markup && (style == SCE_H_CDATA || CompletionStyleContains(styles.comments, static_cast<unsigned>(style))))
         return true;
     if (style && (style == styles.operatorStyle || style == styles.operatorStyle2 ||
