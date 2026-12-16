@@ -62,6 +62,20 @@ void CheckFinalLink(EditorControl* editor) {
                 editor->Send(IndicatorValueAt, EditorIndicator::Occurrence, 0) == mark &&
                 !editor->Send(IndicatorValueAt, link, 0) && editor->Send(IndicatorValueAt, link, 4),
             "colouring a link preserves the caller's indicator and value for the next fill");
+    constexpr std::string_view prefix = "See ";
+    constexpr auto first = std::ssize(prefix);
+    for (const std::string_view host : {"www", "wwW", "wWw", "wWW", "Www", "WwW", "WWw", "WWW"}) {
+        for (const auto suffix : {".x", ".example.invalid/Next?url=https://other.invalid/Page"}) {
+            const auto text = std::string(prefix) + std::string(host) + suffix;
+            TestEditor::ResetStream(editor, text.c_str());
+            editor->Send(Colourise, 0, -1);
+            Require(editor->Send(IndicatorValueAt, link, first) && editor->Send(IndicatorStart, link, first) == first &&
+                        editor->Send(IndicatorEnd, link, first) == std::ssize(text),
+                    "all cases of a www prefix keep the entire outer link");
+        }
+    }
+    TestEditor::ResetStream(editor, "aWwW.example.invalid/path");
+    Require(!linked(1), "a mixed-case www inside an identifier does not start a link");
     for (const std::string_view address : {"https://[::1]", "https://[2001:db8::1]:8443/path", "https://host/x[1]",
                                            "https://host/path(one)", "https://host/part"}) {
         for (const auto suffix : {"", " ", "].", "]next", ")."}) {

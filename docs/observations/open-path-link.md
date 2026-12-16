@@ -13,6 +13,9 @@ commas and balanced parentheses and brackets while excluding surrounding
 punctuation. At the end of a line or immediately before a space or tab,
 the editor checks the preceding character on the same line for a link
 or hotspot. This keeps the whole address available after pasting it.
+The `www.` prefix is matched without regard to ASCII case. The original
+spelling is preserved when adding `http://`, even when the path or query
+contains another address.
 Incomplete Markdown destinations require `](` so a
 folder name such as `logs(test` stays intact. A hotspot
 keeps spaces within the styled text but stops at the current line boundaries.

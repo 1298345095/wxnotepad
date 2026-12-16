@@ -640,6 +640,10 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
             "http://example.invalid/next?url=https://other.invalid/page");
         run("www.example.invalid/next?url=https://other.invalid/page",
             "http://www.example.invalid/next?url=https://other.invalid/page");
+        const std::string mixed = "WwW.example.invalid/Next?url=https://other.invalid/Page";
+        run(mixed, "http://" + mixed);
+        run(mixed, "http://" + mixed, mixed.find("other"));
+        run("WWW.example.invalid:1234/Path?q=A@B", "http://WWW.example.invalid:1234/Path?q=A@B");
         run("www.example.invalid/path", "http://www.example.invalid/path");
         run("www.example.invalid:1234/path?q=a@b", "http://www.example.invalid:1234/path?q=a@b");
         run("www.reader@example.invalid", "mailto:www.reader@example.invalid");

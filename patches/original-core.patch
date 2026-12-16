@@ -1875,10 +1875,69 @@
  	// Markdown https://github.github.com/gfm/#autolinks-extension-
  	enum class AutoLink {
  		None,
-@@ -1399,39 +1397,34 @@
+@@ -1324,10 +1322,12 @@
+ 	const __m256i colon = _mm256_set1_epi8(':');
+ 	const __m256i slash = _mm256_set1_epi8('/');
+ 	const __m256i www = _mm256_set1_epi8('w');
++	const __m256i caseBit = _mm256_set1_epi8('W' ^ 'w');
+ #elif NP2_USE_SSE2
+ 	const __m128i colon = _mm_set1_epi8(':');
+ 	const __m128i slash = _mm_set1_epi8('/');
+ 	const __m128i www = _mm_set1_epi8('w');
++	const __m128i caseBit = _mm_set1_epi8('W' ^ 'w');
+ #endif
+ 
+ 	do {
+@@ -1347,7 +1347,9 @@
+ 						const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + startPos + 1));
+ 						// (colon & slash) | (www & www)
+ 						const __m256i mask1 = _mm256_and_si256(_mm256_cmpeq_epi8(chunk1, colon), _mm256_cmpeq_epi8(chunk2, slash));
+-						const __m256i mask2 = _mm256_and_si256(_mm256_cmpeq_epi8(chunk1, www), _mm256_cmpeq_epi8(chunk2, www));
++						const __m256i mask2 = _mm256_and_si256(
++							_mm256_cmpeq_epi8(_mm256_or_si256(chunk1, caseBit), www),
++							_mm256_cmpeq_epi8(_mm256_or_si256(chunk2, caseBit), www));
+ 						uint32_t mask = mm256_movemask_epi8(_mm256_or_si256(mask1, mask2));
+ 						if (mask != 0) {
+ 							mask = np2::ctz(mask);
+@@ -1363,7 +1365,9 @@
+ 						const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + startPos + 1));
+ 						// (colon & slash) | (www & www)
+ 						const __m128i mask1 = _mm_and_si128(_mm_cmpeq_epi8(chunk1, colon), _mm_cmpeq_epi8(chunk2, slash));
+-						const __m128i mask2 = _mm_and_si128(_mm_cmpeq_epi8(chunk1, www), _mm_cmpeq_epi8(chunk2, www));
++						const __m128i mask2 = _mm_and_si128(
++							_mm_cmpeq_epi8(_mm_or_si128(chunk1, caseBit), www),
++							_mm_cmpeq_epi8(_mm_or_si128(chunk2, caseBit), www));
+ 						uint32_t mask = mm_movemask_epi8(_mm_or_si128(mask1, mask2));
+ 						if (mask != 0) {
+ 							mask = np2::ctz(mask);
+@@ -1375,17 +1379,11 @@
+ #endif // end NP2_USE_SSE2
+ 
+ 					ch = ptr[startPos++];
+-					if (ch == ':' || ch == 'w') {
+-						chNext = cbView[startPos];
+-						if ((ch == ':' && chNext == '/') || (ch == 'w' && chNext == 'w')) {
+-							++startPos;
+-							ch = chNext;
+-							chNext = cbView[startPos];
+-							if (ch == chNext) {
+-								find = true;
+-								break;
+-							}
+-						}
++					if ((ch == ':' && cbView[startPos] == '/' && cbView[startPos + 1] == '/')
++						|| (UnsafeLower(ch) == 'w' && UnsafeLower(cbView[startPos]) == 'w' && UnsafeLower(cbView[startPos + 1]) == 'w')) {
++						++startPos;
++						find = true;
++						break;
+ 					}
+ 				} while (startPos < maxPos);
+ 				if (find) {
+@@ -1398,40 +1396,35 @@
+ 			}
  			uint8_t chPrev = cbView.CharAt(startPos - 3);
  			chNext = cbView[++startPos];
- 			if (ch == '/') {
+-			if (ch == '/') {
 -				if (startPos > 5 && (kUrlCharClass[chPrev] & UrlCharMask_SchemeName) && !(kUrlCharClass[chNext] & UrlCharMask_Invalid)) {
 -					const int initStyle = StyleIndexAt(startPos - 3);
 -					if (!BitTestEx(urlIgnoreStyle, initStyle) && StyleIndexAt(startPos - 4) == initStyle) {
@@ -1888,6 +1947,7 @@
 -						Sci_PositionU pos = startPos - 5;
 -						while (true) {
 -							ch = cbView[pos];
++			if (ch == ':') {
 +				// Count the scheme itself, excluding the :// already consumed.
 +				constexpr Sci_PositionU kMinSchemeNameLength = 2;
 +				constexpr Sci_PositionU kMaxSchemeNameLength = 32;
