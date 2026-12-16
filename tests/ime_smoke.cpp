@@ -1,10 +1,12 @@
 #include "editor/editor_core.h"
+#include "app/editor_frame.h"
 #include "editor/editor_ids.h"
 #include "document/document_session.h"
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
 #include "protected_style.h"
 #include <wx/wx.h>
+#include <wx/modalhook.h>
 #include <imm.h>
 #include <cstdio>
 #include <stdexcept>
@@ -360,6 +362,37 @@ void CheckPreeditConversions(EditorControl* editor) {
             "both conversions work again after cancellation");
 }
 
+void CheckPreeditDiscard() {
+    using enum Scintilla::Message;
+    class CancelDiscard final : public wxModalDialogHook {
+    public:
+        CancelDiscard() { Register(); }
+        int Enter(wxDialog* dialog) override {
+            if (dialog->GetTitle() != "Save changes?") return wxID_NONE;
+            ++prompts;
+            return wxID_CANCEL;
+        }
+        int prompts = 0;
+    };
+    auto* frame = new EditorFrame;
+    auto* editor = frame->Editor();
+    editor->Send(AddText, 5, reinterpret_cast<intptr_t>("draft"));
+    editor->Send(SetSel, 0, 5);
+    EditorCoreObservation::PreviewAt(*editor, L" ", 1);
+    Require(TestEditor::Text(editor) == " ", "a temporary space hides the unsaved draft");
+    CancelDiscard cancel;
+    const TestFiles::TemporaryRoot directory;
+    const auto other = directory.Path() / "other.txt";
+    TestFiles::WriteBytes(other, "other");
+    Require(!frame->NewDocument() && frame->Open(TestFiles::Filename(other)).status == OpenStatus::Cancelled &&
+                !frame->Close() && cancel.prompts == 3,
+            "New, Open and Close must ask before discarding a draft hidden by temporary whitespace");
+    EditorCoreObservation::Cancel(*editor);
+    Require(TestEditor::Text(editor) == "draft" && frame->DocumentIsModified() && editor->Send(CanUndo),
+            "cancelling the preview after the prompts restores the unsaved draft and history");
+    frame->Destroy();
+}
+
 void CheckGeometry(EditorControl* editor) {
     using Scintilla::Message;
     const auto position = editor->Send(Message::GetCurrentPos);
@@ -486,6 +519,7 @@ public:
                 CheckPreeditSave(editor);
                 CheckPreviewMarkers(editor);
                 CheckPreeditConversions(editor);
+                CheckPreeditDiscard();
                 result_ = 0;
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());
