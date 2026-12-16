@@ -5,6 +5,7 @@
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
 #include "protected_style.h"
+#include "syntax/syntax_scheme.h"
 #include <wx/wx.h>
 #include <wx/modalhook.h>
 #include <wx/dnd.h>
@@ -363,6 +364,23 @@ void CheckPreeditConversions(EditorControl* editor) {
             "both conversions work again after cancellation");
 }
 
+void CheckPreeditLink(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    constexpr std::string_view input = "https://host/path,";
+    constexpr auto comma = input.size() - 1;
+    TestEditor::ResetStream(editor, input.data(), input.size(), input.size());
+    EditorCoreObservation::Preedit(*editor);
+    editor->Send(Colourise, 0, -1);
+    Require(editor->Send(IndicatorValueAt, link, comma), "preview extends the URL beyond the comma");
+    EditorCoreObservation::Cancel(*editor);
+    editor->Send(Colourise, 0, -1);
+    Require(TestEditor::Text(editor) == input && !editor->Send(IndicatorValueAt, link, comma) &&
+                editor->Send(IndicatorValueAt, link, comma - 1),
+            "cancelling a preview at EOF must restyle the final punctuation");
+}
+
 void CheckPreeditDrop(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::ResetStream(editor, "draft", 0, 5);
@@ -538,6 +556,7 @@ public:
                 CheckPreeditSave(editor);
                 CheckPreviewMarkers(editor);
                 CheckPreeditDrop(editor);
+                CheckPreeditLink(editor);
                 CheckPreeditConversions(editor);
                 CheckPreeditDiscard();
                 result_ = 0;

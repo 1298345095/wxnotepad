@@ -104,6 +104,10 @@ prefix into a complete end tag through Undo and Redo.
 
 The patch has these narrowly scoped purposes:
 
+- `Document::ModifiedAt` restarts styling at the preceding character when
+  deleting through EOF. Direct deletion, Undo, Redo and IME cancellation
+  must all restyle the final token. Check trailing URL punctuation in
+  `original_markup_schemes` and `windows_ime_geometry`.
 - `Document::HighlightUrl` in `ScintillaBase.cxx` counts the 2–32 bytes of
   the scheme before the colon. Both pinned revisions included the separator
   in length checks and could mark a suffix of a long scheme as a different
