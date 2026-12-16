@@ -62,11 +62,11 @@ void NativeByteHistory::ReserveEnclosure(intptr_t start, intptr_t end) {
     reservedSuffix_->reserve(current_->size() + split + 1);
 }
 
-void NativeByteHistory::ReserveDeletionAfterInsertion(intptr_t start, intptr_t end, intptr_t inserted,
-                                                      bool collecting) {
+void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting) {
     if (current_->empty() || start >= current_->back().end) return;
-    // The original bytes will move together, so their relative undo ranges
-    // can be captured now. The actual action index follows the insertion.
+    // An insertion before these bytes shifts them together. Removing a
+    // later range leaves them in place. Both preserve the relative undo
+    // ranges, but the action index is only known at deletion time.
     BeforeChange(0, collecting, false, false, false, start, end - start);
     if (expected_) next_->reserve(current_->size() + expected_->ranges->size() + 1);
     reservedDeletion_.emplace(start + inserted, end - start, std::move(next_), std::move(preparedAction_));

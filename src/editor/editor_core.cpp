@@ -1423,8 +1423,7 @@ Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci
     // the row's markers to the preceding line. A leading LF can extend
     // the preceding CR immediately. A trailing CR joins the following LF
     // only when the old text is removed, keeping the original row alive.
-    nativeBytes_.ReserveDeletionAfterInsertion(start, end, static_cast<intptr_t>(text.size()),
-                                               pdoc->IsCollectingUndo());
+    nativeBytes_.ReserveDeferredDeletion(start, end, static_cast<intptr_t>(text.size()), pdoc->IsCollectingUndo());
     const auto inserted = pdoc->InsertString(start, text);
     if (!inserted || !pdoc->DeleteChars(start + inserted, end - start)) {
         errorStatus = Scintilla::Status::Failure;
@@ -1770,7 +1769,7 @@ bool EditorControl::Core::DeleteFollowingRows(Sci::Position start, Sci::Position
     // the deletion, so Undo also restores the suffix after the same row.
     core::SelectionPosition position(start);
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-    nativeBytes_.ReserveDeletionAfterInsertion(start, end, 1, pdoc->IsCollectingUndo());
+    nativeBytes_.ReserveDeferredDeletion(start, end, 1, pdoc->IsCollectingUndo());
     bool deleted = false;
     WithTrackedSeparators({&position, 1}, ' ', [&] { deleted = pdoc->DeleteChars(start + 1, end - start); });
     return deleted;
