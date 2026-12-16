@@ -60,7 +60,8 @@ bytes in the document's code page. Literal fragments take precedence over percen
 decoding. Values with spaces or angle brackets require quotes, and a quote
 inside the value requires the opposite delimiter.
 After checking for an existing file, a leading `#` keeps the
-fragment local even when its value contains `:` or `@`. The isolated original
+fragment local even when its value contains `:`, `@` or an entire highlighted
+URL. This holds with the caret on the hash or inside the URL. The isolated original
 Windows probe confirms the selected and caret-local `#target` cases both
 select bytes 33–46 of the frozen fixture.
 
