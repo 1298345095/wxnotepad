@@ -199,7 +199,6 @@ private:
     FileChangeMonitor fileChangeMonitor_;
     int automaticLanguageId_;
     OpenResult ReloadQuickEncoding(QuickReloadEncoding encoding);
-    int recentFilesId_;
     int openSelectionId_ = wxID_NONE;
     void AppendOpenTargetCommands(wxMenu* menu);
     bool ShowContainingFolder(const wxString& path);

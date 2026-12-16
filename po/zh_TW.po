@@ -5181,21 +5181,11 @@ msgstr "建立新文件前是否儲存對 %s 的變更？"
 
 # Original Notepad4 zh-Hant: IDS_ASK_SAVE (open context); adapted where needed.
 #. TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-#: src/app/editor_frame.cpp src/app/new_window.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_favorites.cpp
+#: src/app/new_window.cpp
 #, c-format
 msgid "Save changes to %s before opening another file?"
 msgstr "開啟另一個檔案前是否儲存對 %s 的變更？"
-
-#: src/app/editor_frame_favorites.cpp
-#, c-format
-msgid "Save changes to %s before opening favorites?"
-msgstr "開啟我的最愛前儲存 %s 的變更？"
-
-# Original Notepad4 zh-Hant: IDS_ASK_SAVE (recent-file context); adapted where needed.
-#: src/app/editor_frame.cpp
-#, c-format
-msgid "Save changes to %s before opening recent files?"
-msgstr "開啟最近檔案前是否儲存對 %s 的變更？"
 
 # Original Notepad4 zh-Hant: IDS_ASK_SAVE (reload context); adapted where needed.
 #: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp

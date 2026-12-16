@@ -5027,20 +5027,11 @@ msgid "Save changes to %s before creating a new document?"
 msgstr "创建新文档前保存对 %s 的修改？"
 
 #. TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-#: src/app/editor_frame.cpp src/app/new_window.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_favorites.cpp
+#: src/app/new_window.cpp
 #, c-format
 msgid "Save changes to %s before opening another file?"
 msgstr "打开另一个文件前保存对 %s 的修改？"
-
-#: src/app/editor_frame_favorites.cpp
-#, c-format
-msgid "Save changes to %s before opening favorites?"
-msgstr "打开收藏夹前保存对 %s 的更改？"
-
-#: src/app/editor_frame.cpp
-#, c-format
-msgid "Save changes to %s before opening recent files?"
-msgstr "打开最近的文件前保存对 %s 的修改？"
 
 #: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp
 #, c-format

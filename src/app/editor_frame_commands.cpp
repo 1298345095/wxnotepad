@@ -519,12 +519,8 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
 }
 
 void EditorFrame::AppendRecentFilesCommand(wxMenu* file) {
-    recentFilesId_ = wxWindow::NewControlId();
-    file->Append(recentFilesId_, _("Recent (&History)...\tAlt+H"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowRecentFiles(); }, recentFilesId_);
-    Bind(
-        wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!Preferences().recentFiles.empty()); },
-        recentFilesId_);
+    const auto recent = file->Append(wxID_ANY, _("Recent (&History)...\tAlt+H"));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowRecentFiles(); }, recent->GetId());
 }
 
 void EditorFrame::AppendLineEndingCommands(wxMenu* edit) {
