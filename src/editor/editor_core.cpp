@@ -456,6 +456,18 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
 #endif
 #ifdef __WXMSW__
+        if (preedit_) {
+            // Commands operate on the committed history after cancelling the preview.
+            if (message == Message::CanUndo) return !pdoc->IsReadOnly() && preedit_->history->CanUndo();
+            if (message == Message::CanRedo) return !pdoc->IsReadOnly() && preedit_->history->CanRedo();
+            // The core can only start tracking changes on a document with no
+            // undoable edits. Apply the request once the preview is rolled back.
+            if (message == Message::SetChangeHistory) {
+                preedit_->changeHistory = wParam;
+                return 0;
+            }
+            if (message == Message::GetChangeHistory && preedit_->changeHistory) return *preedit_->changeHistory;
+        }
         // Finish the preview while its original document is still writable
         // and before a command can replace or consume its temporary history.
         if (preedit_ &&

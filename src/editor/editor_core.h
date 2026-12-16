@@ -298,6 +298,7 @@ private:
         std::vector<Scintilla::Internal::LineMarkers::SavedLine> markers;
         std::unique_ptr<Scintilla::Internal::UndoHistory> history =
             std::make_unique<Scintilla::Internal::UndoHistory>();
+        std::optional<uintptr_t> changeHistory;
         NativeByteHistory nativeBytes;
     };
     std::unique_ptr<ImePreedit> preedit_;
