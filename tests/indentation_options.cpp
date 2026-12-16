@@ -385,7 +385,29 @@ void VirtualBackspace(EditorControl* editor) {
             editor->Send(SetBackSpaceUnIndents, 1);
             check("      \nxyz", 6, 6, command, "    \nxyz", 4, 2);
             check("      \nxyz", 6, 2, command, "    \nxyz", 4, 2);
+            check("a\r      \nxyz", 8, 8, command, "a\r    \nxyz", 6, 2);
+            check("a\r      \nxyz", 8, 4, command, "a\r    \nxyz", 6, 2);
         }
+    }
+    for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        constexpr auto original = "a\r      \nxyz";
+        Reset(editor, original, 2, 2);
+        editor->Send(AddSelection, 8, 8);
+        editor->Send(AddSelection, 8, 8);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 2, 1);
+        editor->Send(SetSelectionNCaretVirtualSpace, 2, 1);
+        const bool join = command == DeleteBack;
+        editor->Send(command);
+        History(editor, join ? "a    \nxyz" : "a\r    \nxyz", original);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                    editor->Send(GetSelectionNCaret, 0) == (join ? 1 : 2) &&
+                    editor->Send(GetSelectionNCaret, 1) == (join ? 5 : 6) &&
+                    !editor->Send(GetSelectionNCaretVirtualSpace, 1),
+                "the row-start caret follows the original break and the last virtual column reaches the new end");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 2) == 1,
+                "Undo restores the row start and the original single virtual column");
     }
     editor->Send(SetBackSpaceUnIndents, saved);
     editor->Send(SetVirtualSpaceOptions, options);
