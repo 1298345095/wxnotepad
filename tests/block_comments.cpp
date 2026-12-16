@@ -126,6 +126,24 @@ void Cases(EditorFrame* frame) {
                                          "Redo restores block-comment selection");
         }
     }
+    for (const auto* language : {"C/C++", "JSON", "Rust", "JavaScript"}) {
+        Choose(frame, language);
+        for (const auto& item :
+             {Case{"// /*a\n/*b*/", 5, 5, "// /*/**/a\n/*b*/", 7, 7},
+              Case{"// /*a\r\n// b*/", 5, 5, "// /*/**/a\r\n// b*/", 7, 7},
+              Case{"// /*a\r/*b*/", 9, 9, "// /*a\rb", 7, 7}, Case{"/*a\n// b\nc*/", 7, 7, "a\n// b\nc", 5, 5}}) {
+            using enum Scintilla::Message;
+            TestEditor::ResetStream(editor, item.before, item.anchor, item.caret);
+            editor->Send(Colourise, 0, -1);
+            Toggle(frame);
+            Text(editor, item.after, "line comment boundaries separate independent block markers");
+            TestEditor::RequireSelection(editor, item.newAnchor, item.newCaret, "caret follows the edited marker");
+            editor->Send(Undo);
+            Text(editor, item.before, "Undo restores both comments");
+            editor->Send(Redo);
+            Text(editor, item.after, "Redo keeps the next comment intact");
+        }
+    }
     for (const auto* language : {"Rust", "Kotlin Source", "Swift Source"}) {
         Choose(frame, language);
         using enum Scintilla::Message;

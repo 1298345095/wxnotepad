@@ -91,31 +91,77 @@ intptr_t FindDelimiter(EditorControl& editor, Scintilla::TextToFindFull& search,
     return -1;
 }
 
-// Match the nesting rules of the active lexer for the scheme's block markers.
-// D and AviSynth nest different delimiters from the ones their commands insert.
-bool NestableBlockComments(intptr_t lexer, bool newLine) {
-    switch (lexer) {
-    case SCLEX_CANGJIE:
-    case SCLEX_DART:
-    case SCLEX_FSHARP:
-    case SCLEX_HASKELL:
-    case SCLEX_JULIA:
-    case SCLEX_KOTLIN:
-    case SCLEX_MATHEMATICA:
-    case SCLEX_NIM:
-    case SCLEX_OCAML:
-    case SCLEX_POWERBUILDER:
-    case SCLEX_RUST:
-    case SCLEX_SCALA:
-    case SCLEX_SWIFT:
-    case SCLEX_TYPST:
-    case SCLEX_WASM:
-        return true;
-    case SCLEX_MATLAB:
-        return newLine; // MATLAB and Octave, excluding Scilab.
-    default:
-        return false;
+// Group the line-comment styles and nesting rules of each block-comment
+// command. D and AviSynth nest different markers from their command defaults.
+struct CommentRules {
+    int lexer;
+    int lineStyle = 0;
+    int secondLineStyle = 0;
+    bool nested = false;
+
+    bool IsLineStyle(int style) const {
+        if (lexer == SCLEX_HTML || lexer == SCLEX_PHPSCRIPT) {
+            if (style == js_style(SCE_JS_COMMENTLINE) || style == SCE_HB_COMMENTLINE) return true;
+        }
+        return style != 0 && (style == lineStyle || style == secondLineStyle);
     }
+};
+
+CommentRules RulesFor(intptr_t lexer) {
+    static constexpr CommentRules rules[] = {
+        {SCLEX_ASM, SCE_ASM_COMMENTLINE},
+        {SCLEX_ASYMPTOTE, SCE_ASY_COMMENTLINE},
+        {SCLEX_AUTOHOTKEY, SCE_AHK_COMMENTLINE},
+        {SCLEX_AUTOIT3, SCE_AU3_COMMENT},
+        {SCLEX_AVISYNTH, SCE_AVS_COMMENTLINE},
+        {SCLEX_CANGJIE, SCE_CANGJIE_COMMENTLINE, SCE_CANGJIE_COMMENTLINEDOC, true},
+        {SCLEX_CIL, SCE_CIL_COMMENTLINE},
+        {SCLEX_CMAKE, SCE_CMAKE_COMMENT},
+        {SCLEX_COFFEESCRIPT, SCE_COFFEESCRIPT_COMMENTLINE},
+        {SCLEX_CPP, SCE_C_COMMENTLINE, SCE_C_COMMENTLINEDOC},
+        {SCLEX_CSHARP, SCE_CSHARP_COMMENTLINE, SCE_CSHARP_COMMENTLINEDOC},
+        {SCLEX_CSS, SCE_CSS_COMMENTLINE, SCE_CSS_COMMENTLINEDOC},
+        {SCLEX_DART, SCE_DART_COMMENTLINE, SCE_DART_COMMENTLINEDOC, true},
+        {SCLEX_DLANG, SCE_D_COMMENTLINE, SCE_D_COMMENTLINEDOC},
+        {SCLEX_FSHARP, SCE_FSHARP_COMMENTLINE, SCE_FSHARP_COMMENTLINEDOC, true},
+        {SCLEX_GO, SCE_GO_COMMENTLINE, SCE_GO_TASKMARKERLINE},
+        {SCLEX_GRAPHVIZ, SCE_GRAPHVIZ_COMMENTLINE},
+        {SCLEX_GROOVY, SCE_GROOVY_COMMENTLINE, SCE_GROOVY_COMMENTLINEDOC},
+        {SCLEX_HASKELL, SCE_HA_COMMENTLINE, 0, true},
+        {SCLEX_HAXE, SCE_HAXE_COMMENTLINE, SCE_HAXE_COMMENTLINEDOC},
+        {SCLEX_INNOSETUP, SCE_INNO_COMMENT},
+        {SCLEX_JAMFILE, SCE_JAM_COMMENTLINE},
+        {SCLEX_JAVA, SCE_JAVA_COMMENTLINE, SCE_JAVA_COMMENTLINEDOC},
+        {SCLEX_JAVASCRIPT, SCE_JS_COMMENTLINE, SCE_JS_COMMENTLINEDOC},
+        {SCLEX_JSON, SCE_JSON_LINECOMMENT},
+        {SCLEX_JULIA, SCE_JULIA_COMMENTLINE, 0, true},
+        {SCLEX_KOTLIN, SCE_KOTLIN_COMMENTLINE, SCE_KOTLIN_COMMENTLINEDOC, true},
+        {SCLEX_LATEX, SCE_L_COMMENT},
+        {SCLEX_LISP, SCE_LISP_COMMENTLINE},
+        {SCLEX_LUA, SCE_LUA_COMMENTLINE},
+        {SCLEX_MATHEMATICA, SCE_MATHEMATICA_COMMENTLINE, 0, true},
+        {SCLEX_MATLAB, SCE_MAT_COMMENT, 0, true},
+        {SCLEX_NIM, SCE_NIM_COMMENTLINE, SCE_NIM_COMMENTLINEDOC, true},
+        {SCLEX_NSIS, SCE_NSIS_COMMENTLINE},
+        {SCLEX_OCAML, 0, 0, true},
+        {SCLEX_PASCAL, SCE_PAS_COMMENTLINE},
+        {SCLEX_PHPSCRIPT, SCE_PHP_COMMENTLINE},
+        {SCLEX_POWERBUILDER, SCE_POWERBUILDER_COMMENTLINE, 0, true},
+        {SCLEX_POWERSHELL, SCE_POWERSHELL_COMMENTLINE},
+        {SCLEX_REBOL, SCE_REBOL_COMMENTLINE},
+        {SCLEX_RUST, SCE_RUST_COMMENTLINE, SCE_RUST_COMMENTLINEDOC, true},
+        {SCLEX_SCALA, SCE_SCALA_COMMENTLINE, 0, true},
+        {SCLEX_SQL, SCE_SQL_COMMENTLINE, SCE_SQL_COMMENTLINEDOC},
+        {SCLEX_SWIFT, SCE_SWIFT_COMMENTLINE, SCE_SWIFT_COMMENTLINEDOC, true},
+        {SCLEX_TEXINFO, SCE_TEXINFO_COMMENT},
+        {SCLEX_TYPST, SCE_TYPST_COMMENT_LINE, 0, true},
+        {SCLEX_VERILOG, SCE_V_COMMENTLINE, SCE_V_COMMENTLINEDOC},
+        {SCLEX_VHDL, SCE_VHDL_COMMENTLINE, SCE_VHDL_COMMENTLINEDOC},
+        {SCLEX_WASM, SCE_WASM_COMMENTLINE, 0, true},
+    };
+    for (const auto& rule : rules)
+        if (rule.lexer == lexer) return rule;
+    return {static_cast<int>(lexer)};
 }
 
 bool FindNestedPair(EditorControl& editor, Scintilla::TextToFindFull& opening, Scintilla::TextToFindFull& closing,
@@ -154,7 +200,9 @@ bool FindBlockPair(EditorControl& editor, Scintilla::TextToFindFull& opening, Sc
                    Scintilla::CharacterRangeFull selection, bool newLine) {
     if (!opening.textLength || !closing.textLength) return false;
     const bool identical = std::strcmp(opening.lpstrText, closing.lpstrText) == 0;
-    if (!identical && NestableBlockComments(editor.Send(Scintilla::Message::GetLexer), newLine))
+    const auto rules = RulesFor(editor.Send(Scintilla::Message::GetLexer));
+    // MATLAB and Octave nest standalone markers. Scilab shares their lexer.
+    if (!identical && rules.nested && (rules.lexer != SCLEX_MATLAB || newLine))
         return FindNestedPair(editor, opening, closing, selection, newLine);
 
     // Consume each marker once. A slash at either edge of the body
@@ -201,6 +249,7 @@ bool IsBlockCommentStyle(intptr_t style, intptr_t lexer, int commentStyleLast) {
 std::pair<intptr_t, intptr_t> EditorControl::Core::BlockCommentRange(intptr_t position, int commentStyleLast) {
     using Scintilla::Message;
     const auto lexer = window_.Send(Message::GetLexer);
+    const auto rules = RulesFor(lexer);
     const auto length = pdoc->LengthNoExcept();
     const bool canStyle =
         lexer != SCLEX_CONTAINER && !Scintilla::FlagSet(pdoc->Options(), Scintilla::DocumentOption::StylesNone);
@@ -215,7 +264,12 @@ std::pair<intptr_t, intptr_t> EditorControl::Core::BlockCommentRange(intptr_t po
             styled = pdoc->GetEndStyled();
             if (styled <= offset) styled = length;
         }
-        return IsBlockCommentStyle(pdoc->StyleIndexAt(offset), lexer, commentStyleLast);
+        const auto style = pdoc->StyleIndexAt(offset);
+        if (!IsBlockCommentStyle(style, lexer, commentStyleLast)) return false;
+        // Keep same-line examples editable, but never pair one of their
+        // delimiters with a marker in an independent comment on the next row.
+        const auto ch = pdoc->CharAt(offset);
+        return (ch != '\r' && ch != '\n') || !rules.IsLineStyle(style);
     };
     auto end = position;
     while (end < length && commentAt(end))
