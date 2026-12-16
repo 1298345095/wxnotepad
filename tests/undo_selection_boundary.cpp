@@ -381,6 +381,27 @@ void CheckFilteredStreamDeletion(EditorControl* editor) {
     }
     const auto spaces = editor->Send(GetVirtualSpaceOptions);
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, original, 2, 1);
+            const int caret = reverse ? 4 : 7;
+            const int anchor = reverse ? 7 : 4;
+            editor->Send(AddSelection, caret, anchor);
+            editor->Send(reverse ? SetSelectionNAnchorVirtualSpace : SetSelectionNCaretVirtualSpace, 1, 2);
+            TestEditor::ProtectedStyle locked(editor);
+            locked.Protect(5);
+            editor->Send(command);
+            if (editor->Send(GetSelections) != 2 || editor->Send(GetMainSelection) != 1 ||
+                editor->Send(GetSelectionNAnchor, 0) != 2 || editor->Send(GetSelectionNCaret, 0) != 1 ||
+                editor->Send(GetCurrentPos) != caret || editor->Send(GetAnchor) != anchor ||
+                editor->Send(reverse ? GetSelectionNAnchorVirtualSpace : GetSelectionNCaretVirtualSpace, 1) != 2 ||
+                editor->Send(CanUndo) || TestEditor::Text(editor) != original) {
+                std::println(stderr, "protected selection deletion {}, reverse={}, remaining={}",
+                             std::to_underlying(command), reverse, editor->Send(GetSelections));
+                correct = false;
+            }
+        }
+    }
     TestEditor::ResetStream(editor, original, 2, 2);
     editor->Send(AddSelection, 7, 7);
     editor->Send(SetSelectionNCaretVirtualSpace, 1, 2);
