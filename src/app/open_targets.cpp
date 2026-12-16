@@ -267,7 +267,7 @@ std::optional<intptr_t> TargetDelimiter(EditorControl& editor, intptr_t from, in
 }
 intptr_t EnclosingLinkStart(EditorControl& editor, intptr_t lineStart, intptr_t linkStart) {
     // The scanner recognizes :// and www., so it can mark just the inner
-    // address of a protocol-relative URL or mailto URI.
+    // address of a local fragment, protocol-relative URL or mailto URI.
     if (linkStart <= lineStart) return linkStart;
     const auto separator = TargetDelimiter(editor, linkStart, lineStart);
     const auto first = separator ? *separator + 1 : lineStart;
@@ -276,14 +276,13 @@ intptr_t EnclosingLinkStart(EditorControl& editor, intptr_t lineStart, intptr_t 
     const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, first, length));
     if (!bytes) return linkStart;
     const std::string_view prefix(bytes, static_cast<size_t>(length));
+    if (prefix.starts_with('#')) return first;
     constexpr std::string_view mail = "mailto:";
     const bool mailto = std::ranges::equal(prefix.substr(0, mail.size()), mail, std::equal_to{}, Ascii::Lower);
-    if (!mailto) {
-        if (!prefix.starts_with("//")) return linkStart;
-        const auto authorityEnd = prefix.find_first_of("/?#", 2);
-        if (authorityEnd == std::string_view::npos || authorityEnd == 2) return linkStart;
-    }
-    return first;
+    if (mailto) return first;
+    if (!prefix.starts_with("//")) return linkStart;
+    const auto authorityEnd = prefix.find_first_of("/?#", 2);
+    return authorityEnd != std::string_view::npos && authorityEnd > 2 ? first : linkStart;
 }
 TargetText CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);

@@ -416,6 +416,16 @@ void Anchor(EditorFrame* frame) {
                                          "URI punctuation is part of the local anchor");
         }
     }
+    for (const std::string name : {"https://example.invalid/page", "www.example.invalid", "part/https://host/next"}) {
+        const auto source = "See #" + name + "\n<i id='" + name + "'>";
+        TestEditor::ResetStream(editor, source.c_str());
+        for (const auto pos : {source.find('#'), source.find('\n') - 1}) {
+            editor->Send(Message::GotoPos, pos);
+            Require(frame->OpenSelection(true), "resolve a local anchor containing a highlighted URL");
+            TestEditor::RequireSelection(editor, source.rfind("id="), source.size() - 1,
+                                         "a highlighted URL inside a fragment keeps the leading hash");
+        }
+    }
     for (const std::string link : {"  '#part;'  ", "<#part;>", " #part; "}) {
         const auto source = link + "\n<i id='part'>\n<i id='part;'>";
         editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
