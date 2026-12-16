@@ -4834,19 +4834,10 @@ msgid "Save changes to %s before creating a new document?"
 msgstr ""
 
 #. TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-#: src/app/editor_frame.cpp src/app/new_window.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_favorites.cpp
+#: src/app/new_window.cpp
 #, c-format
 msgid "Save changes to %s before opening another file?"
-msgstr ""
-
-#: src/app/editor_frame_favorites.cpp
-#, c-format
-msgid "Save changes to %s before opening favorites?"
-msgstr ""
-
-#: src/app/editor_frame.cpp
-#, c-format
-msgid "Save changes to %s before opening recent files?"
 msgstr ""
 
 #: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp
