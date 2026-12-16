@@ -686,18 +686,30 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             }
             if (pdoc->IsReadOnly()) return ScintillaBase::WndProc(message, wParam, lParam);
             targetRange = ordered;
+            if (message == Message::ReplaceTargetMinimal) {
+                // Trimming may expose an entire row between CR and LF.
+                // Plan the ordinary replacement on the actual byte span.
+                auto text = ViewFromParams(lParam, wParam);
+                core::Range range(start, end);
+                pdoc->TrimReplacement(text, range);
+                if (range.start != start) targetRange.start.SetPosition(range.start);
+                targetRange.end.SetPosition(range.end);
+                const auto revision = window_.DocumentRevision();
+                const core::UndoGroup group(pdoc);
+                const auto inserted =
+                    WndProc(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
+                // The minimal target can start inside a shared UTF-8 prefix.
+                // Keep its byte result but repair the live selection before Redo.
+                window_.RepairReplacementSelections(revision);
+                return inserted;
+            }
             const bool virtualTarget = start == end && targetRange.start.VirtualSpace() && pdoc->CharAt(start) == '\n';
             const bool replaceRange = wParam && start < end &&
                                       (message == Message::ReplaceTarget || BetweenCRAndLF(*pdoc, targetRange) ||
                                        CoversOnlyRow(*pdoc, targetRange));
             if (!virtualTarget && !replaceRange) return ScintillaBase::WndProc(message, wParam, lParam);
             auto text = ViewFromParams(lParam, wParam);
-            if (message == Message::ReplaceTargetMinimal && !virtualTarget) {
-                // A shared prefix or suffix survives TrimReplacement, so the
-                // core can delete the changed bytes without losing the row.
-                if (text.empty() || text.front() == pdoc->CharAt(start) || text.back() == pdoc->CharAt(end - 1))
-                    return ScintillaBase::WndProc(message, wParam, lParam);
-            } else if (message == Message::ReplaceTargetRE) {
+            if (message == Message::ReplaceTargetRE) {
                 Sci::Position expandedLength = text.size();
                 const auto expanded = pdoc->SubstituteByPosition(text.data(), &expandedLength);
                 if (!expanded) return 0;
