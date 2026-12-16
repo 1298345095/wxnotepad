@@ -369,11 +369,12 @@ bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_vi
     }
     if (!changesText) return false;
     // A later deletion of the same byte count could cut into a previous
-    // insertion or reach before both prefixes. Touching spans are safe.
+    // insertion or reach before both prefixes. Touching spans are safe,
+    // and coincident destinations are merged before insertion.
     if (replacing) {
         std::ranges::sort(ends);
         for (size_t i = 1; i < ends.size(); ++i)
-            if (ends[i] - ends[i - 1] < static_cast<Sci::Position>(entered)) return false;
+            if (ends[i] != ends[i - 1] && ends[i] - ends[i - 1] < static_cast<Sci::Position>(entered)) return false;
     }
     return true;
 }
@@ -406,21 +407,22 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
             show();
         } else {
             std::ranges::sort(separators);
+            separators.erase(std::ranges::unique(separators).begin(), separators.end());
             WithTrackedSeparators(separators, '\r', show);
         }
         // AutoCompleteInsert moves each row independently. Rebuild the
         // corners from the actual insertion ends before recording Redo.
         if (column && sel.Empty()) SyncColumnCarets();
     };
-    if (each && !entered && !sel.Empty()) {
-        // Each takes the byte position from Start but the virtual
-        // column from the caret. Use both from the insertion point
-        // before planning indentation across all ranges.
+    if (each && (sel.Count() > 1 || !sel.Empty())) {
+        // Each inserts at the range start. Keep its virtual column and
+        // coalesce identical destinations before padding or replacing text.
         RunSelectionEdit(
             [&] {
                 const CommandUndoGroup group(*this);
                 for (size_t i = 0; i < sel.Count(); ++i)
                     sel.Range(i) = core::SelectionRange(sel.Range(i).Start());
+                RemoveDuplicateCarets(sel);
                 complete();
             },
             SelectionCommit::OnTextChange);
