@@ -104,6 +104,11 @@ prefix into a complete end tag through Undo and Redo.
 
 The patch has these narrowly scoped purposes:
 
+- `Document::NextPositionUTF16` shares one step between code-unit counts and
+  relative offsets. A supplementary character has a valid midpoint for this
+  API. `Editor::WndProc` clips relative messages at document boundaries,
+  retaining the internal invalid-position result for callers that need it.
+  Check `live_position_selection_status` and `windows_ime_geometry`.
 - `CellBuffer.h` and `Document.h` expose an undo history swap for Windows IME
   preedit. The [Windows adapter](../src/editor/platform/windows_ime.cpp) keeps
   tentative writes separate from committed history, including the saved
