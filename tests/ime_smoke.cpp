@@ -11,6 +11,9 @@
 #include <vector>
 
 struct EditorCoreObservation {
+    static bool Insert(EditorControl& editor, std::wstring_view text, Scintilla::CharacterSource source) {
+        return editor.core_->InsertImeText(text, source);
+    }
     static void Preedit(EditorControl& editor) {
         constexpr unsigned char marks[] = {Scintilla::Internal::IndicatorInput, Scintilla::Internal::IndicatorInput};
         editor.core_->InsertImeText(L"zh", Scintilla::CharacterSource::TentativeInput, marks);
@@ -206,6 +209,29 @@ void CheckPreeditHistory(EditorControl* editor) {
     EditorCoreObservation::Cancel(*editor);
     EditorCoreObservation::Commit(*editor);
     Require(!editor->Send(CanRedo), "confirmed input discards the old redo branch");
+}
+
+void CheckImeScalars(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::CharacterSource;
+    for (const auto input : {L"ok\xd800", L"\xdc00x", L"\xd800\xd800", L"中\xdfff文"}) {
+        for (const auto source : {TentativeInput, ImeResult}) {
+            TestEditor::ResetStream(editor, "original", 7, 1);
+            const auto revision = editor->DocumentRevision();
+            Require(!EditorCoreObservation::Insert(*editor, input, source) && editor->DocumentRevision() == revision &&
+                        !editor->Send(CanUndo) && editor->Send(GetUndoTentative) < 0 &&
+                        TestEditor::Text(editor) == "original",
+                    "an incomplete UTF-16 word cannot replace text or start an IME preview");
+            TestEditor::RequireSelection(editor, 7, 1, "a malformed IME result preserves the original selection");
+        }
+    }
+    TestEditor::ResetStream(editor, "abc", 0, 0);
+    editor->Send(SetOvertype, 1);
+    Require(EditorCoreObservation::Insert(*editor, L"😀中", ImeResult) && TestEditor::Text(editor) == "😀中c",
+            "a valid surrogate pair overwrites one character");
+    editor->Send(SetOvertype, 0);
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "abc" && !editor->Send(CanUndo), "one Undo restores a mixed UTF-16 word");
 }
 
 void CheckImeCarets(EditorControl* editor) {
@@ -429,6 +455,7 @@ public:
                 CheckRejectedInput(editor);
                 CheckPreeditHistory(editor);
                 CheckImeCarets(editor);
+                CheckImeScalars(editor);
                 CheckPreeditSave(editor);
                 CheckPreviewMarkers(editor);
                 result_ = 0;

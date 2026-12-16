@@ -25,11 +25,11 @@ public:
     HIMC Get() const noexcept { return context_; }
     std::wstring Text(DWORD field) const {
         const LONG bytes = ImmGetCompositionStringW(context_, field, nullptr, 0);
-        if (bytes <= 0) return {};
+        if (bytes <= 0 || bytes % sizeof(wchar_t)) return {};
         std::wstring text(static_cast<size_t>(bytes) / sizeof(wchar_t), L'\0');
         const LONG copied =
             ImmGetCompositionStringW(context_, field, text.data(), static_cast<DWORD>(text.size() * sizeof(wchar_t)));
-        if (copied <= 0) return {};
+        if (copied <= 0 || copied % sizeof(wchar_t)) return {};
         text.resize(static_cast<size_t>(copied) / sizeof(wchar_t));
         return text;
     }
@@ -69,6 +69,19 @@ unsigned MapIndicators(std::vector<BYTE>& attributes) {
         mask |= 1U << static_cast<unsigned>(attribute - core::IndicatorInput);
     }
     return mask;
+}
+
+std::string EncodeImeWord(std::wstring_view text) {
+    if (text.empty() || !std::in_range<int>(text.size())) return {};
+    const auto convert = [&](char* output, int capacity) {
+        return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), output,
+                                   capacity, nullptr, nullptr);
+    };
+    const int length = convert(nullptr, 0);
+    if (!length) return {};
+    std::string utf8(length, '\0');
+    if (convert(utf8.data(), length) != length) return {};
+    return utf8;
 }
 } // namespace
 
@@ -168,9 +181,11 @@ bool EditorControl::Core::ImeEditProtected(std::wstring_view text) const {
 bool EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                                         std::span<const unsigned char> indicators) {
     const bool tentative = source == Scintilla::CharacterSource::TentativeInput;
-    if (text.empty() || preedit_ || pdoc->IsReadOnly() || (tentative && !pdoc->IsCollectingUndo()) ||
-        ImeEditProtected(text))
-        return false;
+    if (preedit_ || pdoc->IsReadOnly() || (tentative && !pdoc->IsCollectingUndo())) return false;
+    // Validate the entire input before replacing a selection. Converting
+    // one surrogate at a time can consume an unrelated following character.
+    const auto encoded = EncodeImeWord(text);
+    if (encoded.empty() || ImeEditProtected(text)) return false;
     wxON_BLOCK_EXIT_SET(undoSelectionHistoryOption, undoSelectionHistoryOption);
     if (tentative) {
         // Appending even one tentative action discards the redo branch.
@@ -197,19 +212,18 @@ bool EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::Chara
         pdoc->TentativeStart();
     }
     const core::UndoGroup group(pdoc, !tentative);
-    for (size_t index = 0; index < text.size();) {
-        const auto character = text.substr(index, core::UTF16CharLength(text[index]));
-        char encoded[16]{};
-        const int bytes = WideCharToMultiByte(CP_UTF8, 0, character.data(), static_cast<int>(character.size()), encoded,
-                                              sizeof(encoded) - 1, nullptr, nullptr);
+    size_t index = 0;
+    for (std::string_view remaining = encoded; !remaining.empty();) {
+        const int bytes = core::UTF8BytesOfLead(static_cast<unsigned char>(remaining.front()));
         const auto revision = window_.DocumentRevision();
-        Character(std::string_view(encoded, bytes), source);
+        Character(remaining.substr(0, bytes), source);
         if (window_.DocumentRevision() == revision) {
             if (tentative) UndoImePreedit();
             return false;
         }
         if (!indicators.empty()) DrawImeIndicator(indicators[index], bytes);
-        index += character.size();
+        remaining.remove_prefix(bytes);
+        index += core::UTF16LengthFromUTF8ByteCount(bytes);
     }
     return true;
 }
