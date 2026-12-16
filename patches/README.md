@@ -109,6 +109,10 @@ The patch has these narrowly scoped purposes:
   must agree on the visible label. Both upstream revisions use the first
   marker for sorting and single-choice insertion. Keep the literal marker
   cases for automatic and custom ordering in `original_completion_popup`.
+- `AutoComplete::Select` resolves custom-order ties among all matching
+  prefixes when ignoring case. With `RespectCase`, restrict the choice to
+  exact-case prefixes only when one exists. Both upstream revisions require
+  exact case even for ties without that preference. Check `original_completion_popup`.
 - `CellBuffer` tells `ChangeHistory` when temporary IME edits begin and end.
   Cancelling a preview restores the affected reversion markers and cannot
   start a reversion merely because the preview has no reachable save point.

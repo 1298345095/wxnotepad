@@ -375,6 +375,33 @@
  	}
  
  	bool operator()(int a, int b) const noexcept {
+@@ -224,6 +210,9 @@
+ 
+ void AutoComplete::Select(const char *word) {
+ 	const size_t lenWord = strlen(word);
++	// Custom ordering breaks ties within the best available prefix class.
++	// RespectCase narrows it only when an exact-case match exists.
++	bool requireExactCase = !ignoreCase;
+ 	int location = -1;
+ 	int start = 0; // lower bound of the api array block to search
+ 	int end = lb->Length() - 1; // upper bound of the api array block to search
+@@ -254,6 +243,7 @@
+ 				for (; pivot <= end; pivot++) {
+ 					item = lb->GetValue(sortMatrix[pivot]);
+ 					if (!strncmp(word, item.c_str(), lenWord)) {
++						requireExactCase = true;
+ 						location = pivot;
+ 						break;
+ 					}
+@@ -279,7 +269,7 @@
+ 				const std::string item = lb->GetValue(sortMatrix[i]);
+ 				if (CompareNCaseInsensitive(word, item.c_str(), lenWord) != 0)
+ 					break;
+-				if (sortMatrix[i] < sortMatrix[location] && !strncmp(word, item.c_str(), lenWord))
++				if (sortMatrix[i] < sortMatrix[location] && (!requireExactCase || !strncmp(word, item.c_str(), lenWord)))
+ 					location = i;
+ 			}
+ 		}
 --- a/scintilla/src/CellBuffer.h
 +++ b/scintilla/src/CellBuffer.h
 @@ -74,7 +74,7 @@
