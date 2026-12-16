@@ -120,8 +120,10 @@ The patch has these narrowly scoped purposes:
 - `Document::HighlightUrl` in `ScintillaBase.cxx` counts the 2–32 bytes of
   the scheme before the colon. Both pinned revisions included the separator
   in length checks and could mark a suffix of a long scheme as a different
-  protocol. Keep `original_open_targets` covering the start of the buffer,
-  surrounding prose and a preceding link when updating the scanner.
+  protocol. Track square brackets alongside parentheses to keep the closing
+  bracket of an IPv6 host and stop at an outer delimiter. Check
+  `original_markup_schemes` and `original_open_targets` for both the indicator
+  range and the address passed to a desktop handler.
 - `Document.h` exposes the existing marker table to the Windows IME adapter.
   `PerLine.h` saves the marker sets affected by temporary row removal,
   including their handles. After cancelling a multi-line or whole-document

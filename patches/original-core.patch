@@ -1830,6 +1830,40 @@
  							result = AutoLink::Path;
  							linkStyle = initStyle;
  							backPos = pos;
+@@ -1456,6 +1451,7 @@
+ 
+ 		if (result != AutoLink::None) {
+ 			int parenCount = 0;
++			int bracketCount = 0;
+ 			uint8_t chNext = cbView[startPos];
+ 			do {
+ 				const uint8_t ch = chNext;
+@@ -1464,8 +1460,14 @@
+ 					++parenCount;
+ 				} else if (ch == ')') {
+ 					--parenCount;
++				} else if (ch == '[') {
++					++bracketCount;
++				} else if (ch == ']') {
++					--bracketCount;
+ 				}
+-				bool invalid = (chNext == ')' && parenCount == 0) || (kUrlCharClass[chNext] & UrlCharMask_Invalid);
++				// Brackets can enclose an IPv6 host or the whole link in prose.
++				bool invalid = (chNext == ')' && parenCount == 0) || (chNext == ']' && bracketCount == 0)
++					|| (kUrlCharClass[chNext] & UrlCharMask_Invalid);
+ 				const bool punctuation = (kUrlCharClass[ch] & UrlCharMask_Punctuation);
+ 				if (!invalid && (kUrlCharClass[chNext] & UrlCharMask_Punctuation)) {
+ 					// avoid highlight style delimiter as URL, TODO: using info from lexer style
+@@ -1488,7 +1490,8 @@
+ 					}
+ 				}
+ 				if (invalid) {
+-					const int offset = (!punctuation || ch == '/' || (ch == ')' && parenCount == 0)) ? 0 : 1;
++					const bool paired = (ch == ')' && parenCount == 0) || (ch == ']' && bracketCount == 0);
++					const int offset = (!punctuation || ch == '/' || paired) ? 0 : 1;
+ 					const Sci::Position linkLen = startPos - backPos - offset;
+ 					DecorationFillRange(backPos, 1, linkLen);
+ 					backPos = startPos;
 --- a/scintilla/src/Selection.cxx
 +++ b/scintilla/src/Selection.cxx
 @@ -651,7 +651,9 @@
