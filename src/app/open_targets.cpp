@@ -127,21 +127,17 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
     return target;
 }
 std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end, intptr_t lineEnd) {
-    constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
-    Scintilla::TextToFindFull find{};
-    // Original Markdown URL: [alt](url), including balanced URL parentheses.
-    auto searchStart = start;
-    find.chrg.cpMax = end;
-    find.lpstrText = "\\(\\w*:?\\.*/";
-    while (searchStart < end) {
-        find.chrg.cpMin = searchStart;
-        const auto position = editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find));
-        if (position < 0) break;
+    // Incomplete Markdown links still need a label boundary. A literal
+    // parenthesis in a folder name must not discard the path before it.
+    Scintilla::TextToFindFull find{{start, end}, "](", 2, {0, 0}};
+    while (editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&find)) >= 0) {
+        find.chrg.cpMin = find.chrgText.cpMax;
+        if (editor.IsNativeTrailByte(find.chrgText.cpMin)) continue;
+        const auto position = find.chrgText.cpMax - 1;
         const auto match = editor.Send(Message::BraceMatch, position, find.chrgText.cpMax);
         // A closing parenthesis on a later line does not extend the URL.
         const auto linkEnd = match < 0 || match > lineEnd ? end : match;
         if (caret > position && caret <= linkEnd) return editor.RangeUtf8(position + 1, linkEnd);
-        searchStart = find.chrgText.cpMax;
     }
     return editor.RangeUtf8(start, end);
 }
@@ -205,12 +201,28 @@ TargetText CaretTarget(EditorControl& editor) {
     const auto lineEnd = editor.Send(Message::GetLineEndPosition, line);
     auto end = lineEnd;
     if (start == end) return {};
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    const auto styled = editor.Send(Message::GetEndStyled);
+    const auto lexer = editor.Send(Message::GetLexer);
+    // Plain text has no style buffer, but LexNull still populates URL indicators.
+    // Respect the core's URL size limit when there are no token styles to resolve.
+    if (styled < lineEnd && lexer != SCLEX_CONTAINER &&
+        (lexer != SCLEX_NULL ||
+         editor.Send(Message::IndicGetStyle, link) == std::to_underlying(Scintilla::IndicatorStyle::TextFore)))
+        editor.Send(Message::Colourise, styled, lineEnd);
     const auto style = editor.Send(Message::GetStyleIndexAt, caret);
     const bool hotspot = editor.Send(Message::StyleGetHotSpot, style);
     // Markdown styling also marks inline destinations as hotspots. Resolve
     // their syntax before falling back to the styled span.
-    if (!hotspot || editor.Send(Message::GetLexer) == SCLEX_MARKDOWN) {
+    if (!hotspot || lexer == SCLEX_MARKDOWN) {
         if (auto target = InlineDestination(editor, caret, start, end)) return {std::move(*target), true};
+    }
+    // EditGetStringAroundCaret at 35f165be uses the lexer's URL range
+    // before falling back to token delimiters such as commas.
+    if (editor.Send(Message::IndicatorValueAt, link, caret)) {
+        const auto first = editor.Send(Message::IndicatorStart, link, caret);
+        const auto last = editor.Send(Message::IndicatorEnd, link, caret);
+        return {editor.RangeUtf8(first, last)};
     }
     if (hotspot) {
         // Adjacent lines can share the hotspot style, including the newline.

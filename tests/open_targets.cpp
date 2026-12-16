@@ -226,6 +226,9 @@ void FileTarget(EditorFrame* frame) {
     std::ofstream(folder / "42", std::ios::binary) << contents;
     run("target.txt,42", 12, 12, "42", 0);
     run("prefix target.txt:2:4 suffix", 10, 10, "target.txt", 9);
+    std::filesystem::create_directory(folder / "logs(test");
+    std::ofstream(folder / "logs(test" / "target.txt", std::ios::binary) << contents;
+    run("logs(test/target.txt", 12, 12, "target.txt", 0);
     run("[alt](./target.txt)", 12, 12, "target.txt", 0);
     run("[a](./)[b](./target.txt)", 16, 16, "target.txt", 0);
     run("[alt](target.txt)", 6, 6, "target.txt", 0);
@@ -527,9 +530,24 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
         DesktopTargetCase(frame, input, expected, caret);
     };
     const auto protocol = scheme.utf8_string();
+    // Exercise a plain-text command before the event loop can paint the new URL.
+    auto* editor = frame->Editor();
+    const auto address = protocol + "://host/path(one)";
+    const auto sentence = "See (" + address + ").";
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(sentence.c_str()));
+    const auto first = sentence.find(address);
+    editor->Send(Message::SetSel, first, first);
+    Require(frame->OpenSelection(true), "check a URL without opening a browser");
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    Require(editor->Send(Message::IndicatorValueAt, link, first) &&
+                editor->Send(Message::IndicatorStart, link, first) == static_cast<intptr_t>(first) &&
+                editor->Send(Message::IndicatorEnd, link, first) == static_cast<intptr_t>(first + address.size()),
+            "the command resolves a complete plain-text URL before paint");
     run(protocol + "://host:4321/path%20name", protocol + "://host:4321/path%20name");
     run("[alt](" + protocol + "://host/selected%20target.txt)", protocol + "://host/selected%20target.txt", 12);
     run(protocol + "://host/path(one)", protocol + "://host/path(one)");
+    run(sentence, address, 10);
+    run(protocol + "://host/one,two).", protocol + "://host/one,two", 5);
     run("[alt](" + protocol + "://host/path(one))", protocol + "://host/path(one)", 12);
     run("[alt](" + protocol + "://host/page\nunrelated)", protocol + "://host/page", 12);
     run("[alt](" + protocol + "://host/path;v=2 \"Read more\")", protocol + "://host/path;v=2", 12);
@@ -565,7 +583,6 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
     const auto marker = Directory() / "desktop-received";
     std::filesystem::remove(marker);
     const auto uri = protocol + "://host/has-no-containing-folder";
-    auto* editor = frame->Editor();
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(uri.c_str()));
     editor->Send(Message::SetSel, 0, static_cast<intptr_t>(uri.size()));
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Tools", "Open Containing Folder"));

@@ -5,8 +5,13 @@ The reference is Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`:
 `Style_CanOpenFile`, and `OpenContainingFolder`. Their notices remain in
 `licenses/Notepad4.txt`.
 
-A selection stops at its first CR, LF or tab. Without a selection, the original
-regular-expression delimiters and Markdown URL extraction apply. A hotspot
+The core update to `35f165be` follows the revised `EditGetStringAroundCaret`.
+A selection stops at its first CR, LF or tab. With an empty selection, a
+complete inline destination keeps its own syntax. For ordinary URLs the
+editor uses the link indicator before token delimiters, preserving internal
+commas and balanced parentheses while excluding surrounding punctuation.
+Incomplete Markdown destinations require `](` so a
+folder name such as `logs(test` stays intact. A hotspot
 keeps spaces within the styled text but stops at the current line boundaries.
 A comma between the two numbers in `(line,column)` stays inside the token
 when the caret is on either number. Scanning continues past the closing
