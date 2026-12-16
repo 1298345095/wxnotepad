@@ -405,7 +405,21 @@
  	}
  	return pos;
  }
-@@ -1321,6 +1336,19 @@
+@@ -1298,8 +1313,11 @@
+ }
+ 
+ void Document::ModifiedAt(Sci::Position pos) noexcept {
+-	if (endStyled > pos)
+-		endStyled = pos;
++	// Deleting through EOF changes the final token without leaving
++	// any bytes after pos for EnsureStyledTo() to see as unstyled.
++	if (endStyled >= pos) {
++		endStyled = (pos > 0 && pos == LengthNoExcept()) ? NextPosition(pos, -1) : pos;
++	}
+ }
+ 
+ void Document::CheckReadOnly() noexcept {
+@@ -1321,6 +1339,19 @@
  	}
  }
  
@@ -425,7 +439,7 @@
  // Document only modified by gateways DeleteChars, InsertString, Undo, Redo, and SetStyleAt.
  // SetStyleAt does not change the persistent state of a document
  
-@@ -1335,17 +1363,17 @@
+@@ -1335,27 +1366,24 @@
  	if (enteredModification != 0) {
  		return false;
  	}
@@ -448,6 +462,17 @@
  		const Sci::Line prevLinesTotal = LinesTotal();
  		const bool startSavePoint = cb.IsSavePoint();
  		bool startSequence = false;
+ 		const char *text = cb.DeleteChars(pos, len, startSequence);
+ 		if (startSavePoint && cb.IsCollectingUndo())
+ 			NotifySavePoint(false);
+-		if ((pos < LengthNoExcept()) || (pos == 0))
+-			ModifiedAt(pos);
+-		else
+-			ModifiedAt(NextPosition(pos, -1));
++		ModifiedAt(pos);
+ 		NotifyModified(
+ 			DocModification(
+ 				ModificationFlags::DeleteText | ModificationFlags::User |
 @@ -1363,7 +1391,6 @@
  				pos, len,
  				LinesTotal() - prevLinesTotal, text));
@@ -508,7 +533,19 @@
  		if (!cb.IsReadOnly()) {
  			const bool startSavePoint = cb.IsSavePoint();
  			bool multiLine = false;
-@@ -1546,7 +1571,6 @@
+@@ -1506,10 +1531,7 @@
+ 				}
+ 				cb.PerformUndoStep();
+ 				if (action.at != ActionType::container) {
+-					if ((action.at == ActionType::insert) && (action.position >= LengthNoExcept()) && (action.position > 0))
+-						ModifiedAt(NextPosition(action.position, -1));
+-					else
+-						ModifiedAt(action.position);
++					ModifiedAt(action.position);
+ 					newPos = action.position;
+ 				}
+ 
+@@ -1546,7 +1568,6 @@
  			if (startSavePoint != endSavePoint)
  				NotifySavePoint(endSavePoint);
  		}
@@ -516,7 +553,7 @@
  	}
  	return newPos;
  }
-@@ -1555,7 +1579,7 @@
+@@ -1555,7 +1576,7 @@
  	Sci::Position newPos = -1;
  	CheckReadOnly();
  	if ((enteredModification == 0) && (cb.IsCollectingUndo())) {
@@ -525,7 +562,7 @@
  		if (!cb.IsReadOnly()) {
  			const bool startSavePoint = cb.IsSavePoint();
  			bool multiLine = false;
-@@ -1606,7 +1630,6 @@
+@@ -1606,7 +1627,6 @@
  			if (startSavePoint != endSavePoint)
  				NotifySavePoint(endSavePoint);
  		}
@@ -533,7 +570,7 @@
  	}
  	return newPos;
  }
-@@ -1643,14 +1666,12 @@
+@@ -1643,14 +1663,12 @@
  	}
  }
  
@@ -551,7 +588,7 @@
  			const int indentation = GetLineIndentation(lineCurrentPos);
  			if (column > 0 && (column <= indentation || chPrev == ' ')) {
  				const int indentationStep = IndentSize();
-@@ -1659,25 +1680,24 @@
+@@ -1659,25 +1677,24 @@
  					indentationChange = indentationStep;
  				}
  				if (column <= indentation && (backspaceUnindents & 1)) {
@@ -583,7 +620,7 @@
  }
  
  int SCI_METHOD Document::GetLineIndentation(Sci_Line line) const noexcept {
-@@ -1763,21 +1783,19 @@
+@@ -1763,21 +1780,19 @@
  }
  
  Sci::Position Document::CountCharacters(Sci::Position startPos, Sci::Position endPos) const noexcept {
@@ -611,7 +648,7 @@
  	Sci::Position count = ft->chrgText.cpMin;
  	Sci::Position column = ft->chrgText.cpMax;
  
-@@ -1802,17 +1820,10 @@
+@@ -1802,17 +1817,10 @@
  }
  
  Sci::Position Document::CountUTF16(Sci::Position startPos, Sci::Position endPos) const noexcept {
@@ -631,7 +668,7 @@
  	return count;
  }
  
-@@ -2259,7 +2270,12 @@
+@@ -2259,7 +2267,12 @@
  			charBytes[b] = cb.UCharAt(position + b);
  		}
  		const CharacterExtracted charExtracted = CharacterExtracted(charBytes.data(), widthCharBytes);
@@ -644,7 +681,7 @@
  		charInfo.lenCharacters = len;
  		charInfo.lenBytes = charExtracted.widthBytes;
  	} else {
-@@ -2548,9 +2564,9 @@
+@@ -2548,9 +2561,9 @@
  	return -1;
  }
  
@@ -656,7 +693,7 @@
  	return nullptr;
  }
  
-@@ -3439,7 +3455,7 @@
+@@ -3439,7 +3452,7 @@
  
  	Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, FindOption flags, Sci::Position *length) override;
  
@@ -665,7 +702,7 @@
  
  #if defined(BOOST_REGEX_STANDALONE) || !defined(NO_CXX11_REGEX)
  	Sci::Position CxxRegexFindText(const Document *doc, const RESearchRange &resr, const char *pattern, FindOption flags, Sci::Position *length);
-@@ -3629,6 +3645,9 @@
+@@ -3629,6 +3642,9 @@
  		boost::regex_constants::match_flag_type flagsMatch = MatchFlags(doc, resr.startPos, resr.endPos, lineStartPos, lineEndPos);
  		if (FlagSet(flags, FindOption::RegexDotAll)) {
  			flagsMatch = flagsMatch & ~boost::regex_constants::match_not_dot_newline;
@@ -675,7 +712,7 @@
  		}
  		matched = boost::regex_search(itStart, itEnd, match, regexp, flagsMatch);
  	} else {
-@@ -3922,7 +3941,7 @@
+@@ -3922,7 +3938,7 @@
  	return pos;
  }
  
@@ -684,7 +721,7 @@
  	// boost::regex or std::regex version of this function should be substituted by wrapping format method of
  	// match_results for max compatibility. eg. catch group $0-$9. see detail:
  	// https://www.boost.org/doc/libs/release/libs/regex/doc/html/boost_regex/format/boost_format_syntax.html
-@@ -3978,6 +3997,7 @@
+@@ -3978,6 +3994,7 @@
  				const Sci::Position len = search.eopat[patNum] - startPos;
  				if (len > 0) {	// Will be null if try for a match that did not occur
  					const size_t size = substituted.length();

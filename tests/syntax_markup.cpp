@@ -33,6 +33,25 @@ using Scintilla::Message;
 void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
+void CheckFinalLink(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    constexpr std::string_view input = "https://host/path,tail";
+    constexpr auto comma = input.find(',');
+    TestEditor::ResetStream(editor, input.data());
+    const auto linked = [&](size_t pos) {
+        editor->Send(Colourise, 0, -1);
+        return editor->Send(IndicatorValueAt, link, pos) != 0;
+    };
+    Require(linked(comma), "the comma inside a URL is part of the link");
+    editor->Send(DeleteRange, comma + 1, input.size() - comma - 1);
+    Require(!linked(comma) && linked(comma - 1), "deleting the suffix excludes trailing punctuation");
+    editor->Send(Undo);
+    Require(linked(comma), "Undo includes the internal comma again");
+    editor->Send(Redo);
+    Require(!linked(comma) && linked(comma - 1), "Redo restyles the surviving end of the document");
+}
 void MarkupValues(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr std::string_view input = "<input switch width=123>";
@@ -776,6 +795,7 @@ public:
                 AutomaticSniffedFamilies(families);
                 ManualCanonicalMarkup(families);
                 ManualMarkupFamilies(families);
+                CheckFinalLink(families->Editor());
                 MarkupValues(families->Editor());
                 EmbeddedScriptOperators(families->Editor());
                 EmbeddedClosingTags(families->Editor());
