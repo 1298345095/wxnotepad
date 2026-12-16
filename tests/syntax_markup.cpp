@@ -218,6 +218,17 @@ void AnchorAttributes(EditorFrame* frame) {
                                                  "a quoted href retains the entire local fragment");
                 }
             }
+            for (const std::string text : {"<a href='#part;two'>go</a>\n<i id='part'>\n<i id\r\n = 'part;two'>",
+                                           "<a href=\n  '#part;two'>go</a>\n<i id='part'>\n<i id='part;two'>",
+                                           "<a href\r\n =\n '#part;two'>go</a>\n<i id='part'>\n<i id='part;two'>",
+                                           "<a href='#part;two'>go</a>\n<i id='part'>\n<i id=\n  'part;two'>"}) {
+                const auto caret = text.find("part");
+                TestEditor::ResetStream(editor, text.c_str(), caret, caret);
+                if (styled) editor->Send(Message::Colourise, 0, -1);
+                Require(frame->OpenSelection(true), "resolve a local href across attribute whitespace");
+                TestEditor::RequireSelection(editor, text.rfind("id"), text.size() - 1,
+                                             "line breaks around an equals sign preserve the complete attribute");
+            }
             const std::string missing = "<a href='#part;'>go</a>\n<i id='part'>";
             const auto first = missing.find('#');
             const auto last = missing.find(';') + 1;

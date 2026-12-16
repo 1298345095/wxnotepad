@@ -223,13 +223,31 @@ bool NextAttributeCandidate(EditorControl& editor, Scintilla::TextToFindFull& fi
     find.chrg.cpMin = markup ? find.chrgText.cpMin + 1 : find.chrgText.cpMax;
     return true;
 }
+intptr_t HrefSearchStart(EditorControl& editor, intptr_t lineStart) {
+    // The name, equals sign and value may be on different lines. Look
+    // back only through the whitespace and optional '=' before this line.
+    auto pos = lineStart;
+    const auto skipSpace = [&] {
+        while (pos &&
+               std::string_view(" \t\r\n\f\v").contains(static_cast<char>(editor.Send(Message::GetCharAt, pos - 1))))
+            --pos;
+    };
+    skipSpace();
+    if (pos && editor.Send(Message::GetCharAt, pos - 1) == '=') {
+        --pos;
+        skipSpace();
+    }
+    // Include the preceding byte for the attribute-name boundary check.
+    constexpr intptr_t nameLength = std::string_view("href").size();
+    return std::max<intptr_t>(0, pos - nameLength - 1);
+}
 std::optional<std::string> InlineDestination(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end,
                                              std::optional<intptr_t> selectionEnd = {}) {
     if (HasMarkupAttributes(editor)) {
         // Local hrefs can contain token delimiters even without quotes.
         // Use the same unquoted boundaries as name and id below.
         constexpr auto pattern = R"((?<!\S)href\s*=\s*(?:'#[^']*'|"#[^"]*"|#[^\s'"<>]+?(?=\s|/?>|$)))";
-        Scintilla::TextToFindFull find{{start, end}, pattern, 0, {0, 0}};
+        Scintilla::TextToFindFull find{{HrefSearchStart(editor, start), end}, pattern, 0, {0, 0}};
         while (NextAttributeCandidate(editor, find, true)) {
             const auto& match = find.chrgText;
             if (match.cpMin >= caret) break;
