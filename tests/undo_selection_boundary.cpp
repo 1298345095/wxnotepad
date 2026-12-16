@@ -1209,6 +1209,41 @@ void CheckStaleReplacement(EditorControl* editor) {
 
 void CheckSingleRowReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
+    const auto width = editor->Send(GetTabWidth);
+    const auto tabs = editor->Send(GetUseTabs);
+    editor->Send(SetTabWidth, 4);
+    editor->Send(SetUseTabs, 1);
+    for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, AutoCShow}) {
+        TestEditor::ResetStream(editor, "   ", 3, 3);
+        const auto marker = editor->Send(MarkerAdd, 0, 0);
+        const auto choose = editor->Send(AutoCGetChooseSingle);
+        if (command == AutoCShow) {
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, 1);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, 1);
+            editor->Send(AutoCSetChooseSingle, 1);
+            editor->Send(command, 0, reinterpret_cast<intptr_t>("X"));
+            editor->Send(AutoCSetChooseSingle, choose);
+        } else {
+            editor->Send(SetTargetRange, 3, 3);
+            editor->Send(SetTargetStartVirtualSpace, 1);
+            editor->Send(command, 1, reinterpret_cast<intptr_t>("X"));
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "\tX", "compress the expanded indentation into a tab");
+            Require(editor->Send(MarkerLineFromHandle, marker) == 0,
+                    "realizing a virtual column preserves the only row's bookmark");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "   " && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, marker) == 0,
+                "Undo restores the original indentation and bookmark");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    editor->Send(SetTabWidth, width);
+    editor->Send(SetUseTabs, tabs);
     const auto flags = editor->Send(GetSearchFlags);
     editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix));
     for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceTargetRE, ReplaceSel}) {
