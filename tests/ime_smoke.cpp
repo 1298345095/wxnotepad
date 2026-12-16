@@ -1,5 +1,6 @@
 #include "editor/editor_core.h"
 #include "editor_test_helpers.h"
+#include "protected_style.h"
 #include <wx/wx.h>
 #include <imm.h>
 #include <cstdio>
@@ -8,7 +9,8 @@
 
 struct EditorCoreObservation {
     static void Preedit(EditorControl& editor) {
-        editor.core_->InsertImeText(L"zh", Scintilla::CharacterSource::TentativeInput);
+        constexpr unsigned char marks[] = {Scintilla::Internal::IndicatorInput, Scintilla::Internal::IndicatorInput};
+        editor.core_->InsertImeText(L"zh", Scintilla::CharacterSource::TentativeInput, marks);
     }
     static void Cancel(EditorControl& editor) { editor.core_->UndoImePreedit(); }
     static void Commit(EditorControl& editor) {
@@ -86,6 +88,65 @@ void CheckVirtualInput(EditorControl* editor) {
     Require(TestEditor::Text(editor) == "a\rword\nend" && !editor->Send(CanUndo),
             "one Undo restores text replaced by a committed word");
     TestEditor::RequireSelection(editor, 6, 2, "Undo restores the original selected word");
+}
+
+void CheckRejectedInput(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto indicator = Scintilla::Internal::IndicatorInput;
+    TestEditor::ResetStream(editor, "abcd", 3, 1);
+    editor->Send(SetUndoCollection, 0);
+    EditorCoreObservation::Preedit(*editor);
+    EditorCoreObservation::Cancel(*editor);
+    const bool cancelled = TestEditor::Text(editor) == "abcd";
+    EditorCoreObservation::Commit(*editor);
+    const bool committed = TestEditor::Text(editor) == "a中文d" && !editor->Send(CanUndo);
+    editor->Send(SetUndoCollection, 1);
+    bool untouched = true;
+    for (const bool overtype : {false, true}) {
+        for (const bool multiple : {false, true}) {
+            const int pos = overtype ? 0 : 2;
+            TestEditor::ResetStream(editor, "abcd", pos, pos);
+            editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor->Send(Undo);
+            editor->Send(SetSel, pos, pos);
+            editor->Send(SetOvertype, overtype);
+            if (multiple) editor->Send(AddSelection, 4, 4);
+            TestEditor::ProtectedStyle locked(editor);
+            locked.Protect(1);
+            locked.Protect(2);
+            Require(editor->Send(CanRedo), "rejected input starts with a pending Redo");
+            EditorCoreObservation::Preedit(*editor);
+            const bool marked = editor->Send(IndicatorValueAt, indicator, 0) ||
+                                editor->Send(IndicatorValueAt, indicator, 1) ||
+                                editor->Send(IndicatorValueAt, indicator, 3);
+            EditorCoreObservation::Cancel(*editor);
+            EditorCoreObservation::Commit(*editor);
+            const bool intact = !marked && TestEditor::Text(editor) == "abcd" && editor->Send(CanRedo) &&
+                                !editor->Send(CanUndo) && editor->Send(GetSelectionNCaret, 0) == pos &&
+                                editor->Send(GetSelections) == (multiple ? 2 : 1);
+            if (!intact)
+                std::fprintf(stderr, "protected IME overtype=%d multiple=%d marked=%d redo=%d text=%s\n", overtype,
+                             multiple, marked, !!editor->Send(CanRedo), TestEditor::Text(editor).c_str());
+            untouched &= intact;
+        }
+    }
+    editor->Send(SetOvertype, 0);
+    Require(cancelled && committed,
+            "without Undo, preedit leaves no bytes and only confirmed text replaces the selection");
+    Require(untouched, "rejected IME input leaves protected text, indicators, selections and Redo intact");
+    for (const int edge : {1, 3}) {
+        TestEditor::ResetStream(editor, "abcd", edge, edge);
+        TestEditor::ProtectedStyle locked(editor);
+        locked.Protect(1);
+        locked.Protect(2);
+        EditorCoreObservation::Preedit(*editor);
+        Require(editor->Send(IndicatorValueAt, indicator, edge) && editor->Send(IndicatorValueAt, indicator, edge + 1),
+                "preedit marks both letters at a writable edge");
+        EditorCoreObservation::Cancel(*editor);
+        EditorCoreObservation::Commit(*editor);
+        Require(TestEditor::Text(editor) == std::string("abcd").insert(edge, "中文"),
+                "IME allows insertion on either side of a protected span");
+    }
 }
 
 void CheckGeometry(EditorControl* editor) {
@@ -207,6 +268,7 @@ public:
                 SendMessageW(static_cast<HWND>(editor->GetHandle()), WM_IME_ENDCOMPOSITION, 0, 0);
                 std::puts("PASS: native composition start refreshes a pending caret move");
                 CheckVirtualInput(editor);
+                CheckRejectedInput(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());

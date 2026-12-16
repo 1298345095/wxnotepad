@@ -290,7 +290,8 @@ private:
     intptr_t InlineComposition(uintptr_t flags);
     void UndoImePreedit();
     std::optional<Scintilla::Internal::Selection> preeditSelection_;
-    void InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
+    bool ImeEditProtected(std::wstring_view text) const;
+    bool InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                        std::span<const unsigned char> indicators = {});
     bool imeComposing_ = false;
     void* systemCaretBitmap_ = nullptr;
