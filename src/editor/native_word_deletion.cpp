@@ -219,13 +219,19 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
         return false;
     const bool stream = sel.selType == core::Selection::SelTypes::stream;
     if (message == Clear && (!stream || !sel.Empty())) return false;
+    const bool filtered = !additionalSelectionTyping && sel.Count() > 1 && message != Clear;
+    // Let DeleteWord select its single-caret command (including virtual
+    // Backspace and empty-line deletion) before filtering the other ranges.
+    if (filtered && stream && wordShortcut) return false;
     const auto erase = [&] {
-        // Changing the column corners is tentative until a writable row
-        // has actually changed. Keep all rows when protection blocks it.
+        // Discarding secondary ranges or column corners is tentative until
+        // a writable row changes. Record the original selection before filtering.
+        const bool tentative = filtered || sel.IsRectangular();
         RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); },
-                         sel.IsRectangular() ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess);
+                         tentative ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess);
         return true;
     };
+    if (filtered) return erase();
     // The core uses the raw caret as one end of every word or line
     // deletion. Resolve split characters before even the first edit,
     // including on secondary ranges retained in line mode.
@@ -238,7 +244,7 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     // The core collapses forward selections and clears leftward virtual
     // columns before checking protection. Plan those edits per range first.
     if (stream && message != Clear && vs.ProtectionActive() && (!sel.Empty() || hasVirtualCaret())) return erase();
-    if (sel.Count() == 1 || (!additionalSelectionTyping && message != Clear)) {
+    if (sel.Count() == 1) {
         const auto caret = sel.RangeMain().caret;
         // Dropping rectangle rows also requires dropping their corners.
         // Otherwise Redo reconstructs the original column around the edit.

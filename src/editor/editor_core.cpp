@@ -299,7 +299,9 @@ void EditorControl::Core::RunPreparedStreamEdit(StreamEdit mode, const AdjustedR
     // Protection checks can reject an insertion at its prepared destination.
     // Without range adjustments, commands such as virtual Backspace can
     // legitimately move the caret without editing any text.
-    const auto commit = adjusted.ranges.empty() ? SelectionCommit::OnSuccess : SelectionCommit::OnTextChange;
+    const bool physicalBackspace = filtered && mode == StreamEdit::Backspace && !sel.RangeMain().caret.VirtualSpace();
+    const auto commit =
+        !adjusted.ranges.empty() || physicalBackspace ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess;
     RunSelectionEdit(
         [&] {
             std::optional<CommandUndoGroup> group;
