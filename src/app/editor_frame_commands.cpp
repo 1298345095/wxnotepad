@@ -413,6 +413,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
     // TRANSLATORS: Saves a separate backup without changing the current file (IDM_FILE_SAVEBACKUP).
     file->Append(saveBackup, _("Save Back&up"));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { document_.SaveBackup(); }, saveBackup);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.HasTentativeInput()); }, saveBackup);
     file->Append(std::to_underlying(AppCommand::SaveCopy), _("Save Cop&y...\tCtrl+F6"));
     const int saveOriginalTime = wxWindow::NewControlId();
     file->Append(saveOriginalTime, _("Save with Original Time"));

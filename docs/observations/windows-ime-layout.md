@@ -29,6 +29,12 @@ including their order and direction. Committing a word uses the same range
 and indentation handling as typing, preserves the IME character source and
 groups the entire result into one undo action.
 
+While an inline preview is present, Save and Save Copy ask the user to
+confirm or cancel the input before retrying. The check precedes cleanup and
+opening a write transaction. Save Backup is disabled during that interval,
+and periodic backup leaves the revision eligible for its next timer tick.
+Windowed input with no tentative document bytes can still save normally.
+
 Windowed composition font height now comes from the current style's zoomed
 point size and window DPI. The previous adapter used the complete line height,
 including leading: at 144 DPI it requested -28 pixels instead of -24.

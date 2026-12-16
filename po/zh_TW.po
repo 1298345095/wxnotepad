@@ -2109,6 +2109,10 @@ msgstr "註解"
 msgid "Comments"
 msgstr "註解"
 
+#: src/document/document_session.cpp
+msgid "Commit or cancel the current IME input before saving."
+msgstr "請先確認或取消目前輸入法中的文字，再儲存檔案。"
+
 #. TRANSLATORS: IME mode cannot change while its current composition is active.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Commit or cancel the current IME input before switching modes."

@@ -1,5 +1,7 @@
 #include "editor/editor_core.h"
+#include "document/document_session.h"
 #include "editor_test_helpers.h"
+#include "file_helpers.h"
 #include "protected_style.h"
 #include <wx/wx.h>
 #include <imm.h>
@@ -227,6 +229,45 @@ void CheckImeCarets(EditorControl* editor) {
     Require(valid, "IME caret offsets stay on whole characters within each preview");
 }
 
+void CheckPreeditSave(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const TestFiles::TemporaryRoot directory;
+    const auto file = directory.Path() / "before.txt";
+    const auto copy = directory.Path() / "copy.txt";
+    DocumentSession document(*editor);
+    TestEditor::ResetStream(editor, "word  ", 4, 0);
+    Require(document.SaveFirst(TestFiles::Filename(file)).status == SaveStatus::Saved, "save the original document");
+    editor->Send(SetSel, 4, 0);
+    EditorCoreObservation::Preedit(*editor);
+    document.SaveBackup(true);
+    const auto entries =
+        std::distance(std::filesystem::directory_iterator(directory.Path()), std::filesystem::directory_iterator{});
+    document.SetSaveCleanup({false, true});
+    const auto copied = document.SaveCopy(TestFiles::Filename(copy));
+    const auto saved = document.Save();
+    if (saved.status == SaveStatus::Saved || copied.status == SaveStatus::Saved || entries != 1)
+        std::fprintf(stderr, "preedit save entries=%lld disk=<%s> editor=<%s> modified=%d\n",
+                     static_cast<long long>(entries), TestFiles::Bytes(file).c_str(), TestEditor::Text(editor).c_str(),
+                     !!editor->Send(GetModify));
+    Require(entries == 1 && copied.status == SaveStatus::Failed && saved.status == SaveStatus::Failed &&
+                !saved.error.empty() && !std::filesystem::exists(copy) && TestFiles::Bytes(file) == "word  " &&
+                TestEditor::Text(editor) == "zh  ",
+            "preedit must not enter a saved file, backup or cleanup pass");
+    EditorCoreObservation::Cancel(*editor);
+    Require(!editor->Send(GetModify) && TestEditor::Text(editor) == "word  ",
+            "cancellation keeps the original save point");
+    EditorCoreObservation::Commit(*editor);
+    document.SaveBackup(true);
+    bool backedUp = false;
+    for (const auto& entry : std::filesystem::directory_iterator(directory.Path())) {
+        if (entry.path() != file) backedUp = TestFiles::Bytes(entry.path()) == "中文  ";
+    }
+    Require(backedUp, "the next periodic backup captures confirmed text before save cleanup");
+    Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(file) == "中文" &&
+                TestEditor::Text(editor) == "中文" && !editor->Send(GetModify),
+            "confirmed input and save cleanup are persisted together");
+}
+
 void CheckGeometry(EditorControl* editor) {
     using Scintilla::Message;
     const auto position = editor->Send(Message::GetCurrentPos);
@@ -349,6 +390,7 @@ public:
                 CheckRejectedInput(editor);
                 CheckPreeditHistory(editor);
                 CheckImeCarets(editor);
+                CheckPreeditSave(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());
