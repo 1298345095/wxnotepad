@@ -724,6 +724,22 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "al al" && !editor->Send(CanUndo), "undo direct completion once");
         editor->Send(AutoCSetIgnoreCase, 1);
+        TestEditor::ResetStream(editor, "AL", 2, 2);
+        const auto only = editor->Send(MarkerAdd, 0, 0);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+        const auto checkOnly = [&] {
+            Require(TestEditor::Text(editor) == "alpha" && editor->Send(GetCurrentPos) == 5 &&
+                        editor->Send(MarkerLineFromHandle, only) == 0,
+                    "completing a whole-document prefix retains the only row's bookmark");
+        };
+        checkOnly();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "AL" && !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 2 &&
+                    editor->Send(MarkerLineFromHandle, only) == 0,
+                "undo restores the bookmarked single prefix");
+        editor->Send(Redo);
+        checkOnly();
+        editor->Send(MarkerDeleteHandle, only);
         constexpr auto before = "a\ral\nb\rAL\nc";
         TestEditor::ResetStream(editor, before, 9, 9);
         if (each) editor->Send(AddSelection, 4, 4);
