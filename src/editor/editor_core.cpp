@@ -516,8 +516,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                                       lParam != 0);
         }
         if ((message == Message::PositionBefore || message == Message::PositionAfter ||
-             message == Message::FindColumn || message == Message::FindColumnEx || message == Message::GetColumn ||
-             message == Message::CountCharactersAndColumns || message == Message::CountCharacters) &&
+             message == Message::PositionRelative || message == Message::PositionRelativeCodeUnits ||
+             message == Message::CountCodeUnits || message == Message::FindColumn || message == Message::FindColumnEx ||
+             message == Message::GetColumn || message == Message::CountCharactersAndColumns ||
+             message == Message::CountCharacters) &&
             window_.nativeBufferCodePage_ && *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 &&
             !nativeBytes_.Snapshot()->empty())
             return NativeColumn(message, wParam, lParam);

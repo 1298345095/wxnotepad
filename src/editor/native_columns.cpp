@@ -51,6 +51,28 @@ intptr_t Gb18030Width(const core::Document& doc, intptr_t position, intptr_t end
     return std::max(1, NativeLegacyCharacterWidth({bytes, static_cast<size_t>(count)}, Gb18030CodePage));
 }
 
+// Relative queries count CR and LF separately. Only marked bytes use
+// the original code page, even when a run also spells valid UTF-8.
+intptr_t RelativeStep(EditorControl& editor, const core::Document& doc, const NativeByteRanges& raw, int page,
+                      intptr_t pos, int direction, bool codeUnits) {
+    const auto byte = direction < 0 ? pos - 1 : pos;
+    if (!NativeByteRuns::Intersects(raw, byte, byte + 1)) {
+        const auto next = codeUnits ? doc.NextPositionUTF16(pos, direction) : doc.NextPosition(pos, direction);
+        if (std::abs(next - pos) > 1 && NativeByteRuns::Intersects(raw, std::min(pos, next), std::max(pos, next)))
+            return pos + direction;
+        return next;
+    }
+    const auto next = editor.NativeCharacterBoundary(pos + direction, direction);
+    // Four-byte GB18030 sequences can encode either one or two UTF-16 units.
+    constexpr intptr_t fourByteWidth = 4;
+    if (codeUnits && page == Gb18030CodePage && std::abs(next - pos) == fourByteWidth) {
+        char bytes[fourByteWidth];
+        doc.GetCharRange(bytes, std::min(pos, next), fourByteWidth);
+        if (NativeUtf16Units({bytes, sizeof(bytes)}, page) == 2) return pos + (next - pos) / 2;
+    }
+    return next;
+}
+
 Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int page, Measurements result,
                      intptr_t end, unsigned tabWidth, intptr_t target = std::numeric_limits<intptr_t>::max()) {
     auto range = std::ranges::upper_bound(raw, result.position, {}, &NativeByteRange::end);
@@ -688,6 +710,24 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
     const auto page = static_cast<int>(*window_.nativeBufferCodePage_);
     const auto tabs = static_cast<unsigned>(pdoc->tabInChars);
     const auto original = [&] { return ScintillaBase::WndProc(message, wParam, lParam); };
+    if (message == Message::PositionRelative || message == Message::PositionRelativeCodeUnits ||
+        message == Message::CountCodeUnits) {
+        auto pos = pdoc->ClampPositionIntoDocument(static_cast<intptr_t>(wParam));
+        if (message == Message::CountCodeUnits) {
+            const auto end = pdoc->ClampPositionIntoDocument(lParam);
+            if (!NativeByteRuns::Intersects(*raw, pos, end)) return original();
+            intptr_t count = 0;
+            for (; pos < end; pos = RelativeStep(window_, *pdoc, *raw, page, pos, 1, true))
+                ++count;
+            return count;
+        }
+        const auto limit = lParam < 0 ? 0 : pdoc->LengthNoExcept();
+        const int direction = lParam < 0 ? -1 : 1;
+        const bool codeUnits = message == Message::PositionRelativeCodeUnits;
+        for (; lParam && pos != limit; lParam -= direction)
+            pos = RelativeStep(window_, *pdoc, *raw, page, pos, direction, codeUnits);
+        return pos;
+    }
     if (message == Message::PositionBefore || message == Message::PositionAfter) {
         const auto length = pdoc->LengthNoExcept();
         if (wParam > static_cast<uintptr_t>(length)) return original();

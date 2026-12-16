@@ -19,6 +19,7 @@
 #include <wx/ffile.h>
 #include <wx/filename.h>
 #include <cstdio>
+#include <initializer_list>
 #include <print>
 #include <stdexcept>
 #include <memory>
@@ -94,27 +95,39 @@ void CheckCountBounds(EditorControl* editor) {
             "a stale character range stops at the current end of the document");
 }
 
+void CheckRelativeOffsets(EditorControl* editor, std::initializer_list<intptr_t> characters,
+                          std::initializer_list<intptr_t> units) {
+    using enum Scintilla::Message;
+    const auto check = [&](auto positions, Scintilla::Message query, Scintilla::Message count) {
+        for (intptr_t from = 0; from < std::ssize(positions); ++from) {
+            const auto start = positions.begin()[from];
+            for (intptr_t to = 0; to < std::ssize(positions); ++to) {
+                const auto end = positions.begin()[to];
+                const auto actual = editor->Send(query, start, to - from);
+                if (actual != end)
+                    std::println(stderr, "relative query {} start={} change={} actual={} expected={}",
+                                 std::to_underlying(query), start, to - from, actual, end);
+                Require(actual == end, "relative offsets respect native and UTF-8 boundaries in both directions");
+                if (from <= to)
+                    Require(editor->Send(count, start, end) == to - from,
+                            "native counts agree with their relative positions");
+            }
+        }
+    };
+    check(characters, PositionRelative, CountCharacters);
+    check(units, PositionRelativeCodeUnits, CountCodeUnits);
+}
+
 void RelativePositions(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::ResetStream(editor, "a😀中\r\n🌲z");
-    constexpr intptr_t units[] = {0, 1, 3, 5, 8, 9, 10, 12, 14, 15};
-    bool positioned = true;
-    bool counted = true;
-    for (intptr_t from = 0; from < std::ssize(units); ++from) {
-        for (intptr_t to = 0; to < std::ssize(units); ++to) {
-            positioned &= editor->Send(PositionRelativeCodeUnits, units[from], to - from) == units[to];
-            if (to >= from) counted &= editor->Send(CountCodeUnits, units[from], units[to]) == to - from;
-        }
-    }
+    CheckRelativeOffsets(editor, {0, 1, 5, 8, 9, 10, 14, 15}, {0, 1, 3, 5, 8, 9, 10, 12, 14, 15});
     const bool clipped =
         editor->Send(PositionRelativeCodeUnits, 5, -100) == 0 &&
         editor->Send(PositionRelativeCodeUnits, 8, 100) == 15 && editor->Send(PositionRelativeCodeUnits, 5, -4) == 0 &&
         editor->Send(PositionRelativeCodeUnits, 8, 8) == 15 && editor->Send(CountCodeUnits, 0, 100) == 9 &&
         editor->Send(PositionRelative, 5, -100) == 0 && editor->Send(PositionRelative, 8, 100) == 15;
-    if (!positioned || !counted || !clipped)
-        std::fprintf(stderr, "relative positions=%d counts=%d clipped=%d\n", positioned, counted, clipped);
-    Require(positioned && counted && clipped,
-            "UTF-16 positions and counts agree at every half-surrogate and document edge");
+    Require(clipped, "relative position queries clip requests at either document edge");
     TestEditor::ResetStream(editor, "\tab中x");
     const auto width = editor->Send(GetTabWidth);
     editor->Send(SetTabWidth, 4);
@@ -885,6 +898,8 @@ void Gb18030Columns(EditorControl* editor) {
         editor->ReplaceTargetWithNativeBytes(text, {{0, static_cast<intptr_t>(text.size())}});
         editor->Send(EmptyUndoBuffer);
     };
+    load(four + pair + "\x81\x30\x81\x30");
+    CheckRelativeOffsets(editor, {0, 4, 6, 10}, {0, 2, 4, 6, 10});
     load(four + pair);
     PartialSelectionCounts(editor, 0, 4);
     PartialSelectionCounts(editor, 4, 6);
@@ -981,6 +996,7 @@ void NativeColumns(EditorFrame* frame) {
     NativeRectangleSteps(editor, 3, 5);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("\xe4\xb8\xadZ\r\n中", {{0, 6}});
+    CheckRelativeOffsets(editor, {0, 2, 4, 5, 6, 9}, {0, 2, 4, 5, 6, 9});
     Require(editor->Send(PositionAfter, 0) == 2 && editor->Send(PositionBefore, 4) == 2 &&
                 editor->Send(PositionAfter, 2) == 4 && editor->Send(PositionBefore, 2) == 0,
             "adjacent GBK pairs stay distinct when their first three bytes form valid UTF-8");
@@ -1066,6 +1082,7 @@ void NativeColumns(EditorFrame* frame) {
             "open single-byte column fixture");
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("é", {{0, 2}});
+    CheckRelativeOffsets(editor, {0, 1, 2}, {0, 1, 2});
     Require(editor->Send(PositionAfter, 0) == 1 && editor->Send(PositionBefore, 2) == 1,
             "CP1252 position queries count individual marked bytes");
     editor->Send(SetSel, 0, 0);
