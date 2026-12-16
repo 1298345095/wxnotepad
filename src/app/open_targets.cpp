@@ -1,5 +1,6 @@
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "editor/ascii_character.h"
 #include "SciLexer.h"
 #include "ScintillaStructures.h"
 #include "app/native_launch.h"
@@ -245,6 +246,25 @@ struct TargetText {
     std::string text;
     bool inlineLink = false;
 };
+intptr_t EnclosingLinkStart(EditorControl& editor, intptr_t lineStart, intptr_t linkStart) {
+    // The scanner recognizes :// and www., so it can mark just the inner
+    // address of a protocol-relative URL or mailto URI.
+    if (linkStart <= lineStart) return linkStart;
+    const auto length = linkStart - lineStart;
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, lineStart, length));
+    if (!bytes) return linkStart;
+    std::string_view prefix(bytes, static_cast<size_t>(length));
+    const auto separator = prefix.find_last_of(" \t'`\"<>|*,;");
+    if (separator != std::string_view::npos) prefix.remove_prefix(separator + 1);
+    constexpr std::string_view mail = "mailto:";
+    const bool mailto = std::ranges::equal(prefix.substr(0, mail.size()), mail, std::equal_to{}, Ascii::Lower);
+    if (!mailto) {
+        if (!prefix.starts_with("//")) return linkStart;
+        const auto authorityEnd = prefix.find_first_of("/?#", 2);
+        if (authorityEnd == std::string_view::npos || authorityEnd == 2) return linkStart;
+    }
+    return linkStart - std::ssize(prefix);
+}
 TargetText CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
     const auto line = editor.Send(Message::LineFromPosition, caret);
@@ -279,7 +299,7 @@ TargetText CaretTarget(EditorControl& editor) {
     if (editor.Send(Message::IndicatorValueAt, link, probe)) {
         const auto first = editor.Send(Message::IndicatorStart, link, probe);
         const auto last = editor.Send(Message::IndicatorEnd, link, probe);
-        return {editor.RangeUtf8(first, last)};
+        return {editor.RangeUtf8(EnclosingLinkStart(editor, start, first), last)};
     }
     if (hotspot) {
         // Adjacent lines can share the hotspot style, including the newline.

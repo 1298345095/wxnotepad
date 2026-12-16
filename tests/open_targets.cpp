@@ -539,12 +539,15 @@ void Anchor(EditorFrame* frame) {
                                  "a shorter explicit selection can resolve a different anchor");
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }
-void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::string& expected, intptr_t caret = -1) {
+void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::string& expected, intptr_t caret = -1,
+                       intptr_t anchor = -1) {
     auto* editor = frame->Editor();
     const auto marker = Directory() / "desktop-received";
     std::filesystem::remove(marker);
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
-    editor->Send(Message::SetSel, caret < 0 ? 0 : caret, caret < 0 ? static_cast<intptr_t>(input.size()) : caret);
+    if (anchor < 0) anchor = caret < 0 ? 0 : caret;
+    if (caret < 0) caret = std::ssize(input);
+    editor->Send(Message::SetSel, anchor, caret);
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Tools", "Open File, Folder, Link, etc."));
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!std::filesystem::exists(marker) && std::chrono::steady_clock::now() < deadline) {
@@ -557,8 +560,7 @@ void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::
         std::println(stderr, "desktop received [{}] expected [{}]", received.c_str(), expected.c_str());
     Require(received == expected + "\n", "desktop association receives exact independently specified target");
     Require(TestEditor::Text(frame) == input, "desktop action preserves source bytes");
-    TestEditor::RequireSelection(editor, caret < 0 ? 0 : caret, caret < 0 ? static_cast<intptr_t>(input.size()) : caret,
-                                 "desktop action preserves source selection");
+    TestEditor::RequireSelection(editor, anchor, caret, "desktop action preserves source selection");
     std::println("PASS: desktop input {} -> {}", input.c_str(), expected.c_str());
 }
 void MailTargets(EditorFrame* frame) {
@@ -636,8 +638,14 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
         run("[alt](https://example.invalid/path(one))", "https://example.invalid/path(one)", 12);
         run("prefix(https://example.invalid/target", "https://example.invalid/target");
         run("//example.invalid/path%20name", "http://example.invalid/path%20name");
-        run("//example.invalid/next?url=https://other.invalid/page",
-            "http://example.invalid/next?url=https://other.invalid/page");
+        const std::string mail = "mailto:reader@example.invalid?body=https://other.invalid/Page";
+        run(mail, mail, mail.find("other"));
+        DesktopTargetCase(frame, mail, "https://other.invalid/Page", std::ssize(mail), mail.find("https"));
+        const std::string relative = "//example.invalid/next?url=https://other.invalid/page";
+        run(relative, "http:" + relative);
+        const auto sentenceWithLink = "See " + relative + " here";
+        run(sentenceWithLink, "http:" + relative, sentenceWithLink.find("other"));
+        run("//https://other.invalid/page", "https://other.invalid/page", 6);
         run("www.example.invalid/next?url=https://other.invalid/page",
             "http://www.example.invalid/next?url=https://other.invalid/page");
         const std::string mixed = "WwW.example.invalid/Next?url=https://other.invalid/Page";
