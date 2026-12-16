@@ -126,6 +126,25 @@ void Cases(EditorFrame* frame) {
                                          "Redo restores block-comment selection");
         }
     }
+    for (const auto* language : {"Rust", "Kotlin Source", "Swift Source"}) {
+        Choose(frame, language);
+        using enum Scintilla::Message;
+        constexpr auto nested = "/*a/*b*/c*/";
+        for (const auto& item : {Case{nested, 2, 2, "a/*b*/c", 0, 0}, Case{nested, 8, 8, "a/*b*/c", 6, 6},
+                                 Case{nested, 5, 5, "/*abc*/", 3, 3}, Case{nested, 9, 2, "a/*b*/c", 7, 0},
+                                 Case{"/*a/*b*//*c*/d*/", 10, 10, "/*a/*b*/cd*/", 8, 8}}) {
+            TestEditor::ResetStream(editor, item.before, item.anchor, item.caret);
+            editor->Send(Colourise, 0, -1);
+            Toggle(frame);
+            Text(editor, item.after, "nested comments remove the innermost pair containing the entire selection");
+            TestEditor::RequireSelection(editor, item.newAnchor, item.newCaret, "selection follows the nested body");
+            editor->Send(Undo);
+            Text(editor, item.before, "Undo restores both levels of comment markers");
+            TestEditor::RequireSelection(editor, item.anchor, item.caret, "Undo restores the nested selection");
+            editor->Send(Redo);
+            Text(editor, item.after, "Redo removes only the chosen level");
+        }
+    }
     Choose(frame, "Web Source Code");
     for (const auto caret : {6, 7, 8, 9, 10, 11}) {
         using enum Scintilla::Message;
@@ -155,6 +174,29 @@ void Cases(EditorFrame* frame) {
     }
     std::puts("PASS: empty/reversed/UTF-8 selections, partial/outside ranges, caret/EOF, line/doc styles, innermost "
               "and crossing delimiters, grouped Undo/Redo");
+}
+void NestedMarkers(EditorControl* editor) {
+    using enum SyntaxLanguage;
+    using enum Scintilla::Message;
+    for (const auto language : {Cangjie, Dart, FSharp, Haskell, Julia, Mathematica, Matlab, Nim, OCaml, Octave,
+                                PowerBuilder, Scala, Typst, Wasm}) {
+        ApplySyntaxLanguage(*editor, language);
+        const auto& syntax = SyntaxFor(language);
+        const auto separate = syntax.blockCommentNewLine;
+        const std::string separator = separate ? "\n" : "";
+        const auto open = syntax.blockCommentOpen + separator;
+        const auto close = syntax.blockCommentClose + separator;
+        const auto body = "a" + separator + open + "b" + separator + close + "c" + separator;
+        const auto input = open + body + close;
+        const auto caret = static_cast<intptr_t>(open.size());
+        TestEditor::ResetStream(editor, input.c_str(), caret, caret, Scintilla::EndOfLine::Lf);
+        editor->Send(Colourise, 0, -1);
+        editor->ToggleBlockComments(syntax.blockCommentOpen, syntax.blockCommentClose, syntax.commentStyleLast,
+                                    separate);
+        Text(editor, body.c_str(), "the active lexer permits nested block markers");
+        editor->Send(Undo);
+        Text(editor, input.c_str(), "Undo restores nested delimiters and line breaks");
+    }
 }
 void PendingStyles(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -516,6 +558,7 @@ public:
                 TestEditor::RequireSelection(editor, 2, 2, "uncomment uses core selection adjustment");
                 Keys(frame);
                 Cases(frame);
+                NestedMarkers(frame->Editor());
                 PendingStyles(frame);
                 PausedStyles(frame);
                 ProtectedDelimiters(editor);

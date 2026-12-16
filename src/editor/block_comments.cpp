@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
 bool EncloseBlockComment(EditorControl& editor, const char* open, const char* close, bool newLine, bool alternative) {
@@ -79,11 +80,100 @@ intptr_t FindDelimiter(EditorControl& editor, Scintilla::TextToFindFull& search,
                 if (ch != ' ' && ch != '\t') break;
                 ++after;
             }
-            if (after == lineEnd) return position;
+            if (after == lineEnd) {
+                // A standalone marker owns its indentation and line ending.
+                search.chrgText = {editor.Send(PositionFromLine, line), editor.Send(PositionFromLine, line + 1)};
+                return search.chrgText.cpMin;
+            }
         }
         range.cpMin = forward ? lineEnd : editor.Send(PositionFromLine, line);
     }
     return -1;
+}
+
+// Match the nesting rules of the active lexer for the scheme's block markers.
+// D and AviSynth nest different delimiters from the ones their commands insert.
+bool NestableBlockComments(intptr_t lexer, bool newLine) {
+    switch (lexer) {
+    case SCLEX_CANGJIE:
+    case SCLEX_DART:
+    case SCLEX_FSHARP:
+    case SCLEX_HASKELL:
+    case SCLEX_JULIA:
+    case SCLEX_KOTLIN:
+    case SCLEX_MATHEMATICA:
+    case SCLEX_NIM:
+    case SCLEX_OCAML:
+    case SCLEX_POWERBUILDER:
+    case SCLEX_RUST:
+    case SCLEX_SCALA:
+    case SCLEX_SWIFT:
+    case SCLEX_TYPST:
+    case SCLEX_WASM:
+        return true;
+    case SCLEX_MATLAB:
+        return newLine; // MATLAB and Octave, excluding Scilab.
+    default:
+        return false;
+    }
+}
+
+bool FindNestedPair(EditorControl& editor, Scintilla::TextToFindFull& opening, Scintilla::TextToFindFull& closing,
+                    Scintilla::CharacterRangeFull selection, bool newLine) {
+    // Merge the two forward searches. Keep the next unused match so a long
+    // sequence of openers never scans the same suffix for each closing marker.
+    std::vector<Scintilla::CharacterRangeFull> stack;
+    auto nextOpen = FindDelimiter(editor, opening, newLine);
+    auto nextClose = FindDelimiter(editor, closing, newLine);
+    while (nextClose >= 0) {
+        const bool isOpen = nextOpen >= 0 && nextOpen < nextClose;
+        const auto cursor = isOpen ? opening.chrgText.cpMax : closing.chrgText.cpMax;
+        if (isOpen) {
+            stack.push_back(opening.chrgText);
+        } else if (!stack.empty()) {
+            const auto candidate = stack.back();
+            stack.pop_back();
+            if (candidate.cpMin <= selection.cpMin && selection.cpMin < cursor && selection.cpMax <= cursor) {
+                opening.chrgText = candidate;
+                return true;
+            }
+        }
+        if (nextOpen >= 0 && nextOpen < cursor) {
+            opening.chrg.cpMin = cursor;
+            nextOpen = FindDelimiter(editor, opening, newLine);
+        }
+        if (nextClose < cursor) {
+            closing.chrg.cpMin = cursor;
+            nextClose = FindDelimiter(editor, closing, newLine);
+        }
+    }
+    return false;
+}
+
+bool FindBlockPair(EditorControl& editor, Scintilla::TextToFindFull& opening, Scintilla::TextToFindFull& closing,
+                   Scintilla::CharacterRangeFull selection, bool newLine) {
+    if (!opening.textLength || !closing.textLength) return false;
+    const bool identical = std::strcmp(opening.lpstrText, closing.lpstrText) == 0;
+    if (!identical && NestableBlockComments(editor.Send(Scintilla::Message::GetLexer), newLine))
+        return FindNestedPair(editor, opening, closing, selection, newLine);
+
+    // Consume each marker once. A slash at either edge of the body
+    // can otherwise form a false delimiter with the adjacent marker.
+    for (;;) {
+        if (FindDelimiter(editor, opening, newLine) < 0 || opening.chrgText.cpMin > selection.cpMin) return false;
+        closing.chrg.cpMin = opening.chrgText.cpMax;
+        if (FindDelimiter(editor, closing, newLine) < 0) return false;
+        if (selection.cpMin < closing.chrgText.cpMax) break;
+        opening.chrg.cpMin = closing.chrgText.cpMax;
+    }
+    if (selection.cpMax > closing.chrgText.cpMax) return false;
+    if (identical) return true;
+    // Prefer an inner opener touched by the selection, but never
+    // borrow bytes from the closing marker or the previous block.
+    const auto lastSelected = selection.cpMax > selection.cpMin ? selection.cpMax - 1 : selection.cpMin;
+    if (lastSelected < opening.chrgText.cpMax) return true;
+    opening.chrg = {std::min(closing.chrgText.cpMin, lastSelected + opening.textLength), opening.chrgText.cpMin};
+    return FindDelimiter(editor, opening, newLine) >= 0;
 }
 
 bool IsBlockCommentStyle(intptr_t style, intptr_t lexer, int commentStyleLast) {
@@ -156,73 +246,41 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
     const auto closeLength = static_cast<Scintilla::Position>(std::strlen(close));
     Scintilla::TextToFindFull opening{{start, end}, open, openLength, {0, 0}};
     Scintilla::TextToFindFull closing{{start, end}, close, closeLength, {0, 0}};
-    // Consume each marker once. A slash at either edge of the body
-    // can otherwise form a false delimiter with the adjacent marker.
-    if (!openLength || !closeLength) return enclose();
-    for (;;) {
-        start = FindDelimiter(*this, opening, newLine);
-        if (start < 0) return enclose();
-        const auto first = newLine ? Send(Message::PositionFromLine, Send(Message::LineFromPosition, start)) : start;
-        if (first > selectionStart) return enclose();
-        closing.chrg.cpMin = opening.chrgText.cpMax;
-        end = FindDelimiter(*this, closing, newLine);
-        if (end < 0) return enclose();
-        // A standalone marker owns the entire line, including trailing whitespace.
-        if (newLine) closing.chrgText.cpMax = Send(Message::PositionFromLine, Send(Message::LineFromPosition, end) + 1);
-        if (selectionStart < closing.chrgText.cpMax) break;
-        opening.chrg.cpMin = closing.chrgText.cpMax;
-    }
-    if (selectionEnd > closing.chrgText.cpMax) return enclose();
-    if (start <= selectionStart && std::strcmp(open, close) != 0) {
-        // Prefer an inner opener touched by the selection, but never
-        // borrow bytes from the closing marker or the previous block.
-        const auto lastSelected = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
-        opening.chrg = {std::min(end, lastSelected + openLength), start};
-        start = FindDelimiter(*this, opening, newLine);
-    }
-    if (start >= 0 && opening.chrgText.cpMax <= end) {
-        if (newLine) {
-            const auto firstLine = Send(Message::LineFromPosition, start);
-            const auto lastLine = Send(Message::LineFromPosition, end);
-            if (firstLine == lastLine) return enclose();
-            start = Send(Message::PositionFromLine, firstLine);
-            end = Send(Message::PositionFromLine, lastLine);
-            opening.chrgText.cpMax = Send(Message::PositionFromLine, firstLine + 1);
-        }
-        // Check both markers before removing either half of the pair.
-        if (core_->RangeContainsProtected(start, opening.chrgText.cpMax) ||
-            core_->RangeContainsProtected(end, closing.chrgText.cpMax))
-            return true;
-        const auto [alignedStart, alignedEnd] = AlignedSelectionRange(*this);
-        const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
-        const TargetEditGroup group(*this);
-        const auto revision = DocumentRevision();
-        const auto lines = Send(Message::GetLineCount);
-        // Adjacent marker lines form one deletion. Removing the closing
-        // line alone can turn the opening CR into CRLF and invalidate
-        // the recorded end of the opening line.
-        const bool adjacent = newLine && opening.chrgText.cpMax == end;
-        if (adjacent) end = start;
-        if (newLine) closing.chrgText.cpMax = LineDeletionEnd(*this, end, closing.chrgText.cpMax);
-        if (!DeleteTextRange(*this, end, closing.chrgText.cpMax)) return true;
-        // The first deletion records the original selection for Undo. Apply
-        // only pre-existing splits here, before repairing newly joined pairs.
-        if ((alignedStart != selectionStart || alignedEnd != selectionEnd) &&
-            Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream)) {
-            const auto main = Send(Message::GetMainSelection);
-            if (alignedStart != selectionStart)
-                Send(reversed ? Message::SetSelectionNCaret : Message::SetSelectionNAnchor, main, alignedStart);
-            if (alignedEnd != selectionEnd) {
-                const auto removed = std::clamp<intptr_t>(alignedEnd - end, 0, closing.chrgText.cpMax - end);
-                Send(reversed ? Message::SetSelectionNAnchor : Message::SetSelectionNCaret, main, alignedEnd - removed);
-            }
-        }
-        if (!adjacent) {
-            if (newLine) opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
-            DeleteTextRange(*this, start, opening.chrgText.cpMax);
-        }
-        core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
+    if (!FindBlockPair(*this, opening, closing, {selectionStart, selectionEnd}, newLine)) return enclose();
+    start = opening.chrgText.cpMin;
+    end = closing.chrgText.cpMin;
+    // Check both markers before removing either half of the pair.
+    if (core_->RangeContainsProtected(start, opening.chrgText.cpMax) ||
+        core_->RangeContainsProtected(end, closing.chrgText.cpMax))
         return true;
+    const auto [alignedStart, alignedEnd] = AlignedSelectionRange(*this);
+    const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
+    const TargetEditGroup group(*this);
+    const auto revision = DocumentRevision();
+    const auto lines = Send(Message::GetLineCount);
+    // Adjacent marker lines form one deletion. Removing the closing
+    // line alone can turn the opening CR into CRLF and invalidate
+    // the recorded end of the opening line.
+    const bool adjacent = newLine && opening.chrgText.cpMax == end;
+    if (adjacent) end = start;
+    if (newLine) closing.chrgText.cpMax = LineDeletionEnd(*this, end, closing.chrgText.cpMax);
+    if (!DeleteTextRange(*this, end, closing.chrgText.cpMax)) return true;
+    // The first deletion records the original selection for Undo. Apply
+    // only pre-existing splits here, before repairing newly joined pairs.
+    if ((alignedStart != selectionStart || alignedEnd != selectionEnd) &&
+        Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream)) {
+        const auto main = Send(Message::GetMainSelection);
+        if (alignedStart != selectionStart)
+            Send(reversed ? Message::SetSelectionNCaret : Message::SetSelectionNAnchor, main, alignedStart);
+        if (alignedEnd != selectionEnd) {
+            const auto removed = std::clamp<intptr_t>(alignedEnd - end, 0, closing.chrgText.cpMax - end);
+            Send(reversed ? Message::SetSelectionNAnchor : Message::SetSelectionNCaret, main, alignedEnd - removed);
+        }
     }
-    return enclose();
+    if (!adjacent) {
+        if (newLine) opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
+        DeleteTextRange(*this, start, opening.chrgText.cpMax);
+    }
+    core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
+    return true;
 }
