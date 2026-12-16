@@ -118,6 +118,24 @@ void AnchorAttributes(EditorFrame* frame) {
             check(source, nullptr);
             check(source + "<i id='target'>", "id=");
             check(source + "<i id='target'>\n<a NAME='target'>", "NAME=");
+            for (const std::string attribute : {"name", "id"}) {
+                const auto text =
+                    "#target\n<!-- " + attribute + "='unfinished --><i " + attribute + "=\"target\"><!-- ' -->";
+                TestEditor::ResetStream(editor, text.c_str(), 0, 7);
+                if (styled) editor->Send(Message::Colourise, 0, -1);
+                Require(frame->OpenSelection(true), "resolve a target between two commented quotes");
+                const auto first = text.rfind(attribute + "=");
+                TestEditor::RequireSelection(editor, first, text.find('>', first),
+                                             "comment text cannot hide a later anchor attribute");
+            }
+            const std::string overlapping =
+                "<!-- href='#unfinished --><a href='#part;two'>go</a>\n<i id='part'>\n<i id='part;two'>";
+            const auto part = overlapping.find("part");
+            TestEditor::ResetStream(editor, overlapping.c_str(), part, part);
+            if (styled) editor->Send(Message::Colourise, 0, -1);
+            Require(frame->OpenSelection(true), "resolve a local href after a commented example");
+            TestEditor::RequireSelection(editor, overlapping.rfind("id="), overlapping.size() - 1,
+                                         "a commented quote cannot truncate a later local href");
             for (const auto& [href, name] :
                  {std::pair{"href='#part;two'", "part;two"}, std::pair{"HREF = \"#part,two\"", "part,two"},
                   std::pair{"href='#part two'", "part two"}}) {

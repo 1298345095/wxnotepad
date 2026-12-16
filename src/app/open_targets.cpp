@@ -170,15 +170,22 @@ bool IsMarkupAttribute(EditorControl& editor, const Scintilla::CharacterRangeFul
     const auto style = editor.Send(Message::GetStyleIndexAt, match.cpMin);
     return style == SCE_H_ATTRIBUTE || style == SCE_H_ATTRIBUTEUNKNOWN;
 }
+bool NextAttributeCandidate(EditorControl& editor, Scintilla::TextToFindFull& find, bool markup) {
+    if (editor.Send(Message::FindTextFull, attributeFlags, reinterpret_cast<intptr_t>(&find)) < 0) return false;
+    // In markup, a quote in a comment or string can pair with one beyond a
+    // real attribute. Resume after the first ASCII letter so the lexer can
+    // validate overlapping candidates. Plain text keeps whole-value matches.
+    find.chrg.cpMin = markup ? find.chrgText.cpMin + 1 : find.chrgText.cpMax;
+    return true;
+}
 std::optional<std::string> InlineDestination(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end,
                                              std::optional<intptr_t> selectionEnd = {}) {
     if (HasMarkupAttributes(editor)) {
         // A quoted local href can contain ordinary token delimiters.
         Scintilla::TextToFindFull find{{start, end}, R"((?<!\S)href\s*=\s*(?:'#[^']*'|"#[^"]*"))", 0, {0, 0}};
-        while (editor.Send(Message::FindTextFull, attributeFlags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+        while (NextAttributeCandidate(editor, find, true)) {
             const auto& match = find.chrgText;
             if (match.cpMin >= caret) break;
-            find.chrg.cpMin = match.cpMax;
             if (match.cpMax <= caret || !IsMarkupAttribute(editor, match)) continue;
             const auto text = editor.RangeUtf8(match.cpMin, match.cpMax - 1);
             const auto hash = text.find('#');
@@ -287,8 +294,7 @@ bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
         const auto pattern =
             std::string(R"((?<!\S))") + attribute + R"(\s*=\s*(?:'[^'\r\n]+'|"[^"\r\n]+"|[^\s'"<>]+?)(?=\s|/?>|$))";
         Scintilla::TextToFindFull find{{0, editor.Send(Message::GetLength)}, pattern.c_str(), 0, {0, 0}};
-        while (editor.Send(Message::FindTextFull, attributeFlags, reinterpret_cast<intptr_t>(&find)) >= 0) {
-            find.chrg.cpMin = find.chrgText.cpMax;
+        while (NextAttributeCandidate(editor, find, markup)) {
             const auto text = editor.RangeUtf8(find.chrgText.cpMin, find.chrgText.cpMax);
             const auto start = text.find_first_not_of(" \t\r\n\f\v", text.find('=') + 1);
             if (start == std::string::npos) continue;
