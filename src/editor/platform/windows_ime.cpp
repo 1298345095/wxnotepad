@@ -202,6 +202,19 @@ bool EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::Chara
     return true;
 }
 
+bool EditorControl::Core::PositionImeCarets(std::wstring_view text, intptr_t cursor) {
+    // An IMM error or a stale cursor must not position a caret outside
+    // its preview. A UTF-16 midpoint is valid for queries, not for typing.
+    const auto length = std::ssize(text);
+    const auto offset = std::clamp<intptr_t>(cursor, 0, length) - length;
+    if (!offset) return false;
+    const auto position = CurrentPosition();
+    const auto target = pdoc->GetRelativePositionUTF16(position, offset);
+    if (target == Sci::invalidPosition) return false;
+    MoveImeCarets(pdoc->MovePositionOutsideChar(target, -1, false) - position);
+    return true;
+}
+
 intptr_t EditorControl::Core::InlineComposition(uintptr_t flags) {
     const InputContext context(static_cast<HWND>(window_.GetHandle()));
     if (!context) return 0;
@@ -238,15 +251,11 @@ intptr_t EditorControl::Core::InlineComposition(uintptr_t flags) {
         }
         constexpr unsigned targetMask = 1U << (core::IndicatorTarget - core::IndicatorInput);
         if (mask != targetMask) {
-            Sci::Position offset = -static_cast<Sci::Position>(text.size());
+            LONG cursor = 0;
             if (!(flags & CS_NOMOVECARET) && (flags & GCS_CURSORPOS))
-                offset += ImmGetCompositionStringW(context.Get(), GCS_CURSORPOS, nullptr, 0);
-            if (offset) {
-                const auto position = CurrentPosition();
-                MoveImeCarets(pdoc->GetRelativePositionUTF16(position, offset) - position);
-                if (mask & targetMask)
-                    context.Candidate(PointMainCaret(), vs.lineHeight, systemCaretWidth_, systemCaretHeight_);
-            }
+                cursor = ImmGetCompositionStringW(context.Get(), GCS_CURSORPOS, nullptr, 0);
+            if (PositionImeCarets(text, cursor) && (mask & targetMask))
+                context.Candidate(PointMainCaret(), vs.lineHeight, systemCaretWidth_, systemCaretHeight_);
         }
         view.imeCaretBlockOverride =
             PRIMARYLANGID(LOWORD(reinterpret_cast<uintptr_t>(GetKeyboardLayout(0)))) == LANG_KOREAN;

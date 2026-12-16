@@ -81,6 +81,29 @@ void PartialSelectionCounts(EditorControl* editor, intptr_t start, intptr_t end)
         }
     }
 }
+void RelativePositions(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "a😀中\r\n🌲z");
+    constexpr intptr_t units[] = {0, 1, 3, 5, 8, 9, 10, 12, 14, 15};
+    bool positioned = true;
+    bool counted = true;
+    for (intptr_t from = 0; from < std::ssize(units); ++from) {
+        for (intptr_t to = 0; to < std::ssize(units); ++to) {
+            positioned &= editor->Send(PositionRelativeCodeUnits, units[from], to - from) == units[to];
+            if (to >= from) counted &= editor->Send(CountCodeUnits, units[from], units[to]) == to - from;
+        }
+    }
+    const bool clipped =
+        editor->Send(PositionRelativeCodeUnits, 5, -100) == 0 &&
+        editor->Send(PositionRelativeCodeUnits, 8, 100) == 15 && editor->Send(PositionRelativeCodeUnits, 5, -4) == 0 &&
+        editor->Send(PositionRelativeCodeUnits, 8, 8) == 15 && editor->Send(CountCodeUnits, 0, 100) == 9 &&
+        editor->Send(PositionRelative, 5, -100) == 0 && editor->Send(PositionRelative, 8, 100) == 15;
+    if (!positioned || !counted || !clipped)
+        std::fprintf(stderr, "relative positions=%d counts=%d clipped=%d\n", positioned, counted, clipped);
+    Require(positioned && counted && clipped,
+            "UTF-16 positions and counts agree at every half-surrogate and document edge");
+}
+
 void PartialCaretStatus(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -1124,6 +1147,7 @@ public:
 #endif
                     Status(frame, "Ln 1, Col 1");
                 }
+                RelativePositions(editor);
                 PartialCaretStatus(frame);
                 editor->Send(Message::SetText, 0,
                              reinterpret_cast<intptr_t>("one\r\n\t\x{E4}\x{B8}\x{AD}\x{F0}\x{9F}\x{98}\x{80}"));

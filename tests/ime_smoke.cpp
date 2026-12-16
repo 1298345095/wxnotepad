@@ -12,6 +12,11 @@ struct EditorCoreObservation {
         constexpr unsigned char marks[] = {Scintilla::Internal::IndicatorInput, Scintilla::Internal::IndicatorInput};
         editor.core_->InsertImeText(L"zh", Scintilla::CharacterSource::TentativeInput, marks);
     }
+    static void PreviewAt(EditorControl& editor, std::wstring_view text, intptr_t cursor) {
+        if (!editor.core_->InsertImeText(text, Scintilla::CharacterSource::TentativeInput))
+            throw std::runtime_error("IME preview must be accepted");
+        editor.core_->PositionImeCarets(text, cursor);
+    }
     static void Cancel(EditorControl& editor) { editor.core_->UndoImePreedit(); }
     static void Commit(EditorControl& editor) {
         editor.core_->InsertImeText(L"中文", Scintilla::CharacterSource::ImeResult);
@@ -200,6 +205,28 @@ void CheckPreeditHistory(EditorControl* editor) {
     Require(!editor->Send(CanRedo), "confirmed input discards the old redo branch");
 }
 
+void CheckImeCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "abc\nxyz", 2, 2);
+    editor->Send(AddSelection, 6, 6);
+    constexpr std::wstring_view preview = L"a😀中";
+    constexpr intptr_t offsets[] = {0, 1, 1, 5, 8};
+    bool valid = true;
+    for (const int cursor : {0, 1, 2, 3, 4, -1, 5}) {
+        EditorCoreObservation::PreviewAt(*editor, preview, cursor);
+        const auto offset = offsets[std::clamp(cursor, 0, 4)];
+        const auto first = editor->Send(GetSelectionNCaret, 0);
+        const auto second = editor->Send(GetSelectionNCaret, 1);
+        if (first != 2 + offset || second != 14 + offset) {
+            valid = false;
+            std::fprintf(stderr, "IME cursor=%d carets=%lld,%lld\n", cursor, static_cast<long long>(first),
+                         static_cast<long long>(second));
+        }
+        EditorCoreObservation::Cancel(*editor);
+    }
+    Require(valid, "IME caret offsets stay on whole characters within each preview");
+}
+
 void CheckGeometry(EditorControl* editor) {
     using Scintilla::Message;
     const auto position = editor->Send(Message::GetCurrentPos);
@@ -321,6 +348,7 @@ public:
                 CheckVirtualInput(editor);
                 CheckRejectedInput(editor);
                 CheckPreeditHistory(editor);
+                CheckImeCarets(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());

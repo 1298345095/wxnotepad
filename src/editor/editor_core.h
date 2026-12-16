@@ -300,6 +300,7 @@ private:
     };
     std::unique_ptr<ImePreedit> preedit_;
     bool ImeEditProtected(std::wstring_view text) const;
+    bool PositionImeCarets(std::wstring_view text, intptr_t cursor);
     bool InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                        std::span<const unsigned char> indicators = {});
     bool imeComposing_ = false;

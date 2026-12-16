@@ -56,7 +56,9 @@ that protected destinations reject a whole word before any caret edits text,
 marks a character or clears pending Redo. With undo recording disabled, only
 confirmed text enters the document. Preview updates and cancellation preserve
 pending Redo, its selection and native byte ranges, even when Redo reaches
-the save point. These checks do not switch keyboard layouts.
+the save point. Carets stay inside each preview and snap to the start of
+a supplementary character when the reported UTF-16 offset splits its
+surrogate pair. These checks do not switch keyboard layouts.
 
 The new `windows_inline_ime_input` test uses actual native Pinyin keyboard
 input and observes the OS composition/result messages. It checks that preedit
