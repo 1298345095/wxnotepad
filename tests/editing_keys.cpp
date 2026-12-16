@@ -1996,6 +1996,34 @@ void ProtectedReplacements(EditorControl* editor) {
     Require(retained, "stream insertion cannot split a protected span");
     {
         const auto typing = editor->Send(GetAdditionalSelectionTyping);
+        const auto overtype = editor->Send(GetOvertype);
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        const auto checkFiltered = [&](const auto& invoke) {
+            for (const auto& [anchor, caret] : {std::pair{7, 4}, std::pair{4, 7}, std::pair{5, 5}}) {
+                if (anchor == caret && !editor->Send(GetOvertype)) continue;
+                Reset(editor, "ABC\nXYZ", 0);
+                editor->Send(SetSel, 2, 1);
+                editor->Send(AddSelection, caret, anchor);
+                editor->Send(StartStyling, 5);
+                editor->Send(SetStyling, 1, protectedStyle);
+                invoke();
+                Require(Text(editor) == "ABC\nXYZ" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetMainSelection) == 1 && editor->Send(GetAnchor) == anchor &&
+                            editor->Send(GetCurrentPos) == caret && editor->Send(GetSelectionNAnchor, 0) == 2 &&
+                            editor->Send(GetSelectionNCaret, 0) == 1,
+                        "rejected main-only input preserves both ranges and their directions");
+            }
+        };
+        for (const bool overwrite : {false, true}) {
+            editor->Send(SetOvertype, overwrite);
+            checkFiltered(type);
+            checkFiltered([&] { editor->Send(FormFeed); });
+        }
+        editor->Send(SetOvertype, overtype);
+        editor->Send(SetAdditionalSelectionTyping, typing);
+    }
+    {
+        const auto typing = editor->Send(GetAdditionalSelectionTyping);
         for (const bool keepCarets : {false, true}) {
             editor->Send(SetAdditionalSelectionTyping, keepCarets);
             for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, Cut}) {
