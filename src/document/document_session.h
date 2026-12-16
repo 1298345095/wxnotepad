@@ -129,6 +129,7 @@ public:
     SaveResult SaveAs(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {},
                       SaveFileType fileType = SaveType::CurrentScheme, SaveTimeMode timeMode = SaveTimeMode::Current);
     SaveResult SaveCopy(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {});
+    bool HasTentativeInput() const;
     void SaveBackup(bool automatic = false) { backups_.Save(automatic); }
     void ConfigureAutoSave(AutoSaveOptions options) { backups_.Configure(options); }
     void DocumentChanged() { backups_.DocumentChanged(); }

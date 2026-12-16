@@ -398,8 +398,15 @@ SaveResult DocumentSession::SaveCopy(const std::optional<wxString>& destination,
     return SaveTo(*destination, decideLoss, std::nullopt, true);
 }
 
+bool DocumentSession::HasTentativeInput() const {
+    // Only inline previews put uncommitted bytes in the document. The
+    // tentative point is an action index, including zero for a fresh preview.
+    return editor_.Send(Scintilla::Message::GetUndoTentative) >= 0;
+}
+
 std::optional<DocumentBackups::CreatedBackup> DocumentSession::WriteBackup(bool automatic) {
     using enum Scintilla::Message;
+    if (HasTentativeInput()) return {};
     const auto length = static_cast<size_t>(editor_.Send(GetLength));
     if (!length || (automatic && !IsModified())) return {};
     // In Notepad4 an ANSI document is held in its native code page. Recover
@@ -420,6 +427,9 @@ std::optional<DocumentBackups::CreatedBackup> DocumentSession::WriteBackup(bool 
 SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecision& decideLoss,
                                    std::optional<SaveFileType> fileType, bool copy, SaveTimeMode timeMode,
                                    DocumentFiles::SaveDisposition disposition) {
+    // Cleanup and encoding must see the same committed text that will
+    // receive the save point. Leave a live composition untouched.
+    if (HasTentativeInput()) return {SaveStatus::Failed, _("Commit or cancel the current IME input before saving.")};
     // Capture the caller's directory before opening a modal confirmation.
     // Keep literal environment names and links in the document identity.
 #ifdef __WXMSW__
