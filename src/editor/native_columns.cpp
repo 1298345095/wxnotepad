@@ -721,12 +721,18 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
     const auto page = static_cast<int>(*window_.nativeBufferCodePage_);
     const auto tabs = static_cast<unsigned>(pdoc->tabInChars);
     const auto original = [&] { return ScintillaBase::WndProc(message, wParam, lParam); };
+    const auto needsNativeMeasure = [&](intptr_t start, intptr_t end) {
+        // An unmarked prefix or suffix can be part of an apparent UTF-8
+        // character whose marked bytes are just outside the query.
+        return start < end && (NativeByteRuns::Intersects(*raw, start, end) || MixedUtf8(*pdoc, *raw, start) ||
+                               MixedUtf8(*pdoc, *raw, end));
+    };
     if (message == Message::PositionRelative || message == Message::PositionRelativeCodeUnits ||
         message == Message::CountCodeUnits) {
         auto pos = pdoc->ClampPositionIntoDocument(static_cast<intptr_t>(wParam));
         if (message == Message::CountCodeUnits) {
             const auto end = pdoc->ClampPositionIntoDocument(lParam);
-            if (!NativeByteRuns::Intersects(*raw, pos, end)) return original();
+            if (!needsNativeMeasure(pos, end)) return original();
             intptr_t count = 0;
             for (; pos < end; pos = RelativeStep(window_, *pdoc, *raw, page, pos, 1, true))
                 ++count;
@@ -751,7 +757,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
                           : nullptr;
         auto start = pdoc->ClampPositionIntoDocument(count ? count->chrg.cpMin : static_cast<intptr_t>(wParam));
         const auto end = pdoc->ClampPositionIntoDocument(count ? count->chrg.cpMax : lParam);
-        if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
+        if (!needsNativeMeasure(start, end)) return original();
         start = window_.NativeCharacterBoundary(start, -1);
         const Measurements initial{start, count ? count->chrgText.cpMin : 0, count ? count->chrgText.cpMax : 0};
         const auto result = Measure(*pdoc, *raw, page, initial, end, tabs);
@@ -764,7 +770,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         const auto line = lParam < 0 ? pdoc->SciLineFromPosition(pos) : lParam;
         const auto start = pdoc->LineStart(line);
         const auto end = std::min(pos, pdoc->LineEnd(line));
-        if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
+        if (!needsNativeMeasure(start, end)) return original();
         return Measure(*pdoc, *raw, page, {start, 0, 0}, end, tabs).column;
     }
     const auto* range =
@@ -777,9 +783,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
     if (target <= 0) return start;
     if (type == ColumnType::Byte) {
         if (target >= end - start) return end;
-        const auto byte = start + target;
-        if (!NativeByteRuns::Intersects(*raw, byte, byte + 1)) return original();
-        return window_.NativeCharacterBoundary(byte, -1);
+        return CharacterBoundary(start + target, -1, false);
     }
     if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
     const auto explicitWidth = static_cast<unsigned>(type) >> InitialLocation::TabWidthShift;
