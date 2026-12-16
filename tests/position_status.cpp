@@ -939,6 +939,43 @@ void Gb18030Columns(EditorControl* editor) {
     }
 }
 
+void MixedByteEdges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    // A binary decode can put an incomplete UTF-8 sequence beside retained
+    // ANSI text. The bytes together look like UTF-8 for é.
+    bool valid = true;
+    for (const bool rawFirst : {false, true}) {
+        const NativeByteRanges ranges = rawFirst ? NativeByteRanges{{0, 1}} : NativeByteRanges{{1, 2}};
+        for (const auto command : {CharRight, CharLeft, Clear, DeleteBack}) {
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes("é", ranges);
+            const bool forward = command == CharRight || command == Clear;
+            editor->Send(SetSel, forward ? 0 : 2, forward ? 0 : 2);
+            editor->Send(EmptyUndoBuffer);
+            const auto after = editor->Send(PositionAfter, 0);
+            const auto before = editor->Send(PositionBefore, 2);
+            editor->Send(command);
+            const auto caret = editor->Send(GetCurrentPos);
+            const bool moved = command == CharRight || command == CharLeft;
+            const bool correct = moved ? caret == 1 && !editor->Send(CanUndo)
+                                       : TestEditor::Text(editor) == (forward ? "\xa9" : "\xc3") &&
+                                             *editor->RawNativeBytes() ==
+                                                 (forward == rawFirst ? NativeByteRanges{} : NativeByteRanges{{0, 1}});
+            if (!correct || after != 1 || before != 1) {
+                std::println(stderr, "mixed edge rawFirst={} command={} after={} before={} caret={} length={}",
+                             rawFirst, std::to_underlying(command), after, before, caret, editor->Send(GetLength));
+                valid = false;
+            }
+            if (!moved) {
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == "é" && *editor->RawNativeBytes() == ranges,
+                        "Undo restores both byte sources");
+            }
+        }
+    }
+    Require(valid, "movement and deletion stop between retained ANSI bytes and incomplete UTF-8");
+}
+
 void NativeColumns(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -1080,6 +1117,7 @@ void NativeColumns(EditorFrame* frame) {
     Require(frame->OpenRestartDocument(TestFiles::Filename(path), western, {}, false, 0, 0).status ==
                 OpenStatus::Opened,
             "open single-byte column fixture");
+    MixedByteEdges(editor);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("é", {{0, 2}});
     CheckRelativeOffsets(editor, {0, 1, 2}, {0, 1, 2});
