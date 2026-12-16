@@ -719,6 +719,32 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
     editor->Send(AutoCSetIgnoreCase, 1);
     CheckVirtualChoice(editor);
     CheckColumnChoice(editor);
+    for (const bool replace : {false, true}) {
+        editor->Send(AutoCSetIgnoreCase, replace);
+        for (const int entered : {0, 2}) {
+            TestEditor::ResetStream(editor, "al al!", 2, 2);
+            editor->Send(AddSelection, 5, 5);
+            editor->Send(AddSelection, 6, 6);
+            editor->Send(SetSelectionNAnchor, 2, 2);
+            editor->Send(SetSelectionNCaret, 2, 2);
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2,
+                    "the main completion caret coincides with the first caret");
+            editor->Send(AutoCShow, entered, reinterpret_cast<intptr_t>(entered ? "alpha" : "pha"));
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "alpha alpha!" && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetCurrentPos) == 5 && editor->Send(GetSelectionNCaret, 1) == 11,
+                        "each distinct completion destination receives the candidate once");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "al al!" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2 &&
+                        editor->Send(GetCurrentPos) == 2,
+                    "Undo restores all original completion carets");
+            editor->Send(Redo);
+            check();
+        }
+    }
     TestEditor::ResetStream(editor, "AL al", 2, 2);
     editor->Send(AddSelection, 5, 5);
     editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("al"));
