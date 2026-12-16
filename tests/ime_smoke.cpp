@@ -243,6 +243,41 @@ void CheckPreeditHistoryCommands(EditorControl* editor) {
     editor->ToggleChangeHistory();
 }
 
+void CheckImeCompletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::CharacterSource;
+    editor->Send(AutoCSetSeparator, ' ');
+    editor->Send(AutoCSetFillUps, 0, reinterpret_cast<intptr_t>(";"));
+    TestEditor::ResetStream(editor, "al", 2, 2);
+    editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    SendMessageW(window, WM_CHAR, ';', 0);
+    Require(TestEditor::Text(editor) == "alpha;", "direct punctuation still accepts a completion");
+    TestEditor::ResetStream(editor, "al", 2, 2);
+    editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+    SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
+    const bool dismissed = !editor->Send(AutoCActive);
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(dismissed && TestEditor::Text(editor) == "al", "composition takes over without accepting the popup");
+    for (const auto source : {TentativeInput, ImeResult}) {
+        TestEditor::ResetStream(editor, "al", 2, 2);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        Require(editor->Send(AutoCActive), "completion is open before the input method takes over");
+        Require(EditorCoreObservation::Insert(*editor, L";", source), "IME punctuation is accepted");
+        if (TestEditor::Text(editor) != "al;")
+            std::fprintf(stderr, "composition source=%d text=<%s>\n", static_cast<int>(source),
+                         TestEditor::Text(editor).c_str());
+        Require(TestEditor::Text(editor) == "al;" && !editor->Send(AutoCActive),
+                "IME punctuation cannot accept an unrelated completion candidate");
+        if (source == TentativeInput)
+            EditorCoreObservation::Cancel(*editor);
+        else
+            editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "al" && !editor->Send(CanUndo), "the original prefix is recoverable");
+    }
+    editor->Send(AutoCSetFillUps, 0, reinterpret_cast<intptr_t>(""));
+}
+
 void CheckImeScalars(EditorControl* editor) {
     using enum Scintilla::Message;
     using enum Scintilla::CharacterSource;
@@ -615,6 +650,7 @@ public:
                 CheckRejectedInput(editor);
                 CheckPreeditHistory(editor);
                 CheckPreeditHistoryCommands(editor);
+                CheckImeCompletion(editor);
                 CheckImeCarets(editor);
                 CheckImeScalars(editor);
                 CheckPreeditSave(editor);

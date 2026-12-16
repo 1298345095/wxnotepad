@@ -94,6 +94,7 @@ std::optional<intptr_t> EditorControl::Core::ImeMessage(unsigned message, uintpt
     const auto flags = static_cast<uintptr_t>(lParam);
     switch (message) {
     case WM_IME_STARTCOMPOSITION:
+        if (ac.Active()) AutoCompleteCancel();
         UpdateSystemCaret();
         imeComposing_ = true;
         if (UsesInlineIme()) return 0;
@@ -216,6 +217,9 @@ bool EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::Chara
     size_t index = 0;
     for (std::string_view remaining = encoded; !remaining.empty();) {
         const int bytes = core::UTF8BytesOfLead(static_cast<unsigned char>(remaining.front()));
+        // A result may arrive without STARTCOMPOSITION, or an earlier
+        // scalar may open a new list. IME text never selects a fill-up.
+        if (ac.Active()) AutoCompleteCancel();
         const auto revision = window_.DocumentRevision();
         Character(remaining.substr(0, bytes), source);
         if (window_.DocumentRevision() == revision) {
