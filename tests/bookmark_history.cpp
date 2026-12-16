@@ -319,13 +319,18 @@ void FileLifecycle(EditorFrame* frame) {
     std::puts(
         "PASS: native Open/Save/New, native Undo/Redo, application reload and independently read UTF-16 disk bytes");
 }
-void CheckAdjacentEditions(EditorControl* editor) {
+void StartHistory(EditorControl* editor, const char* text) {
     using enum Scintilla::Message;
     using enum Scintilla::ChangeHistoryOption;
     editor->Send(SetChangeHistory, std::to_underlying(Disabled));
-    editor->Send(ClearAll);
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text));
     editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
     editor->Send(SetChangeHistory, std::to_underlying(Enabled) | std::to_underlying(Markers));
+}
+void CheckAdjacentEditions(EditorControl* editor) {
+    using enum Scintilla::Message;
+    StartHistory(editor, "");
     editor->Send(AppendText, 2, reinterpret_cast<intptr_t>("a\n"));
     editor->Send(SetSavePoint);
     editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("b"));
@@ -339,6 +344,50 @@ void CheckAdjacentEditions(EditorControl* editor) {
         Require(NativeSearch::Text(editor) == "a\nb" && editor->Send(MarkerGet, 0) == saved &&
                     editor->Send(MarkerGet, 1) == modified,
                 "undoing a deletion spanning adjacent editions restores both change markers");
+    }
+}
+void CheckSavePointMarkers(EditorControl* editor) {
+    using enum Scintilla::Message;
+    StartHistory(editor, "first\nsecond");
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    editor->Send(SetSavePoint);
+    const auto saved = editor->Send(MarkerGet, 1);
+    editor->Send(Undo);
+    editor->Send(Redo);
+    Require(saved && !editor->Send(GetModify) && editor->Send(MarkerGet, 1) == saved, "redo reaches the saved edit");
+    editor->Send(DeleteRange, 1, 2);
+    editor->Send(Undo);
+    Require(!editor->Send(GetModify) && !editor->Send(MarkerGet, 0) && editor->Send(MarkerGet, 1) == saved,
+            "undo after returning to the save point leaves the untouched line clean");
+}
+void CheckBranchedMarkers(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool insertion : {true, false}) {
+        StartHistory(editor, "first\nsecond\nthird");
+        if (insertion)
+            editor->Send(InsertText, 8, reinterpret_cast<intptr_t>("!"));
+        else
+            editor->Send(DeleteRange, 8, 1);
+        editor->Send(SetSavePoint);
+        editor->Send(Undo);
+        const auto reverted = editor->Send(MarkerGet, 1);
+        Require(reverted && !editor->Send(MarkerGet, 0), "undo of a saved edit marks only the second line");
+        for (const bool replace : {false, true}) {
+            if (replace) {
+                editor->Send(SelectAll);
+                editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("replacement"));
+            } else {
+                editor->Send(DeleteRange, 0, editor->Send(GetLength));
+            }
+            for (const bool repeat : {false, true}) {
+                if (repeat) editor->Send(Redo);
+                editor->Send(Undo);
+                Require(NativeSearch::Text(editor) == "first\nsecond\nthird" && !editor->Send(MarkerGet, 0) &&
+                            editor->Send(MarkerGet, 1) == reverted && !editor->Send(MarkerGet, 2),
+                        insertion ? "undo on the new branch restores the reverted insertion marker"
+                                  : "undo on the new branch restores the reverted deletion marker");
+            }
+        }
     }
 }
 class BookmarkHistoryApp final : public wxApp {
@@ -376,6 +425,8 @@ public:
                 Geometry(frame);
                 FileLifecycle(frame);
                 CheckAdjacentEditions(editor);
+                CheckBranchedMarkers(editor);
+                CheckSavePointMarkers(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
