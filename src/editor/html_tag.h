@@ -6,6 +6,9 @@
 
 // Adapted from Notepad4 89b8b36 Helpers.h. See licenses/Notepad4.txt.
 namespace HtmlTag {
+// The input starts with the opening '<' and may include embedded PHP.
+bool HasPairedPhpOpeningTag(std::string_view text);
+
 constexpr bool IsNameCharacter(unsigned ch) noexcept {
     return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == ':' || ch == '_' ||
            ch == '-' || ch == '.';

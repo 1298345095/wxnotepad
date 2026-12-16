@@ -211,7 +211,7 @@ void MarkupTags(EditorFrame* frame, int id) {
         const bool xml = std::string_view(language) == "XML Document" || std::string_view(language) == "SVG Document";
         TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
         TestEditor::ResetStream(frame->Editor(), "x", 0, 1);
-        Dialog(frame, id, [xml](wxDialog* dialog) {
+        Dialog(frame, id, [xml, php = std::string_view(language) == "PHP Script"](wxDialog* dialog) {
             auto* opening = Field(dialog, "Opening tag");
             auto* closing = Field(dialog, "Closing tag");
             Edit(opening, "<img/>");
@@ -225,6 +225,21 @@ void MarkupTags(EditorFrame* frame, int id) {
             }
             Edit(opening, wxString::FromUTF8("<item title='中文'>"));
             Require(closing->GetValue() == "</item>", "Unicode attributes do not affect the tag name");
+            Edit(opening, "<item <?= $enabled ? 'hidden' : '' ?>>");
+            Require(closing->GetValue() == (php ? "</item>" : ""), "only PHP recognizes dynamic attributes");
+            if (php) {
+                for (const auto* tag : {"<item title=\"<?= \"a>b\" ?>\">", "<item <?php echo '?>'; ?> id='x'>",
+                                        "<item <?= $a ?><?= $b ?>>", "<item title='<?= 'x' ?>'>"}) {
+                    Edit(opening, tag);
+                    Require(closing->GetValue() == "</item>", "PHP strings cannot end an HTML attribute");
+                }
+                for (const auto* tag : {"<item <?= $a ?>", "<item <?= $a ?>/>", "<item <?= $a ?> <child>",
+                                        "<item title=\"<?= \"a>b\" ?>", "<item title=\"<?= \"a>b\" ?>\"/>",
+                                        "<item title='<?= '>'", "<item <?= $a > 0", "<item <?xml ?>>"}) {
+                    Edit(opening, tag);
+                    Require(closing->IsEmpty(), "only a complete outer PHP opening tag needs an end tag");
+                }
+            }
             for (const auto* tag : {"<item <child>", "<item id='x'\n</item>", "<item title=\"a<b\" <child>"}) {
                 Edit(opening, tag);
                 Require(closing->IsEmpty(), "a later tag cannot supply the missing end of the opening tag");
@@ -238,10 +253,12 @@ void MarkupTags(EditorFrame* frame, int id) {
             }
             Edit(opening, R"(<item a="'" b='a/>b'>)");
             Require(closing->GetValue() == "</item>", "a quoted slash and greater-than cannot self-close a tag");
+            if (php) Edit(opening, "<item <?= $attrs ?>>");
             NativeSearch::Click(dialog, wxID_OK);
         });
-        Require(TestEditor::Text(frame->Editor()) == R"(<item a="'" b='a/>b'>x</item>)",
-                "markup tag insertion encloses the selection");
+        const auto expected = std::string_view(language) == "PHP Script" ? "<item <?= $attrs ?>>x</item>"
+                                                                         : R"(<item a="'" b='a/>b'>x</item>)";
+        Require(TestEditor::Text(frame->Editor()) == expected, "markup tag insertion encloses the selection");
     }
     TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
 }
