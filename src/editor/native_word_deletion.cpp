@@ -334,14 +334,18 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
     }
     // Resolve every boundary before a deletion can expose a different
     // word or join CR and LF, moving a later caret onto the preceding row.
+    std::vector<std::pair<size_t, Sci::Position>> virtualCarets;
     for (size_t i = 0; i < sel.Count(); ++i) {
-        const auto caret = sel.Range(i).caret;
-        if (!left && caret.VirtualSpace()) continue;
-        if (left) {
-            if (wordShortcut && pdoc->IsLineStartPosition(caret.Position()) && sel.Range(i).BackSpaceVirtual())
-                continue;
-            sel.Range(i).ClearVirtualSpace();
+        auto& range = sel.Range(i);
+        const auto caret = range.caret;
+        if (caret.VirtualSpace() && (!left || (wordShortcut && pdoc->IsLineStartPosition(caret.Position())))) {
+            if (left) range.BackSpaceVirtual();
+            // Another deletion reaching this line end clears its virtual columns.
+            // Preserve the result of this caret's own command before merging duplicates.
+            if (range.Empty() && range.caret.VirtualSpace()) virtualCarets.emplace_back(i, range.caret.VirtualSpace());
+            continue;
         }
+        if (left) range.ClearVirtualSpace();
         const auto pos = CharacterBoundary(caret.Position(), left ? 1 : -1);
         // Multiple Delete never removes a line ending.
         if (message == Clear && sel.Count() > 1 && pdoc->IsPositionInLineEnd(pos)) continue;
@@ -361,6 +365,10 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
     while (count) {
         const auto [start, end] = ranges[--count];
         if (!pdoc->DeleteChars(start, end - start)) break;
+    }
+    for (const auto& [index, space] : virtualCarets) {
+        const auto pos = sel.Range(index).caret.Position();
+        if (pdoc->IsLineEndPosition(pos)) sel.Range(index) = core::SelectionRange(core::SelectionPosition(pos, space));
     }
     if (sel.IsRectangular()) SyncColumnRanges(sel.selType);
     RepairAfterDeletion(lines);
