@@ -308,6 +308,27 @@
  
  #if defined(__aarch64__) || defined(_M_ARM64)
  	#define NP2_TARGET_ARM		1
+--- a/scintilla/src/CellBuffer.h
++++ b/scintilla/src/CellBuffer.h
+@@ -74,7 +74,7 @@
+ 	SplitVector<char> style;
+ 
+ 	bool collectingUndo = true;
+-	const std::unique_ptr<UndoHistory> uh;
++	std::unique_ptr<UndoHistory> uh;
+ 
+ 	std::unique_ptr<ChangeHistory> changeHistory;
+ 
+@@ -166,6 +166,9 @@
+ 	void SetSavePoint();
+ 	[[nodiscard]] bool IsSavePoint() const noexcept;
+ 
++	void SwapUndoHistory(std::unique_ptr<UndoHistory> &history) noexcept {
++		uh.swap(history);
++	}
+ 	void TentativeStart() noexcept;
+ 	void TentativeCommit() noexcept;
+ 	[[nodiscard]] bool TentativeActive() const noexcept;
 --- a/scintilla/src/Debugging.h
 +++ b/scintilla/src/Debugging.h
 @@ -64,6 +64,9 @@
@@ -598,7 +619,17 @@
  };
  
  /// Factory function for RegexSearchBase
-@@ -612,7 +619,11 @@
+@@ -535,6 +542,9 @@
+ 	void BeginDelaySavePoint() noexcept;
+ 	void EndDelaySavePoint() noexcept;
+ 
++	void SwapUndoHistory(std::unique_ptr<UndoHistory> &history) noexcept {
++		cb.SwapUndoHistory(history);
++	}
+ 	void TentativeStart() noexcept {
+ 		cb.TentativeStart();
+ 	}
+@@ -612,7 +622,11 @@
  
  	void DelChar(Sci::Position pos);
  	void DelCharBack(Sci::Position pos);
@@ -611,7 +642,7 @@
  
  	char CharAt(Sci::Position position) const noexcept {
  		return cb.CharAt(position);
-@@ -688,7 +699,7 @@
+@@ -688,7 +702,7 @@
  	bool HasCaseFolder() const noexcept;
  	void SetCaseFolder(std::unique_ptr<CaseFolder> pcf_) noexcept;
  	Sci::Position FindText(Sci::Position minPos, Sci::Position maxPos, const char *search, Scintilla::FindOption flags, Sci::Position *length);

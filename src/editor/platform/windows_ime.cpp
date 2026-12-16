@@ -5,6 +5,7 @@
 #include "editor/display_units.h"
 #include "editor/target_edit.h"
 #include "directwrite_surface.h"
+#include <wx/scopeguard.h>
 #include <imm.h>
 #include <cwchar>
 
@@ -124,17 +125,15 @@ std::optional<intptr_t> EditorControl::Core::ImeMessage(unsigned message, uintpt
 }
 
 void EditorControl::Core::UndoImePreedit() {
-    if (pdoc->TentativeActive()) {
-        pdoc->TentativeUndo();
-        // TentativeUndo only restores bytes. The next composition update
-        // must replace the original selection at its original columns.
-        if (preeditSelection_ && !pdoc->TentativeActive()) {
-            sel = std::move(*preeditSelection_);
-            InvalidateWholeSelection();
-            ContainerNeedsUpdate(Scintilla::Update::Selection);
-        }
-    }
-    preeditSelection_.reset();
+    if (!preedit_) return;
+    pdoc->TentativeUndo();
+    if (pdoc->TentativeActive()) return;
+    pdoc->SwapUndoHistory(preedit_->history);
+    nativeBytes_ = std::move(preedit_->nativeBytes);
+    sel = std::move(preedit_->selection);
+    preedit_.reset();
+    InvalidateWholeSelection();
+    ContainerNeedsUpdate(Scintilla::Update::Selection);
 }
 
 bool EditorControl::Core::ImeEditProtected(std::wstring_view text) const {
@@ -168,12 +167,21 @@ bool EditorControl::Core::ImeEditProtected(std::wstring_view text) const {
 bool EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                                         std::span<const unsigned char> indicators) {
     const bool tentative = source == Scintilla::CharacterSource::TentativeInput;
-    if (text.empty() || pdoc->IsReadOnly() || (tentative && !pdoc->IsCollectingUndo()) || ImeEditProtected(text))
+    if (text.empty() || preedit_ || pdoc->IsReadOnly() || (tentative && !pdoc->IsCollectingUndo()) ||
+        ImeEditProtected(text))
         return false;
+    wxON_BLOCK_EXIT_SET(undoSelectionHistoryOption, undoSelectionHistoryOption);
     if (tentative) {
-        // Include selection replacement and virtual padding in the preedit
-        // so cancellation leaves no permanent changes.
-        preeditSelection_.emplace(sel);
+        // Appending even one tentative action discards the redo branch.
+        // Keep the action indices, native bytes and selection history of
+        // committed edits together while the preview has its own history.
+        auto preview = std::make_unique<ImePreedit>(sel);
+        if (!pdoc->IsSavePoint()) preview->history->SetSavePoint(-1);
+        preview->nativeBytes.Reset(nativeBytes_.Snapshot());
+        std::swap(nativeBytes_, preview->nativeBytes);
+        pdoc->SwapUndoHistory(preview->history);
+        preedit_ = std::move(preview);
+        undoSelectionHistoryOption = Scintilla::UndoSelectionHistoryOption::Disabled;
         pdoc->TentativeStart();
     }
     const core::UndoGroup group(pdoc, !tentative);
