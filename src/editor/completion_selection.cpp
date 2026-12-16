@@ -115,11 +115,14 @@ bool InsertSingleCompletion(EditorControl& editor, const char* candidate, std::s
     // A sole choice skips the popup callback. Once the opening brace has
     // its actual style, look past the inserted pair for an existing close.
     const bool checkPair = prepared.closeBrace && prepared.offset + 1 == static_cast<intptr_t>(prepared.text.size()) &&
-                           editor.Send(GetSelections) == 1 && caret < editor.Send(GetLength);
+                           caret < editor.Send(GetLength);
     const TargetEditGroup group(editor, checkPair);
     const auto revision = editor.DocumentRevision();
     editor.Send(AutoCShow, prefix.size(), reinterpret_cast<intptr_t>(candidate));
-    if (checkPair && editor.DocumentRevision() != revision && !editor.Send(AutoCActive)) {
+    // Once drops secondary ranges and Each can coalesce coincident carets.
+    // Only the resulting selection tells us whether one pair was inserted.
+    if (checkPair && editor.DocumentRevision() != revision && !editor.Send(AutoCActive) &&
+        editor.Send(GetSelections) == 1) {
         const auto end = caret - static_cast<intptr_t>(prefix.size()) + prepared.offset + 1;
         if (editor.Send(GetCurrentPos) == end && editor.Send(GetCharAt, end - 1) == prepared.text.back() &&
             editor.IsOpenBraceMatched(end - 2, end))
