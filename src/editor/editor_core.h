@@ -175,6 +175,7 @@ private:
         return !additionalSelectionTyping && !sel.IsRectangular() ? sel.RangeMain().Empty() : sel.Empty();
     }
     int ApplyBackspace(Scintilla::Message message);
+    void FollowWidenedLineStarts();
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     void RepairAfterDeletion(Sci::Line previousLineCount);
     bool DeleteNativeWordOrLine(Scintilla::Message message);

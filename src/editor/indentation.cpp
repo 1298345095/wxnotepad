@@ -327,6 +327,18 @@ int EditorControl::Core::IndentCaretLines(Message message) {
     return result;
 }
 
+void EditorControl::Core::FollowWidenedLineStarts() {
+    // Empty carets stay before the LF inserted at a row start. Move
+    // both endpoints past it, including interior rows of a rectangle.
+    const auto followLF = [&](core::SelectionPosition& pos) {
+        if (pos.Position() > 0 && pdoc->IsCrLf(pos.Position() - 1)) pos.Add(1);
+    };
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        followLF(sel.Range(i).anchor);
+        followLF(sel.Range(i).caret);
+    }
+}
+
 int EditorControl::Core::ApplyIndent(Message message) {
     const Scintilla::Internal::UndoGroup group(pdoc);
     const bool tab = message == Message::Tab || message == Message::BackTab;
@@ -364,15 +376,7 @@ int EditorControl::Core::ApplyIndent(Message message) {
             if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
             ++widened;
         }
-        // Empty carets at a row start stay before the inserted LF.
-        // Move each range, including interior rows of a rectangle.
-        const auto followLF = [&](core::SelectionPosition& pos) {
-            if (pos.Position() > 0 && pdoc->IsCrLf(pos.Position() - 1)) pos.Add(1);
-        };
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            followLF(sel.Range(i).anchor);
-            followLF(sel.Range(i).caret);
-        }
+        FollowWidenedLineStarts();
         result = indent();
     });
     // A completely dedented row still needs two separators.

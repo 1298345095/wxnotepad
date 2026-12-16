@@ -2016,13 +2016,18 @@ int EditorControl::Core::ApplyBackspace(Message message) {
         // Rewriting indentation rebuilds the whole prefix even from an interior
         // caret. Only a final stop within one step clears it permanently.
         if (caret.Position() == end && pdoc->GetLineIndentation(line) <= pdoc->IndentSize()) continue;
-        separators.emplace_back(end);
+        // Extend the preceding CR. Inserting at the end would consume a
+        // virtual column before Backspace can distinguish it from real text.
+        separators.emplace_back(start);
     }
     if (separators.empty()) return erase();
     std::sort(separators.begin(), separators.end());
     separators.erase(std::unique(separators.begin(), separators.end()), separators.end());
     int result = 0;
-    WithTrackedSeparators(separators, '\r', [&] { result = erase(); });
+    WithTrackedSeparators(separators, '\n', [&] {
+        FollowWidenedLineStarts();
+        result = erase();
+    });
     return result;
 }
 
