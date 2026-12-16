@@ -442,6 +442,62 @@ void CheckFilteredColumnDeletion(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, typing);
 }
 
+void CheckProtectedColumnDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    bool intact = true;
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelLineLeft, DelLineRight, DelWordLeft,
+                               DelWordRight, DelWordRightEnd}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, "ABC\nXYZ", 0, 0);
+            TestEditor::ProtectedStyle locked(editor);
+            const int anchor = reverse ? 6 : 1;
+            const int caret = reverse ? 1 : 6;
+            const bool left = command == DelLineLeft || command == DelWordLeft;
+            const bool right = command == DelLineRight || command == DelWordRight || command == DelWordRightEnd;
+            const int offset = left ? 0 : right ? 2 : 1;
+            locked.Protect(offset);
+            locked.Protect(4 + offset);
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, caret);
+            editor->Send(command);
+            if (TestEditor::Text(editor) != "ABC\nXYZ" || editor->Send(CanUndo) ||
+                !editor->Send(SelectionIsRectangle) || editor->Send(GetSelections) != 2 ||
+                editor->Send(GetRectangularSelectionAnchor) != anchor ||
+                editor->Send(GetRectangularSelectionCaret) != caret ||
+                editor->Send(GetSelectionNStart, 1) != (reverse ? 1 : 5) ||
+                editor->Send(GetSelectionNEnd, 1) != (reverse ? 2 : 6)) {
+                std::println(stderr, "blocked column deletion {}, reverse={}", std::to_underlying(command), reverse);
+                intact = false;
+            }
+        }
+    }
+    Require(intact, "blocked deletion preserves both corners and the selected bytes on every row");
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelLineRight}) {
+        TestEditor::ResetStream(editor, "ABC\nXYZ", 0, 0);
+        TestEditor::ProtectedStyle locked(editor);
+        locked.Protect(command == DelLineRight ? 2 : 1);
+        editor->Send(SetRectangularSelectionAnchor, 1);
+        editor->Send(SetRectangularSelectionCaret, 6);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == (command == DelLineRight ? "ABC\nXY" : "ABC\nXZ") &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNAnchor, 0) == 1 &&
+                        editor->Send(GetSelectionNCaret, 0) == 2,
+                    "a writable row can be deleted without collapsing the protected row");
+        };
+        editor->Send(command);
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABC\nXYZ" && !editor->Send(CanUndo) &&
+                    editor->Send(SelectionIsRectangle) && editor->Send(GetRectangularSelectionAnchor) == 1 &&
+                    editor->Send(GetRectangularSelectionCaret) == 6,
+                "Undo restores the original rectangle after a partial deletion");
+        editor->Send(Redo);
+        check();
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+}
 void CheckSplitColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
@@ -1832,6 +1888,7 @@ public:
                 CheckSplitCaretDeletion(frame->Editor());
                 CheckFilteredStreamDeletion(frame->Editor());
                 CheckFilteredColumnDeletion(frame->Editor());
+                CheckProtectedColumnDeletion(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckSecondaryLineCharacters(frame->Editor());
                 CheckColumnLineDeletion(frame->Editor());

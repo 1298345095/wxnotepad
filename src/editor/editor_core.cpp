@@ -1837,8 +1837,8 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     const auto deletionEdge = [&](Sci::Position caret, bool left) {
         return CharacterBoundary(caret, left ? 1 : -1, false);
     };
-    // Preserve the core's single-row handling unless it would split a character.
-    if (sel.Count() == 1) {
+    // The core thins a selected rectangle even if every row is protected.
+    if (sel.Count() == 1 && (carets || !vs.ProtectionActive())) {
         auto range = sel.RangeMain();
         if (carets || lineFragment) {
             if (deletionEdge(range.caret.Position(), false) == range.caret.Position()) return false;
@@ -1864,7 +1864,7 @@ bool EditorControl::Core::DeleteColumn(Message message) {
             const auto caret = sel.Range(i).caret;
             const auto [start, end] = fragment(caret.Position());
             const auto edge = message == Message::DelLineLeft ? end : start;
-            if (edge != caret.Position() || joinsRows(start, end) ||
+            if (edge != caret.Position() || joinsRows(start, end) || RangeContainsProtected(start, end) ||
                 (message == Message::DelLineRight && caret.VirtualSpace())) {
                 needsColumnEdit = true;
                 break;
@@ -1879,12 +1879,9 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     const CommandUndoGroup group(*this);
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (!lineFragment && !carets && sel.Range(i).Length()) AlignCharacterRange(sel.Range(i));
-        if (message == Message::DelLineLeft) sel.Range(i).ClearVirtualSpace();
-        if (message == Message::DelLineRight) sel.Range(i) = core::SelectionRange(sel.Range(i).caret);
         const auto range = sel.Range(i);
         auto start = range.Start().Position();
-        // A forward deletion past the end of the row has no text to remove.
-        if ((carets || lineFragment) && range.caret.VirtualSpace()) continue;
+        if (carets && !lineFragment && range.caret.VirtualSpace()) continue;
         auto end = range.End().Position();
         if (lineFragment) {
             std::tie(start, end) = fragment(range.caret.Position());
@@ -1911,7 +1908,12 @@ bool EditorControl::Core::DeleteColumn(Message message) {
                 (edit.kind == Kind::Character && window_.Send(Message::PositionBefore, end) == start);
             if (!clearsRow) continue;
         }
-        if (end <= start || RangeContainsProtected(start, end)) continue;
+        if (RangeContainsProtected(start, end)) continue;
+        // A writable short row still collapses to its virtual caret even
+        // when there are no physical bytes to delete to the right.
+        if (message == Message::DelLineLeft) sel.Range(i).ClearVirtualSpace();
+        if (message == Message::DelLineRight) sel.Range(i) = core::SelectionRange(range.caret);
+        if (end <= start) continue;
         // When clearing the entire row, finish the preceding CR first so
         // the retained LF cannot disappear into it. Nonempty ranges move
         // past the insertion automatically, empty carets stay before it.
@@ -1929,26 +1931,26 @@ bool EditorControl::Core::DeleteColumn(Message message) {
             DeleteCharacterAt(start, false);
     }
     if (!forward && !lineFragment) {
-        {
-            // Keep the actual start of each cleared range until we can
-            // check whether a single column still represents every caret.
-            auto& mode = sel.selType;
-            wxON_BLOCK_EXIT_SET(mode, mode);
-            wxON_BLOCK_EXIT_SET(additionalSelectionTyping, additionalSelectionTyping);
-            mode = core::Selection::SelTypes::stream;
-            additionalSelectionTyping = true;
-            if (message == Message::Cut) {
-                // PrepareCut already published the original column.
-                ClearSelection(true);
-            } else {
-                // Rectangular Backspace never crosses a line start.
-                ScintillaBase::WndProc(carets ? Message::DeleteBackNotLine : message, 0, 0);
-            }
+        // Keep the actual start of each cleared range until we can
+        // check whether a single column still represents every caret.
+        auto& mode = sel.selType;
+        wxON_BLOCK_EXIT_SET(mode, mode);
+        wxON_BLOCK_EXIT_SET(additionalSelectionTyping, additionalSelectionTyping);
+        mode = core::Selection::SelTypes::stream;
+        additionalSelectionTyping = true;
+        if (message == Message::Cut) {
+            // PrepareCut already published the original column.
+            ClearSelection(true);
+        } else {
+            // Rectangular Backspace never crosses a line start.
+            ScintillaBase::WndProc(carets ? Message::DeleteBackNotLine : message, 0, 0);
         }
-        SyncColumnCarets();
-    } else {
-        const auto mode = sel.selType;
-        SyncColumnCarets();
+    }
+    // A protected row can still hold selected text. Project onto a
+    // thin column only when every range really is a caret.
+    const auto mode = sel.selType;
+    SyncColumnRanges(sel.Empty() ? core::Selection::SelTypes::thin : mode);
+    if (forward || lineFragment) {
         if (sel.IsRectangular()) sel.selType = mode;
         ShowCaretAtCurrentPosition();
         SetLastXChosen();
