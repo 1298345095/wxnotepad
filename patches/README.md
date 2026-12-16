@@ -104,6 +104,10 @@ prefix into a complete end tag through Undo and Redo.
 
 The patch has these narrowly scoped purposes:
 
+- `Document.h` exposes the existing marker table to the Windows IME adapter.
+  `PerLine.h` saves the marker sets affected by temporary row removal,
+  including their handles. After cancelling a multi-line or whole-document
+  preview, `windows_ime_geometry` verifies each original handle and line.
 - `Document::CountCharacters` and `CountCharactersAndColumns` clamp both
   ends to the current document, as does [native column measurement](../src/editor/native_columns.cpp).
   A stale range must stop at EOF and preserve any accumulated counts. Check

@@ -25,7 +25,9 @@ wrapping. The system composition window is suppressed in inline mode; native
 candidate positioning follows the original Chinese/Japanese/Korean rules.
 The Windows adapter starts tentative editing before replacing the selection
 or padding virtual columns. Every update restores the original selections,
-including their order and direction. Committing a word uses the same range
+including their order and direction. Cancelling restores marker handles on
+the original rows even when the preview replaced the entire document.
+Committing a word uses the same range
 and indentation handling as typing, preserves the IME character source and
 groups the entire result into one undo action.
 

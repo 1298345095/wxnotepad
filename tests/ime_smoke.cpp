@@ -1,4 +1,5 @@
 #include "editor/editor_core.h"
+#include "editor/editor_ids.h"
 #include "document/document_session.h"
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
@@ -48,7 +49,7 @@ void CheckVirtualInput(EditorControl* editor) {
                     editor->Send(SetSelectionNAnchorVirtualSpace, i, columns[i]);
                     editor->Send(SetSelectionNCaretVirtualSpace, i, columns[i]);
                 }
-                const auto marker = editor->Send(MarkerAdd, 1, 1);
+                const auto marker = editor->Send(MarkerAdd, 1, EditorMarker::Bookmark);
                 const auto restored = [&] {
                     Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
                                 !editor->Send(GetModify) && editor->Send(MarkerLineFromHandle, marker) == 1 &&
@@ -229,6 +230,44 @@ void CheckImeCarets(EditorControl* editor) {
     Require(valid, "IME caret offsets stay on whole characters within each preview");
 }
 
+void CheckPreviewMarkers(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool restored = true;
+    for (const bool whole : {false, true}) {
+        constexpr char original[] = "one\ntwo\nthree\nfour";
+        TestEditor::ResetStream(editor, original, whole ? std::ssize(original) - 1 : 12, whole ? 0 : 1);
+        std::vector<intptr_t> markers;
+        for (int line = 0; line < 4; ++line)
+            markers.push_back(editor->Send(MarkerAdd, line, EditorMarker::Bookmark));
+        EditorCoreObservation::Preedit(*editor);
+        EditorCoreObservation::Cancel(*editor);
+        for (int line = 0; line < 4; ++line) {
+            const auto actual = editor->Send(MarkerLineFromHandle, markers[line]);
+            if (actual != line) {
+                std::fprintf(stderr, "IME bookmarks whole=%d line=%d restored=%lld\n", whole, line,
+                             static_cast<long long>(actual));
+                restored = false;
+            }
+            editor->Send(MarkerDeleteHandle, markers[line]);
+        }
+    }
+    Require(restored, "cancelling a multi-line preview preserves every bookmark handle on its original line");
+    TestEditor::ResetStream(editor, "a\nb\nc", 0, 4);
+    const auto marker = editor->Send(MarkerAdd, 2, EditorMarker::Bookmark);
+    EditorCoreObservation::Preedit(*editor);
+    EditorCoreObservation::Cancel(*editor);
+    Require(!(editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask) &&
+                editor->Send(MarkerLineFromHandle, marker) == 2,
+            "the first row must not retain a copy of the merged bookmark");
+    editor->Send(MarkerDeleteHandle, marker);
+    TestEditor::ResetStream(editor, "");
+    const auto empty = editor->Send(MarkerAdd, 0, EditorMarker::Bookmark);
+    EditorCoreObservation::Preedit(*editor);
+    EditorCoreObservation::Cancel(*editor);
+    Require(editor->Send(MarkerLineFromHandle, empty) == 0, "cancelling the only text keeps the empty row's bookmark");
+    editor->Send(MarkerDeleteHandle, empty);
+}
+
 void CheckPreeditSave(EditorControl* editor) {
     using enum Scintilla::Message;
     const TestFiles::TemporaryRoot directory;
@@ -391,6 +430,7 @@ public:
                 CheckPreeditHistory(editor);
                 CheckImeCarets(editor);
                 CheckPreeditSave(editor);
+                CheckPreviewMarkers(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());
