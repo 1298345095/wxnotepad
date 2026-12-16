@@ -1518,11 +1518,14 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         // PasteRectangular discards the column before inserting the first byte.
         std::optional<CommandUndoGroup> column;
         if (!sel.IsRectangular() && additionalSelectionTyping && sel.Count() > 1 && sel.Empty()) column.emplace(*this);
-        const bool joins = !rows.empty() && !sel.IsRectangular() &&
-                           BetweenCRAndLF(*pdoc, StreamReplacementRange(additionalSelectionTyping));
+        bool preserveRow = false;
+        if (!rows.empty() && !sel.IsRectangular() && !sel.Empty()) {
+            const auto range = StreamReplacementRange(additionalSelectionTyping);
+            preserveRow = BetweenCRAndLF(*pdoc, range) || CoversOnlyRow(*pdoc, range);
+        }
         // A virtual selection also needs its left edge realized before
         // PasteRectangular saves the origin, even when it spans columns.
-        if (sel.Start().VirtualSpace() || (!sel.Empty() && (sel.IsRectangular() || joins))) {
+        if (sel.Start().VirtualSpace() || (!sel.Empty() && (sel.IsRectangular() || preserveRow))) {
             EditorClipboard::ReadResult text{std::string(rows), true};
             // Direct replacement uses ClearSelection's default filtering
             // even when the clipboard preference is Paste Each.
@@ -3394,6 +3397,22 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         }
         std::vector<Sci::Line> mixedRows;
         if (shape == PasteShape::rectangular && !sel.Empty() && !pdoc->IsReadOnly()) {
+            // Clearing the only row resets its markers. Append the first
+            // pasted row (its separator if blank) before removing the old
+            // body. The rest of the rectangle still starts at column zero.
+            if (pdoc->LinesTotal() == 1 && CoversOnlyRow(*pdoc, StreamReplacementRange(keepAdditional)) &&
+                text.text.find_first_not_of('\n') != std::string::npos) {
+                const std::string_view rows = text.text;
+                const auto first = rows.substr(0, rows.find('\n'));
+                const auto length = pdoc->LengthNoExcept();
+                nativeBytes_.ReserveDeferredDeletion(0, length, 0, pdoc->IsCollectingUndo());
+                if (!pdoc->InsertString(length, first.empty() ? pdoc->EOLString() : first) ||
+                    !pdoc->DeleteChars(0, length))
+                    return;
+                SetEmptySelection(0);
+                if (first.size() < rows.size()) PasteRectangular(sel.Start(), rows.substr(first.size()));
+                return;
+            }
             // A stream selection can span several rows. If clearing it
             // joins CR and LF, the core measures X on the preceding row.
             if (sel.IsRectangular())

@@ -532,6 +532,32 @@ NativeByteRanges AppendRawRuns(std::string& original) {
     return raw;
 }
 
+void CheckRejectedColumnReplacement(EditorControl& editor) {
+    std::string original;
+    const auto raw = AppendRawRuns(original);
+    EditorCoreObservation::SetNativeText(editor, original, raw);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor.Send(SetSel, original.size(), 0);
+    const auto marker = editor.Send(MarkerAdd, 0, 0);
+    const auto replace = [&] { editor.Send(ReplaceRectangular, 2, reinterpret_cast<intptr_t>("\nX")); };
+    RejectAllocation(&editor, 2 * raw.size() + 1, replace);
+    Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                !editor.Send(GetModify) && editor.Send(GetAnchor) == editor.Send(GetLength) &&
+                editor.Send(GetCurrentPos) == 0 && editor.Send(MarkerLineFromHandle, marker) == 0,
+            "a rejected column replacement leaves the original row and selection intact");
+    replace();
+    Require(TestEditor::Text(&editor) == "\nX" && editor.RawNativeBytes()->empty() &&
+                editor.Send(MarkerLineFromHandle, marker) == 0,
+            "retry replaces all native bytes while retaining the first row");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                editor.Send(MarkerLineFromHandle, marker) == 0,
+            "one Undo restores the native runs without clearing the first row");
+    editor.Send(MarkerDeleteHandle, marker);
+}
+
 void CheckRejectedLineCopies(EditorControl& editor) {
     std::string original = "head\n";
     const auto raw = AppendRawRuns(original);
@@ -1464,6 +1490,7 @@ public:
                 CheckRejectedEnclosureSuffix(*frame->Editor());
                 CheckRejectedUncomment(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
+                CheckRejectedColumnReplacement(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());
                 CheckNativeEncodingBlocks();
