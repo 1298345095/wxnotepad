@@ -91,16 +91,12 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
     const bool multiline = prefix.lineCount || suffix.lineCount;
     for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
         const auto lineStart = Send(Message::PositionFromLine, destination);
-        auto lineEnd = Send(Message::GetLineEndPosition, destination);
+        const auto lineEnd = Send(Message::GetLineEndPosition, destination);
         if (skipEmpty && lineStart == lineEnd) continue;
         // A field's leading LF or trailing CR can join a document separator.
         // Use the actual byte and line deltas, including rejected insertions.
         const auto lines = multiline ? Send(Message::GetLineCount) : 0;
-        if (!prefix.Empty()) {
-            if (!group.Insert(lineStart, prefix.InsertText(line))) return true;
-            lineEnd += Send(Message::GetTargetEnd) - lineStart;
-        }
-        if (!suffix.Empty() && !group.Insert(lineEnd, suffix.InsertText(line))) return true;
+        if (!group.Enclose(lineStart, lineEnd, prefix.InsertText(line), suffix.InsertText(line))) return true;
         if (multiline) destination += Send(Message::GetLineCount) - lines;
     }
     if (start != end) {

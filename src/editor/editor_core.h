@@ -21,6 +21,7 @@ class GtkTextDragDrop;
 
 class EditorControl::Core final : public Scintilla::Internal::ScintillaBase {
     friend struct EditorCoreObservation;
+    friend class TargetEditGroup;
 
 public:
     Core(EditorControl& window, int selectionOptions);

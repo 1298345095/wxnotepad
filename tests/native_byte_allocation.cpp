@@ -57,12 +57,13 @@ void CheckRaw(EditorControl* editor, std::string_view text) {
     CheckBytes(editor, text, {{0, 1}});
 }
 
-template <typename Operation> void RejectAllocation(EditorControl* editor, size_t ranges, Operation operation) {
+template <typename Operation>
+void RejectAllocation(EditorControl* editor, size_t ranges, Operation operation, size_t skipMatches = 0) {
     editor->Send(SetStatus, Ok);
     const auto size = CompletionAllocationFault::ByteVectorAllocationSize(ranges * sizeof(NativeByteRange));
     bool injected = false;
     {
-        const CompletionAllocationFault::ScopedFailure failure(size);
+        const CompletionAllocationFault::ScopedFailure failure(size, skipMatches);
         operation();
         injected = failure.Injected();
     }
@@ -724,6 +725,81 @@ void CheckRejectedTypedEnclosure(EditorControl& editor) {
     Require(retained, "failed typed enclosure keeps the original selection intact");
 }
 
+void CheckRejectedEnclosureSuffix(EditorControl& editor) {
+    std::string original;
+    const auto raw = AppendRawRuns(original);
+    original[5] = '\n';
+    for (const bool reverse : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto anchor = reverse ? 5 : 0;
+        const auto caret = reverse ? 0 : 5;
+        editor.Send(SetSel, anchor, caret);
+        const auto enclose = [&] { editor.EncloseSelection("<i>", "</i>"); };
+        RejectAllocation(&editor, raw.size() + 1, enclose, 1);
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                    !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw &&
+                    editor.Send(GetAnchor) == anchor && editor.Send(GetCurrentPos) == caret,
+                "failure preparing the second delimiter leaves no unmatched prefix");
+        enclose();
+        const auto expected = "<i>é é</i>" + original.substr(5);
+        auto enclosed = raw;
+        for (auto& range : enclosed) {
+            const auto shift = range.start < 5 ? 3 : 7;
+            range.start += shift;
+            range.end += shift;
+        }
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == enclosed &&
+                    editor.Send(GetAnchor) == anchor + 3 && editor.Send(GetCurrentPos) == caret + 3,
+                "retry wraps the original selection once and retains its direction");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo removes both delimiters");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == enclosed,
+                "Redo restores both delimiters and native byte ranges");
+    }
+    EditorCoreObservation::SetNativeText(editor, original, raw);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetSel, 0, 5);
+    const auto modify = [&] { editor.ModifyLines("[", "]", false); };
+    RejectAllocation(&editor, raw.size() + 1, modify, 1);
+    Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                *editor.RawNativeBytes() == raw && editor.Send(GetAnchor) == 0 && editor.Send(GetCurrentPos) == 5,
+            "line modification prepares both delimiters before starting the row");
+    modify();
+    Require(TestEditor::Text(&editor) == "[é é]" + original.substr(5), "retry encloses the first line once");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+            "Undo restores the retried line modification");
+
+    std::string contiguous = "abcd ";
+    auto runs = AppendRawRuns(contiguous);
+    runs.insert(runs.begin(), NativeByteRange{0, 4});
+    EditorCoreObservation::SetNativeText(editor, contiguous, runs);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetSel, 1, 3);
+    const auto split = [&] { editor.EncloseSelection("[", "]"); };
+    // The prefix splits the first original run. The suffix needs space
+    // for the extra range and can itself split the remaining part.
+    RejectAllocation(&editor, runs.size() + 2, split);
+    Require(TestEditor::Text(&editor) == contiguous && *editor.RawNativeBytes() == runs && !editor.Send(CanUndo) &&
+                !editor.Send(GetModify) && editor.Send(GetAnchor) == 1 && editor.Send(GetCurrentPos) == 3,
+            "a rejected split cannot leave a delimiter inside a native run");
+    split();
+    const auto result = editor.RawNativeBytes();
+    Require(TestEditor::Text(&editor) == "a[bc]d" + contiguous.substr(4) && result->size() == runs.size() + 2 &&
+                result->at(0) == NativeByteRange{0, 1} && result->at(1) == NativeByteRange{2, 4} &&
+                result->at(2) == NativeByteRange{5, 6},
+            "each delimiter splits the original native run exactly once");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == contiguous && *editor.RawNativeBytes() == runs && !editor.Send(CanUndo),
+            "Undo merges the three parts of the original native run");
+}
+
 void CheckRejectedSplitEdits(EditorControl& editor) {
     std::string original = "中aB ";
     const auto raw = AppendRawRuns(original);
@@ -1344,6 +1420,7 @@ public:
                 CheckRejectedSplitEdits(*frame->Editor());
                 CheckRejectedSplitCarets(*frame->Editor());
                 CheckRejectedTypedEnclosure(*frame->Editor());
+                CheckRejectedEnclosureSuffix(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());
