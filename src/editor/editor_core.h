@@ -79,7 +79,7 @@ public:
     void RestoreNativeRectangleRanges(bool refreshStyles = false);
     void FlushPendingUIUpdate() { NotifyUpdateUI(); }
     void DpiChanged();
-    void Character(std::string_view text);
+    void Character(std::string_view text, Scintilla::CharacterSource source = Scintilla::CharacterSource::DirectInput);
 #ifdef __WXMSW__
     // Original main-range Korean dictionary conversion; false reports an unavailable service.
     bool ConvertHanja();
@@ -288,6 +288,8 @@ private:
     void DestroySystemCaret();
     bool UsesInlineIme() const noexcept;
     intptr_t InlineComposition(uintptr_t flags);
+    void UndoImePreedit();
+    std::optional<Scintilla::Internal::Selection> preeditSelection_;
     void InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                        std::span<const unsigned char> indicators = {});
     bool imeComposing_ = false;
@@ -303,7 +305,7 @@ private:
     int KeyCommand(Scintilla::Message message) override;
     int ApplyKeyCommand(Scintilla::Message message);
     int RunPreparedKeyCommand(Scintilla::Message message);
-    void TypeCharacter(std::string_view text);
+    void TypeCharacter(std::string_view text, Scintilla::CharacterSource source);
     void CancelStaleCompletion();
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);

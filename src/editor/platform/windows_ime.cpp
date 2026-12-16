@@ -87,7 +87,7 @@ std::optional<intptr_t> EditorControl::Core::ImeMessage(unsigned message, uintpt
     case WM_IME_ENDCOMPOSITION:
         imeComposing_ = false;
         view.imeCaretBlockOverride = false;
-        pdoc->TentativeUndo();
+        UndoImePreedit();
         ShowCaretAtCurrentPosition();
         UpdateSystemCaret();
         break;
@@ -122,14 +122,37 @@ std::optional<intptr_t> EditorControl::Core::ImeMessage(unsigned message, uintpt
     return std::nullopt;
 }
 
+void EditorControl::Core::UndoImePreedit() {
+    if (pdoc->TentativeActive()) {
+        pdoc->TentativeUndo();
+        // TentativeUndo only restores bytes. The next composition update
+        // must replace the original selection at its original columns.
+        if (preeditSelection_ && !pdoc->TentativeActive()) {
+            sel = std::move(*preeditSelection_);
+            InvalidateWholeSelection();
+            ContainerNeedsUpdate(Scintilla::Update::Selection);
+        }
+    }
+    preeditSelection_.reset();
+}
+
 void EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                                         std::span<const unsigned char> indicators) {
+    if (text.empty()) return;
+    const bool tentative = source == Scintilla::CharacterSource::TentativeInput;
+    if (tentative) {
+        // Include selection replacement and virtual padding in the preedit
+        // so cancellation leaves no permanent changes.
+        preeditSelection_.emplace(sel);
+        pdoc->TentativeStart();
+    }
+    const core::UndoGroup group(pdoc, !tentative);
     for (size_t index = 0; index < text.size();) {
         const auto character = text.substr(index, core::UTF16CharLength(text[index]));
         char encoded[16]{};
         const int bytes = WideCharToMultiByte(CP_UTF8, 0, character.data(), static_cast<int>(character.size()), encoded,
                                               sizeof(encoded) - 1, nullptr, nullptr);
-        InsertCharacter(std::string_view(encoded, bytes), source);
+        Character(std::string_view(encoded, bytes), source);
         if (!indicators.empty()) DrawImeIndicator(indicators[index], bytes);
         index += character.size();
     }
@@ -143,8 +166,7 @@ intptr_t EditorControl::Core::InlineComposition(uintptr_t flags) {
         return 0;
     }
     const core::DelaySavePoint delay(pdoc);
-    const bool tentative = pdoc->TentativeActive();
-    if (tentative) pdoc->TentativeUndo();
+    UndoImePreedit();
     view.imeCaretBlockOverride = false;
     if (flags & GCS_RESULTSTR) InsertImeText(context.Text(GCS_RESULTSTR), Scintilla::CharacterSource::ImeResult);
     if (flags & GCS_COMPSTR) {
@@ -153,9 +175,8 @@ intptr_t EditorControl::Core::InlineComposition(uintptr_t flags) {
             ShowCaretAtCurrentPosition();
             return 0;
         }
-        if (!tentative) ClearBeforeTentativeStart();
-        context.Candidate(PointMainCaret(), vs.lineHeight, systemCaretWidth_, systemCaretHeight_);
-        pdoc->TentativeStart();
+        context.Candidate(LocationFromPosition(sel.RangeMain().Start()), vs.lineHeight, systemCaretWidth_,
+                          systemCaretHeight_);
         auto attributes = context.Attributes(text.size());
         const auto mask = MapIndicators(attributes);
         InsertImeText(text, Scintilla::CharacterSource::TentativeInput, attributes);

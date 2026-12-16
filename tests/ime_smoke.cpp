@@ -1,12 +1,91 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
+#include "editor_test_helpers.h"
 #include <wx/wx.h>
 #include <imm.h>
 #include <cstdio>
 #include <stdexcept>
+#include <vector>
+
+struct EditorCoreObservation {
+    static void Preedit(EditorControl& editor) {
+        editor.core_->InsertImeText(L"zh", Scintilla::CharacterSource::TentativeInput);
+    }
+    static void Cancel(EditorControl& editor) { editor.core_->UndoImePreedit(); }
+    static void Commit(EditorControl& editor) {
+        editor.core_->InsertImeText(L"中文", Scintilla::CharacterSource::ImeResult);
+    }
+};
 
 namespace {
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+void CheckVirtualInput(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetUseTabs, 1);
+    editor->SetIndentationWidths(4, 4);
+    for (const bool preedit : {false, true}) {
+        for (const bool mixed : {false, true}) {
+            for (const auto& columns : {std::vector{2}, std::vector{1, 3}, std::vector{3, 1}}) {
+                const auto original = mixed ? "a\r  \nend" : "a\n  \nend";
+                TestEditor::ResetStream(editor, original, 4, 4);
+                const auto count = std::ssize(columns);
+                if (count > 1) editor->Send(AddSelection, 4, 4);
+                for (int i = 0; i < count; ++i) {
+                    editor->Send(SetSelectionNAnchorVirtualSpace, i, columns[i]);
+                    editor->Send(SetSelectionNCaretVirtualSpace, i, columns[i]);
+                }
+                const auto marker = editor->Send(MarkerAdd, 1, 1);
+                const auto restored = [&] {
+                    Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                                !editor->Send(GetModify) && editor->Send(MarkerLineFromHandle, marker) == 1 &&
+                                editor->Send(GetSelections) == count && editor->Send(GetMainSelection) == count - 1,
+                            "IME cancellation and Undo restore the original row, bookmark and save point");
+                    for (int i = 0; i < count; ++i)
+                        Require(editor->Send(GetSelectionNCaret, i) == 4 &&
+                                    editor->Send(GetSelectionNCaretVirtualSpace, i) == columns[i] &&
+                                    editor->Send(GetSelectionNAnchorVirtualSpace, i) == columns[i],
+                                "IME restores each original virtual column");
+                };
+                const auto check = [&](const std::string& word) {
+                    const auto expected = std::string(mixed ? "a\r" : "a\n") +
+                                          (count > 1 ? "   " + word + "  " + word : "\t" + word) + "\nend";
+                    Require(TestEditor::Text(editor) == expected && editor->Send(MarkerLineFromHandle, marker) == 1,
+                            "IME input respects virtual carets and blank-line markers");
+                };
+                if (preedit) {
+                    EditorCoreObservation::Preedit(*editor);
+                    check("zh");
+                    EditorCoreObservation::Cancel(*editor);
+                    restored();
+                }
+                EditorCoreObservation::Commit(*editor);
+                check("中文");
+                editor->Send(Undo);
+                restored();
+                editor->Send(Redo);
+                check("中文");
+                editor->Send(MarkerDeleteHandle, marker);
+            }
+        }
+    }
+    TestEditor::ResetStream(editor, "a\rword\nend", 6, 2);
+    EditorCoreObservation::Preedit(*editor);
+    Require(TestEditor::Text(editor) == "a\rzh\nend", "IME preedit replaces selected text");
+    EditorCoreObservation::Cancel(*editor);
+    Require(TestEditor::Text(editor) == "a\rword\nend" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "cancelling preedit restores selected text without an edit");
+    TestEditor::RequireSelection(editor, 6, 2, "cancelling preedit restores selection direction");
+    EditorCoreObservation::Commit(*editor);
+    Require(TestEditor::Text(editor) == "a\r中文\nend", "a committed IME word replaces the selection once");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "a\rword\nend" && !editor->Send(CanUndo),
+            "one Undo restores text replaced by a committed word");
+    TestEditor::RequireSelection(editor, 6, 2, "Undo restores the original selected word");
 }
 
 void CheckGeometry(EditorControl* editor) {
@@ -127,6 +206,7 @@ public:
                 CheckGeometry(editor);
                 SendMessageW(static_cast<HWND>(editor->GetHandle()), WM_IME_ENDCOMPOSITION, 0, 0);
                 std::puts("PASS: native composition start refreshes a pending caret move");
+                CheckVirtualInput(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());

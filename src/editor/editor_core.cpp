@@ -1533,7 +1533,7 @@ bool EditorControl::Core::ReplaceMainText(std::string_view text) {
     return true;
 }
 
-void EditorControl::Core::Character(std::string_view text) {
+void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterSource source) {
     RunStreamEdit(inOverstrike ? StreamEdit::Overtype : StreamEdit::Insert, [&] {
         const auto range = sel.RangeMain().AsSegment();
         const auto start = range.start.Position();
@@ -1542,13 +1542,13 @@ void EditorControl::Core::Character(std::string_view text) {
         // selection through its EOL. Multiple retained rows are handled below.
         if (!ReplacesMainRangeOnly(sel, additionalSelectionTyping) || !start || pdoc->CharAt(start - 1) != '\r' ||
             pdoc->IsReadOnly()) {
-            TypeCharacter(text);
+            TypeCharacter(text, source);
             return;
         }
         if (inOverstrike && range.Empty() && !pdoc->IsPositionInLineEnd(start))
             end = window_.Send(Message::PositionAfter, start);
         if (end == start || pdoc->CharAt(end) != '\n' || RangeContainsProtected(start, end)) {
-            TypeCharacter(text);
+            TypeCharacter(text, source);
             return;
         }
         // The core deletes the selection before typing or enclosing it.
@@ -1557,7 +1557,7 @@ void EditorControl::Core::Character(std::string_view text) {
         const core::UndoGroup group(pdoc);
         const auto suffix = pdoc->LengthNoExcept() - end;
         if (!pdoc->InsertString(end, "\r")) return;
-        RunNativeOperation([&] { TypeCharacter(text); });
+        RunNativeOperation([&] { TypeCharacter(text, source); });
         const auto separator = pdoc->LengthNoExcept() - suffix - 1;
         if (separator > 0 && pdoc->IsCrLf(separator) && pdoc->CharAt(separator - 1) != '\r')
             pdoc->DeleteChars(separator, 1);
@@ -1683,7 +1683,6 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
     // Both typing and IME input can materialize virtual space inside the core.
     // Keep that padding and any earlier host-side preparation in the same edit.
     const core::UndoGroup paddingGroup(pdoc, padding);
-    if (source != Scintilla::CharacterSource::DirectInput) return insert();
     if (padding && !PrepareVirtualInsertions(multiple)) return;
     if (!multiple) return insert();
     if (!inOverstrike && sel.Empty()) return insert();
@@ -1707,8 +1706,9 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
     WithSeparateRowEndings(rows, insert);
 }
 
-void EditorControl::Core::TypeCharacter(std::string_view text) {
-    if (text.size() == 1) StyleBeforeInput(text.front());
+void EditorControl::Core::TypeCharacter(std::string_view text, Scintilla::CharacterSource source) {
+    const bool direct = source == Scintilla::CharacterSource::DirectInput;
+    if (direct && text.size() == 1) StyleBeforeInput(text.front());
     if (vs.ProtectionActive() && !pdoc->IsReadOnly() &&
         ColumnInsertionProtected(window_, sel,
                                  additionalSelectionTyping ? ColumnInsertion::Each : ColumnInsertion::Main))
@@ -1728,17 +1728,17 @@ void EditorControl::Core::TypeCharacter(std::string_view text) {
             wxON_BLOCK_EXIT_SET(autoInsertMask, autoInsertMask);
             mode = core::Selection::SelTypes::stream;
             autoInsertMask = 0;
-            InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
+            InsertCharacter(text, source);
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
-    } else if (!nativeBytes_.Snapshot()->empty() && (inOverstrike || !sel.Empty())) {
+    } else if (direct && !nativeBytes_.Snapshot()->empty() && (inOverstrike || !sel.Empty())) {
         NativeByteRanges enclosed;
         wxON_BLOCK_EXIT_SET(typedEnclosure_, typedEnclosure_);
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         typedEnclosure_ = &enclosed;
-        InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
+        InsertCharacter(text, source);
     } else {
-        InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
+        InsertCharacter(text, source);
     }
     // InsertCharacter clears ranges individually. Release line mode when
     // they all became carets, but leave an enclosed selection intact.
