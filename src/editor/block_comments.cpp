@@ -4,6 +4,7 @@
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
 #include <SciLexer.h>
+#include <wx/scopeguard.h>
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -282,6 +283,21 @@ std::pair<intptr_t, intptr_t> EditorControl::Core::BlockCommentRange(intptr_t po
     return {start, end};
 }
 
+bool TargetEditGroup::RemoveEnclosure(const Scintilla::CharacterRangeFull& opening,
+                                      const Scintilla::CharacterRangeFull& closing) const {
+    if (opening.cpMin == opening.cpMax) return DeleteTextRange(editor_, closing.cpMin, closing.cpMax);
+    auto& core = *editor_.core_;
+    wxON_BLOCK_EXIT_OBJ0(core.nativeBytes_, NativeByteHistory::FinishInsertion);
+    // The later deletion cannot move the earlier bytes. Prepare their
+    // provenance and Undo entry before either delimiter disappears.
+    if (!editor_.Send(Scintilla::Message::GetReadOnly) && !core.RunNativeOperation([&] {
+            core.nativeBytes_.ReserveDeferredDeletion(opening.cpMin, opening.cpMax, 0, core.pdoc->IsCollectingUndo());
+        }))
+        return false;
+    return DeleteTextRange(editor_, closing.cpMin, closing.cpMax) &&
+           DeleteTextRange(editor_, opening.cpMin, opening.cpMax);
+}
+
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 bool EditorControl::ToggleBlockComments(const char* open, const char* close, int commentStyleLast, bool newLine,
                                         bool alternative) {
@@ -323,25 +339,30 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
     // Adjacent marker lines form one deletion. Removing the closing
     // line alone can turn the opening CR into CRLF and invalidate
     // the recorded end of the opening line.
-    const bool adjacent = newLine && opening.chrgText.cpMax == end;
-    if (adjacent) end = start;
-    if (newLine) closing.chrgText.cpMax = LineDeletionEnd(*this, end, closing.chrgText.cpMax);
-    if (!DeleteTextRange(*this, end, closing.chrgText.cpMax)) return true;
-    // The first deletion records the original selection for Undo. Apply
-    // only pre-existing splits here, before repairing newly joined pairs.
+    if (newLine) {
+        if (opening.chrgText.cpMax == end) {
+            closing.chrgText.cpMin = start;
+            opening.chrgText.cpMax = start;
+        } else {
+            opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
+        }
+        closing.chrgText.cpMax = LineDeletionEnd(*this, closing.chrgText.cpMin, closing.chrgText.cpMax);
+    }
+    if (!group.RemoveEnclosure(opening.chrgText, closing.chrgText)) return true;
+    // Map pre-existing split character endpoints after both edits, so
+    // Undo still records the original selection.
     if ((alignedStart != selectionStart || alignedEnd != selectionEnd) &&
         Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream)) {
         const auto main = Send(Message::GetMainSelection);
+        const auto mapped = [&](intptr_t position) {
+            for (const auto& range : {closing.chrgText, opening.chrgText})
+                position -= std::clamp<intptr_t>(position - range.cpMin, 0, range.cpMax - range.cpMin);
+            return position;
+        };
         if (alignedStart != selectionStart)
-            Send(reversed ? Message::SetSelectionNCaret : Message::SetSelectionNAnchor, main, alignedStart);
-        if (alignedEnd != selectionEnd) {
-            const auto removed = std::clamp<intptr_t>(alignedEnd - end, 0, closing.chrgText.cpMax - end);
-            Send(reversed ? Message::SetSelectionNAnchor : Message::SetSelectionNCaret, main, alignedEnd - removed);
-        }
-    }
-    if (!adjacent) {
-        if (newLine) opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
-        DeleteTextRange(*this, start, opening.chrgText.cpMax);
+            Send(reversed ? Message::SetSelectionNCaret : Message::SetSelectionNAnchor, main, mapped(alignedStart));
+        if (alignedEnd != selectionEnd)
+            Send(reversed ? Message::SetSelectionNAnchor : Message::SetSelectionNCaret, main, mapped(alignedEnd));
     }
     core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     return true;

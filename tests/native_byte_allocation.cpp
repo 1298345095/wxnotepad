@@ -800,6 +800,47 @@ void CheckRejectedEnclosureSuffix(EditorControl& editor) {
             "Undo merges the three parts of the original native run");
 }
 
+void CheckRejectedUncomment(EditorControl& editor) {
+    const auto lexer = editor.Send(GetLexer);
+    editor.Send(SetLexer, SCLEX_CPP);
+    for (const bool nativeMarkers : {false, true}) {
+        std::string original = "/*body*/ ";
+        auto raw = AppendRawRuns(original);
+        if (nativeMarkers) raw.insert(raw.begin(), {{0, 2}, {6, 8}});
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, 6, 2);
+        editor.Send(Colourise, 0, -1);
+        const auto style = static_cast<int>(editor.Send(GetStyleIndexAt, 2));
+        Require(style > 0, "the C++ fixture is styled as a comment");
+        const auto uncomment = [&] { editor.ToggleBlockComments("/*", "*/", style); };
+        RejectAllocation(&editor, raw.size() + (nativeMarkers ? 2 : 1), uncomment, 1);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    !editor.Send(GetModify) && !editor.Send(GetUndoSequence) && editor.Send(GetAnchor) == 6 &&
+                    editor.Send(GetCurrentPos) == 2,
+                "a rejected opening-marker deletion must leave the closing marker intact");
+        uncomment();
+        const auto after = "body" + original.substr(8);
+        auto remaining = raw;
+        if (nativeMarkers) remaining.erase(remaining.begin(), remaining.begin() + 2);
+        for (auto& range : remaining) {
+            range.start -= 4;
+            range.end -= 4;
+        }
+        Require(TestEditor::Text(&editor) == after && *editor.RawNativeBytes() == remaining &&
+                    editor.Send(GetAnchor) == 4 && editor.Send(GetCurrentPos) == 0,
+                "retry removes both markers and keeps the selected body reversed");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo restores both markers including their native bytes");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == after && *editor.RawNativeBytes() == remaining,
+                "Redo removes both markers and only their native ranges");
+    }
+    editor.Send(SetLexer, lexer);
+}
+
 void CheckRejectedSplitEdits(EditorControl& editor) {
     std::string original = "中aB ";
     const auto raw = AppendRawRuns(original);
@@ -1421,6 +1462,7 @@ public:
                 CheckRejectedSplitCarets(*frame->Editor());
                 CheckRejectedTypedEnclosure(*frame->Editor());
                 CheckRejectedEnclosureSuffix(*frame->Editor());
+                CheckRejectedUncomment(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());
