@@ -301,6 +301,25 @@ void CheckImeScalars(EditorControl* editor) {
     Require(TestEditor::Text(editor) == "abc" && !editor->Send(CanUndo), "one Undo restores a mixed UTF-16 word");
 }
 
+void CheckImePhrases(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::CharacterSource;
+    for (const auto& [phrase, expected] : {std::pair{L"(中文)", "(中文)"}, {L"a,b", "a,b"}, {L"\"😀\"", "\"😀\""}}) {
+        TestEditor::ResetStream(editor, "old", 3, 0);
+        Require(EditorCoreObservation::Insert(*editor, phrase, ImeResult), "IME commits the phrase");
+        if (TestEditor::Text(editor) != expected)
+            std::fprintf(stderr, "IME phrase <%s> became <%s>\n", expected, TestEditor::Text(editor).c_str());
+        Require(TestEditor::Text(editor) == expected, "a complete IME phrase keeps its own punctuation and spacing");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "old" && !editor->Send(CanUndo), "one Undo restores the entire selection");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == expected, "Redo restores only the committed phrase");
+    }
+    TestEditor::ResetStream(editor, "");
+    Require(EditorCoreObservation::Insert(*editor, L"(", ImeResult) && TestEditor::Text(editor) == "()",
+            "single-character input still uses the configured matching bracket");
+}
+
 void CheckImeCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::ResetStream(editor, "abc\nxyz", 2, 2);
@@ -653,6 +672,7 @@ public:
                 CheckImeCompletion(editor);
                 CheckImeCarets(editor);
                 CheckImeScalars(editor);
+                CheckImePhrases(editor);
                 CheckPreeditSave(editor);
                 CheckPreviewMarkers(editor);
                 CheckPreeditDrop(editor);
