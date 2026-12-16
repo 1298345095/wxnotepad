@@ -427,8 +427,9 @@ intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, Nati
     using enum Scintilla::Message;
     // Removing trailing rows needs the same plan even when no line
     // breaks remain in the output.
-    const auto start = Send(GetTargetStart);
-    const auto end = Send(GetTargetEnd);
+    const auto target = core_->ReplacementTarget();
+    const auto start = target.start.Position();
+    const auto end = target.end.Position();
     // One byte cannot contain both a retained body and its separator.
     const bool removesRows = !text.empty() && end - start > 1 && end > core_->pdoc->LineEndPosition(start);
     if (text.find_first_of("\r\n") != text.npos || removesRows) {

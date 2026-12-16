@@ -676,19 +676,21 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             message == Message::ReplaceTargetRE) {
             // The core checks only the start. A stale end makes DeleteChars
             // fail, but the subsequent insertion at the valid start succeeds.
-            const auto start = targetRange.start.Position();
-            const auto end = targetRange.end.Position();
+            const auto ordered = ReplacementTarget();
+            const auto start = ordered.start.Position();
+            const auto end = ordered.end.Position();
             const auto length = pdoc->LengthNoExcept();
-            if (start < 0 || start > length || end < 0 || end > length) {
+            if (start < 0 || end > length) {
                 errorStatus = Scintilla::Status::OutsideDocument;
                 return 0;
             }
+            if (pdoc->IsReadOnly()) return ScintillaBase::WndProc(message, wParam, lParam);
+            targetRange = ordered;
             const bool virtualTarget = start == end && targetRange.start.VirtualSpace() && pdoc->CharAt(start) == '\n';
             const bool replaceRange = wParam && start < end &&
                                       (message == Message::ReplaceTarget || BetweenCRAndLF(*pdoc, targetRange) ||
                                        CoversOnlyRow(*pdoc, targetRange));
-            if (pdoc->IsReadOnly() || (!virtualTarget && !replaceRange))
-                return ScintillaBase::WndProc(message, wParam, lParam);
+            if (!virtualTarget && !replaceRange) return ScintillaBase::WndProc(message, wParam, lParam);
             auto text = ViewFromParams(lParam, wParam);
             if (message == Message::ReplaceTargetMinimal && !virtualTarget) {
                 // A shared prefix or suffix survives TrimReplacement, so the
@@ -3791,13 +3793,22 @@ Sci::Position EditorControl::Core::InsertDocumentCopy(Sci::Position position, Na
     return pdoc->InsertString(position, copy.bytes);
 }
 
+core::SelectionSegment EditorControl::Core::ReplacementTarget() const noexcept {
+    // Backward search needs directed endpoints. Plan and apply replacements
+    // in document order before trimming common bytes. At a single physical
+    // position only the original start determines the virtual gap.
+    auto range = targetRange;
+    if (range.start.Position() > range.end.Position()) std::swap(range.start, range.end);
+    return range;
+}
+
 intptr_t EditorControl::Core::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {
     // RealizeVirtualSpace can insert padding of exactly the replacement's
     // length at the original target. BeforeInsert passes the source buffer
     // through synchronously, even if indentation moved the insertion point.
-    const auto source = targetRange.start.VirtualSpace() ? text.data() : nullptr;
-    nativeBytes_.ExpectInsertion(targetRange.start.Position(), static_cast<intptr_t>(text.size()), std::move(ranges),
-                                 source);
+    const auto start = ReplacementTarget().start;
+    const auto source = start.VirtualSpace() ? text.data() : nullptr;
+    nativeBytes_.ExpectInsertion(start.Position(), static_cast<intptr_t>(text.size()), std::move(ranges), source);
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
     return WndProc(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
 }

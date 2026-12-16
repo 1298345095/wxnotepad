@@ -1240,6 +1240,72 @@ void CheckSingleRowReplacement(EditorControl* editor) {
     editor->Send(SetSearchFlags, flags);
 }
 
+void CheckReversedTargetReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const std::string_view text : {"R!", "!L"}) {
+        TestEditor::ResetStream(editor, "LXYR", 4, 4);
+        editor->Send(SetTargetRange, 3, 1);
+        editor->Send(ReplaceTargetMinimal, text.size(), reinterpret_cast<intptr_t>(text.data()));
+        const auto actual = TestEditor::Text(editor);
+        if (actual != "L" + std::string(text) + "R")
+            std::println(stderr, "reversed minimal replacement [{}] yielded [{}]", text, actual);
+        Require(actual == "L" + std::string(text) + "R", "minimal replacement ignores bytes outside both edges");
+    }
+    for (const auto command : {ReplaceTargetMinimal, ReplaceTarget, ReplaceTargetRE}) {
+        TestEditor::ResetStream(editor, "a\rXY\nb", 4, 2);
+        if (command == ReplaceTargetRE) {
+            const auto flags = editor->Send(GetSearchFlags);
+            editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp));
+            editor->Send(SetTargetRange, 6, 0);
+            Require(editor->Send(SearchInTarget, 2, reinterpret_cast<intptr_t>("XY")) == 2,
+                    "a reversed search still finds the preceding match");
+            editor->Send(SetSearchFlags, flags);
+        }
+        const auto middle = editor->Send(MarkerAdd, 1, 0);
+        const auto following = editor->Send(MarkerAdd, 2, 0);
+        // The LF just outside the target is not a common prefix.
+        editor->Send(SetTargetRange, 4, 2);
+        const auto inserted = editor->Send(command, 2, reinterpret_cast<intptr_t>("\nZ"));
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\r\nZ\nb" && editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                        editor->Send(MarkerLineFromHandle, following) == 2,
+                    "a reversed target replaces only its own text and keeps both bookmarks");
+        };
+        check();
+        Require(inserted == 2 && editor->Send(GetTargetStart) == 2 && editor->Send(GetTargetEnd) == 4,
+                "a reversed target reports the inserted range in document order");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\rXY\nb" && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                    editor->Send(MarkerLineFromHandle, following) == 2,
+                "one Undo restores the original reversed target edit");
+        TestEditor::RequireSelection(editor, 4, 2, "Undo restores the independent reversed selection");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, middle);
+        editor->Send(MarkerDeleteHandle, following);
+    }
+    TestEditor::ResetStream(editor, "LXYR", 4, 4);
+    editor->Send(SetTargetRange, 3, 1);
+    editor->ReplaceTargetWithNativeBytes("AB", {{0, 2}});
+    Require(TestEditor::Text(editor) == "LABR" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}},
+            "native byte origins use the lower target endpoint");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "LXYR" && editor->RawNativeBytes()->empty(), "undo reversed native target");
+    editor->Send(Redo);
+    Require(*editor->RawNativeBytes() == NativeByteRanges{{1, 3}}, "redo reversed native target");
+    TestEditor::ResetStream(editor, "X\nY\nZ", 5, 0);
+    const auto marker = editor->Send(MarkerAdd, 1, 0);
+    editor->Send(SetTargetRange, 5, 0);
+    editor->ReplaceTargetPreservingLines("A\nB\nC", {});
+    Require(TestEditor::Text(editor) == "A\nB\nC" && editor->Send(MarkerLineFromHandle, marker) == 1,
+            "line-preserving replacement plans from the lower target endpoint");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "X\nY\nZ" && editor->Send(MarkerLineFromHandle, marker) == 1,
+            "Undo retains the middle bookmark on a reversed multiline target");
+    editor->Send(MarkerDeleteHandle, marker);
+}
+
 void CheckMixedTargetReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceSel}) {
@@ -1898,6 +1964,7 @@ public:
                 CheckPartialColumnReplacement(frame->Editor());
                 CheckPartialColumnTransform(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
+                CheckReversedTargetReplacement(frame->Editor());
                 CheckSingleRowReplacement(frame->Editor());
                 CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
