@@ -2018,6 +2018,40 @@ void ProtectedReplacements(EditorControl* editor) {
             editor->Send(SetOvertype, overwrite);
             checkFiltered(type);
             checkFiltered([&] { editor->Send(FormFeed); });
+            for (const bool reverse : {false, true}) {
+                for (const bool blocked : {false, true}) {
+                    constexpr auto original = "abc\rABC\nXYZ";
+                    Reset(editor, original, 0);
+                    const int anchor = reverse ? 11 : 0;
+                    const int caret = reverse ? 4 : 7;
+                    editor->Send(SetRectangularSelectionAnchor, anchor);
+                    editor->Send(SetRectangularSelectionCaret, caret);
+                    const auto marker = editor->Send(MarkerAdd, 1, 0);
+                    editor->Send(StartStyling, blocked ? 5 : (reverse ? 9 : 1));
+                    editor->Send(SetStyling, 1, protectedStyle);
+                    type();
+                    const auto checkTyped = [&] {
+                        Require(Text(editor) == "abc\rY\nXYZ" && editor->Send(GetSelections) == 1 &&
+                                    !editor->Send(SelectionIsRectangle) && editor->Send(GetCurrentPos) == 5 &&
+                                    editor->Send(MarkerLineFromHandle, marker) == 1,
+                                "only the main row receives input when column typing is disabled");
+                    };
+                    if (!blocked) {
+                        checkTyped();
+                        editor->Send(Undo);
+                    }
+                    Require(Text(editor) == original && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                                editor->Send(MarkerLineFromHandle, marker) == 1 && editor->Send(GetSelections) == 2 &&
+                                editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                                editor->Send(GetRectangularSelectionCaret) == caret,
+                            blocked ? "rejected input preserves both column corners"
+                                    : "Undo restores both column corners");
+                    if (!blocked) {
+                        editor->Send(Redo);
+                        checkTyped();
+                    }
+                }
+            }
         }
         editor->Send(SetOvertype, overtype);
         editor->Send(SetAdditionalSelectionTyping, typing);
