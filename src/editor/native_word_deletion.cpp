@@ -243,7 +243,9 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     };
     // The core collapses forward selections and clears leftward virtual
     // columns before checking protection. Plan those edits per range first.
-    if (stream && message != Clear && vs.ProtectionActive() && (!sel.Empty() || hasVirtualCaret())) return erase();
+    if ((stream || sel.IsRectangular()) && message != Clear && vs.ProtectionActive() &&
+        (!sel.Empty() || hasVirtualCaret()))
+        return erase();
     if (sel.Count() == 1) {
         const auto caret = sel.RangeMain().caret;
         // Dropping rectangle rows also requires dropping their corners.
