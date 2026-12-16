@@ -128,10 +128,11 @@ void EditorControl::Core::UndoImePreedit() {
     if (!preedit_) return;
     pdoc->TentativeUndo();
     if (pdoc->TentativeActive()) return;
-    pdoc->SwapUndoHistory(preedit_->history);
-    nativeBytes_ = std::move(preedit_->nativeBytes);
-    sel = std::move(preedit_->selection);
-    preedit_.reset();
+    auto preview = std::move(preedit_);
+    pdoc->SwapUndoHistory(preview->history);
+    nativeBytes_ = std::move(preview->nativeBytes);
+    sel = std::move(preview->selection);
+    pdoc->Markers()->RestoreRange(preview->markers, pdoc->LinesTotal());
     InvalidateWholeSelection();
     ContainerNeedsUpdate(Scintilla::Update::Selection);
 }
@@ -176,6 +177,17 @@ bool EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::Chara
         // Keep the action indices, native bytes and selection history of
         // committed edits together while the preview has its own history.
         auto preview = std::make_unique<ImePreedit>(sel);
+        // Removing a line merges its markers into the preceding row.
+        // Emptying the entire buffer resets even a single row's markers.
+        if (pdoc->Markers()->IsActive()) {
+            for (size_t i = 0; i < sel.Count(); ++i) {
+                if (!additionalSelectionTyping && i != sel.Main()) continue;
+                const auto& range = sel.Range(i);
+                const auto first = pdoc->SciLineFromPosition(range.Start().Position());
+                const auto last = pdoc->SciLineFromPosition(range.End().Position());
+                if (first != last || pdoc->LinesTotal() == 1) pdoc->Markers()->SaveRange(preview->markers, first, last);
+            }
+        }
         if (!pdoc->IsSavePoint()) preview->history->SetSavePoint(-1);
         preview->nativeBytes.Reset(nativeBytes_.Snapshot());
         std::swap(nativeBytes_, preview->nativeBytes);

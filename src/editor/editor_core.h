@@ -5,6 +5,7 @@
 #include "editor/platform/core_headers.h"
 #include "editor/platform/text_drop_position.h"
 #ifdef __WXMSW__
+#include "PerLine.h"
 #include "UndoHistory.h"
 #endif
 #include <span>
@@ -294,6 +295,7 @@ private:
     void UndoImePreedit();
     struct ImePreedit {
         Scintilla::Internal::Selection selection;
+        std::vector<Scintilla::Internal::LineMarkers::SavedLine> markers;
         std::unique_ptr<Scintilla::Internal::UndoHistory> history =
             std::make_unique<Scintilla::Internal::UndoHistory>();
         NativeByteHistory nativeBytes;

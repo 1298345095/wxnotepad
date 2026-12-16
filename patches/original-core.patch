@@ -717,7 +717,15 @@
  };
  
  /// Factory function for RegexSearchBase
-@@ -459,6 +466,7 @@
+@@ -374,7 +381,6 @@
+ 		ldMarkers, ldLevels, ldState, ldMargin, ldAnnotation, ldEOLAnnotation, ldSize
+ 	};
+ 	std::unique_ptr<PerLine> perLineData[ldSize];
+-	LineMarkers *Markers() const noexcept;
+ 	LineLevels *Levels() const noexcept;
+ 	LineState *States() const noexcept;
+ 	LineAnnotation *Margins() const noexcept;
+@@ -459,6 +465,7 @@
  	bool InGoodUTF8(Sci::Position pos, Sci::Position &start, Sci::Position &end) const noexcept;
  	Sci::Position MovePositionOutsideChar(Sci::Position pos, int moveDir, bool checkLineEnd = true) const noexcept;
  	Sci::Position NextPosition(Sci::Position pos, int moveDir) const noexcept;
@@ -725,7 +733,7 @@
  	bool NextCharacter(Sci::Position &pos, int moveDir) const noexcept;	// Returns true if pos changed
  	CharacterExtracted CharacterAfter(Sci::Position position) const noexcept;
  	CharacterExtracted CharacterBefore(Sci::Position position) const noexcept;
-@@ -535,6 +543,9 @@
+@@ -535,6 +542,9 @@
  	void BeginDelaySavePoint() noexcept;
  	void EndDelaySavePoint() noexcept;
  
@@ -735,7 +743,7 @@
  	void TentativeStart() noexcept {
  		cb.TentativeStart();
  	}
-@@ -612,7 +623,11 @@
+@@ -612,7 +622,11 @@
  
  	void DelChar(Sci::Position pos);
  	void DelCharBack(Sci::Position pos);
@@ -748,6 +756,14 @@
  
  	char CharAt(Sci::Position position) const noexcept {
  		return cb.CharAt(position);
+@@ -635,6 +649,7 @@
+ 	int CheckRange(const char *chars, const char *styles, Sci::Position position, Sci::Position rangeLength) const noexcept {
+ 		return cb.CheckRange(chars, styles, position, rangeLength);
+ 	}
++	LineMarkers *Markers() const noexcept;
+ 	MarkerMask GetMark(Sci::Line line, bool includeChangeHistory) const noexcept;
+ 	Sci::Line MarkerNext(Sci::Line lineStart, MarkerMask mask) const noexcept;
+ 	int AddMark(Sci::Line line, int markerNum);
 @@ -688,7 +703,7 @@
  	bool HasCaseFolder() const noexcept;
  	void SetCaseFolder(std::unique_ptr<CaseFolder> pcf_) noexcept;
@@ -757,6 +773,38 @@
  	Scintilla::LineCharacterIndexType LineCharacterIndex() const noexcept;
  	void AllocateLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
  	void ReleaseLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
+--- a/scintilla/src/PerLine.h
++++ b/scintilla/src/PerLine.h
+@@ -45,6 +45,29 @@
+ 	void InsertLine(Sci::Line line) override;
+ 	void InsertLines(Sci::Line line, Sci::Line lines) override;
+ 	void RemoveLine(Sci::Line line) override;
++
++	struct SavedLine {
++		Sci::Line line;
++		std::unique_ptr<MarkerHandleSet> marks;
++	};
++	void SaveRange(std::vector<SavedLine> &saved, Sci::Line first, Sci::Line last) const {
++		if (!markers.Length())
++			return;
++		// Removal merges markers into the first line even if it was empty.
++		for (Sci::Line line = first; line <= last; line++) {
++			if (markers[line] || line == first) {
++				saved.push_back({line, markers[line] ? std::make_unique<MarkerHandleSet>(*markers[line]) : nullptr});
++			}
++		}
++	}
++	void RestoreRange(std::vector<SavedLine> &saved, Sci::Line lines) {
++		if (!saved.empty() && !markers.Length())
++			markers.InsertEmpty(0, lines);
++		for (auto &entry : saved) {
++			if (IsValidIndex(entry.line, markers.Length()))
++				markers[entry.line] = std::move(entry.marks);
++		}
++	}
+ 
+ 	MarkerMask MarkValue(Sci::Line line) const noexcept;
+ 	Sci::Line MarkerNext(Sci::Line lineStart, MarkerMask mask) const noexcept;
 --- a/scintilla/src/ParallelSupport.h
 +++ b/scintilla/src/ParallelSupport.h
 @@ -1,3 +1,4 @@
