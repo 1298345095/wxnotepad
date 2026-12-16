@@ -1348,9 +1348,8 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         editor->Send(SetSavePoint);
         editor->Send(Clear);
         const auto check = [&] {
-            Require(TestEditor::Text(editor) == "a\x{81}b" &&
-                        *editor->RawNativeBytes() == NativeByteRanges{{1, 2}} && editor->Send(GetSelections) == 1 &&
-                        editor->Send(GetCurrentPos) == 2,
+            Require(TestEditor::Text(editor) == "a\x{81}b" && *editor->RawNativeBytes() == NativeByteRanges{{1, 2}} &&
+                        editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 2,
                     "deleting a separator and the pair to its right preserves the earlier isolated lead");
         };
         check();
