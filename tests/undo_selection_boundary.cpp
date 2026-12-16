@@ -1306,6 +1306,42 @@ void CheckReversedTargetReplacement(EditorControl* editor) {
     editor->Send(MarkerDeleteHandle, marker);
 }
 
+void CheckTrimmedReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "中!", 3, 3);
+    editor->Send(TargetWholeDocument);
+    Require(editor->Send(ReplaceTargetMinimal, 4, reinterpret_cast<intptr_t>("严!")) == 1 &&
+                editor->Send(GetTargetStart) == 2 && editor->Send(GetTargetEnd) == 3,
+            "minimal replacement keeps the byte count of a shared UTF-8 prefix");
+    const auto checkCaret = [&] {
+        Require(TestEditor::Text(editor) == "严!", "minimal replacement changes the requested Chinese character");
+        TestEditor::RequireSelection(editor, 3, 3, "a trimmed target cannot strand the caret inside a character");
+    };
+    checkCaret();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "中!" && !editor->Send(CanUndo), "undo a one-byte UTF-8 difference");
+    editor->Send(Redo);
+    checkCaret();
+    TestEditor::ResetStream(editor, "a\rXY\nb", 4, 2);
+    const auto marker = editor->Send(MarkerAdd, 1, 0);
+    editor->Send(TargetWholeDocument);
+    const auto inserted = editor->Send(ReplaceTargetMinimal, 5, reinterpret_cast<intptr_t>("a\rZ\nb"));
+    Require(inserted == 1 && editor->Send(GetTargetStart) == 2 && editor->Send(GetTargetEnd) == 3,
+            "the minimal target covers just the changed row body");
+    const auto check = [&] {
+        Require(TestEditor::Text(editor) == "a\rZ\nb" && editor->Send(MarkerLineFromHandle, marker) == 1,
+                "trimming a common prefix and suffix retains the mixed row bookmark");
+    };
+    check();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "a\rXY\nb" && !editor->Send(CanUndo) &&
+                editor->Send(MarkerLineFromHandle, marker) == 1,
+            "one Undo restores the original bookmarked body");
+    editor->Send(Redo);
+    check();
+    editor->Send(MarkerDeleteHandle, marker);
+}
+
 void CheckMixedTargetReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceSel}) {
@@ -1965,6 +2001,7 @@ public:
                 CheckPartialColumnTransform(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
                 CheckReversedTargetReplacement(frame->Editor());
+                CheckTrimmedReplacement(frame->Editor());
                 CheckSingleRowReplacement(frame->Editor());
                 CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
