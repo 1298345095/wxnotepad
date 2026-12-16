@@ -132,8 +132,9 @@ The patch has these narrowly scoped purposes:
   entire indentation or space run for protected styles before writing.
   Rectangular deletion uses the same plan to prevent CR/LF joins. Check
   `indentation_options` and `original_delete_menu_1033` on upgrades.
-- `Editor::Indent` uses the host's column queries for BackTab and retains
-  virtual space beyond the line end. Check short rectangular rows, blank
+- `Editor::Indent` uses the host's column queries for BackTab. A virtual
+  caret follows the new line end when another caret rewrites the indentation,
+  so the same row is dedented only once. Check short rectangular rows, blank
   lines and retained GBK pairs with `indentation_options` on upgrades.
 - `Editor::RealizeVirtualSpace` appends spaces after protected indentation.
   The wx host's `Core::InsertCharacter` groups padding with keyboard and IME
