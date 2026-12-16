@@ -47,6 +47,20 @@ void MarkupValues(EditorControl* editor) {
                 "numeric attributes share the value style in HTML and XML");
     }
 }
+void EmbeddedScriptOperators(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr std::string_view input = "<script>\nlet a = i++ / 2; let b = j-- / 3; const pattern = /abc/;\n</script>";
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Html);
+    TestEditor::ResetStream(editor, input.data(), 0, 0);
+    for (const auto start : {size_t{0}, input.find("/ 2")}) {
+        editor->Send(Colourise, start, -1);
+        Require(editor->Send(GetStyleIndexAt, input.find("/ 2")) == js_style(SCE_JS_OPERATOR) &&
+                    editor->Send(GetStyleIndexAt, input.find("/ 3")) == js_style(SCE_JS_OPERATOR),
+                "postfix increment and decrement allow division in an embedded script");
+        Require(editor->Send(GetStyleIndexAt, input.find("/abc/")) == js_style(SCE_JS_REGEX),
+                "a regular expression after assignment retains its own style");
+    }
+}
 void AnchorAttributes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml, SyntaxLanguage::Php}) {
@@ -710,6 +724,7 @@ public:
                 ManualCanonicalMarkup(families);
                 ManualMarkupFamilies(families);
                 MarkupValues(families->Editor());
+                EmbeddedScriptOperators(families->Editor());
                 AnchorAttributes(families);
                 families->Destroy();
                 result_ = 0;

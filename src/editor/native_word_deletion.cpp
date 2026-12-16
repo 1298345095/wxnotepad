@@ -335,14 +335,11 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
     // Resolve every boundary before a deletion can expose a different
     // word or join CR and LF, moving a later caret onto the preceding row.
     for (size_t i = 0; i < sel.Count(); ++i) {
-        auto caret = sel.Range(i).caret;
+        const auto caret = sel.Range(i).caret;
         if (!left && caret.VirtualSpace()) continue;
         if (left) {
-            if (wordShortcut && caret.VirtualSpace() && pdoc->IsLineStartPosition(caret.Position())) {
-                caret.SetVirtualSpace(caret.VirtualSpace() - 1);
-                sel.Range(i) = core::SelectionRange(caret);
+            if (wordShortcut && pdoc->IsLineStartPosition(caret.Position()) && sel.Range(i).BackSpaceVirtual())
                 continue;
-            }
             sel.Range(i).ClearVirtualSpace();
         }
         const auto pos = CharacterBoundary(caret.Position(), left ? 1 : -1);

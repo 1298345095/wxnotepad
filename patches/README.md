@@ -38,6 +38,8 @@ no separate Boost package is needed.
 
 | Upstream command area | Local behavior to preserve | Targeted CTest names |
 | --- | --- | --- |
+| `Notepad4.cpp` Recent and Favorites | Allow browsing and configuring empty history before asking to save. Keep [missing favorite handling](../docs/observations/file-favorites.md) and reject stale choices after an intervening edit. | `original_recent_files`, `original_recent_files_process`, `packaged_file_favorites` |
+| `Edit.cpp` and `ScintillaBase.cxx` link detection | Use the upstream URL indicator even before the first paint. Keep [Markdown destinations](../docs/observations/open-path-link.md) with escaped punctuation, titles and local paths separate from ordinary URLs. | `original_open_targets` |
 | `EditAutoC.cpp` block comments | Place standalone markers around the selected lines including their original separators. Only standalone delimiters can remove whole lines. Keep AutoIt text such as `#csharp` and `#ceiling`. Check [comment styles and nesting](../src/editor/block_comments.cpp) against the updated lexers. Line comments must not pair across rows. Nested markers and adjacent comments must retain their own delimiters. | `original_toggle_block_comment`, `original_all_scheme_comments` |
 | `Edit.cpp` line and clipboard commands | Include the last empty row of a whole-line selection. A single selected empty row must not expand to the entire document when removing blanks, updating timestamps, appending clipboard text or exporting RTF. | `original_blank_lines`, `original_modify_lines`, `original_update_timestamps`, `original_editing_keys`, `native_bug_regression_rtf-text` |
 | `EditAutoC.cpp` typing and completion | Count literal escapes, distinguish native trail bytes from syntax and protect native word prefixes. See [word completion](../docs/observations/word-completion.md). | `original_auto_insertion`, `original_complete_word`, `original_automatic_completion`, `original_latex_input_method` |
@@ -73,6 +75,23 @@ When updating Scintilla, compare these paths even if the patch applies cleanly.
 | `Editor::MoveSelectedLines`, `Duplicate` and `ReplaceSel` | [Line moves](../src/editor/move_lines.cpp) preserve neighboring text and separate mixed line endings. Check virtual columns and character boundaries after edits and Redo. | `original_move_lines`, `original_duplicate_transpose`, `original_date_time_insertion`, `native_byte_load_roundtrip` |
 | `Document::FindColumn`, `GetColumn`, `CountCharactersAndColumns`, `CountCharacters` | [Column measurement](../src/editor/native_columns.cpp) keeps byte positions distinct from display columns and character counts. | `go_to_logical_line`, `live_position_selection_status`, `original_block_navigation` |
 | `Editor::LinesSplit` | Compare [SplitNativeLines](../src/editor/native_columns.cpp) with the new layout loop. Keep measured breaks outside double-byte characters even when one character exceeds the available width. Check LF, CR and CRLF through Undo, Redo and Save. | `live_position_selection_status`, `original_line_wrap` |
+
+## Review of the 89b8b36e to 35f165be upgrade
+
+The upgrade touched ten of the nineteen paths in `original-core.patch`.
+The following table groups those ten paths by the upstream change. The
+remaining nine paths had no upstream diff, including the wx-only regex traits
+file. The application commands above live outside the archived core.
+
+The archive also brings in the unmodified `LexHTML.cxx`. Keep
+`original_markup_schemes` covering unquoted numeric attributes and division
+after postfix `++` or `--` in embedded JavaScript, including partial recoloring.
+
+| Changed upstream paths | What the new core provides | What wxnotepad still needs |
+| --- | --- | --- |
+| `Document.cxx`, `Document.h`, `Editor.cxx`, `Editor.h`, `Selection.cxx` | Scintilla 5.7.0 moves smart Backspace into the document, adds `BackSpaceVirtual` and passes selection positions to `RealizeVirtualSpace`. | Share the edit plan with rectangular deletion, check the full protected range and use the host's native byte boundaries. Keep right-to-left edits and the primary caret when selections coincide. |
+| `EditView.cxx`, `EditModel.cxx`, `Platform.h`, `SurfaceD2D.cxx` | Font parameters and DirectWrite font creation changed. The locale termination fix comes from the unmodified `UniConversion.cxx`. | Preserve paragraph direction, shaped drawing and hit testing on the same layout. Keep absolute continuation offsets when printing wrapped rows. |
+| `LexMarkdown.cxx` | Lexer accessor changes leave the `INT_MIN` mask in use. | Include `<climits>` explicitly, as in `LexTypst.cxx`. Neither lexer has local tokenization changes. |
 
 ## Portability patch
 
@@ -115,9 +134,10 @@ The patch has these narrowly scoped purposes:
   virtual space beyond the line end. Check short rectangular rows, blank
   lines and retained GBK pairs with `indentation_options` on upgrades.
 - `Editor::RealizeVirtualSpace` appends spaces after protected indentation.
-  `InsertCharacter` groups virtual padding with typing, and `DelCharBack`
-  moves one virtual column even next to protected text. Check these cases
-  with `original_editing_keys` on upgrades.
+  The wx host's `Core::InsertCharacter` groups padding with keyboard and IME
+  input. Both `DelCharBack` and the host's multi-caret word shortcut call
+  `SelectionRange::BackSpaceVirtual` to move both endpoints together. Check
+  `original_editing_keys` and `original_delete_menu_1033` on upgrades.
 - `Editor::PositionFromLineX` is virtual so rectangle paste can advance
   past a retained DBCS pair before inserting the next row. Check this
   projection with `live_position_selection_status` on upgrades.
@@ -150,7 +170,17 @@ The patch has these narrowly scoped purposes:
 - Vendored Boost regex traits: preserve the original matcher and formatter, use
   the existing Windows traits on Windows, and derive Linux wide-character traits
   from the same masks using `std::locale`.
-- `LexerModule.cxx`: register the delivered catalog's original lexers, including INI, Makefile and Diff.
+- `Document.cxx` restores the modification counter when an edit watcher
+  rejects a transaction. `SplitVector.h` publishes the new gap only after
+  allocation succeeds and returns a valid empty buffer. Check
+  `native_byte_allocation_failures` on Windows and
+  `native_surface_initialization_failures` on all platforms.
+- `Editor.cxx` leaves the active view intact when creating detached documents
+  and returns the `ILoader` interface for a loader. Check
+  `original_occurrence_marking` when updating these messages.
+
+The build uses the original `LexerModule.cxx` registry. The linked lexer
+sources are listed in [Targets.cmake](../cmake/Targets.cmake).
 
 The C/C++ lexer is the unmodified `scintilla/lexers/LexCPP.cxx` in this same
 archive. `src/syntax/generated/cpp_scheme_data.h` contains its 13 lexer-consumed keyword lists and
