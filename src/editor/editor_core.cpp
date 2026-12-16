@@ -1408,10 +1408,9 @@ bool PreserveMixedRow(const core::Document& document, core::SelectionSegment ran
 
 bool NeedsInsertionFirst(const core::Document& document, core::SelectionSegment range, std::string_view text) {
     if (text.empty() || document.IsReadOnly()) return false;
-    // Deleting the entire buffer resets all per-line data, even if the
-    // replacement is another body for the same, unterminated row.
-    if (CoversOnlyRow(document, range)) return text.find_first_of("\r\n") == text.npos;
-    return PreserveMixedRow(document, range, text.back() == '\n');
+    // Deleting the whole buffer resets per-line data. Inserting first
+    // lets the original row follow any new line breaks as it does elsewhere.
+    return CoversOnlyRow(document, range) || PreserveMixedRow(document, range, text.back() == '\n');
 }
 } // namespace
 

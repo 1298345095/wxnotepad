@@ -1275,6 +1275,52 @@ void CheckSingleRowReplacement(EditorControl* editor) {
     editor->Send(SetSearchFlags, flags);
 }
 
+void CheckSingleRowExpansion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto flags = editor->Send(GetSearchFlags);
+    const auto convert = editor->Send(GetPasteConvertEndings);
+    editor->Send(SetPasteConvertEndings, 1);
+    editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix));
+    for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceTargetRE, ReplaceSel, Paste}) {
+        for (const auto& [rows, converted] : {std::pair{"one\ntwo", "one\ntwo"}, std::pair{"\r\n", "\n"},
+                                              std::pair{"one\r\ntwo\rthree\n", "one\ntwo\nthree\n"}}) {
+            TestEditor::ResetStream(editor, "XY", 2, 0, Scintilla::EndOfLine::Lf);
+            const auto marker = editor->Send(MarkerAdd, 0, 0);
+            editor->Send(TargetWholeDocument);
+            Require(editor->Send(SearchInTarget, 6, reinterpret_cast<intptr_t>("(X)(Y)")) == 0, "capture the only row");
+            const std::string_view expected = command == Paste ? converted : rows;
+            if (command == Paste) {
+                editor->Send(CopyText, std::string_view(rows).size(), reinterpret_cast<intptr_t>(rows));
+                editor->Send(Paste);
+            } else {
+                const auto inserted = editor->Send(command, expected.size(), reinterpret_cast<intptr_t>(rows));
+                if (command != ReplaceSel)
+                    Require(inserted == static_cast<intptr_t>(expected.size()) && !editor->Send(GetTargetStart) &&
+                                editor->Send(GetTargetEnd) == inserted,
+                            "the expanded replacement target covers all new rows");
+            }
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == expected, "the replacement preserves all requested line breaks");
+                Require(editor->Send(MarkerLineFromHandle, marker) == editor->Send(GetLineCount) - 1,
+                        "the original bookmark follows the last inserted row just as it does inside the document");
+                const auto caret = command == ReplaceSel || command == Paste ? editor->Send(GetLength) : 0;
+                TestEditor::RequireSelection(editor, caret, caret, "multiline replacement retains command caret rules");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "XY" && !editor->Send(CanUndo) &&
+                        editor->Send(MarkerLineFromHandle, marker) == 0,
+                    "Undo restores the original bookmarked single row");
+            TestEditor::RequireSelection(editor, 2, 0, "Undo restores the reversed single-row selection");
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+    editor->Send(SetPasteConvertEndings, convert);
+    editor->Send(SetSearchFlags, flags);
+}
+
 void CheckReversedTargetReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const std::string_view text : {"R!", "!L"}) {
@@ -2039,6 +2085,7 @@ public:
                 CheckReversedTargetReplacement(frame->Editor());
                 CheckTrimmedReplacement(frame->Editor());
                 CheckSingleRowReplacement(frame->Editor());
+                CheckSingleRowExpansion(frame->Editor());
                 CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
                 CheckMixedRowEnter(frame->Editor());
