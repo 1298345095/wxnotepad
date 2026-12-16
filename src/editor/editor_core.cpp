@@ -348,9 +348,11 @@ bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_vi
         const auto start = CompletionPrefixStart(end, entered);
         if (start == Sci::invalidPosition) return false;
         if (!changesText && ac.ignoreCase) changesText = RangeText(start, end) != label;
-        // Case-insensitive completion deletes the prefix before inserting
-        // the label. Keep an entire prefix row between CR and LF addressable.
-        if (ac.ignoreCase && BetweenCRAndLF(*pdoc, {start, end})) separators.emplace_back(end);
+        // Keep the row addressable while the core deletes its prefix.
+        // Joining CR and LF or clearing the buffer would discard its markers.
+        const core::SelectionSegment prefix(start, end);
+        if (ac.ignoreCase && (BetweenCRAndLF(*pdoc, prefix) || CoversOnlyRow(*pdoc, prefix)))
+            separators.emplace_back(end);
         return !IsProtectedEdit(window_, ac.ignoreCase ? start : end, end);
     };
     if (multiAutoCMode == Scintilla::MultiAutoComplete::Once) return valid(sel.MainCaret()) && changesText;
