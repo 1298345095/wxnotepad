@@ -37,7 +37,8 @@
 #ifdef _WIN32
 HANDLE g_hDefaultHeap = GetProcessHeap();
 #endif
-unsigned int dwUrlThreshold = 0;
+// Notepad4's UrlThreshold default, in MiB. Scintilla skips larger documents.
+unsigned int dwUrlThreshold = 256;
 namespace Scintilla::Internal {
 static wxWindow* Host(WindowID id) {
     return static_cast<wxWindow*>(id);
