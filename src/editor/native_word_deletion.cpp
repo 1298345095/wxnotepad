@@ -219,7 +219,7 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
         return false;
     const bool stream = sel.selType == core::Selection::SelTypes::stream;
     if (message == Clear && (!stream || !sel.Empty())) return false;
-    const bool filtered = !additionalSelectionTyping && sel.Count() > 1 && message != Clear;
+    const bool filtered = !additionalSelectionTyping && sel.Count() > 1;
     // Let DeleteWord select its single-caret command (including virtual
     // Backspace and empty-line deletion) before filtering the other ranges.
     if (filtered && stream && wordShortcut) return false;
@@ -287,13 +287,11 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
     std::vector<std::pair<Sci::Position, Sci::Position>> ranges;
     ranges.reserve(sel.Count());
     const CommandUndoGroup group(*this);
-    if (message != Clear) {
-        FilterSelections();
-        if (sel.IsRectangular() && !additionalSelectionTyping) {
-            // The original corners still span rows dropped by FilterSelections.
-            sel.selType = core::Selection::SelTypes::stream;
-            sel.SetMoveExtends(false);
-        }
+    FilterSelections();
+    if (sel.IsRectangular() && !additionalSelectionTyping) {
+        // The original corners still span rows dropped by FilterSelections.
+        sel.selType = core::Selection::SelTypes::stream;
+        sel.SetMoveExtends(false);
     }
     const auto page = static_cast<int>(window_.nativeBufferCodePage_.value_or(0));
     const bool native = window_.UsesNativeCharacterBoundaries();
