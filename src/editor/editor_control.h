@@ -228,6 +228,7 @@ public:
 
 private:
     friend struct EditorCoreObservation;
+    friend class TargetEditGroup;
     friend class DocumentSession;
     void SetInitialNativeBytes(NativeByteSnapshot ranges);
     // Interpret marked byte runs using the document's current ANSI page.

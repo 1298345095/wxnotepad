@@ -50,6 +50,18 @@ void NativeByteHistory::ReserveReplacement(intptr_t start, intptr_t end, bool co
     }
 }
 
+void NativeByteHistory::ReserveEnclosure(intptr_t start, intptr_t end) {
+    if (start >= end || current_->empty() || end >= current_->back().end) return;
+    // Both plain insertions shift existing bytes. The first can split
+    // one run, so the second may start with an additional range.
+    const auto range = std::ranges::upper_bound(*current_, start, {}, &NativeByteRange::end);
+    const bool split = range->start < start;
+    reservedInsertion_ = std::make_shared<NativeByteRanges>();
+    reservedInsertion_->reserve(current_->size() + 1);
+    reservedSuffix_ = std::make_shared<NativeByteRanges>();
+    reservedSuffix_->reserve(current_->size() + split + 1);
+}
+
 void NativeByteHistory::ReserveDeletionAfterInsertion(intptr_t start, intptr_t end, intptr_t inserted,
                                                       bool collecting) {
     if (current_->empty() || start >= current_->back().end) return;
@@ -64,6 +76,7 @@ void NativeByteHistory::FinishInsertion() {
     expected_.reset();
     reservedDeletion_.reset();
     reservedInsertion_.reset();
+    reservedSuffix_.reset();
     reservedAction_ = {};
     next_.reset();
     changed_.reset();
@@ -108,7 +121,12 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
     // Allocate before the core mutates text. The post-edit hook only fills the
     // reserved vector and publishes it, before optional host callbacks run.
     if (affectsExistingRanges || (insertion && !changed_->empty())) {
-        next_ = insertion && reservedInsertion_ ? std::move(reservedInsertion_) : std::make_shared<NativeByteRanges>();
+        if (insertion && reservedInsertion_) {
+            next_ = std::move(reservedInsertion_);
+            reservedInsertion_ = std::move(reservedSuffix_);
+        } else {
+            next_ = std::make_shared<NativeByteRanges>();
+        }
         next_->reserve(current_->size() + changed_->size() + 1);
     }
     if (!undo && !redo && collecting) PrepareAction(action);
