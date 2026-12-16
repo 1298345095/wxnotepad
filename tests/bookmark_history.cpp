@@ -390,6 +390,30 @@ void CheckBranchedMarkers(EditorControl* editor) {
         }
     }
 }
+void CheckSharedHistory(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool insertion : {true, false}) {
+        StartHistory(editor, "first\nsecond\nthird");
+        if (insertion)
+            editor->Send(InsertText, 1, reinterpret_cast<intptr_t>("!"));
+        else
+            editor->Send(DeleteRange, 1, 1);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(SetSavePoint);
+        editor->Send(Undo);
+        const auto saved = editor->Send(MarkerGet, 0);
+        const auto reverted = editor->Send(MarkerGet, 2);
+        Require(saved && reverted && saved != reverted, "the earlier edit remains saved after undoing the last edit");
+        editor->Send(InsertText, editor->Send(PositionFromLine, 1), reinterpret_cast<intptr_t>("new"));
+        editor->Send(Undo);
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "first\nsecond\nthird", "undo reaches the common starting text");
+        editor->Send(Redo);
+        Require(editor->Send(MarkerGet, 0) == saved && !editor->Send(MarkerGet, 1) &&
+                    editor->Send(MarkerGet, 2) == reverted,
+                "redo of an edit shared with the saved branch retains its saved marker");
+    }
+}
 class BookmarkHistoryApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -427,6 +451,7 @@ public:
                 CheckAdjacentEditions(editor);
                 CheckBranchedMarkers(editor);
                 CheckSavePointMarkers(editor);
+                CheckSharedHistory(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
