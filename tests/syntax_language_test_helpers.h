@@ -396,10 +396,20 @@ void OriginalScriptOperation(EditorFrame* frame, const std::string& line, PaintD
     Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[8]), "original completion confirmation bytes");
     TestEditor::RequireSelection(editor, std::stol(fields[9]), std::stol(fields[10]), "original confirmed caret");
     editor->Send(AutoCCancel);
+    // The original replaced an exact prefix with itself, leaving that prefix
+    // selected on Undo. wxnotepad preserves the save point and history instead.
+    const bool exactCompletion = fields[1] == "completion" && !expected.empty() && fields[2] == fields[8];
+    if (exactCompletion)
+        Require(!editor->Send(CanUndo) && !editor->Send(CanRedo) && !editor->Send(GetModify),
+                "accepting the existing word leaves the clean document and empty history intact");
     executeCommand(frame, wxID_UNDO);
     Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[11]), "original single-step Undo bytes");
-    TestEditor::RequireSelection(editor, std::stol(fields[UndoAnchorColumn]), std::stol(fields[UndoCaretColumn]),
-                                 "original Undo caret/anchor");
+    if (exactCompletion)
+        TestEditor::RequireSelection(editor, std::stol(fields[9]), std::stol(fields[10]),
+                                     "Undo after an exact completion keeps the confirmed caret");
+    else
+        TestEditor::RequireSelection(editor, std::stol(fields[UndoAnchorColumn]), std::stol(fields[UndoCaretColumn]),
+                                     "original Undo caret/anchor");
     executeCommand(frame, wxID_REDO);
     Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[12]), "original Redo bytes");
     TestEditor::RequireSelection(editor, std::stol(fields[RedoAnchorColumn]), std::stol(fields[RedoCaretColumn]),

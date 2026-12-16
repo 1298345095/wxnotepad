@@ -639,7 +639,10 @@ void CheckPartialReplacements(EditorFrame* frame) {
         // The suffix after a failed completion has a matching brace at
         // the proposed insertion offset. Its contents must survive.
         const char* original = sort ? "z\na\ntail" : "foabc(Q)";
-        const char* suffix = sort ? "tail" : "abc(Q)";
+        // Sorting preserves row starts and replaces bodies from the bottom
+        // up. The first failed insertion leaves only the second body empty.
+        const char* partial = sort ? "z\n\ntail" : "abc(Q)";
+        const auto caretAfterDeletion = sort ? 2 : 0;
         TestEditor::ResetStream(&editor, original, sort ? 0 : 2, sort ? 3 : 2, Scintilla::EndOfLine::Lf);
         editor.Send(SetStatus, Ok);
         {
@@ -654,8 +657,8 @@ void CheckPartialReplacements(EditorFrame* frame) {
                 AcceptWordCompletion(editor, editor.GetCompletionSettings(), notification);
             }
         }
-        if (editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != suffix || editor.Send(GetAnchor) ||
-            editor.Send(GetCurrentPos) || editor.Send(GetUndoSequence)) {
+        if (editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != partial || editor.Send(GetAnchor) ||
+            editor.Send(GetCurrentPos) != caretAfterDeletion || editor.Send(GetUndoSequence)) {
             std::println(stderr, "{} after partial replacement: '{}' ({}, {})", sort ? "sort" : "completion",
                          TestEditor::Text(&editor), editor.Send(GetAnchor), editor.Send(GetCurrentPos));
             stopped = false;
