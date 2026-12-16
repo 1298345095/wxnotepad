@@ -334,6 +334,36 @@ void LinkTargets(EditorFrame* frame) {
         checkDelimiters();
     }
 }
+void NativeUrlRanges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    bool correct = true;
+    const auto check = [&](const std::string& text, intptr_t first, intptr_t last) {
+        const auto lead = static_cast<intptr_t>(text.find('\x81'));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        Require(editor->IsNativeTrailByte(lead + 1), "URL fixture contains one retained GBK pair");
+        editor->Send(Colourise, 0, -1);
+        const auto begin = editor->Send(IndicatorStart, link, first);
+        const auto end = editor->Send(IndicatorEnd, link, first);
+        if (!editor->Send(IndicatorValueAt, link, first) || begin != first || end != last) {
+            std::println(stderr, "GBK trail '{}' at {}: link {}..{}, expected {}..{}", text[lead + 1], lead + 1, begin,
+                         end, first, last);
+            correct = false;
+        }
+    };
+    for (const char trail : {']', '[', '\\', '|', '^'}) {
+        const auto address = std::string("https://host/\x81") + trail + "/path";
+        check(address + "]next", 0, std::ssize(address));
+    }
+    for (const auto* address : {"https://host/path", "WWW.example.invalid/path"}) {
+        const auto text = std::string("\x81w") + address;
+        check(text, 2, std::ssize(text));
+    }
+    EditorCoreObservation::SetNativeText(*editor, "\x81Www.example.invalid", {{0, 2}});
+    editor->Send(Colourise, 0, -1);
+    Require(correct && !editor->Send(IndicatorValueAt, link, 1),
+            "GBK trail bytes cannot delimit, extend or introduce a link");
+}
 void NativeLinkDelimiters(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -343,6 +373,7 @@ void NativeLinkDelimiters(EditorFrame* frame) {
     Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, std::nullopt, false, 0, 0).status ==
                 OpenStatus::Opened,
             "open a GBK document with inline links");
+    NativeUrlRanges(editor);
     const std::string plain = "\x81](#part;two)\n<i id='part;two'>";
     EditorCoreObservation::SetNativeText(*editor, plain, {{0, 2}});
     const auto caret = static_cast<intptr_t>(plain.find("part"));

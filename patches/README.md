@@ -126,6 +126,11 @@ The patch has these narrowly scoped purposes:
   check, in sync with `IsBareWebAddress` in `src/app/open_targets.cpp`. Check
   `original_markup_schemes` and `original_open_targets` for both the indicator
   range and the address passed to a desktop handler.
+- `DocWatcher::IsNativeContinuation` lets the URL scanner consult the
+  adapter's existing character boundaries for retained native bytes. An
+  ASCII-looking trail byte belongs to the non-ASCII character in the
+  scheme scan, the `www.` prefix check and the link body. Keep the GBK
+  range cases in `original_markdown_dialects` when updating the scanner.
 - `Document::FillIndicator` passes the target indicator directly to
   `DecorationList::FillRange`. Link colouring and IME composition can then
   update their own ranges without changing the indicator and value selected

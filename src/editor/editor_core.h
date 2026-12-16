@@ -49,6 +49,7 @@ public:
     void SetInitialNativeBytes(NativeByteSnapshot ranges) { nativeBytes_.Reset(std::move(ranges)); }
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
     bool IsNativeTrailByte(intptr_t position);
+    bool IsNativeContinuation(Sci::Position position) override { return window_.IsNativeTrailByte(position); }
     intptr_t Gb18030Boundary(intptr_t position, int direction);
     bool IsNativeWordRange(intptr_t start, std::optional<intptr_t> end);
     std::pair<intptr_t, intptr_t> BlockCommentRange(intptr_t position, int commentStyleLast);
