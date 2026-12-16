@@ -14,6 +14,7 @@
 #endif
 #include "steady_stopwatch.h"
 #include <cstdio>
+#include <cstring>
 #include <print>
 #include <stdexcept>
 #include <string>
@@ -215,6 +216,77 @@ void ApplicationAccelerators(EditorFrame* frame) {
                 "reserved application bindings must not fall through to unrelated core edits");
     }
     std::puts("PASS: application precedence, exact modifiers and original editing accelerators");
+}
+void ColumnPasteOverOnlyRow(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto mode = editor->Send(GetEOLMode);
+    for (const bool direct : {true, false}) {
+        for (const bool multiple : {false, true}) {
+            const auto rows = multiple ? "X\nY" : "X";
+            if (!direct) {
+                Reset(editor, rows, 0);
+                editor->Send(SetRectangularSelectionAnchor, 0);
+                editor->Send(SetRectangularSelectionCaret, editor->Send(GetLength));
+                editor->Send(Copy);
+            }
+            for (const bool column : {false, true}) {
+                for (const bool reverse : {false, true}) {
+                    Reset(editor, "abc", 0);
+                    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+                    const auto anchor = reverse ? 3 : 0;
+                    const auto caret = reverse ? 0 : 3;
+                    if (column) {
+                        editor->Send(SetRectangularSelectionAnchor, anchor);
+                        editor->Send(SetRectangularSelectionCaret, caret);
+                    } else {
+                        editor->Send(SetSel, anchor, caret);
+                    }
+                    const auto marker = editor->Send(MarkerAdd, 0, 0);
+                    if (direct)
+                        editor->Send(ReplaceRectangular, std::strlen(rows), reinterpret_cast<intptr_t>(rows));
+                    else
+                        editor->Send(Paste);
+                    const auto check = [&] {
+                        Require(Text(editor) == (multiple ? "X\r\nY" : "X") && editor->Send(GetCurrentPos) == 0 &&
+                                    editor->Send(GetAnchor) == 0 && !editor->Send(SelectionIsRectangle),
+                                "column replacement keeps its origin on the first row");
+                        Require(editor->Send(MarkerLineFromHandle, marker) == 0,
+                                "column replacement preserves the only bookmarked row");
+                    };
+                    check();
+                    editor->Send(Undo);
+                    Require(Text(editor) == "abc" && !editor->Send(CanUndo) &&
+                                bool(editor->Send(SelectionIsRectangle)) == column &&
+                                editor->Send(column ? GetRectangularSelectionAnchor : GetAnchor) == anchor &&
+                                editor->Send(column ? GetRectangularSelectionCaret : GetCurrentPos) == caret &&
+                                editor->Send(MarkerLineFromHandle, marker) == 0,
+                            "Undo restores the original directed selection and bookmark");
+                    editor->Send(Redo);
+                    check();
+                    editor->Send(MarkerDeleteHandle, marker);
+                }
+            }
+        }
+    }
+    constexpr char counted[] = "\r\nX\0Z\r\r\nY\n";
+    for (const auto eol : {Scintilla::EndOfLine::CrLf, Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::Cr}) {
+        Reset(editor, "abc", 0);
+        editor->Send(SetEOLMode, std::to_underlying(eol));
+        editor->Send(SelectAll);
+        const auto marker = editor->Send(MarkerAdd, 0, 0);
+        editor->Send(ReplaceRectangular, sizeof(counted) - 1, reinterpret_cast<intptr_t>(counted));
+        const std::string separator = eol == Scintilla::EndOfLine::Lf   ? "\n"
+                                      : eol == Scintilla::EndOfLine::Cr ? "\r"
+                                                                        : "\r\n";
+        const auto expected = separator + std::string("X\0Z", 3) + separator + separator + "Y";
+        Require(Text(editor) == expected && editor->Send(MarkerLineFromHandle, marker) == 0,
+                "the empty first row keeps its bookmark and later rows retain counted bytes and document EOLs");
+        editor->Send(Undo);
+        Require(Text(editor) == "abc" && !editor->Send(CanUndo) && editor->Send(MarkerLineFromHandle, marker) == 0,
+                "one Undo restores the only row before a leading empty rectangle row");
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    editor->Send(SetEOLMode, mode);
 }
 void ColumnReplacementHistory(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -811,6 +883,7 @@ void NativeClipboardKeys(EditorFrame* frame) {
     }
     const auto mode = editor->Send(Message::GetEOLMode);
     editor->Send(Message::SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    ColumnPasteOverOnlyRow(editor);
     ColumnReplacementHistory(editor);
     PasteAtColumnCarets(editor);
     ColumnInputAcrossTabs(editor);
