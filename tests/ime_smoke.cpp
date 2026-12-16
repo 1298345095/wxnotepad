@@ -215,6 +215,34 @@ void CheckPreeditHistory(EditorControl* editor) {
     Require(!editor->Send(CanRedo), "confirmed input discards the old redo branch");
 }
 
+void CheckPreeditHistoryCommands(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "draft", 5, 5);
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    editor->Send(Undo);
+    EditorCoreObservation::Preedit(*editor);
+    Require(!editor->Send(CanUndo) && editor->Send(CanRedo) && TestEditor::Text(editor) == "draftzh",
+            "history commands reflect committed edits without dismissing the preview");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "draft!" && editor->Send(GetUndoTentative) < 0,
+            "Redo replaces the preview with the pending committed edit");
+    EditorCoreObservation::Preedit(*editor);
+    Require(editor->Send(CanUndo) && !editor->Send(CanRedo), "the committed edit is undoable during preedit");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "draft" && editor->Send(GetUndoTentative) < 0,
+            "Undo cancels the preview before undoing the committed edit");
+    EditorCoreObservation::Preedit(*editor);
+    editor->ToggleChangeHistory();
+    Require(editor->Send(GetChangeHistory) && editor->Send(GetUndoTentative) >= 0 &&
+                TestEditor::Text(editor) == "draftzh",
+            "changing the marker preference keeps the preview visible");
+    EditorCoreObservation::Cancel(*editor);
+    editor->Send(Redo);
+    Require(editor->Send(MarkerGet, 0) && TestEditor::Text(editor) == "draft!",
+            "enabling change markers with only Redo pending attaches them to the committed history");
+    editor->ToggleChangeHistory();
+}
+
 void CheckImeScalars(EditorControl* editor) {
     using enum Scintilla::Message;
     using enum Scintilla::CharacterSource;
@@ -586,6 +614,7 @@ public:
                 CheckVirtualInput(editor);
                 CheckRejectedInput(editor);
                 CheckPreeditHistory(editor);
+                CheckPreeditHistoryCommands(editor);
                 CheckImeCarets(editor);
                 CheckImeScalars(editor);
                 CheckPreeditSave(editor);

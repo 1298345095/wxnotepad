@@ -146,6 +146,7 @@ void EditorControl::Core::UndoImePreedit() {
     nativeBytes_ = std::move(preview->nativeBytes);
     sel = std::move(preview->selection);
     pdoc->Markers()->RestoreRange(preview->markers, pdoc->LinesTotal());
+    if (preview->changeHistory) WndProc(Scintilla::Message::SetChangeHistory, *preview->changeHistory, 0);
     InvalidateWholeSelection();
     ContainerNeedsUpdate(Scintilla::Update::Selection);
 }
