@@ -51,20 +51,8 @@ bool MarkdownLinkTail(EditorControl& editor, std::string_view tail, intptr_t sta
     }
     return false;
 }
-std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intptr_t caret, intptr_t start,
-                                                     intptr_t end, std::optional<intptr_t> selectionEnd = {}) {
-    // Resolve the enclosing link before ordinary comma and semicolon boundaries.
-    Scintilla::TextToFindFull link{{caret, start}, "](", 0, {0, 0}};
-    do {
-        if (link.chrg.cpMin <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0)
-            return {};
-        link.chrg.cpMin = link.chrgText.cpMin;
-    } while (editor.IsNativeTrailByte(link.chrgText.cpMin));
-    const auto opening = link.chrgText.cpMax;
-    if (opening >= end) return {};
-    const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, opening, end - opening));
-    if (!bytes) return {};
-    const std::string_view line(bytes, static_cast<size_t>(end - opening));
+std::optional<std::string> MarkdownDestinationAt(EditorControl& editor, std::string_view line, intptr_t opening,
+                                                 intptr_t caret, std::optional<intptr_t> selectionEnd) {
     auto first = line.find_first_not_of(" \t");
     if (first == std::string_view::npos) return {};
     const bool bracketed = line[first] == '<';
@@ -125,6 +113,28 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
         target.resize(out);
     }
     return target;
+}
+std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intptr_t caret, intptr_t start,
+                                                     intptr_t end, std::optional<intptr_t> selectionEnd = {}) {
+    // A balanced or angle-bracketed destination may itself contain ](.
+    // Prefer the first complete destination enclosing the caret.
+    constexpr std::string_view delimiter = "](";
+    Scintilla::TextToFindFull link{{start, caret}, delimiter.data(), 0, {0, 0}};
+    if (start >= caret || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0) return {};
+    const auto first = link.chrgText.cpMin;
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, first, end - first));
+    if (!bytes) return {};
+    const std::string_view line(bytes, static_cast<size_t>(end - first));
+    const auto prefix = line.substr(0, static_cast<size_t>(caret - first));
+    for (size_t pos = 0; pos != std::string_view::npos; pos = prefix.find(delimiter, pos + delimiter.size())) {
+        const auto marker = first + static_cast<intptr_t>(pos);
+        if (editor.IsNativeTrailByte(marker)) continue;
+        const auto after = pos + delimiter.size();
+        if (auto target = MarkdownDestinationAt(editor, line.substr(after), first + static_cast<intptr_t>(after), caret,
+                                                selectionEnd))
+            return target;
+    }
+    return {};
 }
 std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end, intptr_t lineEnd) {
     // Incomplete Markdown links still need a label boundary. A literal

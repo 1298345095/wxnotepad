@@ -26,6 +26,8 @@ Surrounding spaces, tabs and a separate quoted or parenthesized link title are
 excluded from the target. Angle brackets keep a filename with spaces together
 as in `[label](<selected target.txt>)`. A backslash can escape angle
 brackets in a bracketed destination or parentheses in a bare destination.
+When a destination contains a literal `](`, the enclosing link still owns
+the full destination on both sides of that sequence.
 Other path separators and doubled backslashes are preserved.
 Outside these brackets, a filename with
 spaces needs an explicit selection or a hotspot. Existing

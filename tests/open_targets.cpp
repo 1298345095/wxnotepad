@@ -431,6 +431,16 @@ void Anchor(EditorFrame* frame) {
     NativeSearch::Command(frame, open);
     TestEditor::RequireSelection(editor, markdown.find("id="), markdown.size() - 1,
                                  "a Markdown fragment resolves locally with balanced parentheses");
+    for (const std::string destination : {"#part](#inner)", "<#part](#inner)>"}) {
+        const auto link = "[one](#first)[two](" + destination + " 'title')\n<i id='inner'>\n<i id='part](#inner)'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        for (const auto caret : {link.find("part"), link.find("inner")}) {
+            editor->Send(Message::GotoPos, caret);
+            Require(frame->OpenSelection(true), "resolve a fragment containing a link delimiter");
+            TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                         "a literal ]( inside the destination does not begin another link");
+        }
+    }
     for (const auto& [destination, id] :
          {std::pair{R"(#part\)two)", "part)two"}, std::pair{R"(#part\(two)", "part(two"},
           std::pair{R"(#part\(two\))", "part(two)"}, std::pair{R"(#part(two\)more))", "part(two)more)"}}) {
