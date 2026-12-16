@@ -456,6 +456,14 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
 #endif
 #ifdef __WXMSW__
+        // Finish the preview while its original document is still writable
+        // and before a command can replace or consume its temporary history.
+        if (preedit_ &&
+            (message == Message::SetDocPointer || message == Message::SetText || message == Message::ClearAll ||
+             message == Message::EmptyUndoBuffer || message == Message::SetUndoCollection ||
+             message == Message::SetSavePoint || message == Message::Undo || message == Message::Redo ||
+             (message == Message::SetReadOnly && wParam)))
+            UndoImePreedit();
         if (message == Message::CustomCaseMapping && IsElsTransliteration(static_cast<int>(wParam)))
             return TransliterateSelections(static_cast<int>(wParam));
         if (message == Message::SetTechnology) {

@@ -4,6 +4,9 @@
 #include "editor/native_byte_history.h"
 #include "editor/platform/core_headers.h"
 #include "editor/platform/text_drop_position.h"
+#ifdef __WXMSW__
+#include "UndoHistory.h"
+#endif
 #include <span>
 #include <utility>
 #include <vector>
@@ -289,7 +292,13 @@ private:
     bool UsesInlineIme() const noexcept;
     intptr_t InlineComposition(uintptr_t flags);
     void UndoImePreedit();
-    std::optional<Scintilla::Internal::Selection> preeditSelection_;
+    struct ImePreedit {
+        Scintilla::Internal::Selection selection;
+        std::unique_ptr<Scintilla::Internal::UndoHistory> history =
+            std::make_unique<Scintilla::Internal::UndoHistory>();
+        NativeByteHistory nativeBytes;
+    };
+    std::unique_ptr<ImePreedit> preedit_;
     bool ImeEditProtected(std::wstring_view text) const;
     bool InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                        std::span<const unsigned char> indicators = {});

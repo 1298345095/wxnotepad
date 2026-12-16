@@ -149,6 +149,57 @@ void CheckRejectedInput(EditorControl* editor) {
     }
 }
 
+void CheckPreeditHistory(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool saved : {false, true}) {
+        TestEditor::ResetStream(editor, "abcd", 3, 1);
+        EditorCoreObservation::Commit(*editor);
+        if (saved) editor->Send(SetSavePoint);
+        editor->Send(Undo);
+        Require(editor->Send(CanRedo) && !!editor->Send(GetModify) == saved, "pending Redo before preedit");
+        editor->Send(SetSel, 0, 1);
+        for (int update = 0; update < 2; ++update) {
+            EditorCoreObservation::Preedit(*editor);
+            Require(TestEditor::Text(editor) == "zhbcd", "preedit remains visible before cancellation");
+            EditorCoreObservation::Cancel(*editor);
+            Require(editor->Send(CanRedo) && !editor->Send(CanUndo) && !!editor->Send(GetModify) == saved,
+                    "cancelled preedit keeps the pending Redo and its save point");
+            TestEditor::RequireSelection(editor, 0, 1, "each cancelled preview restores its own selection");
+        }
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "a中文d" && !!editor->Send(GetModify) != saved,
+                "Redo after a preview reaches the original edit and save point");
+        TestEditor::RequireSelection(editor, 7, 7, "Redo restores the committed caret after preedit");
+        editor->Send(Undo);
+        TestEditor::RequireSelection(editor, 3, 1, "Undo restores the committed selection after preedit");
+    }
+
+    TestEditor::ResetStream(editor, "ab", 1, 1);
+    editor->Send(SetTargetRange, 1, 1);
+    editor->ReplaceTargetWithNativeBytes("\x81]", {{0, 2}});
+    editor->Send(Undo);
+    EditorCoreObservation::Preedit(*editor);
+    EditorCoreObservation::Cancel(*editor);
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "a\x81]b" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}},
+            "Redo after cancelled preedit restores the native bytes and their provenance");
+    editor->Send(SetSel, 1, 3);
+    EditorCoreObservation::Preedit(*editor);
+    Require(editor->RawNativeBytes()->empty(), "preedit temporarily replaces the native bytes");
+    editor->Send(SetReadOnly, 1);
+    EditorCoreObservation::Cancel(*editor);
+    Require(TestEditor::Text(editor) == "a\x81]b" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}},
+            "switching to read-only discards preedit before locking the document");
+    editor->Send(SetReadOnly, 0);
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "ab" && !editor->Send(GetModify) && editor->RawNativeBytes()->empty(),
+            "the original Undo still reaches the save point after cancelling preedit");
+    EditorCoreObservation::Preedit(*editor);
+    EditorCoreObservation::Cancel(*editor);
+    EditorCoreObservation::Commit(*editor);
+    Require(!editor->Send(CanRedo), "confirmed input discards the old redo branch");
+}
+
 void CheckGeometry(EditorControl* editor) {
     using Scintilla::Message;
     const auto position = editor->Send(Message::GetCurrentPos);
@@ -269,6 +320,7 @@ public:
                 std::puts("PASS: native composition start refreshes a pending caret move");
                 CheckVirtualInput(editor);
                 CheckRejectedInput(editor);
+                CheckPreeditHistory(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());

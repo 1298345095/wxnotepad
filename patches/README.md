@@ -104,6 +104,11 @@ prefix into a complete end tag through Undo and Redo.
 
 The patch has these narrowly scoped purposes:
 
+- `CellBuffer.h` and `Document.h` expose an undo history swap for Windows IME
+  preedit. The [Windows adapter](../src/editor/platform/windows_ime.cpp) keeps
+  tentative writes separate from committed history, including the saved
+  position and pending Redo. Check `windows_ime_geometry` after changes to
+  tentative edits, undo action indices or selection history.
 - `VectorISA.h` and `UniqueString.h`: supply GCC x64 intrinsics and explicit
   `<cstring>` inclusion. `src/editor/platform/intrinsics_port.h` retains the original
   32-bit bit-operation semantics even though Linux `long` is 64-bit.
