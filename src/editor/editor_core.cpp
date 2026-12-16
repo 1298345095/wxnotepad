@@ -1556,6 +1556,59 @@ bool EditorControl::Core::ReplaceMainText(std::string_view text) {
     return true;
 }
 
+bool EditorControl::Core::ImeEditProtected(size_t characters) const {
+    if (!vs.ProtectionActive()) return false;
+    // An IME result is one word. Check every destination before starting
+    // tentative history or overwriting even the first character.
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        if (!additionalSelectionTyping && i != sel.Main()) continue;
+        auto range = sel.Range(i);
+        if (inOverstrike && range.Empty())
+            range = core::SelectionRange(CharacterBoundary(range.caret.Position(), -1));
+        else
+            AlignCharacterRange(range);
+        const auto start = range.Start().Position();
+        auto end = range.End().Position();
+        if (inOverstrike) {
+            // The first scalar replaces a selection. Subsequent scalars
+            // overwrite whole characters only up to the end of the line.
+            const auto lineEnd = pdoc->LineEndPosition(end);
+            for (size_t index = range.Empty() ? 0 : 1; index < characters && end < lineEnd; ++index)
+                end = CharacterBoundary(end + 1, 1);
+        }
+        if (IsProtectedEdit(window_, start, end)) return true;
+    }
+    return false;
+}
+
+bool EditorControl::Core::CommitImeText(std::string_view encoded) {
+    if (encoded.empty() || pdoc->IsReadOnly()) return false;
+    const auto characters = core::UTF32Length(encoded);
+    if (ImeEditProtected(characters)) return false;
+    // A result can arrive without a preedit. Its punctuation must never
+    // accept an outstanding completion.
+    if (ac.Active()) AutoCompleteCancel();
+    wxON_BLOCK_EXIT_SET(insertingImePhrase_, insertingImePhrase_);
+    insertingImePhrase_ = characters > 1;
+    const core::UndoGroup group(pdoc);
+    return InsertImeCharacters(encoded, Scintilla::CharacterSource::ImeResult, {});
+}
+
+bool EditorControl::Core::InsertImeCharacters(std::string_view encoded, Scintilla::CharacterSource source,
+                                              std::span<const unsigned char> indicators) {
+    size_t index = 0;
+    for (std::string_view remaining = encoded; !remaining.empty();) {
+        const int bytes = core::UTF8BytesOfLead(static_cast<unsigned char>(remaining.front()));
+        const auto revision = window_.DocumentRevision();
+        Character(remaining.substr(0, bytes), source);
+        if (window_.DocumentRevision() == revision) return false;
+        if (!indicators.empty()) DrawImeIndicator(indicators[index], bytes);
+        remaining.remove_prefix(bytes);
+        index += core::UTF16LengthFromUTF8ByteCount(bytes);
+    }
+    return true;
+}
+
 void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterSource source) {
     RunStreamEdit(inOverstrike ? StreamEdit::Overtype : StreamEdit::Insert, [&] {
         const auto range = sel.RangeMain().AsSegment();
@@ -3753,13 +3806,11 @@ void EditorControl::Core::ListNotify(core::ListBoxEvent* event) {
 
 void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification) const noexcept {
     RecordNotificationChanges(notification);
-#ifdef __WXMSW__
     // Overtype needs one insertion per scalar, but typing assistance must
     // not add brackets, whitespace or completions inside a committed phrase.
     if (insertingImePhrase_ && notification.nmhdr.code == Scintilla::Notification::CharAdded &&
         notification.characterSource == Scintilla::CharacterSource::ImeResult)
         return;
-#endif
     try {
         const bool confirming = notification.nmhdr.code == Scintilla::Notification::AutoCSelection;
         // The document can become read-only or the caret can move into

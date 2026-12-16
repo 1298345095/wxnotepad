@@ -3,7 +3,6 @@
 // and licenses/Notepad4.txt for redistribution terms.
 #include "editor/editor_core.h"
 #include "editor/display_units.h"
-#include "editor/target_edit.h"
 #include "directwrite_surface.h"
 #include <wx/scopeguard.h>
 #include <imm.h>
@@ -152,34 +151,6 @@ void EditorControl::Core::UndoImePreedit() {
     ContainerNeedsUpdate(Scintilla::Update::Selection);
 }
 
-bool EditorControl::Core::ImeEditProtected(std::wstring_view text) const {
-    if (!vs.ProtectionActive()) return false;
-    // An IME result is one word. Check every destination before starting
-    // tentative history or overwriting even the first character.
-    for (size_t i = 0; i < sel.Count(); ++i) {
-        if (!additionalSelectionTyping && i != sel.Main()) continue;
-        auto range = sel.Range(i);
-        if (inOverstrike && range.Empty())
-            range = core::SelectionRange(CharacterBoundary(range.caret.Position(), -1));
-        else
-            AlignCharacterRange(range);
-        const auto start = range.Start().Position();
-        auto end = range.End().Position();
-        if (inOverstrike) {
-            // The first scalar replaces a selection. Subsequent scalars
-            // overwrite whole characters only up to the end of the line.
-            const auto lineEnd = pdoc->LineEndPosition(end);
-            size_t index = range.Empty() ? 0 : core::UTF16CharLength(text.front());
-            while (index < text.size() && end < lineEnd) {
-                end = CharacterBoundary(end + 1, 1);
-                index += core::UTF16CharLength(text[index]);
-            }
-        }
-        if (IsProtectedEdit(window_, start, end)) return true;
-    }
-    return false;
-}
-
 bool EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                                         std::span<const unsigned char> indicators) {
     const bool tentative = source == Scintilla::CharacterSource::TentativeInput;
@@ -187,52 +158,35 @@ bool EditorControl::Core::InsertImeText(std::wstring_view text, Scintilla::Chara
     // Validate the entire input before replacing a selection. Converting
     // one surrogate at a time can consume an unrelated following character.
     const auto encoded = EncodeImeWord(text);
-    if (encoded.empty() || ImeEditProtected(text)) return false;
-    // A result can arrive without STARTCOMPOSITION. Never accept a popup
-    // through a character supplied by the input method.
+    if (!tentative) return CommitImeText(encoded);
+    if (encoded.empty() || ImeEditProtected(core::UTF32Length(encoded))) return false;
     if (ac.Active()) AutoCompleteCancel();
-    wxON_BLOCK_EXIT_SET(insertingImePhrase_, insertingImePhrase_);
-    insertingImePhrase_ = !tentative && text.size() > core::UTF16CharLength(text.front());
     wxON_BLOCK_EXIT_SET(undoSelectionHistoryOption, undoSelectionHistoryOption);
-    if (tentative) {
-        // Appending even one tentative action discards the redo branch.
-        // Keep the action indices, native bytes and selection history of
-        // committed edits together while the preview has its own history.
-        auto preview = std::make_unique<ImePreedit>(sel);
-        // Removing a line merges its markers into the preceding row.
-        // Emptying the entire buffer resets even a single row's markers.
-        if (pdoc->Markers()->IsActive()) {
-            for (size_t i = 0; i < sel.Count(); ++i) {
-                if (!additionalSelectionTyping && i != sel.Main()) continue;
-                const auto& range = sel.Range(i);
-                const auto first = pdoc->SciLineFromPosition(range.Start().Position());
-                const auto last = pdoc->SciLineFromPosition(range.End().Position());
-                if (first != last || pdoc->LinesTotal() == 1) pdoc->Markers()->SaveRange(preview->markers, first, last);
-            }
+    // Appending even one tentative action discards the redo branch.
+    // Keep the action indices, native bytes and selection history of
+    // committed edits together while the preview has its own history.
+    auto preview = std::make_unique<ImePreedit>(sel);
+    // Removing a line merges its markers into the preceding row.
+    // Emptying the entire buffer resets even a single row's markers.
+    if (pdoc->Markers()->IsActive()) {
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            if (!additionalSelectionTyping && i != sel.Main()) continue;
+            const auto& range = sel.Range(i);
+            const auto first = pdoc->SciLineFromPosition(range.Start().Position());
+            const auto last = pdoc->SciLineFromPosition(range.End().Position());
+            if (first != last || pdoc->LinesTotal() == 1) pdoc->Markers()->SaveRange(preview->markers, first, last);
         }
-        if (!pdoc->IsSavePoint()) preview->history->SetSavePoint(-1);
-        preview->nativeBytes.Reset(nativeBytes_.Snapshot());
-        std::swap(nativeBytes_, preview->nativeBytes);
-        pdoc->SwapUndoHistory(preview->history);
-        preedit_ = std::move(preview);
-        undoSelectionHistoryOption = Scintilla::UndoSelectionHistoryOption::Disabled;
-        pdoc->TentativeStart();
     }
-    const core::UndoGroup group(pdoc, !tentative);
-    size_t index = 0;
-    for (std::string_view remaining = encoded; !remaining.empty();) {
-        const int bytes = core::UTF8BytesOfLead(static_cast<unsigned char>(remaining.front()));
-        const auto revision = window_.DocumentRevision();
-        Character(remaining.substr(0, bytes), source);
-        if (window_.DocumentRevision() == revision) {
-            if (tentative) UndoImePreedit();
-            return false;
-        }
-        if (!indicators.empty()) DrawImeIndicator(indicators[index], bytes);
-        remaining.remove_prefix(bytes);
-        index += core::UTF16LengthFromUTF8ByteCount(bytes);
-    }
-    return true;
+    if (!pdoc->IsSavePoint()) preview->history->SetSavePoint(-1);
+    preview->nativeBytes.Reset(nativeBytes_.Snapshot());
+    std::swap(nativeBytes_, preview->nativeBytes);
+    pdoc->SwapUndoHistory(preview->history);
+    preedit_ = std::move(preview);
+    undoSelectionHistoryOption = Scintilla::UndoSelectionHistoryOption::Disabled;
+    pdoc->TentativeStart();
+    if (InsertImeCharacters(encoded, source, indicators)) return true;
+    UndoImePreedit();
+    return false;
 }
 
 bool EditorControl::Core::PositionImeCarets(std::wstring_view text, intptr_t cursor) {

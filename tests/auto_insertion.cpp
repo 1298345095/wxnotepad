@@ -4,6 +4,9 @@
 #include "syntax/syntax_scheme.h"
 #include "document/document_session.h"
 #include "native_transform_helpers.h"
+#ifdef __WXGTK__
+#include "protected_style.h"
+#endif
 #include <wx/wx.h>
 #include <wx/timer.h>
 #include <initializer_list>
@@ -41,6 +44,48 @@ void State(EditorControl* editor, const AutoInsertionReference::State& state) {
         bool(editor->Send(CanRedo)) != state.canRedo)
         throw std::runtime_error("original modification and history state");
 }
+#ifdef __WXGTK__
+void CheckImeCommit(EditorControl* editor) {
+    using enum Scintilla::Message;
+    if (!editor->m_imContext) throw std::runtime_error("realized editor has a GTK input context");
+    TestEditor::ResetStream(editor, "old", 3, 0);
+    constexpr auto phrase = "(中文),😀";
+    g_signal_emit_by_name(editor->m_imContext, "commit", phrase);
+    if (NativeSearch::Text(editor) != phrase) {
+        std::println(stderr, "GTK committed '{}' as '{}'", phrase, NativeSearch::Text(editor));
+        throw std::runtime_error("GTK input replaces the selected text with the entire phrase verbatim");
+    }
+    editor->Send(Undo);
+    if (NativeSearch::Text(editor) != "old" || editor->Send(CanUndo))
+        throw std::runtime_error("one Undo restores the selection before the GTK commit");
+    editor->Send(Redo);
+    if (NativeSearch::Text(editor) != phrase) throw std::runtime_error("one Redo restores the GTK phrase");
+    TestEditor::ResetStream(editor, "");
+    g_signal_emit_by_name(editor->m_imContext, "commit", "(");
+    if (NativeSearch::Text(editor) != "()") throw std::runtime_error("ordinary GTK key commits still pair brackets");
+    TestEditor::ResetStream(editor, "al", 2, 2);
+    editor->Send(AutoCSetSeparator, ' ');
+    editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+    if (!editor->Send(AutoCActive)) throw std::runtime_error("GTK completion opens before preedit");
+    g_signal_emit_by_name(editor->m_imContext, "preedit-start");
+    const bool dismissed = !editor->Send(AutoCActive);
+    g_signal_emit_by_name(editor->m_imContext, "preedit-end");
+    if (!dismissed || NativeSearch::Text(editor) != "al")
+        throw std::runtime_error("GTK preedit takes over without accepting the outstanding completion");
+    TestEditor::ResetStream(editor, "abc");
+    editor->Send(SetOvertype, 1);
+    {
+        TestEditor::ProtectedStyle locked(editor);
+        locked.Protect(1);
+        g_signal_emit_by_name(editor->m_imContext, "commit", "😀中");
+        if (NativeSearch::Text(editor) != "abc" || editor->Send(CanUndo))
+            throw std::runtime_error("protected second character rejects the whole GTK phrase");
+    }
+    g_signal_emit_by_name(editor->m_imContext, "commit", "😀中");
+    editor->Send(SetOvertype, 0);
+    if (NativeSearch::Text(editor) != "😀中c") throw std::runtime_error("GTK overtype counts Unicode characters");
+}
+#endif
 void CheckMixedRowTyping(EditorControl* editor) {
     using enum Scintilla::Message;
     ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
@@ -336,6 +381,9 @@ private:
             using enum Scintilla::Message;
             auto* editor = frame_->Editor();
             if (!next_) {
+#ifdef __WXGTK__
+                CheckImeCommit(editor);
+#endif
                 CheckBeforePaint(editor);
                 CheckMixedRowTyping(editor);
                 CheckMixedRowMultiTyping(editor);
