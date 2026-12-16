@@ -337,6 +337,61 @@ void CheckSplitCaretDeletion(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckFilteredStreamDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    constexpr auto original = "ABC\nXYZ";
+    bool correct = true;
+    for (const auto command :
+         {DelWordLeft, DelWordRight, DelWordRightEnd, DelLineLeft, DelLineRight, DeleteBack, DeleteBackNotLine}) {
+        const bool right = command == DelWordRight || command == DelWordRightEnd || command == DelLineRight;
+        for (const bool blocked : {true, false}) {
+            TestEditor::ResetStream(editor, original, 2, 2);
+            editor->Send(AddSelection, 5, 5);
+            const auto intact = [&] {
+                return editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                       editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetCurrentPos) == 5 &&
+                       TestEditor::Text(editor) == original && !editor->Send(CanUndo);
+            };
+            Require(intact(), "prepare two stream carets with typing restricted to the last");
+            TestEditor::ProtectedStyle locked(editor);
+            if (blocked) locked.Protect(right ? 5 : 4);
+            editor->Send(command);
+            if (!blocked) {
+                Require(TestEditor::Text(editor) == (right ? "ABC\nX" : "ABC\nYZ") && editor->Send(GetSelections) == 1,
+                        "only a writable main deletion drops the other caret");
+                editor->Send(Undo);
+            }
+            if (!intact()) {
+                std::println(stderr, "filtered deletion {}, blocked={}, remaining={}", std::to_underlying(command),
+                             blocked, editor->Send(GetSelections));
+                correct = false;
+            }
+            if (!blocked) {
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == (right ? "ABC\nX" : "ABC\nYZ") && editor->Send(GetSelections) == 1,
+                        "Redo drops only the filtered secondary caret");
+            }
+        }
+    }
+    const auto spaces = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    TestEditor::ResetStream(editor, original, 2, 2);
+    editor->Send(AddSelection, 7, 7);
+    editor->Send(SetSelectionNCaretVirtualSpace, 1, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 1, 2);
+    editor->Send(DeleteBack);
+    Require(editor->Send(GetSelections) == 1 && editor->Send(GetSelectionNCaretVirtualSpace, 0) == 1 &&
+                !editor->Send(CanUndo) && TestEditor::Text(editor) == original,
+            "a virtual Backspace remains a successful caret move without a text edit");
+    editor->Send(SetVirtualSpaceOptions, spaces);
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+    Require(correct, "rejection and Undo preserve carets filtered by main-only deletion");
+}
 void CheckFilteredColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
@@ -1752,6 +1807,7 @@ public:
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
                 CheckSplitCaretDeletion(frame->Editor());
+                CheckFilteredStreamDeletion(frame->Editor());
                 CheckFilteredColumnDeletion(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckSecondaryLineCharacters(frame->Editor());
