@@ -124,6 +124,12 @@ The patch has these narrowly scoped purposes:
   bracket of an IPv6 host and stop at an outer delimiter. Check
   `original_markup_schemes` and `original_open_targets` for both the indicator
   range and the address passed to a desktop handler.
+- `Document::FillIndicator` passes the target indicator directly to
+  `DecorationList::FillRange`. Link colouring and IME composition can then
+  update their own ranges without changing the indicator and value selected
+  by the container, including during change notifications. Keep the next
+  fill covered by `original_markup_schemes` and composition and cancellation
+  covered by `windows_ime_geometry`.
 - `Document.h` exposes the existing marker table to the Windows IME adapter.
   `PerLine.h` saves the marker sets affected by temporary row removal,
   including their handles. After cancelling a multi-line or whole-document

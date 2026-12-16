@@ -51,6 +51,17 @@ void CheckFinalLink(EditorControl* editor) {
     Require(linked(comma), "Undo includes the internal comma again");
     editor->Send(Redo);
     Require(!linked(comma) && linked(comma - 1), "Redo restyles the surviving end of the document");
+    TestEditor::ResetStream(editor, "see https://example.org/");
+    constexpr int mark = 37;
+    editor->Send(SetIndicatorCurrent, EditorIndicator::Occurrence);
+    editor->Send(SetIndicatorValue, mark);
+    editor->Send(Colourise, 0, -1);
+    editor->Send(IndicatorFillRange, 0, 3);
+    Require(editor->Send(GetIndicatorCurrent) == EditorIndicator::Occurrence &&
+                editor->Send(GetIndicatorValue) == mark &&
+                editor->Send(IndicatorValueAt, EditorIndicator::Occurrence, 0) == mark &&
+                !editor->Send(IndicatorValueAt, link, 0) && editor->Send(IndicatorValueAt, link, 4),
+            "colouring a link preserves the caller's indicator and value for the next fill");
     for (const std::string_view address : {"https://[::1]", "https://[2001:db8::1]:8443/path", "https://host/x[1]",
                                            "https://host/path(one)", "https://host/part"}) {
         for (const auto suffix : {"", " ", "].", "]next", ")."}) {
