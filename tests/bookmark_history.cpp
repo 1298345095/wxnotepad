@@ -319,6 +319,28 @@ void FileLifecycle(EditorFrame* frame) {
     std::puts(
         "PASS: native Open/Save/New, native Undo/Redo, application reload and independently read UTF-16 disk bytes");
 }
+void CheckAdjacentEditions(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::ChangeHistoryOption;
+    editor->Send(SetChangeHistory, std::to_underlying(Disabled));
+    editor->Send(ClearAll);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetChangeHistory, std::to_underlying(Enabled) | std::to_underlying(Markers));
+    editor->Send(AppendText, 2, reinterpret_cast<intptr_t>("a\n"));
+    editor->Send(SetSavePoint);
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("b"));
+    const auto saved = editor->Send(MarkerGet, 0);
+    const auto modified = editor->Send(MarkerGet, 1);
+    Require(saved && modified && saved != modified, "adjacent saved and unsaved runs have distinct markers");
+    editor->Send(DeleteRange, 0, editor->Send(GetLength));
+    for (const bool repeat : {false, true}) {
+        if (repeat) editor->Send(Redo);
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "a\nb" && editor->Send(MarkerGet, 0) == saved &&
+                    editor->Send(MarkerGet, 1) == modified,
+                "undoing a deletion spanning adjacent editions restores both change markers");
+    }
+}
 class BookmarkHistoryApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -353,6 +375,7 @@ public:
                 History(frame);
                 Geometry(frame);
                 FileLifecycle(frame);
+                CheckAdjacentEditions(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
