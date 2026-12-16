@@ -1594,6 +1594,62 @@ void RectangleRowSeparators(EditorControl* editor) {
 void TypeOnSelectedRows(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    const auto overtype = editor->Send(GetOvertype);
+    struct Row {
+        const char* before;
+        int anchor, caret, virtualColumns;
+        char input;
+        const char* after;
+        int newAnchor, newCaret;
+    };
+    for (const auto& row : {Row{"abc", 3, 0, 0, 'Q', "Q", 1, 1}, Row{"中", 0, 0, 0, 'Q', "Q", 1, 1},
+                            Row{"abc", 3, 0, 0, '(', "(abc)", 4, 1}, Row{"abc", 3, 0, 2, '(', "(abc)", 4, 1},
+                            Row{"a\rabc\nb", 5, 2, 2, '(', "a\r(abc)\nb", 6, 3}}) {
+        Reset(editor, row.before, row.caret);
+        editor->Send(SetOvertype, row.anchor == row.caret);
+        editor->Send(SetSel, row.anchor, row.caret);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, row.virtualColumns);
+        const auto line = editor->Send(LineFromPosition, row.caret);
+        const auto marker = editor->Send(MarkerAdd, line, 0);
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = row.input;
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        const auto check = [&] {
+            Require(Text(editor) == row.after && editor->Send(GetCurrentPos) == row.newCaret &&
+                        editor->Send(GetAnchor) == row.newAnchor,
+                    "typing over a row keeps the expected text and caret");
+            Require(editor->Send(MarkerLineFromHandle, marker) == line, "typing over a row keeps its bookmark");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == row.before && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, marker) == line && editor->Send(GetCurrentPos) == row.caret &&
+                    editor->Send(GetAnchor) == row.anchor &&
+                    editor->Send(GetSelectionNAnchorVirtualSpace, 0) == row.virtualColumns,
+                "Undo restores the row and its original selection");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    editor->Send(SetOvertype, overtype);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    Reset(editor, "a\rabc\nb", 2);
+    editor->Send(SetSel, 5, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+    editor->Send(AddSelection, 7, 6);
+    const auto middle = editor->Send(MarkerAdd, 1, 0);
+    wxKeyEvent opening(wxEVT_CHAR);
+    opening.m_keyCode = opening.m_uniChar = '(';
+    opening.SetEventObject(editor);
+    editor->GetEventHandler()->ProcessEvent(opening);
+    Require(Text(editor) == "a\r(abc)\n(b)" && editor->Send(MarkerLineFromHandle, middle) == 1,
+            "multiple enclosures wrap only the physical bytes on each row");
+    editor->Send(Undo);
+    Require(Text(editor) == "a\rabc\nb" && editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 2 &&
+                !editor->Send(CanUndo) && editor->Send(MarkerLineFromHandle, middle) == 1,
+            "Undo restores the secondary virtual endpoint before enclosure");
+    editor->Send(MarkerDeleteHandle, middle);
     for (const bool additional : {false, true}) {
         for (const bool keep : {false, true}) {
             editor->Send(SetAdditionalSelectionTyping, keep);
