@@ -704,8 +704,8 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         auto* count = message == Message::CountCharactersAndColumns
                           ? reinterpret_cast<Scintilla::TextToFindFull*>(lParam)
                           : nullptr;
-        auto start = count ? count->chrg.cpMin : static_cast<intptr_t>(wParam);
-        const auto end = count ? count->chrg.cpMax : lParam;
+        auto start = pdoc->ClampPositionIntoDocument(count ? count->chrg.cpMin : static_cast<intptr_t>(wParam));
+        const auto end = pdoc->ClampPositionIntoDocument(count ? count->chrg.cpMax : lParam);
         if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
         start = window_.NativeCharacterBoundary(start, -1);
         const Measurements initial{start, count ? count->chrgText.cpMin : 0, count ? count->chrgText.cpMax : 0};

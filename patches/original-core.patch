@@ -583,7 +583,35 @@
  }
  
  int SCI_METHOD Document::GetLineIndentation(Sci_Line line) const noexcept {
-@@ -1802,17 +1822,10 @@
+@@ -1763,21 +1783,19 @@
+ }
+ 
+ Sci::Position Document::CountCharacters(Sci::Position startPos, Sci::Position endPos) const noexcept {
+-	// startPos = MovePositionOutsideChar(startPos, 1, false);
+-	// endPos = MovePositionOutsideChar(endPos, -1, false);
++	// NextPosition stops advancing at EOF even if the requested range
++	// still refers to a longer document.
++	const Sci::Position end = ClampPositionIntoDocument(endPos);
+ 	Sci::Position count = 0;
+-	Sci::Position i = startPos;
+-	while (i < endPos) {
++	for (Sci::Position pos = ClampPositionIntoDocument(startPos); pos < end; pos = NextPosition(pos, 1))
+ 		count++;
+-		i = NextPosition(i, 1);
+-	}
+ 	return count;
+ }
+ 
+ void Document::CountCharactersAndColumns(sptr_t lParam) const noexcept {
+ 	TextToFindFull *ft = AsPointer<TextToFindFull *>(lParam);
+-	const Sci::Position startPos = ft->chrg.cpMin;
+-	const Sci::Position endPos = ft->chrg.cpMax;
++	const Sci::Position startPos = ClampPositionIntoDocument(ft->chrg.cpMin);
++	const Sci::Position endPos = ClampPositionIntoDocument(ft->chrg.cpMax);
+ 	Sci::Position count = ft->chrgText.cpMin;
+ 	Sci::Position column = ft->chrgText.cpMax;
+ 
+@@ -1802,17 +1820,10 @@
  }
  
  Sci::Position Document::CountUTF16(Sci::Position startPos, Sci::Position endPos) const noexcept {
@@ -603,7 +631,7 @@
  	return count;
  }
  
-@@ -2259,7 +2272,12 @@
+@@ -2259,7 +2270,12 @@
  			charBytes[b] = cb.UCharAt(position + b);
  		}
  		const CharacterExtracted charExtracted = CharacterExtracted(charBytes.data(), widthCharBytes);
@@ -616,7 +644,7 @@
  		charInfo.lenCharacters = len;
  		charInfo.lenBytes = charExtracted.widthBytes;
  	} else {
-@@ -2548,9 +2566,9 @@
+@@ -2548,9 +2564,9 @@
  	return -1;
  }
  
@@ -628,7 +656,7 @@
  	return nullptr;
  }
  
-@@ -3439,7 +3457,7 @@
+@@ -3439,7 +3455,7 @@
  
  	Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, FindOption flags, Sci::Position *length) override;
  
@@ -637,7 +665,7 @@
  
  #if defined(BOOST_REGEX_STANDALONE) || !defined(NO_CXX11_REGEX)
  	Sci::Position CxxRegexFindText(const Document *doc, const RESearchRange &resr, const char *pattern, FindOption flags, Sci::Position *length);
-@@ -3629,6 +3647,9 @@
+@@ -3629,6 +3645,9 @@
  		boost::regex_constants::match_flag_type flagsMatch = MatchFlags(doc, resr.startPos, resr.endPos, lineStartPos, lineEndPos);
  		if (FlagSet(flags, FindOption::RegexDotAll)) {
  			flagsMatch = flagsMatch & ~boost::regex_constants::match_not_dot_newline;
@@ -647,7 +675,7 @@
  		}
  		matched = boost::regex_search(itStart, itEnd, match, regexp, flagsMatch);
  	} else {
-@@ -3922,7 +3943,7 @@
+@@ -3922,7 +3941,7 @@
  	return pos;
  }
  
@@ -656,7 +684,7 @@
  	// boost::regex or std::regex version of this function should be substituted by wrapping format method of
  	// match_results for max compatibility. eg. catch group $0-$9. see detail:
  	// https://www.boost.org/doc/libs/release/libs/regex/doc/html/boost_regex/format/boost_format_syntax.html
-@@ -3978,6 +3999,7 @@
+@@ -3978,6 +3997,7 @@
  				const Sci::Position len = search.eopat[patNum] - startPos;
  				if (len > 0) {	// Will be null if try for a match that did not occur
  					const size_t size = substituted.length();
