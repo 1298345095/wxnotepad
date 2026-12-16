@@ -346,16 +346,58 @@
  }
  
  int CellBuffer::TentativeSteps() noexcept {
-@@ -1495,7 +1499,7 @@
+@@ -1493,9 +1497,11 @@
+ 
+ void CellBuffer::PerformUndoStep() {
  	const Action previousStep = uh->GetUndoStep();
- 	// PreviousBeforeSavePoint and AfterDetachPoint are called since acting on the previous action,
- 	// that is currentAction-1
+-	// PreviousBeforeSavePoint and AfterDetachPoint are called since acting on the previous action,
+-	// that is currentAction-1
 -	if (changeHistory && uh->PreviousBeforeSavePoint()) {
-+	if (changeHistory && uh->PreviousBeforeSavePoint() && !uh->AfterDetachPoint()) {
++	// Undo acts on currentAction - 1. Only the prefix shared with the
++	// saved branch can revert saved text.
++	const bool detached = changeHistory && uh->AfterDetachPoint();
++	const bool reverting = changeHistory && !detached && uh->PreviousBeforeSavePoint();
++	if (reverting) {
  		changeHistory->StartReversion();
  	}
  	if (previousStep.at == ActionType::insert) {
-@@ -1544,10 +1548,10 @@
+@@ -1504,14 +1510,13 @@
+ 				"CellBuffer::PerformUndoStep: deletion must be less than document length.");
+ 		}
+ 		if (changeHistory) {
+-			changeHistory->DeleteRange(previousStep.position, previousStep.lenData,
+-				uh->PreviousBeforeSavePoint() && !uh->AfterDetachPoint());
++			changeHistory->DeleteRange(previousStep.position, previousStep.lenData, reverting);
+ 		}
+ 		BasicDeleteChars(previousStep.position, previousStep.lenData);
+ 	} else if (previousStep.at == ActionType::remove) {
+ 		BasicInsertString(previousStep.position, previousStep.data, previousStep.lenData);
+ 		if (changeHistory) {
+-			changeHistory->UndoDeleteStep(previousStep.position, previousStep.lenData, uh->AfterDetachPoint());
++			changeHistory->UndoDeleteStep(previousStep.position, previousStep.lenData, detached);
+ 		}
+ 	}
+ 	uh->CompletedUndoStep();
+@@ -1531,23 +1536,25 @@
+ 
+ void CellBuffer::PerformRedoStep() {
+ 	const Action actionStep = uh->GetRedoStep();
++	// Redo acts on currentAction. The common prefix stays saved even
++	// when later edits have made the original save point unreachable.
++	const bool detached = changeHistory && uh->AfterOrAtDetachPoint();
++	const bool beforeSave = changeHistory && !detached && uh->BeforeSavePoint();
+ 	if (actionStep.at == ActionType::insert) {
+ 		BasicInsertString(actionStep.position, actionStep.data, actionStep.lenData);
+ 		if (changeHistory) {
+-			changeHistory->Insert(actionStep.position, actionStep.lenData, collectingUndo,
+-				uh->BeforeSavePoint() && !uh->AfterOrAtDetachPoint());
++			changeHistory->Insert(actionStep.position, actionStep.lenData, collectingUndo, beforeSave);
+ 		}
+ 	} else if (actionStep.at == ActionType::remove) {
+ 		if (changeHistory) {
+-			changeHistory->DeleteRangeSavingHistory(actionStep.position, actionStep.lenData,
+-				uh->BeforeReachableSavePoint(), uh->AfterOrAtDetachPoint());
++			changeHistory->DeleteRangeSavingHistory(actionStep.position, actionStep.lenData, beforeSave, detached);
  		}
  		BasicDeleteChars(actionStep.position, actionStep.lenData);
  	}
