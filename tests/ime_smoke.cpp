@@ -333,6 +333,33 @@ void CheckPreeditSave(EditorControl* editor) {
             "confirmed input and save cleanup are persisted together");
 }
 
+void CheckPreeditConversions(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const EncodingChoice native(FileEncoding::Windows1252, false, true);
+    DocumentSession document(*editor);
+    const auto original = document.CurrentEncoding();
+    TestEditor::ResetStream(editor, "word!", 4, 0);
+    EditorCoreObservation::Preedit(*editor);
+    Require(!document.SelectEncoding(native) && !document.ConvertToLargeFileMode() &&
+                document.CurrentEncoding() == original && !document.IsLargeFileMode() && document.HasTentativeInput() &&
+                TestEditor::Text(editor) == "zh!",
+            "both conversions leave the pending input untouched");
+    EditorCoreObservation::Cancel(*editor);
+    Require(TestEditor::Text(editor) == "word!" && !editor->Send(GetModify),
+            "cancellation restores the original saved text after a blocked conversion");
+    TestEditor::RequireSelection(editor, 4, 0, "conversion preserves the selected source text");
+    Require(!document.SelectEncoding(native,
+                                     [&](EncodingChangeWarning) {
+                                         EditorCoreObservation::Preedit(*editor);
+                                         return true;
+                                     }) &&
+                document.HasTentativeInput() && document.CurrentEncoding() == original,
+            "conversion rechecks pending input after a modal confirmation");
+    EditorCoreObservation::Cancel(*editor);
+    Require(document.SelectEncoding(native) && document.ConvertToLargeFileMode() && TestEditor::Text(editor) == "word!",
+            "both conversions work again after cancellation");
+}
+
 void CheckGeometry(EditorControl* editor) {
     using Scintilla::Message;
     const auto position = editor->Send(Message::GetCurrentPos);
@@ -458,6 +485,7 @@ public:
                 CheckImeScalars(editor);
                 CheckPreeditSave(editor);
                 CheckPreviewMarkers(editor);
+                CheckPreeditConversions(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());
