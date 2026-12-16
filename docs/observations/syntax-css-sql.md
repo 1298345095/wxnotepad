@@ -11,9 +11,9 @@ original `CSS Style Sheet` configuration section, and independent two-space
 tab/indent defaults. SQL imports all six original keyword groups, their flags,
 styles, editing metadata, extensions and `SQL Query` settings identity through
 `tools/update_schemes.py`. Unknown original attributes fail the shared importer.
-The source authority remains Notepad4
-`89b8b36e0ee2c23f73be922315f17261ccfbbe1a`; generated headers retain original
-file hashes and the BSD notice. HTML/XML continue to use `LexHTML.cxx` and
+The generated headers record Notepad4
+`35f165be2a32f5942772b088b9b991f633bfd676`, the original file hashes and
+the BSD notice. HTML/XML continue to use `LexHTML.cxx` and
 the offset embedded CSS styles, with their existing markup dialect options.
 The shared importer also preserves original scheme identities 27 (CSS) and
 28 (SQL), independent of host enum ordering, for favorites and scheme choosers.
@@ -27,7 +27,13 @@ dialect-property cleanup after switching back from SQL.
 `tests/reference_capture/capture_css_sql.py` runs an isolated copy of the
 pinned original executable on an owned Windows desktop. Its independently
 captured byte styles/fold levels and completion results are frozen under
-`tests/data/css_sql*_reference.tsv`. The lexer oracle contains twenty states:
+`tests/data/css_sql*_reference.tsv`. The manual and automatic completion
+lists were recaptured from an x64 Release build of `35f165be` (executable SHA-256
+`28993e705e72ab94ae3e3e581e3b2046213c697df2428a23e0dd4e3ef56ba1af`).
+Only the `col` lists changed in the four CSS dialects. The style and fold
+data matched the existing `89b8b36` capture byte for byte.
+
+The lexer oracle contains twenty states:
 baseline, Delete, Undo and Redo for each of the five entries. Inputs cover CSS
 selectors, custom properties, functions, strings/comments; dialect variables,
 nesting/interpolation; SQL keyword groups, quoted identifiers, escaped/quoted

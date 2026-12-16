@@ -2,7 +2,7 @@
 
 Upstream: https://github.com/zufuliu/notepad4
 
-Pinned commit: `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`.
+Pinned commit: `35f165be2a32f5942772b088b9b991f633bfd676`.
 
 `tools/build.py` archives only `scintilla` and `License.txt` at that commit, checks
 the archive against `source.sha256`, extracts into the build directory, normalizes
@@ -23,7 +23,9 @@ no separate Boost package is needed.
    from the exact LF-configured Git archive of `scintilla` and `License.txt`
    used by `prepare()`. Keep historical fixture revisions tied to the binary
    that produced them. Check separate data importers such as
-   `tools/scheme_data.py` when refreshing schemes.
+   `tools/scheme_data.py` when refreshing schemes. Update the live measurement
+   header in `tests/native_original_reference/viewport_reference.h` and build
+   the independent Win32 reference against the same archive.
 2. Run `python tools/build.py --source ../notepad4 --prepare-only` with the
    new commit available locally. Review each hunk of `original-core.patch`
    against the new upstream implementation, including hunks that apply cleanly.
@@ -104,8 +106,10 @@ The patch has these narrowly scoped purposes:
   surviving caret when the two coincide. Check nonadjacent selection
   indices with `original_navigation_bindings` and `indentation_options`.
 - `Editor::DelCharBack` processes stream carets from right to left so
-  earlier edits cannot shift a later tab stop. `BackspaceUnindent` checks
-  the entire indentation or space run for protected styles. Check
+  earlier edits cannot shift a later tab stop. `Document::PlanBackSpace`
+  uses the host's display column to choose the edit. The editor checks the
+  entire indentation or space run for protected styles before writing.
+  Rectangular deletion uses the same plan to prevent CR/LF joins. Check
   `indentation_options` and `original_delete_menu_1033` on upgrades.
 - `Editor::Indent` uses the host's column queries for BackTab and retains
   virtual space beyond the line end. Check short rectangular rows, blank

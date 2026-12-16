@@ -80,7 +80,7 @@ void Metrics(wxWindow& window, Scintilla::FontQuality quality = Scintilla::FontQ
                     fonts.push_back(core::Font::Allocate(core::FontParameters(
                         core::Platform::DefaultFont(), points * dpi / static_cast<double>(core::pointsPerInch), weight,
                         Scintilla::FontStretch::Normal, style == FontStyle::Italic, quality,
-                        Scintilla::Technology::DirectWrite)));
+                        Scintilla::Technology::DirectWrite, Scintilla::CharacterSet::Default)));
                     expected.emplace_back();
                     for (const auto sample : samples) {
                         const auto reference = Measure(*original, *fonts.back(), sample, utf8);
@@ -170,9 +170,10 @@ void Raster(wxWindow& window, const std::filesystem::path& evidence, Scintilla::
                 static_cast<unsigned>(parameters.monitor->GetRenderingMode()),
                 static_cast<unsigned>(parameters.monitor->GetPixelGeometry()), parameters.monitor->GetClearTypeLevel(),
                 static_cast<unsigned>(quality));
-    const auto font = core::Font::Allocate(core::FontParameters(
-        core::Platform::DefaultFont(), 12.0 * window.GetDPI().y / core::pointsPerInch, Scintilla::FontWeight::Normal,
-        Scintilla::FontStretch::Normal, false, quality, Scintilla::Technology::DirectWrite));
+    const auto font = core::Font::Allocate(
+        core::FontParameters(core::Platform::DefaultFont(), 12.0 * window.GetDPI().y / core::pointsPerInch,
+                             Scintilla::FontWeight::Normal, Scintilla::FontStretch::Normal, false, quality,
+                             Scintilla::Technology::DirectWrite, Scintilla::CharacterSet::Default));
     std::array<wxBitmap, RasterCases.size()> bitmaps{
         wxBitmap(RasterWidth, RasterHeight), wxBitmap(RasterWidth, RasterHeight), wxBitmap(RasterWidth, RasterHeight),
         wxBitmap(RasterWidth, RasterHeight)};

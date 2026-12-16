@@ -76,7 +76,10 @@ public:
                 auto surface = core::Surface::Allocate(Scintilla::Technology::Default);
                 surface->Init(frame);
                 auto pixmap = surface->AllocatePixMap(400, 100);
-                const auto font = core::Font::Allocate(core::FontParameters(core::Platform::DefaultFont(), 12));
+                const auto font = core::Font::Allocate(
+                    core::FontParameters(core::Platform::DefaultFont(), 12, Scintilla::FontWeight::Normal,
+                                         Scintilla::FontStretch::Normal, false, Scintilla::FontQuality::QualityDefault,
+                                         Scintilla::Technology::Default, Scintilla::CharacterSet::Default));
                 const auto direct = surface->WidthText(font.get(), "Hg 0123456789");
                 const auto buffered = pixmap->WidthText(font.get(), "Hg 0123456789");
                 const auto directHeight = surface->Metrics(font.get()).height;
