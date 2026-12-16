@@ -1121,6 +1121,16 @@
  	void SCI_METHOD DecorationSetCurrentIndicator(int indicator) noexcept override;
  	void SCI_METHOD DecorationFillRange(Sci_Position position, int value, Sci_Position fillLength) override;
  	LexInterface *GetLexInterface() const noexcept;
+@@ -855,6 +871,9 @@
+ public:
+ 	virtual ~DocWatcher() = default;
+ 
++	// A container can retain native character spans inside a UTF-8 document.
++	virtual bool IsNativeContinuation(Sci::Position) { return false; }
++
+ 	virtual void NotifyModifyAttempt(Document *doc, void *userData) noexcept = 0;
+ 	virtual void NotifySavePoint(Document *doc, void *userData, bool atSavePoint) noexcept = 0;
+ 	virtual void NotifyModified(Document *doc, DocModification mh, void *userData) = 0;
 --- a/scintilla/src/PerLine.h
 +++ b/scintilla/src/PerLine.h
 @@ -45,6 +45,29 @@
@@ -1875,7 +1885,29 @@
  	// Markdown https://github.github.com/gfm/#autolinks-extension-
  	enum class AutoLink {
  		None,
-@@ -1324,10 +1322,12 @@
+@@ -1314,6 +1312,21 @@
+ 	};
+ 
+ 	const SplitView cbView = cb.AllView();
++	// An ASCII-looking trail byte has the same URL class as its non-ASCII
++	// lead. Keep the original byte offsets for the indicator range.
++	const auto urlByteAt = [&](Sci_PositionU pos) -> uint8_t {
++		const uint8_t ch = cbView.CharAt(pos);
++		if (!ch || ch >= 0x80 || !pos)
++			return ch;
++		const uint8_t prev = cbView[pos - 1];
++		if (prev >= 0x80) {
++			for (const auto &entry : watchers) {
++				if (entry.watcher->IsNativeContinuation(pos))
++					return prev;
++			}
++		}
++		return ch;
++	};
+ 	const Sci_PositionU endPos = startPos + length;
+ 	Sci_PositionU backPos = startPos;
+ 
+@@ -1324,10 +1337,12 @@
  	const __m256i colon = _mm256_set1_epi8(':');
  	const __m256i slash = _mm256_set1_epi8('/');
  	const __m256i www = _mm256_set1_epi8('w');
@@ -1888,7 +1920,7 @@
  #endif
  
  	do {
-@@ -1347,7 +1347,9 @@
+@@ -1347,7 +1362,9 @@
  						const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + startPos + 1));
  						// (colon & slash) | (www & www)
  						const __m256i mask1 = _mm256_and_si256(_mm256_cmpeq_epi8(chunk1, colon), _mm256_cmpeq_epi8(chunk2, slash));
@@ -1899,7 +1931,7 @@
  						uint32_t mask = mm256_movemask_epi8(_mm256_or_si256(mask1, mask2));
  						if (mask != 0) {
  							mask = np2::ctz(mask);
-@@ -1363,7 +1365,9 @@
+@@ -1363,7 +1380,9 @@
  						const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + startPos + 1));
  						// (colon & slash) | (www & www)
  						const __m128i mask1 = _mm_and_si128(_mm_cmpeq_epi8(chunk1, colon), _mm_cmpeq_epi8(chunk2, slash));
@@ -1910,7 +1942,7 @@
  						uint32_t mask = mm_movemask_epi8(_mm_or_si128(mask1, mask2));
  						if (mask != 0) {
  							mask = np2::ctz(mask);
-@@ -1375,17 +1379,11 @@
+@@ -1375,17 +1394,12 @@
  #endif // end NP2_USE_SSE2
  
  					ch = ptr[startPos++];
@@ -1926,16 +1958,20 @@
 -							}
 -						}
 +					if ((ch == ':' && cbView[startPos] == '/' && cbView[startPos + 1] == '/')
-+						|| (UnsafeLower(ch) == 'w' && UnsafeLower(cbView[startPos]) == 'w' && UnsafeLower(cbView[startPos + 1]) == 'w')) {
++						|| (UnsafeLower(ch) == 'w' && UnsafeLower(cbView[startPos]) == 'w' && UnsafeLower(cbView[startPos + 1]) == 'w'
++							&& urlByteAt(startPos - 1) == ch)) {
 +						++startPos;
 +						find = true;
 +						break;
  					}
  				} while (startPos < maxPos);
  				if (find) {
-@@ -1398,40 +1396,35 @@
+@@ -1396,42 +1410,37 @@
+ 			if (startPos >= endPos) {
+ 				break;
  			}
- 			uint8_t chPrev = cbView.CharAt(startPos - 3);
+-			uint8_t chPrev = cbView.CharAt(startPos - 3);
++			uint8_t chPrev = startPos >= 3 ? urlByteAt(startPos - 3) : 0;
  			chNext = cbView[++startPos];
 -			if (ch == '/') {
 -				if (startPos > 5 && (kUrlCharClass[chPrev] & UrlCharMask_SchemeName) && !(kUrlCharClass[chNext] & UrlCharMask_Invalid)) {
@@ -1958,7 +1994,7 @@
 +						Sci_PositionU pos = schemeEnd;
 +						chPrev = 0;
 +						while (pos > backPos) {
-+							ch = cbView[pos - 1];
++							ch = urlByteAt(pos - 1);
  							if (!(kUrlCharClass[ch] & UrlCharMask_SchemeName)) {
 +								if (!IsDBCSLeadByte(ch))
 +									chPrev = ch;
@@ -1997,15 +2033,18 @@
  							result = AutoLink::Path;
  							linkStyle = initStyle;
  							backPos = pos;
-@@ -1456,6 +1449,7 @@
+@@ -1456,16 +1465,23 @@
  
  		if (result != AutoLink::None) {
  			int parenCount = 0;
+-			uint8_t chNext = cbView[startPos];
 +			int bracketCount = 0;
- 			uint8_t chNext = cbView[startPos];
++			uint8_t chNext = urlByteAt(startPos);
  			do {
  				const uint8_t ch = chNext;
-@@ -1464,8 +1458,14 @@
+-				chNext = cbView[++startPos];
++				chNext = urlByteAt(++startPos);
+ 				if (ch == '(') {
  					++parenCount;
  				} else if (ch == ')') {
  					--parenCount;
@@ -2021,7 +2060,16 @@
  				const bool punctuation = (kUrlCharClass[ch] & UrlCharMask_Punctuation);
  				if (!invalid && (kUrlCharClass[chNext] & UrlCharMask_Punctuation)) {
  					// avoid highlight style delimiter as URL, TODO: using info from lexer style
-@@ -1488,9 +1488,10 @@
+@@ -1480,7 +1496,7 @@
+ 								invalid = true;
+ 								break;
+ 							}
+-							const uint8_t chPrev = cbView[pos];
++							const uint8_t chPrev = urlByteAt(pos);
+ 							if (!(kUrlCharClass[chPrev] & UrlCharMask_Punctuation)) {
+ 								break;
+ 							}
+@@ -1488,9 +1504,10 @@
  					}
  				}
  				if (invalid) {
