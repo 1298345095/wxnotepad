@@ -612,6 +612,7 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
                 editor->Send(Message::IndicatorEnd, link, first) == static_cast<intptr_t>(first + address.size()),
             "the command resolves a complete plain-text URL before paint");
     run(protocol + "://host:4321/path%20name", protocol + "://host:4321/path%20name");
+    run("[" + protocol + "://[2001:db8::1]/path]next", protocol + "://[2001:db8::1]/path", 3);
     run("[alt](" + protocol + "://host/selected%20target.txt)", protocol + "://host/selected%20target.txt", 12);
     run(protocol + "://host/path(one)", protocol + "://host/path(one)");
     run(sentence, address, 10);

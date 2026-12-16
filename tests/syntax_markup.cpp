@@ -51,6 +51,19 @@ void CheckFinalLink(EditorControl* editor) {
     Require(linked(comma), "Undo includes the internal comma again");
     editor->Send(Redo);
     Require(!linked(comma) && linked(comma - 1), "Redo restyles the surviving end of the document");
+    for (const std::string_view address : {"https://[::1]", "https://[2001:db8::1]:8443/path", "https://host/x[1]",
+                                           "https://host/path(one)", "https://host/part"}) {
+        for (const auto suffix : {"", " ", "].", "]next", ")."}) {
+            const auto text = "[" + std::string(address) + suffix;
+            TestEditor::ResetStream(editor, text.c_str());
+            editor->Send(Colourise, 0, -1);
+            const auto end = editor->Send(IndicatorEnd, link, 1);
+            if (end != 1 + std::ssize(address))
+                std::println(stderr, "URL in '{}' ends at {} instead of {}", text, end, 1 + address.size());
+            Require(editor->Send(IndicatorValueAt, link, 1) && end == 1 + std::ssize(address),
+                    "URL includes paired brackets but excludes the surrounding prose");
+        }
+    }
 }
 void MarkupValues(EditorControl* editor) {
     using enum Scintilla::Message;
