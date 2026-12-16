@@ -1369,10 +1369,6 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
 }
 
 namespace {
-bool ReplacesMainRangeOnly(const core::Selection& selection, bool keepAdditional) noexcept {
-    return !selection.IsRectangular() && (!keepAdditional || selection.Count() == 1);
-}
-
 bool PreserveMixedRow(const core::Document& document, core::SelectionSegment range, bool endsWithBreak) {
     if (!BetweenCRAndLF(document, range)) return false;
     // The LF after the range either terminates the only replaced row or
@@ -1617,9 +1613,10 @@ void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterS
         const auto start = range.start.Position();
         auto end = range.end.Position();
         // InsertCharacter clears the stored range without expanding a line
-        // selection through its EOL. Multiple retained rows are handled below.
+        // selection through its EOL. It also filters rectangles to their
+        // main row when additional typing is off.
         const bool followsCR = start && pdoc->CharAt(start - 1) == '\r';
-        if (!ReplacesMainRangeOnly(sel, additionalSelectionTyping) || pdoc->IsReadOnly() ||
+        if ((additionalSelectionTyping && sel.Count() > 1) || pdoc->IsReadOnly() ||
             (!followsCR && !vs.ProtectionActive())) {
             TypeCharacter(text, source);
             return;
