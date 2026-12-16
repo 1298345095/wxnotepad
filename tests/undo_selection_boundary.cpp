@@ -345,9 +345,11 @@ void CheckFilteredStreamDeletion(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, 0);
     constexpr auto original = "ABC\nXYZ";
     bool correct = true;
-    for (const auto command :
-         {DelWordLeft, DelWordRight, DelWordRightEnd, DelLineLeft, DelLineRight, DeleteBack, DeleteBackNotLine}) {
-        const bool right = command == DelWordRight || command == DelWordRightEnd || command == DelLineRight;
+    for (const auto command : {Clear, DelWordLeft, DelWordRight, DelWordRightEnd, DelLineLeft, DelLineRight, DeleteBack,
+                               DeleteBackNotLine}) {
+        const bool right =
+            command == Clear || command == DelWordRight || command == DelWordRightEnd || command == DelLineRight;
+        const auto after = command == Clear ? "ABC\nXZ" : right ? "ABC\nX" : "ABC\nYZ";
         for (const bool blocked : {true, false}) {
             TestEditor::ResetStream(editor, original, 2, 2);
             editor->Send(AddSelection, 5, 5);
@@ -361,7 +363,7 @@ void CheckFilteredStreamDeletion(EditorControl* editor) {
             if (blocked) locked.Protect(right ? 5 : 4);
             editor->Send(command);
             if (!blocked) {
-                Require(TestEditor::Text(editor) == (right ? "ABC\nX" : "ABC\nYZ") && editor->Send(GetSelections) == 1,
+                Require(TestEditor::Text(editor) == after && editor->Send(GetSelections) == 1,
                         "only a writable main deletion drops the other caret");
                 editor->Send(Undo);
             }
@@ -372,7 +374,7 @@ void CheckFilteredStreamDeletion(EditorControl* editor) {
             }
             if (!blocked) {
                 editor->Send(Redo);
-                Require(TestEditor::Text(editor) == (right ? "ABC\nX" : "ABC\nYZ") && editor->Send(GetSelections) == 1,
+                Require(TestEditor::Text(editor) == after && editor->Send(GetSelections) == 1,
                         "Redo drops only the filtered secondary caret");
             }
         }
