@@ -234,6 +234,7 @@ private:
     std::optional<unsigned> nativeBufferCodePage_;
     friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);
     friend void RepairJoinedCharacters(EditorControl& editor);
+    friend bool InsertSingleCompletion(EditorControl&, const char*, std::string_view);
     friend void AcceptWordCompletion(EditorControl&, const WordCompletionSettings&, const Scintilla::NotificationData&);
     friend bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage);
     class Core;

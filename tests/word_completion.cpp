@@ -277,6 +277,44 @@ void CheckSingleChoiceCalls(EditorFrame* frame) {
             check();
         }
     }
+    editor->Send(AutoCSetMulti, std::to_underlying(Scintilla::MultiAutoComplete::Each));
+    editor->Send(AutoCSetChooseSingle, 1);
+    struct Calls {
+        const char* before;
+        intptr_t first, second;
+        const char* after;
+        intptr_t firstEnd, secondEnd;
+    };
+    for (const auto& calls : {Calls{"fo (x)\nfo", 2, 9, "foobar (x)\nfoobar()", 6, 19},
+                              Calls{"fo 1)\nouter(fo)", 2, 14, "foobar( 1)\nouter(foobar())", 7, 25},
+                              Calls{"fo)\nfo", 2, 6, "foobar()\nfoobar()", 7, 17},
+                              Calls{"foobar(x)\nfoobar", 6, 16, "foobar(x)\nfoobar()", 6, 18}}) {
+        for (const bool reverse : {false, true}) {
+            for (const bool ignoreCase : {false, true}) {
+                const auto first = reverse ? calls.second : calls.first;
+                const auto second = reverse ? calls.first : calls.second;
+                TestEditor::ResetStream(editor, calls.before, first, first);
+                editor->Send(AddSelection, second, second);
+                editor->Send(AutoCSetIgnoreCase, ignoreCase);
+                // Fix the choice so scanning a second call cannot open a list.
+                InsertSingleCompletion(*editor, "foobar()", std::string_view(calls.before, calls.first));
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == calls.after && editor->Send(GetSelections) == 2 &&
+                                editor->Send(GetCurrentPos) == (reverse ? calls.firstEnd : calls.secondEnd) &&
+                                editor->Send(GetSelectionNCaret, 0) == (reverse ? calls.secondEnd : calls.firstEnd),
+                            "Each reuses only the delimiters at its own destination");
+                };
+                check();
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == calls.before && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == first &&
+                            editor->Send(GetCurrentPos) == second,
+                        "Undo restores the two original call prefixes");
+                editor->Send(Redo);
+                check();
+            }
+        }
+    }
     editor->Send(AutoCSetMulti, mode);
     editor->Send(SetMultipleSelection, multiple);
     editor->SetCompletionSettings(WordCompletionSettings{});

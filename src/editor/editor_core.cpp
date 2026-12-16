@@ -379,7 +379,7 @@ bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_vi
     return true;
 }
 
-intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listParam) {
+intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listParam, CompletionSource source) {
     const auto* list = reinterpret_cast<const char*>(listParam);
     const bool single = ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator());
     const std::string_view item = single ? list : "";
@@ -395,9 +395,15 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
         return 0;
     }
     window_.CompletionState().prefixEnd = sel.MainCaret();
-    const auto show = [&] { return ScintillaBase::WndProc(Message::AutoCShow, entered, listParam); };
-    if (!single) return show();
     const bool each = multiAutoCMode == Scintilla::MultiAutoComplete::Each;
+    const auto show = [&] {
+        if (each && single && source == CompletionSource::Word) {
+            CompleteEachCall(entered, label);
+            return intptr_t{};
+        }
+        return ScintillaBase::WndProc(Message::AutoCShow, entered, listParam);
+    };
+    if (!single) return show();
     const bool column = each && sel.IsRectangular();
     const auto complete = [&] {
         const bool padding = !entered && (each ? HasVirtualStart(sel) : sel.RangeMain().caret.VirtualSpace() != 0);

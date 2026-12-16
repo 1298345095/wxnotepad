@@ -153,6 +153,8 @@ public:
     void RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines);
     void SyncEditedColumn();
     bool RealizeCompletionCaret();
+    enum class CompletionSource { List, Word };
+    intptr_t ShowCompletion(uintptr_t entered, intptr_t listParam, CompletionSource source = CompletionSource::List);
     void MergeStreamCaretsAfterEdit();
     void UpdateVisualBraceMatching();
 
@@ -221,7 +223,7 @@ private:
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
     void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
-    intptr_t ShowCompletion(uintptr_t entered, intptr_t listParam);
+    void CompleteEachCall(size_t entered, std::string_view label);
     Sci::Position CompletionPrefixStart(Sci::Position end, uintptr_t entered) const;
     bool PlanSingleCompletion(uintptr_t entered, std::string_view label,
                               std::vector<Scintilla::Internal::SelectionPosition>& separators) const;

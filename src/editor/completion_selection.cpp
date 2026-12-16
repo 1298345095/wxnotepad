@@ -64,9 +64,11 @@ struct CompletionText {
     std::string text;
     intptr_t offset;
     bool closeBrace = false;
+
+    bool EndsWithPair() const { return closeBrace && offset + 1 == static_cast<intptr_t>(text.size()); }
 };
-CompletionText PrepareCompletionText(EditorControl& editor, const char* text, intptr_t caret) {
-    CompletionText result{text, 0};
+CompletionText PrepareCompletionText(EditorControl& editor, std::string_view text, intptr_t caret) {
+    CompletionText result{std::string(text), 0};
     const auto braces = result.text.find_first_of("([{<");
     if (braces == std::string::npos) {
         result.offset = result.text.size();
@@ -103,8 +105,56 @@ CompletionText PrepareCompletionText(EditorControl& editor, const char* text, in
 }
 } // namespace
 
+void EditorControl::Core::CompleteEachCall(size_t entered, std::string_view label) {
+    // The list API broadcasts a single string. A word with delimiters can
+    // require a different suffix at every validated, distinct range start.
+    listType = 0;
+    ct.CallTipCancel();
+    const auto ranges = sel.SortedRanges();
+    std::vector<CompletionText> choices;
+    choices.reserve(ranges.size());
+    size_t main = 0;
+    for (const auto* range : ranges) {
+        if (range == &sel.RangeMain()) main = choices.size();
+        auto& choice = choices.emplace_back(PrepareCompletionText(window_, label, range->caret.Position()));
+        if (choice.text.size() < entered) choice = {std::string(label), 0};
+    }
+    // Go backwards so a replacement cannot shift a prefix we still need.
+    const auto remove = ac.ignoreCase ? static_cast<Sci::Position>(entered) : 0;
+    for (size_t i = ranges.size(); i-- > 0;) {
+        auto& range = *ranges[i];
+        const auto end = RealizeVirtualSpace(range.caret).Position();
+        const auto start = end - remove;
+        const auto text = std::string_view(choices[i].text).substr(ac.ignoreCase ? 0 : entered);
+        if (text.size() == static_cast<size_t>(remove) && RangeText(start, end) == text) continue;
+        if (remove && !pdoc->DeleteChars(start, remove)) return;
+        const auto inserted = pdoc->InsertString(start, text);
+        if (inserted != static_cast<Sci::Position>(text.size())) return;
+        range = Scintilla::Internal::SelectionRange(start + inserted);
+    }
+    // Match against the final context. Only the newly inserted close of a
+    // pair can be removed, never the user's existing delimiter.
+    for (size_t i = ranges.size(); i-- > 0;) {
+        const auto end = ranges[i]->caret.Position();
+        if (choices[i].EndsWithPair() && end < pdoc->Length() && window_.IsOpenBraceMatched(end - 2, end))
+            pdoc->DeleteChars(end - 1, 1);
+    }
+    AutoCompleteNotifyCompleted('\0', Scintilla::CompletionMethods::SingleChoice,
+                                sel.MainCaret() - static_cast<Sci::Position>(entered), choices[main].text.c_str());
+    ac.Cancel();
+}
+
 bool InsertSingleCompletion(EditorControl& editor, const char* candidate, std::string_view prefix) {
     using enum Scintilla::Message;
+    if (editor.Send(AutoCGetMulti) == std::to_underlying(Scintilla::MultiAutoComplete::Each) &&
+        (editor.Send(GetSelections) > 1 || !editor.Send(GetSelectionEmpty)) &&
+        std::string_view(candidate).find_first_of("([{<") != std::string_view::npos) {
+        editor.core_->RunNativeOperation([&] {
+            editor.core_->ShowCompletion(prefix.size(), reinterpret_cast<intptr_t>(candidate),
+                                         EditorControl::Core::CompletionSource::Word);
+        });
+        return true;
+    }
     const auto caret = editor.Send(GetCurrentPos);
     const auto prepared = PrepareCompletionText(editor, candidate, caret);
     if (prepared.text.size() >= prefix.size()) candidate = prepared.text.c_str();
@@ -114,13 +164,11 @@ bool InsertSingleCompletion(EditorControl& editor, const char* candidate, std::s
     }
     // A sole choice skips the popup callback. Once the opening brace has
     // its actual style, look past the inserted pair for an existing close.
-    const bool checkPair = prepared.closeBrace && prepared.offset + 1 == static_cast<intptr_t>(prepared.text.size()) &&
-                           caret < editor.Send(GetLength);
+    const bool checkPair = prepared.EndsWithPair() && caret < editor.Send(GetLength);
     const TargetEditGroup group(editor, checkPair);
     const auto revision = editor.DocumentRevision();
     editor.Send(AutoCShow, prefix.size(), reinterpret_cast<intptr_t>(candidate));
-    // Once drops secondary ranges and Each can coalesce coincident carets.
-    // Only the resulting selection tells us whether one pair was inserted.
+    // Once can discard secondary ranges during insertion.
     if (checkPair && editor.DocumentRevision() != revision && !editor.Send(AutoCActive) &&
         editor.Send(GetSelections) == 1) {
         const auto end = caret - static_cast<intptr_t>(prefix.size()) + prepared.offset + 1;
