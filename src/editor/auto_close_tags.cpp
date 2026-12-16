@@ -1,7 +1,10 @@
 // Adapted from Notepad4 89b8b36 EditAutoC.cpp::EditAutoCloseXMLTag.
+#include "editor/platform/core_headers.h"
 #include "editor/editor_control.h"
 #include "editor/html_tag.h"
+#include <Scintilla.h>
 #include <SciLexer.h>
+#include <LexerModule.h>
 #include <algorithm>
 #include <array>
 #include <string_view>
@@ -10,6 +13,11 @@ namespace {
 constexpr intptr_t TagLookBackBytes = 511;
 bool IsAttributeString(intptr_t style) {
     return style == SCE_H_DOUBLESTRING || style == SCE_H_SINGLESTRING;
+}
+
+bool StartsPhpBlock(std::string_view text) {
+    // SCE_H_QUESTION also marks XML processing instructions.
+    return text.starts_with("<?=") || text.starts_with("<?php");
 }
 
 bool IsPreprocessorLine(EditorControl& editor, intptr_t position, int lexer) {
@@ -30,6 +38,27 @@ bool IsPreprocessorLine(EditorControl& editor, intptr_t position, int lexer) {
     }
 }
 } // namespace
+
+bool HtmlTag::HasPairedPhpOpeningTag(std::string_view text) {
+    // Dialog input has no styles. Use the same lexer as the live editor
+    // without touching the user's document or its undo history.
+    if (!text.contains('>')) return false;
+    Scintilla::Internal::Document input(Scintilla::DocumentOption::Default);
+    input.SetUndoCollection(false);
+    const auto length = input.InsertString(0, text);
+    Scintilla::Internal::LexerInstance lexer(Lexilla::LexerModule::Find(SCLEX_PHPSCRIPT)->Create());
+    lexer->Lex(0, length, SCE_H_DEFAULT, &input);
+    for (auto pos = text.find_first_of("<>", 1); pos != text.npos; pos = text.find_first_of("<>", pos + 1)) {
+        const auto style = input.StyleAt(pos);
+        if (IsAttributeString(style) || style >= SCE_PHP_DEFAULT) continue;
+        if (style == SCE_H_QUESTION) {
+            if (text[pos] == '<' && !StartsPhpBlock(text.substr(pos))) return false;
+            continue;
+        }
+        return text[pos] == '>' && style == SCE_H_TAG && text[pos - 1] != '/';
+    }
+    return false;
+}
 
 bool TypingAssistance::CloseTag() {
     using Scintilla::Message;
@@ -58,8 +87,7 @@ bool TypingAssistance::CloseTag() {
             while (begin != std::string_view::npos && styleAt(begin) != SCE_H_QUESTION)
                 begin = prefix.substr(0, begin).rfind("<?");
             if (begin == std::string_view::npos) break;
-            const auto block = prefix.substr(begin);
-            if (!block.starts_with("<?=") && !block.starts_with("<?php")) break;
+            if (!StartsPhpBlock(prefix.substr(begin))) break;
             index = static_cast<intptr_t>(begin);
             prefix = prefix.substr(0, begin);
         }
