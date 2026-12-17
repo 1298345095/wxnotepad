@@ -206,7 +206,9 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
     const bool mixedTabRanges =
         message == Message::Tab && !sel.Empty() &&
         std::ranges::any_of(blocks, [&](const IndentBlock& block) { return sel.Range(block.index).Empty(); });
-    const bool columnDependent = message == Message::Tab ? !pdoc->useTabs || mixedTabRanges : pdoc->tabIndents;
+    // Removing a leading selection can expose the next one as part of
+    // the indentation, even when inline Tab would insert a literal tab.
+    const bool columnDependent = pdoc->tabIndents || (message == Message::Tab && (!pdoc->useTabs || mixedTabRanges));
     const bool reorder = columnDependent && !std::ranges::is_sorted(blocks, {}, start);
     if (!mixedTabRanges && !reorder && blocks.size() == sel.Count()) {
         const core::UndoGroup group(pdoc, message == Message::BackTab);

@@ -532,8 +532,51 @@ void ReplaceOnlyRowWithTab(EditorControl* editor, bool rectangle, bool reverse) 
     }
 }
 
+void AdjacentIndentReplacements(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetTabIndents, 1);
+    for (const bool literal : {true, false}) {
+        editor->Send(SetUseTabs, literal);
+        for (const bool reverse : {true, false}) {
+            Reset(editor, "XY!", reverse ? 2 : 0, 1);
+            editor->Send(AddSelection, 1, reverse ? 0 : 2);
+            editor->Send(Tab);
+            const auto check = [&] {
+                Require(NativeSearch::Text(editor) == (literal ? "  \t!" : "    !") &&
+                            editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetSelectionNCaret, reverse) == 2 &&
+                            editor->Send(GetSelectionNCaret, !reverse) == (literal ? 3 : 4),
+                        "adjacent Tab replacements keep both indentation stops in either creation order");
+            };
+            check();
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == "XY!" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNAnchor, 0) == (reverse ? 2 : 0) &&
+                        editor->Send(GetSelectionNAnchor, 1) == (reverse ? 0 : 2),
+                    "one Undo restores the adjacent selections and their directions");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    // One indentation step can cross several hard tab stops.
+    editor->SetIndentationWidths(4, 6);
+    editor->Send(SetUseTabs, 1);
+    Reset(editor, "XY!\nAB!", 2, 1);
+    editor->Send(AddSelection, 5, 4);
+    editor->Send(AddSelection, 1, 0);
+    editor->Send(AddSelection, 5, 6);
+    editor->Send(Tab);
+    History(editor, "\t  \t\t!\n\t  \t\t!", "XY!\nAB!");
+    Require(editor->Send(GetSelections) == 4 && editor->Send(GetSelectionNCaret, 0) == 5 &&
+                editor->Send(GetSelectionNCaret, 1) == 10 && editor->Send(GetSelectionNCaret, 2) == 3 &&
+                editor->Send(GetSelectionNCaret, 3) == 12,
+            "Tab extends each row independently and retains both stops in creation order");
+}
+
 void MixedEndingIndent(EditorControl* editor) {
     using enum Scintilla::Message;
+    AdjacentIndentReplacements(editor);
     editor->SetIndentationWidths(4, 2);
     for (const bool reverse : {false, true}) {
         ReplaceOnlyRowWithTab(editor, false, reverse);
@@ -548,7 +591,8 @@ void MixedEndingIndent(EditorControl* editor) {
         editor->Send(Tab);
         const auto check = [&] {
             Require(editor->Send(MarkerLineFromHandle, mark) == 0 && NativeSearch::Text(editor) == "    " &&
-                        editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 4,
+                        editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                        editor->Send(GetCurrentPos) == 4,
                     "Tab retains the only row's bookmark with a trailing caret");
         };
         check();

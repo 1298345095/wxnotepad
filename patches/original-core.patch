@@ -1796,7 +1796,7 @@
  	}
  	if (sel.Count() && sel.IsRectangular()) {
  		SelectionPosition last = sel.Last();
-@@ -4317,6 +4449,18 @@
+@@ -4317,6 +4449,19 @@
  	if (sel.IsRectangular()) {
  		sel.selType = Selection::SelTypes::stream;
  	}
@@ -1812,10 +1812,38 @@
 +			}
 +		}
 +	}
++	Sci::Line lastIndentedLine = -1;
  	for (size_t r = 0; r < sel.Count(); r++) {
  		const Sci::Position anchorPosition = sel.Range(r).anchor.Position();
  		Sci::Line lineOfAnchor = pdoc->SciLineFromPosition(anchorPosition);
-@@ -4347,15 +4491,20 @@
+@@ -4330,10 +4475,22 @@
+ 				const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
+ 				const Sci::Position column = pdoc->GetColumn(caretPosition, lineCurrentPos);
+ 				if (column <= indentation && pdoc->tabIndents) {
+-					// Inside initial whitespace
+-					const Sci::Position posSelect = pdoc->SetLineIndentation(
+-						lineCurrentPos, indentation + indentationStep - (indentation % indentationStep));
+-					sel.Range(r) = SelectionRange(posSelect);
++					const Sci::Position target = indentation + indentationStep - (indentation % indentationStep);
++					if (lineCurrentPos == lastIndentedLine) {
++						// Rebuilding this prefix again would move earlier carets to
++						// column zero. Extend it from its current visual column.
++						const int width = pdoc->tabInChars;
++						const Sci::Position tabs = pdoc->useTabs ? target / width - indentation / width : 0;
++						std::string padding(tabs, '\t');
++						padding.append(tabs ? target % width : target - indentation, ' ');
++						const Sci::Position end = pdoc->GetLineIndentPosition(lineCurrentPos);
++						sel.Range(r) = SelectionRange(end + pdoc->InsertString(end, padding));
++					} else {
++						const Sci::Position end = pdoc->SetLineIndentation(lineCurrentPos, target);
++						sel.Range(r) = SelectionRange(end);
++						if (end > pdoc->LineStart(lineCurrentPos))
++							lastIndentedLine = lineCurrentPos;
++					}
+ 				} else {
+ 					if (pdoc->useTabs) {
+ 						const Sci::Position lengthInserted = pdoc->InsertString(caretPosition, "\t");
+@@ -4347,15 +4504,20 @@
  				}
  			} else {
  				const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
@@ -1839,7 +1867,7 @@
  				}
  			}
  		} else {	// Multiline or LineIndent
-@@ -4684,7 +4833,8 @@
+@@ -4684,7 +4846,8 @@
  	if (inDragDrop == DragDrop::dragging)
  		dropWentOutside = false;
  
@@ -1849,7 +1877,7 @@
  
  	const bool positionOnEdgeOfSelection =
  		(position == SelectionStart()) || (position == SelectionEnd());
-@@ -4697,6 +4847,7 @@
+@@ -4697,6 +4860,7 @@
  
  		const UndoGroup ug(pdoc);
  
@@ -1857,7 +1885,7 @@
  		SelectionPosition positionAfterDeletion = position;
  		if ((inDragDrop == DragDrop::dragging) && moving) {
  			// Remove dragged out text
-@@ -4719,17 +4870,14 @@
+@@ -4719,17 +4883,14 @@
  		}
  		position = positionAfterDeletion;
  
@@ -1877,7 +1905,7 @@
  			if (lengthInserted > 0) {
  				SelectionPosition posAfterInsertion = position;
  				posAfterInsertion.Add(lengthInserted);
-@@ -6069,6 +6217,12 @@
+@@ -6069,6 +6230,12 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(technology);
  	surf->Init(wMain.GetID());
@@ -1890,7 +1918,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -6079,6 +6233,11 @@
+@@ -6079,6 +6246,11 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(printing ? Technology::Default : technology);
  	surf->Init(sid, wMain.GetID(), printing);
@@ -1902,7 +1930,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -6644,10 +6803,18 @@
+@@ -6644,10 +6816,18 @@
  		return pdoc->MovePositionOutsideChar(PositionFromUPtr(wParam) + 1, 1, true);
  
  	case Message::PositionRelative:
@@ -1925,7 +1953,7 @@
  
  	case Message::LineScroll:
  		ScrollTo(topLine + lParam);
-@@ -8399,16 +8566,23 @@
+@@ -8399,16 +8579,23 @@
  		return AsInteger<sptr_t>(pdoc->AsDocumentEditable());
  
  	case Message::SetDocPointer:
@@ -1956,7 +1984,7 @@
  		}
  
  	case Message::AddRefDocument:
-@@ -8421,15 +8595,6 @@
+@@ -8421,15 +8608,6 @@
  
  	case Message::GetDocumentOptions:
  		return static_cast<sptr_t>(pdoc->Options());
