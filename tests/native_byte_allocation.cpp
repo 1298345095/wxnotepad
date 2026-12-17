@@ -665,6 +665,66 @@ void CheckRejectedColumnReplacement(EditorControl& editor) {
     editor.Send(SetMultiPaste, paste);
 }
 
+void CheckRejectedColumnInput(EditorControl& editor) {
+    std::string original = "A ";
+    const auto tail = AppendRawRuns(original);
+    auto raw = tail;
+    raw.insert(raw.begin(), {0, 1});
+    constexpr char counted[] = "X\0Z\r\n";
+    for (const bool direct : {true, false}) {
+        if (!direct) {
+            TestEditor::ResetStream(&editor, "XYZ", 0, 0);
+            editor.Send(SetRectangularSelectionAnchor, 0);
+            editor.Send(SetRectangularSelectionCaret, 3);
+            editor.Send(Copy);
+        }
+        for (const bool column : {false, true}) {
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            if (column) {
+                editor.Send(SetRectangularSelectionAnchor, 1);
+                editor.Send(SetRectangularSelectionCaret, 0);
+            } else {
+                editor.Send(SetSel, 1, 0);
+            }
+            const auto replace = [&] {
+                if (direct)
+                    editor.Send(ReplaceRectangular, sizeof(counted) - 1, reinterpret_cast<intptr_t>(counted));
+                else
+                    editor.Send(Paste);
+            };
+            RejectAllocation(&editor, raw.size(), replace);
+            const auto checkOriginal = [&] {
+                Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw &&
+                            !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                            bool(editor.Send(SelectionIsRectangle)) == column && editor.Send(GetAnchor) == 1 &&
+                            !editor.Send(GetCurrentPos),
+                        "rejected rectangular input preserves all the original bytes and the directed selection");
+            };
+            checkOriginal();
+            replace();
+            const auto expected = (direct ? std::string(counted, 3) : "XYZ") + original.substr(1);
+            auto kept = tail;
+            for (auto& span : kept) {
+                span.start += 2;
+                span.end += 2;
+            }
+            const auto check = [&] {
+                Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == kept &&
+                            !editor.Send(GetCurrentPos) && !editor.Send(GetAnchor) &&
+                            !editor.Send(SelectionIsRectangle),
+                        "retried rectangular input keeps its counted bytes and returns to the insertion origin");
+            };
+            check();
+            editor.Send(Undo);
+            checkOriginal();
+            editor.Send(Redo);
+            check();
+        }
+    }
+}
+
 void CheckRejectedSingleRowReplacement(EditorControl& editor) {
     std::string original;
     const auto raw = AppendRawRuns(original);
@@ -1760,6 +1820,7 @@ public:
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedSingleRowReplacement(*frame->Editor());
                 CheckRejectedColumnReplacement(*frame->Editor());
+                CheckRejectedColumnInput(*frame->Editor());
                 CheckRejectedSingleRowTyping(*frame->Editor());
                 CheckRejectedMixedRowKeys(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());

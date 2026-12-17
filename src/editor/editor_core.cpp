@@ -1533,6 +1533,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         const std::string_view rows(reinterpret_cast<const char*>(lParam), wParam);
         if (vs.ProtectionActive() && !rows.empty() && RectangularPasteProtected(rows, !additionalSelectionTyping, {}))
             return;
+        if (TryReplaceColumnRow(rows)) return;
         // PasteRectangular discards the column before inserting the first byte.
         std::optional<CommandUndoGroup> column;
         if (!sel.IsRectangular() && additionalSelectionTyping && sel.Count() > 1 && sel.Empty()) column.emplace(*this);
@@ -1582,7 +1583,23 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     if (ReplaceMainText(ConstCharPtrFromSPtr(lParam)) && mayJoin) RepairJoinedCharacters(window_);
 }
 
-bool EditorControl::Core::ReplaceMainText(std::string_view text) {
+bool EditorControl::Core::TryReplaceColumnRow(std::string_view rows) {
+    if (sel.Count() != 1 || !sel.RangeMain().Length() || sel.selType == core::Selection::SelTypes::lines ||
+        sel.RangeMain().Start().VirtualSpace() || pdoc->IsReadOnly())
+        return false;
+    const auto range = sel.RangeMain().AsSegment();
+    if (range.end.Position() > pdoc->LineEndPosition(range.start.Position())) return false;
+    // PasteRectangular ignores trailing line breaks. With one physical
+    // destination and one row, insert the counted bytes in a single edit
+    // so the native byte history can be reserved before deletion.
+    const auto last = rows.find_last_not_of("\r\n");
+    if (last == rows.npos || rows.find_first_of("\r\n") < last) return false;
+    const core::UndoGroup group(pdoc);
+    if (ReplaceMainText(rows.substr(0, last + 1), PasteShape::rectangular)) RepairJoinedCharacters(window_);
+    return true;
+}
+
+bool EditorControl::Core::ReplaceMainText(std::string_view text, PasteShape shape) {
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
     if (const auto replaced = TryInsertBeforeRemoval(ReplacementRange::Selection, text)) {
         if (!*replaced) return false;
@@ -1597,6 +1614,7 @@ bool EditorControl::Core::ReplaceMainText(std::string_view text) {
         if (!inserted && !text.empty()) return false;
         SetEmptySelection(start + inserted);
     }
+    if (shape == PasteShape::rectangular) SetEmptySelection(sel.MainCaret() - static_cast<Sci::Position>(text.size()));
     SetLastXChosen();
     EnsureCaretVisible();
     return true;
@@ -3444,6 +3462,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                        : text.lineCopy  ? PasteShape::line
                                         : PasteShape::stream;
     const bool append = placement == PastePlacement::AppendWithNewlines || placement == PastePlacement::PasteBoard;
+    if (!append && shape == PasteShape::rectangular && TryReplaceColumnRow(text.text)) return;
     const bool pasteEach =
         !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each && !pdoc->IsReadOnly();
     const bool pasteEachRow = pasteEach && sel.IsRectangular();

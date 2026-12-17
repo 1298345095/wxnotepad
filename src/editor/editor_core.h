@@ -338,7 +338,8 @@ private:
     void CancelStaleCompletion();
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
-    bool ReplaceMainText(std::string_view text);
+    bool TryReplaceColumnRow(std::string_view rows);
+    bool ReplaceMainText(std::string_view text, PasteShape shape = PasteShape::stream);
     Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text,
                                        ReplacementRange source = ReplacementRange::Selection);
     std::optional<Sci::Position> TryInsertBeforeRemoval(ReplacementRange source, std::string_view text);
