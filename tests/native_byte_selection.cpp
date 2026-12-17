@@ -301,8 +301,8 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
         --span.end;
     }
     for (const bool column : {false, true}) {
-        for (const std::string_view command : {"tab", "each", "replace", "paste", "swap"}) {
-            const bool each = command == "each" || command == "tab";
+        for (const std::string_view command : {"type", "tab", "each", "replace", "paste", "swap"}) {
+            const bool each = command == "each" || command == "tab" || command == "type";
             editor.Send(SetMultiPaste,
                         std::to_underlying(each ? Scintilla::MultiPaste::Each : Scintilla::MultiPaste::Once));
             EditorCoreObservation::SetNativeText(editor, original, raw);
@@ -320,6 +320,8 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
             const auto replace = [&] {
                 if (command == "replace")
                     editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+                else if (command == "type")
+                    TypeCharacter(editor, 'X');
                 else if (command == "tab")
                     editor.Send(Tab);
                 else if (command == "paste" || each)
@@ -548,10 +550,11 @@ void CheckMixedMainReplacement(EditorControl& editor) {
     editor.Send(SetMultiPaste, paste);
 }
 
-void CheckPasteEachMixedRows(EditorControl& editor) {
+void CheckInsertionAtMixedRows(EditorControl& editor) {
     const auto multiple = editor.Send(GetMultipleSelection);
     const auto additional = editor.Send(GetAdditionalSelectionTyping);
     const auto paste = editor.Send(GetMultiPaste);
+    const auto overtype = editor.Send(GetOvertype);
     const auto tabs = editor.Send(GetUseTabs);
     editor.Send(SetUseTabs, 0);
     editor.Send(SetMultipleSelection, 1);
@@ -565,47 +568,61 @@ void CheckPasteEachMixedRows(EditorControl& editor) {
         span.start += 2;
         span.end += 2;
     }
-    for (const bool virtualSpace : {true, false}) {
-        EditorCoreObservation::SetNativeText(editor, original, raw);
-        editor.Send(EmptyUndoBuffer);
-        editor.Send(SetSavePoint);
-        editor.Send(SetSel, 2, virtualSpace ? 3 : 2);
-        const int second = virtualSpace ? 7 : 6;
-        editor.Send(AddSelection, second, second);
-        if (virtualSpace) {
-            editor.Send(SetSelectionNAnchorVirtualSpace, 1, 1);
-            editor.Send(SetSelectionNCaretVirtualSpace, 1, 1);
+    enum class Mode { Paste, Type, Replace, Overtype };
+    for (const auto mode : {Mode::Paste, Mode::Type, Mode::Replace, Mode::Overtype}) {
+        editor.Send(SetOvertype, mode == Mode::Overtype);
+        const bool overwrite = mode == Mode::Replace || mode == Mode::Overtype;
+        for (const bool virtualSpace : {true, false}) {
+            if (overwrite && virtualSpace) continue;
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(SetSel, 2, virtualSpace || mode == Mode::Replace ? 3 : 2);
+            const int second = virtualSpace ? 7 : 6;
+            editor.Send(AddSelection, second, mode == Mode::Replace ? 7 : second);
+            if (virtualSpace) {
+                editor.Send(SetSelectionNAnchorVirtualSpace, 1, 1);
+                editor.Send(SetSelectionNCaretVirtualSpace, 1, 1);
+            }
+            editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            const auto insert = [&] {
+                if (mode == Mode::Paste)
+                    editor.Send(Paste);
+                else
+                    TypeCharacter(editor, 'X');
+            };
+            const auto separators = overwrite ? 2 : mode == Mode::Type && virtualSpace ? 1 : 0;
+            RejectAllocation(&editor, raw.size() + 2 + separators, insert, 1);
+            const auto checkOriginal = [&] {
+                Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw &&
+                            !editor.Send(CanUndo) && !editor.Send(GetModify) && editor.Send(GetSelections) == 2 &&
+                            editor.Send(GetSelectionNCaretVirtualSpace, 1) == (virtualSpace ? 1 : 0),
+                        "insertion retains both mixed rows and virtual space on failure and Undo");
+            };
+            checkOriginal();
+            {
+                const auto count = virtualSpace || overwrite ? raw.size() - 1 : raw.size() + 1;
+                const auto bytes = CompletionAllocationFault::ByteVectorAllocationSize(count * sizeof(NativeByteRange));
+                const CompletionAllocationFault::ScopedFailure failure(bytes);
+                insert();
+                Require(!failure.Injected(), "every destination retains its prepared storage");
+            }
+            auto expected = overwrite ? NativeByteRanges(raw.begin() + 2, raw.end()) : kept;
+            if (!virtualSpace && !overwrite) expected.insert(expected.begin(), {{3, 4}, {8, 9}});
+            const auto check = [&] {
+                const auto prefix = overwrite ? "a\rX\nc\rX\n" : virtualSpace ? "a\rX\nc\r  X\n" : "a\rXB\nc\rX \n";
+                Require(TestEditor::Text(&editor) == prefix + original.substr(8) &&
+                            *editor.RawNativeBytes() == expected,
+                        "each caret inserts on its own row without merging CR and LF");
+            };
+            check();
+            editor.Send(Undo);
+            checkOriginal();
+            editor.Send(Redo);
+            check();
         }
-        editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
-        const auto insert = [&] { editor.Send(Paste); };
-        RejectAllocation(&editor, raw.size() + 2, insert, 1);
-        const auto checkOriginal = [&] {
-            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
-                        !editor.Send(GetModify) && editor.Send(GetSelections) == 2 &&
-                        editor.Send(GetSelectionNCaretVirtualSpace, 1) == (virtualSpace ? 1 : 0),
-                    "Paste Each retains both mixed rows and virtual space on failure and Undo");
-        };
-        checkOriginal();
-        {
-            const auto count = virtualSpace ? raw.size() - 1 : raw.size() + 1;
-            const auto bytes = CompletionAllocationFault::ByteVectorAllocationSize(count * sizeof(NativeByteRange));
-            const CompletionAllocationFault::ScopedFailure failure(bytes);
-            insert();
-            Require(!failure.Injected(), "every Paste Each destination retains its prepared storage");
-        }
-        auto expected = kept;
-        if (!virtualSpace) expected.insert(expected.begin(), {{3, 4}, {8, 9}});
-        const auto check = [&] {
-            const auto prefix = virtualSpace ? "a\rX\nc\r  X\n" : "a\rXB\nc\rX \n";
-            Require(TestEditor::Text(&editor) == prefix + original.substr(8) && *editor.RawNativeBytes() == expected,
-                    "each caret inserts on its own row without merging CR and LF");
-        };
-        check();
-        editor.Send(Undo);
-        checkOriginal();
-        editor.Send(Redo);
-        check();
     }
+    editor.Send(SetOvertype, overtype);
     editor.Send(SetUseTabs, tabs);
     editor.Send(SetAdditionalSelectionTyping, additional);
     editor.Send(SetMultipleSelection, multiple);
@@ -946,7 +963,7 @@ void CheckSelectionEdits(EditorControl& editor) {
     CheckTabExposedIndentation(editor);
     CheckBlockIndentHistory(editor);
     CheckMixedMainReplacement(editor);
-    CheckPasteEachMixedRows(editor);
+    CheckInsertionAtMixedRows(editor);
     CheckMixedColumnInput(editor);
     CheckPublishedColumnSnapshot();
     CheckCountedColumnRows(editor);

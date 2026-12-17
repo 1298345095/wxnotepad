@@ -1891,19 +1891,45 @@ bool EditorControl::Core::PrepareVirtualInsertions(bool multiple) {
     return true;
 }
 
+void EditorControl::Core::ReserveInsertionDeletions(std::span<core::SelectionRange* const> ranges, bool overtype) {
+    if (!pdoc->IsCollectingUndo()) return;
+    // Typing and Paste Each visit the rightmost destination first.
+    // Stack deletion records in the opposite order, including blank
+    // indentation rebuilt when realizing virtual space.
+    for (const auto* range : ranges) {
+        const auto start = range->Start();
+        if (start.VirtualSpace()) {
+            const auto line = pdoc->SciLineFromPosition(start.Position());
+            if (pdoc->GetLineIndentPosition(line) == start.Position())
+                nativeBytes_.ReserveRangeDeletion(pdoc->LineStart(line), start.Position());
+        }
+        auto end = range->End().Position();
+        if (overtype && range->Empty() && end < pdoc->LengthNoExcept() && !pdoc->IsPositionInLineEnd(end))
+            end = CharacterBoundary(end + 1, 1, false);
+        nativeBytes_.ReserveRangeDeletion(start.Position(), end);
+    }
+}
+
 void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
     CancelStaleCompletion();
     const auto insert = [&] { ScintillaBase::InsertCharacter(text, source); };
     if (pdoc->IsReadOnly() || text.empty()) return insert();
     const bool multiple = sel.Count() > 1 && additionalSelectionTyping;
     const bool padding = multiple ? HasVirtualStart(sel) : sel.RangeMain().Start().VirtualSpace() != 0;
+    const bool replacing = multiple && (inOverstrike || !sel.Empty());
+    const auto rows = replacing ? SelectedRowsBetweenCRAndLF(inOverstrike) : std::vector<Sci::Line>{};
+    const bool prepare = multiple && !typedEnclosure_ && !nativeBytes_.Snapshot()->empty();
+    wxON_BLOCK_EXIT0([&] {
+        if (prepare) nativeBytes_.FinishRangeEdits();
+    });
+    if (prepare) {
+        nativeBytes_.ReserveRangeEdits(sel.Count() + rows.size());
+        if (padding || replacing) ReserveInsertionDeletions(sel.SortedRanges(), inOverstrike);
+    }
     // Both typing and IME input can materialize virtual space inside the core.
     // Keep that padding and any earlier host-side preparation in the same edit.
     const core::UndoGroup paddingGroup(pdoc, padding);
     if (padding && !PrepareVirtualInsertions(multiple)) return;
-    if (!multiple) return insert();
-    if (!inOverstrike && sel.Empty()) return insert();
-    const auto rows = SelectedRowsBetweenCRAndLF(inOverstrike);
     if (rows.empty()) return insert();
     // Row numbers stay stable only when no range removes a separator.
     for (size_t i = 0; i < sel.Count(); ++i) {
@@ -1935,7 +1961,10 @@ void EditorControl::Core::TypeCharacter(std::string_view text, Scintilla::Charac
     // replaced line mode in the selection saved for Redo.
     const core::UndoGroup lineEdit(pdoc, sel.selType == core::Selection::SelTypes::lines);
     const auto revision = window_.DocumentRevision();
-    if (sel.IsRectangular() && sel.Count() > 1 && additionalSelectionTyping && !pdoc->IsReadOnly()) {
+    const bool multiple = sel.Count() > 1 && additionalSelectionTyping;
+    const bool enclose = direct && text.size() == 1 && !sel.Empty() &&
+                         TypingAssistance::CanEncloseSelection(text.front(), autoInsertMask);
+    if (sel.IsRectangular() && multiple && !pdoc->IsReadOnly()) {
         const CommandUndoGroup group(*this);
         {
             // Let InsertCharacter edit each range without projecting the
@@ -1949,7 +1978,8 @@ void EditorControl::Core::TypeCharacter(std::string_view text, Scintilla::Charac
             InsertCharacter(text, source);
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
-    } else if (direct && (prepared || !nativeBytes_.Snapshot()->empty()) && (inOverstrike || !sel.Empty())) {
+    } else if (direct && (!multiple || enclose) && (prepared || !nativeBytes_.Snapshot()->empty()) &&
+               (inOverstrike || !sel.Empty())) {
         TypedEnclosure enclosed;
         wxON_BLOCK_EXIT_SET(typedEnclosure_, typedEnclosure_);
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
@@ -3486,20 +3516,7 @@ void EditorControl::Core::PasteAtRanges(std::string_view text) {
     // Like InsertCharacter, visit the rightmost range first so deletion
     // cannot pull a trailing caret back or consume its virtual space.
     const auto ranges = sel.SortedRanges();
-    if (prepare && pdoc->IsCollectingUndo()) {
-        // Paste visits the rightmost destination first. Stack each
-        // deletion in the opposite order, including blank indentation
-        // that RealizeVirtualSpace may rebuild before inserting text.
-        for (const auto* range : ranges) {
-            const auto start = range->Start();
-            if (start.VirtualSpace()) {
-                const auto line = pdoc->SciLineFromPosition(start.Position());
-                if (pdoc->GetLineIndentPosition(line) == start.Position())
-                    nativeBytes_.ReserveRangeDeletion(pdoc->LineStart(line), start.Position());
-            }
-            nativeBytes_.ReserveRangeDeletion(start.Position(), range->End().Position());
-        }
-    }
+    if (prepare) ReserveInsertionDeletions(ranges, false);
     PadSharedIndentation(ranges);
     for (size_t i = ranges.size(); i > 0; --i) {
         auto& range = *ranges[i - 1];
