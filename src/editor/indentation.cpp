@@ -2,6 +2,7 @@
 #include "editor/command_undo_group.h"
 #include "editor/target_edit.h"
 #include "editor/stream_carets.h"
+#include "editor/native_byte_runs.h"
 #include "editor/bookmarks.h"
 #include "editor/ascii_character.h"
 #include "editor/generated/completion_constants.h"
@@ -196,6 +197,51 @@ bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept
         }
     }
     return false;
+}
+
+void EditorControl::Core::ReserveTabEdits() {
+    const bool collecting = pdoc->IsCollectingUndo();
+    const auto raw = nativeBytes_.Snapshot();
+    Sci::Position rightmost = 0;
+    size_t insertions = 0;
+    // Editor::Indent visits selections in order and block lines bottom
+    // first. Prepare deletion records in the reverse of those two orders.
+    for (size_t i = sel.Count(); i-- > 0;) {
+        const auto& range = sel.Range(i);
+        const auto start = range.Start().Position();
+        const auto end = range.End().Position();
+        const auto first = pdoc->SciLineFromPosition(start);
+        auto last = pdoc->SciLineFromPosition(end);
+        rightmost = std::max(rightmost, pdoc->LineEnd(last));
+        if (first == last) {
+            const auto left = pdoc->LineStart(first);
+            const auto limit = TabIndentLimit(*pdoc, first, range, Message::Tab);
+            // Deleting the selection can expose more leading whitespace.
+            // The core then replaces that prefix before inserting the tab.
+            if (collecting) {
+                if (limit &&
+                    (NativeByteRuns::Intersects(*raw, left, start) || NativeByteRuns::Intersects(*raw, end, *limit)))
+                    nativeBytes_.ReserveRangeDeletion(left, *limit);
+                nativeBytes_.ReserveRangeDeletion(start, end);
+            }
+            ++insertions;
+            if (range.Start().VirtualSpace()) ++insertions;
+            if ((start == left && end == pdoc->LineEnd(first)) || limit == pdoc->LineEnd(first))
+                ++insertions; // A temporary separator can keep this row alive.
+        } else {
+            if (end == pdoc->LineStart(last)) --last;
+            for (auto line = first; line <= last; ++line) {
+                const auto left = pdoc->LineStart(line);
+                const auto indent = pdoc->GetLineIndentPosition(line);
+                if (collecting) nativeBytes_.ReserveRangeDeletion(left, indent);
+                ++insertions;
+                if (indent == pdoc->LineEnd(line)) ++insertions;
+            }
+        }
+    }
+    // When all affected lines precede the first native byte, the
+    // entire suffix moves together and no insertion can split a run.
+    nativeBytes_.ReserveRangeEdits(rightmost <= raw->front().start ? 1 : insertions);
 }
 
 int EditorControl::Core::TabAtStreamRanges(Message message) {

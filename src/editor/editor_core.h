@@ -351,6 +351,7 @@ private:
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
     int ApplyTab();
+    void ReserveTabEdits();
     int ApplyIndent(Scintilla::Message message);
 
     EditorControl& window_;
