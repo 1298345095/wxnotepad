@@ -123,7 +123,9 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
     // Allocate before the core mutates text. The post-edit hook only fills the
     // reserved vector and publishes it, before optional host callbacks run.
     if (affectsExistingRanges || (insertion && !changed_->empty())) {
-        if (insertion && reservedInsertion_) {
+        // A separator inserted ahead of a deferred deletion must not
+        // consume storage reserved for the replacement that follows it.
+        if (insertion && reservedInsertion_ && !reservedDeletion_) {
             next_ = std::move(reservedInsertion_);
             reservedInsertion_ = std::move(reservedSuffix_);
         } else {
