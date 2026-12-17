@@ -2242,25 +2242,6 @@ int EditorControl::Core::RunPreparedKeyCommand(Message message) {
         RemoveDuplicateCarets(sel);
         return result;
     }
-    // Single-line Tab replaces the selection, multi-line Tab indents a block.
-    if (message == Tab && !ac.Active() && sel.Count() == 1 && sel.selType != core::Selection::SelTypes::lines &&
-        !sel.Empty() && !pdoc->IsReadOnly() &&
-        pdoc->SciLineFromPosition(sel.MainAnchor()) == pdoc->SciLineFromPosition(sel.MainCaret())) {
-        const auto range = sel.RangeMain().AsSegment();
-        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishSeparatedReplacement);
-        if (CoversOnlyRow(*pdoc, range) || BetweenCRAndLF(*pdoc, range)) {
-            // Editor::Indent deletes the selection before measuring the
-            // next tab stop. Keep that row alive through both operations.
-            core::SelectionPosition separator(range.end.Position());
-            nativeBytes_.ReserveSeparatedReplacement(range.start.Position(), range.end.Position(),
-                                                     pdoc->IsCollectingUndo());
-            int result = 0;
-            WithTrackedSeparators({&separator, 1}, '\r', [&] { result = ApplyKeyCommand(message); });
-            return result;
-        }
-        if (!nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement();
-        return ApplyKeyCommand(message);
-    }
     // Save ranges only when the command can change them before its first
     // edit. Keep ordinary typing and single-caret deletion allocation-free here.
     switch (message) {
@@ -2322,6 +2303,40 @@ int EditorControl::Core::EnterAtStreamRanges(std::span<const size_t> order) {
         EnsureCaretVisible();
     }
     return result;
+}
+
+int EditorControl::Core::ApplyTab() {
+    const auto indent = [&] {
+        const bool native = window_.nativeBufferCodePage_ && *window_.nativeBufferCodePage_ != Scintilla::CpUtf8;
+        keyInsertion_ =
+            !pdoc->useTabs && native && !RawNativeBytes()->empty() ? KeyInsertion::TabSpaces : KeyInsertion::None;
+        return ApplyIndent(Message::Tab);
+    };
+    if (sel.Empty() || pdoc->IsReadOnly()) return indent();
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishSeparatedReplacement);
+    // Inspect the actual ranges after TabAtStreamRanges has ordered
+    // carets and combined blocks. One range can cover the whole row
+    // even when another caret sits at its endpoint.
+    const bool single = sel.Count() == 1;
+    if (!single && pdoc->LinesTotal() != 1) return indent();
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto range = sel.Range(i).AsSegment();
+        if (CoversOnlyRow(*pdoc, range) || (single && PreserveMixedRow(*pdoc, range, false))) {
+            // Editor::Indent deletes the selection before measuring
+            // the next tab stop. Keep the row alive through both edits.
+            core::SelectionPosition separator(range.end.Position());
+            if (single)
+                nativeBytes_.ReserveSeparatedReplacement(range.start.Position(), range.end.Position(),
+                                                         pdoc->IsCollectingUndo());
+            int result = 0;
+            WithTrackedSeparators({&separator, 1}, '\r', [&] { result = indent(); });
+            return result;
+        }
+    }
+    if (single && !nativeBytes_.Snapshot()->empty() &&
+        pdoc->SciLineFromPosition(sel.MainAnchor()) == pdoc->SciLineFromPosition(sel.MainCaret()))
+        ReserveSelectionReplacement();
+    return indent();
 }
 
 int EditorControl::Core::ApplyKeyCommand(Message message) {
@@ -2420,15 +2435,13 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         RememberCurrentSelectionForRedoOntoStack();
         return result;
     }
+    if (message == Message::Tab && !ac.Active()) return ApplyTab();
     if (message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty()))
         keyInsertion_ = KeyInsertion::DuplicateLine;
-    else if (message == Message::Tab && !pdoc->useTabs && !ac.Active() && window_.nativeBufferCodePage_ &&
-             *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 && !RawNativeBytes()->empty())
-        keyInsertion_ = KeyInsertion::TabSpaces;
     else
         keyInsertion_ = KeyInsertion::None;
     if (message == Message::LineIndent || message == Message::LineDedent) return IndentCaretLines(message);
-    if (message == Message::BackTab || (message == Message::Tab && !ac.Active())) return ApplyIndent(message);
+    if (message == Message::BackTab) return ApplyIndent(message);
     const bool deleting = DeletionMayJoinCharacters(message);
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
