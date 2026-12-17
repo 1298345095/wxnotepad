@@ -1,4 +1,5 @@
 #include "editor/native_byte_history.h"
+#include "editor/native_byte_runs.h"
 #include <algorithm>
 
 namespace {
@@ -77,6 +78,15 @@ void NativeByteHistory::ReserveColumnEdits(size_t rows) {
     }
 }
 
+void NativeByteHistory::ReserveColumnDeletion(intptr_t start, intptr_t end) {
+    NativeByteRanges removed;
+    NativeByteRuns::CopyRanges(removed, *current_, start, end, 0);
+    if (removed.empty()) return;
+    Actions prepared;
+    prepared.emplace(0, std::make_shared<const NativeByteRanges>(std::move(removed)));
+    columnActions_.push_back(prepared.extract(prepared.begin()));
+}
+
 void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting) {
     if (current_->empty() || start >= current_->back().end) return;
     // An insertion before these bytes shifts them together. Removing a
@@ -108,6 +118,7 @@ void NativeByteHistory::FinishSeparatedReplacement() {
 
 void NativeByteHistory::FinishInsertion() {
     columnBuffers_ = {};
+    columnActions_.clear();
     expected_.reset();
     reservedDeletion_.reset();
     reservedInsertion_.reset();
@@ -144,13 +155,15 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         if (expected_ && expected_->length == length &&
             (expected_->source ? expected_->source == source : expected_->position == position))
             changed_ = expected_->ranges;
-    } else if (affectsExistingRanges) {
+    } else if (!columnActions_.empty() && NativeByteRuns::Intersects(*current_, position, position + length)) {
+        // Other rows shift the deletion position but leave its relative
+        // byte ranges unchanged. Assign the actual Undo index below.
+        reservedAction_ = std::move(columnActions_.back());
+        columnActions_.pop_back();
+        changed_ = reservedAction_.mapped();
+    } else if (affectsExistingRanges && (collecting || !columnBuffers_.front())) {
         NativeByteRanges removed;
-        for (const auto& range : *current_) {
-            const auto start = std::max(position, range.start);
-            const auto end = std::min(position + length, range.end);
-            if (start < end) Append(removed, start - position, end - position);
-        }
+        NativeByteRuns::CopyRanges(removed, *current_, position, position + length, 0);
         if (!removed.empty()) changed_ = std::make_shared<const NativeByteRanges>(std::move(removed));
     }
     // Allocate before the core mutates text. The post-edit hook only fills the
@@ -174,7 +187,11 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
             }
         }
         if (!next_) next_ = std::make_shared<NativeByteRanges>();
-        next_->reserve(current_->size() + changed_->size() + 1);
+        // Removing a row can only shrink or merge the existing runs.
+        if (!insertion && columnBuffers_.front())
+            next_->reserve(current_->size());
+        else
+            next_->reserve(current_->size() + changed_->size() + 1);
     }
     if (!undo && !redo && collecting) PrepareAction(action);
 }
