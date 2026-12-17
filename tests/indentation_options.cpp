@@ -498,9 +498,47 @@ void CoincidentBackTab(EditorControl* editor) {
         History(editor, back ? "abcdfghi" : "   abc", original);
     }
 }
+void ReplaceOnlyRowWithTab(EditorControl* editor, bool rectangle, bool reverse) {
+    using enum Scintilla::Message;
+    const auto anchor = reverse ? 3 : 0;
+    const auto caret = reverse ? 0 : 3;
+    for (const bool tabIndents : {false, true}) {
+        editor->Send(SetTabIndents, tabIndents);
+        for (const bool literal : {false, true}) {
+            editor->Send(SetUseTabs, literal);
+            Reset(editor, "abc", anchor, caret);
+            if (rectangle) {
+                editor->Send(SetRectangularSelectionAnchor, anchor);
+                editor->Send(SetRectangularSelectionCaret, caret);
+            }
+            const auto marker = editor->Send(MarkerAdd, 0, 1);
+            const std::string padding = tabIndents ? "  " : literal ? "\t" : "    ";
+            const auto check = [&] {
+                Require(editor->Send(MarkerLineFromHandle, marker) == 0 && NativeSearch::Text(editor) == padding &&
+                            editor->Send(GetSelectionEmpty) && editor->Send(GetCurrentPos) == std::ssize(padding),
+                        "Tab replaces the only row and retains its bookmark and final caret");
+            };
+            editor->Send(Tab);
+            check();
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == "abc" && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetAnchor) == anchor && editor->Send(GetCurrentPos) == caret &&
+                        editor->Send(MarkerLineFromHandle, marker) == 0,
+                    "Undo restores the only row, selection direction and bookmark before Tab");
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+}
+
 void MixedEndingIndent(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetIndentationWidths(4, 2);
+    for (const bool reverse : {false, true}) {
+        ReplaceOnlyRowWithTab(editor, false, reverse);
+        ReplaceOnlyRowWithTab(editor, true, reverse);
+    }
     editor->Send(SetUseTabs, 0);
     editor->Send(SetTabIndents, 1);
     for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {

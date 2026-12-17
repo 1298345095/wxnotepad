@@ -2243,11 +2243,22 @@ int EditorControl::Core::RunPreparedKeyCommand(Message message) {
         return result;
     }
     // Single-line Tab replaces the selection, multi-line Tab indents a block.
-    if (message == Tab && !ac.Active() && sel.Count() == 1 && sel.selType == core::Selection::SelTypes::stream &&
-        !sel.Empty() && !nativeBytes_.Snapshot()->empty() &&
+    if (message == Tab && !ac.Active() && sel.Count() == 1 && sel.selType != core::Selection::SelTypes::lines &&
+        !sel.Empty() && !pdoc->IsReadOnly() &&
         pdoc->SciLineFromPosition(sel.MainAnchor()) == pdoc->SciLineFromPosition(sel.MainCaret())) {
-        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-        ReserveSelectionReplacement();
+        const auto range = sel.RangeMain().AsSegment();
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishSeparatedReplacement);
+        if (CoversOnlyRow(*pdoc, range) || BetweenCRAndLF(*pdoc, range)) {
+            // Editor::Indent deletes the selection before measuring the
+            // next tab stop. Keep that row alive through both operations.
+            core::SelectionPosition separator(range.end.Position());
+            nativeBytes_.ReserveSeparatedReplacement(range.start.Position(), range.end.Position(),
+                                                     pdoc->IsCollectingUndo());
+            int result = 0;
+            WithTrackedSeparators({&separator, 1}, '\r', [&] { result = ApplyKeyCommand(message); });
+            return result;
+        }
+        if (!nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement();
         return ApplyKeyCommand(message);
     }
     // Save ranges only when the command can change them before its first

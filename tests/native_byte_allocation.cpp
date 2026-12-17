@@ -687,6 +687,10 @@ void CheckRejectedSingleRowTyping(EditorControl& editor) {
 
 void CheckRejectedMixedRowKeys(EditorControl& editor) {
     const auto savedMode = editor.Send(GetEOLMode);
+    const auto tabs = editor.Send(GetUseTabs);
+    const auto indent = editor.Send(GetTabIndents);
+    editor.Send(SetUseTabs, 1);
+    editor.Send(SetTabIndents, 0);
     std::string original = "a\r";
     const auto start = static_cast<intptr_t>(original.size());
     const auto body = AppendRawRuns(original);
@@ -696,8 +700,8 @@ void CheckRejectedMixedRowKeys(EditorControl& editor) {
     auto raw = body;
     raw.insert(raw.end(), tail.begin(), tail.end());
     using enum Scintilla::EndOfLine;
-    for (const auto& [key, mode] :
-         {std::pair{'X', Lf}, std::pair{'(', Lf}, std::pair{'\n', Lf}, std::pair{'\n', Cr}, std::pair{'\n', CrLf}}) {
+    for (const auto& [key, mode] : {std::pair{'X', Lf}, std::pair{'(', Lf}, std::pair{'\t', Lf}, std::pair{'\n', Lf},
+                                    std::pair{'\n', Cr}, std::pair{'\n', CrLf}}) {
         editor.Send(SetEOLMode, std::to_underlying(mode));
         EditorCoreObservation::SetNativeText(editor, original, raw);
         editor.Send(EmptyUndoBuffer);
@@ -709,6 +713,8 @@ void CheckRejectedMixedRowKeys(EditorControl& editor) {
         const auto type = [&] {
             if (key == '\n')
                 editor.Send(NewLine);
+            else if (key == '\t')
+                editor.Send(Tab);
             else
                 TypeCharacter(editor, key);
         };
@@ -730,7 +736,7 @@ void CheckRejectedMixedRowKeys(EditorControl& editor) {
         type();
         const auto replacement = key == '('    ? "(" + original.substr(start, end - start) + ")"
                                  : key == '\n' ? "\r\n"
-                                               : "X";
+                                               : std::string(1, key);
         const auto shift = static_cast<intptr_t>(replacement.size()) - (end - start);
         NativeByteRanges expected;
         if (key == '(')
@@ -753,6 +759,8 @@ void CheckRejectedMixedRowKeys(EditorControl& editor) {
         editor.Send(MarkerDeleteHandle, marker);
     }
     editor.Send(SetEOLMode, savedMode);
+    editor.Send(SetUseTabs, tabs);
+    editor.Send(SetTabIndents, indent);
 }
 
 void CheckRejectedLineCopies(EditorControl& editor) {
