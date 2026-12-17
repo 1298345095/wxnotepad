@@ -48,7 +48,7 @@ endif()
 
 if(WIN32)
     add_editor_test(native_byte_allocation native_byte_allocation_failures 60)
-    target_sources(native_byte_allocation PRIVATE tests/completion_allocation_fault.cpp)
+    target_sources(native_byte_allocation PRIVATE tests/completion_allocation_fault.cpp tests/native_byte_selection.cpp)
     set_tests_properties(native_byte_allocation_failures PROPERTIES SKIP_RETURN_CODE 77)
     add_editor_test(native_byte_load native_byte_load_roundtrip 60)
     target_include_directories(native_byte_load PRIVATE src/editor/platform
