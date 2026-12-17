@@ -79,12 +79,15 @@ void NativeByteHistory::ReserveColumnEdits(size_t rows) {
 }
 
 void NativeByteHistory::ReserveColumnDeletion(intptr_t start, intptr_t end) {
-    NativeByteRanges removed;
-    NativeByteRuns::CopyRanges(removed, *current_, start, end, 0);
-    if (removed.empty()) return;
+    if (start >= end) return;
+    const auto first = std::ranges::upper_bound(*current_, start, {}, &NativeByteRange::end);
+    const auto last = std::ranges::lower_bound(first, current_->end(), end, {}, &NativeByteRange::start);
+    if (first == last) return;
+    auto removed = std::make_shared<NativeByteRanges>();
+    removed->reserve(static_cast<size_t>(last - first));
     Actions prepared;
-    prepared.emplace(0, std::make_shared<const NativeByteRanges>(std::move(removed)));
-    columnActions_.push_back(prepared.extract(prepared.begin()));
+    prepared.emplace(0, removed);
+    columnActions_.emplace_back(std::move(removed), prepared.extract(prepared.begin()));
 }
 
 void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting) {
@@ -156,9 +159,11 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
             (expected_->source ? expected_->source == source : expected_->position == position))
             changed_ = expected_->ranges;
     } else if (!columnActions_.empty() && NativeByteRuns::Intersects(*current_, position, position + length)) {
-        // Other rows shift the deletion position but leave its relative
-        // byte ranges unchanged. Assign the actual Undo index below.
-        reservedAction_ = std::move(columnActions_.back());
+        // Earlier stream ranges can overlap this one. Record only the
+        // live bytes that this Undo action actually removes.
+        auto& pending = columnActions_.back();
+        NativeByteRuns::CopyRanges(*pending.removed, *current_, position, position + length, 0);
+        reservedAction_ = std::move(pending.node);
         columnActions_.pop_back();
         changed_ = reservedAction_.mapped();
     } else if (affectsExistingRanges && (collecting || !columnBuffers_.front())) {

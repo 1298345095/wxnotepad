@@ -792,6 +792,93 @@ void CheckRejectedColumnRows(EditorControl& editor) {
     }
 }
 
+void CheckColumnAtStreamRanges(EditorControl& editor) {
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    const auto paste = editor.Send(GetMultiPaste);
+    editor.Send(SetMultipleSelection, 1);
+    std::string original = "AB \nCD ";
+    const auto tail = AppendRawRuns(original);
+    auto raw = tail;
+    raw.insert(raw.begin(), {{0, 1}, {5, 6}});
+    for (const bool direct : {true, false}) {
+        if (!direct) {
+            TestEditor::ResetStream(&editor, "XY\nPQ", 0, 0);
+            editor.Send(SetRectangularSelectionAnchor, 0);
+            editor.Send(SetRectangularSelectionCaret, 5);
+            editor.Send(Copy);
+        }
+        for (const bool retain : {true, false}) {
+            // Paste Each retains the second range even when typing would drop it.
+            editor.Send(SetMultiPaste,
+                        std::to_underlying(retain ? Scintilla::MultiPaste::Each : Scintilla::MultiPaste::Once));
+            editor.Send(SetAdditionalSelectionTyping, direct && retain);
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(SetSel, 4, 6);
+            editor.Send(AddSelection, 0, 2);
+            const auto replace = [&] {
+                if (direct)
+                    editor.Send(ReplaceRectangular, 5, reinterpret_cast<intptr_t>("XY\nPQ"));
+                else
+                    editor.Send(Paste);
+            };
+            RejectAllocation(&editor, raw.size() + 2, replace, 1);
+            const auto checkOriginal = [&] {
+                Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw &&
+                            !editor.Send(CanUndo) && !editor.Send(GetModify) && editor.Send(GetSelections) == 2 &&
+                            editor.Send(GetMainSelection) == 1 && editor.Send(GetAnchor) == 2 &&
+                            !editor.Send(GetCurrentPos),
+                        "rejected column paste preserves both stream selections before filtering or deletion");
+            };
+            checkOriginal();
+            replace();
+            auto kept = tail;
+            if (!retain) {
+                for (auto& span : kept) {
+                    span.start += 2;
+                    span.end += 2;
+                }
+                kept.insert(kept.begin(), {7, 8});
+            }
+            const auto check = [&] {
+                Require(TestEditor::Text(&editor) == "XY \nPQ" + original.substr(retain ? 6 : 4) &&
+                            *editor.RawNativeBytes() == kept,
+                        "pasting a column clears only the stream ranges retained by the command");
+            };
+            check();
+            editor.Send(Undo);
+            checkOriginal();
+            editor.Send(Redo);
+            check();
+        }
+    }
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    const NativeByteRanges overlap{{1, 2}, {3, 4}, {5, 6}};
+    EditorCoreObservation::SetNativeText(editor, "ABCD\nz", overlap);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSel, 0, 2);
+    editor.Send(AddSelection, 4, 4);
+    editor.Send(SetSelectionNAnchor, 1, 1);
+    Require(editor.Send(GetSelectionNEnd, 0) == 2 && editor.Send(GetSelectionNStart, 1) == 1,
+            "stream ranges overlap on the native B");
+    editor.Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+    const auto checkOverlap = [&] {
+        Require(TestEditor::Text(&editor) == "X\nYz" && *editor.RawNativeBytes() == NativeByteRanges{{3, 4}},
+                "overlap clears the shared byte once and retains the trailing native z");
+    };
+    checkOverlap();
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == "ABCD\nz" && *editor.RawNativeBytes() == overlap && !editor.Send(CanUndo),
+            "Undo restores the native B and D at their own offsets after overlapping deletions");
+    editor.Send(Redo);
+    checkOverlap();
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+    editor.Send(SetMultiPaste, paste);
+}
+
 void CheckMixedColumnInput(EditorControl& editor) {
     std::string original = "z\rA\nb\nc ";
     auto kept = AppendRawRuns(original);
@@ -1991,6 +2078,7 @@ public:
                 CheckRejectedColumnInput(*frame->Editor(), true);
                 CheckRejectedColumnInput(*frame->Editor(), true, 1);
                 CheckRejectedColumnRows(*frame->Editor());
+                CheckColumnAtStreamRanges(*frame->Editor());
                 CheckMixedColumnInput(*frame->Editor());
                 CheckPublishedColumnSnapshot();
                 CheckCountedColumnRows(*frame->Editor());

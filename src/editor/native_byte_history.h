@@ -54,7 +54,11 @@ private:
     std::shared_ptr<NativeByteRanges> reservedSuffix_;
     std::shared_ptr<NativeByteRanges> reservedCleanup_;
     std::array<std::shared_ptr<NativeByteRanges>, 2> columnBuffers_;
-    std::vector<Actions::node_type> columnActions_;
+    struct ColumnAction {
+        std::shared_ptr<NativeByteRanges> removed;
+        Actions::node_type node;
+    };
+    std::vector<ColumnAction> columnActions_;
     Actions::node_type reservedAction_;
     NativeByteSnapshot changed_;
     std::shared_ptr<NativeByteRanges> next_;
