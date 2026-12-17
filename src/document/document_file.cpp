@@ -164,6 +164,13 @@ struct PendingSave {
 };
 
 #ifdef __WXMSW__
+constexpr bool CanRetryReplacement(DWORD error) noexcept {
+    // ReplaceFile retains both names when it cannot remove the old file.
+    // Its two move failures can leave the destination missing or renamed.
+    return error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION || error == ERROR_ALREADY_EXISTS ||
+           error == ERROR_FILE_EXISTS || error == ERROR_UNABLE_TO_REMOVE_REPLACED;
+}
+
 bool ReplaceDestination(const PendingSave& temporary, const wxString& destination,
                         const std::optional<DocumentFiles::FileVersion>& expected) {
     constexpr auto SharingRetryBudget = std::chrono::seconds(1);
@@ -185,9 +192,7 @@ bool ReplaceDestination(const PendingSave& temporary, const wxString& destinatio
             if (MoveFileExW(temporary.path.wc_str(), destination.wc_str(), MOVEFILE_WRITE_THROUGH)) return true;
             error = GetLastError();
         }
-        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_ALREADY_EXISTS &&
-             error != ERROR_FILE_EXISTS) ||
-            std::chrono::steady_clock::now() >= deadline) {
+        if (!CanRetryReplacement(error) || std::chrono::steady_clock::now() >= deadline) {
             SetLastError(error);
             return false;
         }

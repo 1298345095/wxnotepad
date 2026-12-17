@@ -254,6 +254,19 @@ void WindowsReplacementSharing(const std::filesystem::path& root) {
     }
     Require(TestFiles::Bytes(destination) == "saved after temporary reader" && DirectoryEntries(root) == before,
             "persistent sharing failure retains destination bytes and removes the pending sibling");
+    // Repeated publication can encounter a transient failure to remove
+    // the previous entry even without a deliberately held reader.
+    constexpr int Replacements = 64;
+    const auto name = TestFiles::Filename(destination);
+    for (int index = 0; index < Replacements; ++index) {
+        const auto bytes = "replacement " + std::to_string(index);
+        DocumentFiles::SaveTransaction save;
+        const auto error = save.Commit(name, bytes);
+        if (!error.empty()) throw std::runtime_error(error.utf8_string());
+        Require(TestFiles::Bytes(destination) == bytes && save.CommittedVersion() == DocumentFiles::ReadVersion(name),
+                "each rapid replacement publishes its own complete bytes and version");
+    }
+    Require(DirectoryEntries(root) == before, "rapid replacements leave no pending siblings");
     std::puts("PASS: native Windows readers recover on release and preserve bytes on persistent sharing failure");
 }
 #endif
