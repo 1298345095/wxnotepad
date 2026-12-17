@@ -1730,6 +1730,60 @@ void CheckLineRangeEnter(EditorControl* editor) {
     }
 }
 
+void CheckSingleRowEnter(EditorControl* editor, Scintilla::EndOfLine mode) {
+    using enum Scintilla::Message;
+    const std::string eol = mode == Scintilla::EndOfLine::Lf ? "\n" : mode == Scintilla::EndOfLine::Cr ? "\r" : "\r\n";
+    enum class Shape { Stream, Adjacent, Lines, Column, VirtualEnd };
+    for (const auto shape : {Shape::Stream, Shape::Adjacent, Shape::Lines, Shape::Column, Shape::VirtualEnd}) {
+        const bool adjacent = shape == Shape::Adjacent;
+        for (const bool reverse : {false, true}) {
+            const auto anchor = reverse ? 2 : 0;
+            const auto caret = adjacent ? 1 : 2 - anchor;
+            TestEditor::ResetStream(editor, "XY", anchor, caret, mode);
+            if (adjacent) editor->Send(AddSelection, 2 - anchor, 1);
+            if (shape == Shape::Lines)
+                editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+            if (shape == Shape::Column) {
+                editor->Send(SetRectangularSelectionAnchor, anchor);
+                editor->Send(SetRectangularSelectionCaret, caret);
+            }
+            if (shape == Shape::VirtualEnd)
+                editor->Send(reverse ? SetSelectionNAnchorVirtualSpace : SetSelectionNCaretVirtualSpace, 0, 3);
+            const auto selectionMode = editor->Send(GetSelectionMode);
+            const auto marker = editor->Send(MarkerAdd, 0, 0);
+            const auto check = [&] {
+                const int count = adjacent ? 2 : 1;
+                Require(TestEditor::Text(editor) == (adjacent ? eol + eol : eol) &&
+                            editor->Send(GetSelections) == count,
+                        "Enter replaces each selected part of the only row with the document EOL");
+                if (editor->Send(MarkerLineFromHandle, marker) != count)
+                    std::println(stderr, "lost bookmark with shape={} eol={}", std::to_underlying(shape),
+                                 std::to_underlying(mode));
+                Require(editor->Send(MarkerLineFromHandle, marker) == count,
+                        "Enter keeps the only row's bookmark on the last new line");
+                for (int i = 0; i < count; ++i) {
+                    const auto position = editor->Send(PositionFromLine, reverse ? count - i : i + 1);
+                    Require(editor->Send(GetSelectionNAnchor, i) == position &&
+                                editor->Send(GetSelectionNCaret, i) == position,
+                            "each original range owns the caret after its own line break");
+                }
+            };
+            editor->Send(NewLine);
+            check();
+            editor->Send(Undo);
+            Require(
+                TestEditor::Text(editor) == "XY" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionMode) == selectionMode && editor->Send(GetSelectionNAnchor, 0) == anchor &&
+                    editor->Send(GetSelectionNCaret, 0) == caret && editor->Send(GetSelections) == (adjacent ? 2 : 1) &&
+                    editor->Send(MarkerLineFromHandle, marker) == 0,
+                "Undo restores the selections and the only row's bookmark before Enter");
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+}
+
 void CheckMixedRowEnter(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto eol = editor->Send(GetEOLMode);
@@ -1742,6 +1796,7 @@ void CheckMixedRowEnter(EditorControl* editor) {
         editor->SetAutoIndent(autoIndent);
         for (const auto mode : {Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::Cr, Scintilla::EndOfLine::CrLf}) {
             editor->Send(SetEOLMode, std::to_underlying(mode));
+            CheckSingleRowEnter(editor, mode);
             CheckLineRangeEnter(editor);
             for (const bool reverse : {false, true}) {
                 TestEditor::ResetStream(editor, "a\rXY\nb", reverse ? 4 : 2, reverse ? 2 : 4);
