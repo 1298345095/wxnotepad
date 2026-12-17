@@ -3029,9 +3029,10 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
 }
 
 void EditorControl::Core::ReserveSelectionReplacement(bool dropAdditional) {
-    if (pdoc->IsReadOnly() || (sel.Count() != 1 && !dropAdditional) || sel.IsRectangular() || sel.RangeMain().Empty())
-        return;
-    // Mirror ClearSelection's single deletion before inserting the replacement.
+    if (pdoc->IsReadOnly() || sel.RangeMain().Empty()) return;
+    // ClearSelection filters only stream ranges. A single rectangular row
+    // still performs exactly one deletion before the replacement.
+    if (sel.Count() != 1 && (sel.IsRectangular() || !dropAdditional)) return;
     const auto range = ReplacementLineRange(dropAdditional).value_or(sel.RangeMain());
     nativeBytes_.ReserveReplacement(range.Start().Position(), range.End().Position(), pdoc->IsCollectingUndo());
 }
