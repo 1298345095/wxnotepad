@@ -16,6 +16,7 @@ public:
     void ReserveEnclosure(intptr_t start, intptr_t end);
     void ReserveRangeEdits(size_t insertions);
     void ReserveRangeDeletion(intptr_t start, intptr_t end);
+    void ReserveRangeCopy(NativeByteRanges& copy, intptr_t start, intptr_t end, bool collecting);
     void FinishRangeEdits();
     void ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting);
     void ReserveSeparatedReplacement(intptr_t start, intptr_t end, bool collecting, bool separatorBefore = false);
@@ -50,20 +51,22 @@ private:
         std::optional<PendingAction> action;
     };
     std::optional<ReservedDeletion> reservedDeletion_;
-    std::unique_ptr<ExpectedInsertion> expected_;
+    std::optional<ExpectedInsertion> expected_;
     std::shared_ptr<NativeByteRanges> reservedInsertion_;
     std::shared_ptr<NativeByteRanges> reservedSuffix_;
     std::shared_ptr<NativeByteRanges> reservedCleanup_;
     std::array<std::shared_ptr<NativeByteRanges>, 2> rangeBuffers_;
     struct RangeAction {
-        std::shared_ptr<NativeByteRanges> removed;
+        std::shared_ptr<NativeByteRanges> ranges;
         Actions::node_type node;
     };
-    std::vector<RangeAction> rangeActions_;
+    std::vector<RangeAction> rangeDeletions_;
+    std::vector<RangeAction> rangeInsertions_;
     Actions::node_type reservedAction_;
     NativeByteSnapshot changed_;
     std::shared_ptr<NativeByteRanges> next_;
     bool active_ = false;
+    size_t RangeCount(intptr_t start, intptr_t end) const;
     void PrepareAction(int action);
     void Insert(intptr_t position, intptr_t length);
     void Delete(intptr_t position, intptr_t length);

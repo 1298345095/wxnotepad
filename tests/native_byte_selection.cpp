@@ -370,6 +370,85 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
     editor.Send(SetTabIndents, indent);
 }
 
+void CheckTypedEnclosuresAtRanges(EditorControl& editor) {
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    std::string original = "A \nB ";
+    auto enclosed = AppendRawRuns(original);
+    auto raw = enclosed;
+    raw.insert(raw.begin(), {{0, 1}, {3, 4}});
+    for (auto& span : enclosed) {
+        span.start += 4;
+        span.end += 4;
+    }
+    enclosed.insert(enclosed.begin(), {{1, 2}, {6, 7}});
+    EditorCoreObservation::SetNativeText(editor, original, raw);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    editor.Send(Undo);
+    editor.Send(SetSel, 3, 4);
+    editor.Send(AddSelection, 0, 1);
+    const auto type = [&] { TypeCharacter(editor, '('); };
+    RejectAllocation(&editor, raw.size() + 4, type, 1);
+    const auto checkOriginal = [&] {
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    editor.Send(CanRedo) && !editor.Send(GetModify) && editor.Send(GetSelections) == 2 &&
+                    editor.Send(GetSelectionNCaret, 0) == 4 && editor.Send(GetAnchor) == 1 &&
+                    !editor.Send(GetCurrentPos),
+                "rejected punctuation retains both original selections and the Redo branch");
+    };
+    checkOriginal();
+    {
+        // The second selection used to allocate this snapshot after the first edit.
+        const auto bytes =
+            CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+        const CompletionAllocationFault::ScopedFailure failure(bytes);
+        type();
+        Require(!failure.Injected(), "all delimiter insertions use the prepared snapshots");
+    }
+    const auto check = [&] {
+        Require(TestEditor::Text(&editor) == "(A) \n(B)" + original.substr(4) && *editor.RawNativeBytes() == enclosed &&
+                    editor.Send(GetSelections) == 2 && editor.Send(GetSelectionNCaret, 0) == 7 &&
+                    editor.Send(GetAnchor) == 2 && editor.Send(GetCurrentPos) == 1,
+                "both native selections keep their direction and byte origins inside the delimiters");
+    };
+    check();
+    editor.Send(Undo);
+    checkOriginal();
+    editor.Send(Redo);
+    check();
+    const auto collecting = editor.Send(GetUndoCollection);
+    for (const bool undo : {true, false}) {
+        EditorCoreObservation::SetNativeText(editor, "abcde", {{0, 5}});
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetUndoCollection, undo);
+        editor.Send(SetSel, 1, 2);
+        editor.Send(AddSelection, 4, 3);
+        TypeCharacter(editor, '[');
+        const auto checkSplit = [&] {
+            Require(TestEditor::Text(&editor) == "a[b]c[d]e" &&
+                        *editor.RawNativeBytes() == NativeByteRanges{{0, 1}, {2, 3}, {4, 5}, {6, 7}, {8, 9}} &&
+                        bool(editor.Send(CanUndo)) == undo,
+                    "each delimiter splits the shared native run without losing an adjacent byte");
+        };
+        checkSplit();
+        if (undo) {
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == "abcde" && *editor.RawNativeBytes() == NativeByteRanges{{0, 5}} &&
+                        !editor.Send(CanUndo),
+                    "one Undo rejoins the native bytes split by both pairs of delimiters");
+            editor.Send(Redo);
+            checkSplit();
+        }
+    }
+    editor.Send(SetUndoCollection, collecting);
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+}
+
 void CheckTabExposedIndentation(EditorControl& editor) {
     const auto multiple = editor.Send(GetMultipleSelection);
     const auto tabs = editor.Send(GetUseTabs);
@@ -960,6 +1039,7 @@ void CheckSelectionEdits(EditorControl& editor) {
     CheckRejectedColumnRows(editor);
     CheckColumnAtStreamRanges(editor);
     CheckPlainReplacementAtRanges(editor);
+    CheckTypedEnclosuresAtRanges(editor);
     CheckTabExposedIndentation(editor);
     CheckBlockIndentHistory(editor);
     CheckMixedMainReplacement(editor);

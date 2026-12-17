@@ -1891,13 +1891,21 @@ bool EditorControl::Core::PrepareVirtualInsertions(bool multiple) {
     return true;
 }
 
-void EditorControl::Core::ReserveInsertionDeletions(std::span<core::SelectionRange* const> ranges, bool overtype) {
-    if (!pdoc->IsCollectingUndo()) return;
+void EditorControl::Core::ReserveInsertionHistory(std::span<core::SelectionRange* const> ranges, bool overtype) {
+    const bool collecting = pdoc->IsCollectingUndo();
+    if (!collecting && !rangeEnclosures_) return;
     // Typing and Paste Each visit the rightmost destination first.
     // Stack deletion records in the opposite order, including blank
     // indentation rebuilt when realizing virtual space.
     for (const auto* range : ranges) {
         const auto start = range->Start();
+        if (RangeContainsProtected(*range)) continue;
+        if (rangeEnclosures_ && range->Length()) {
+            auto& copy = rangeEnclosures_->emplace_back();
+            copy.bytes.reserve(range->Length() + EnclosureDelimiterBytes);
+            nativeBytes_.ReserveRangeCopy(copy.raw, start.Position(), range->End().Position(), collecting);
+        }
+        if (!collecting) continue;
         if (start.VirtualSpace()) {
             const auto line = pdoc->SciLineFromPosition(start.Position());
             if (pdoc->GetLineIndentPosition(line) == start.Position())
@@ -1918,13 +1926,15 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
     const bool padding = multiple ? HasVirtualStart(sel) : sel.RangeMain().Start().VirtualSpace() != 0;
     const bool replacing = multiple && (inOverstrike || !sel.Empty());
     const auto rows = replacing ? SelectedRowsBetweenCRAndLF(inOverstrike) : std::vector<Sci::Line>{};
-    const bool prepare = multiple && !typedEnclosure_ && !nativeBytes_.Snapshot()->empty();
+    const bool prepare = multiple && !nativeBytes_.Snapshot()->empty();
     wxON_BLOCK_EXIT0([&] {
         if (prepare) nativeBytes_.FinishRangeEdits();
     });
     if (prepare) {
-        nativeBytes_.ReserveRangeEdits(sel.Count() + rows.size());
-        if (padding || replacing) ReserveInsertionDeletions(sel.SortedRanges(), inOverstrike);
+        // Each delimiter can split a native run at a selection boundary.
+        const size_t splits = rangeEnclosures_ ? EnclosureDelimiterBytes : 1;
+        nativeBytes_.ReserveRangeEdits(sel.Count() * splits + rows.size());
+        if (padding || replacing) ReserveInsertionHistory(sel.SortedRanges(), inOverstrike);
     }
     // Both typing and IME input can materialize virtual space inside the core.
     // Keep that padding and any earlier host-side preparation in the same edit.
@@ -1978,7 +1988,12 @@ void EditorControl::Core::TypeCharacter(std::string_view text, Scintilla::Charac
             InsertCharacter(text, source);
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
-    } else if (direct && (!multiple || enclose) && (prepared || !nativeBytes_.Snapshot()->empty()) &&
+    } else if (multiple && enclose && !nativeBytes_.Snapshot()->empty()) {
+        std::vector<NativeTextCopy> copies;
+        wxON_BLOCK_EXIT_SET(rangeEnclosures_, rangeEnclosures_);
+        rangeEnclosures_ = &copies;
+        InsertCharacter(text, source);
+    } else if (direct && !multiple && (prepared || !nativeBytes_.Snapshot()->empty()) &&
                (inOverstrike || !sel.Empty())) {
         TypedEnclosure enclosed;
         wxON_BLOCK_EXIT_SET(typedEnclosure_, typedEnclosure_);
@@ -3516,7 +3531,7 @@ void EditorControl::Core::PasteAtRanges(std::string_view text) {
     // Like InsertCharacter, visit the rightmost range first so deletion
     // cannot pull a trailing caret back or consume its virtual space.
     const auto ranges = sel.SortedRanges();
-    if (prepare) ReserveInsertionDeletions(ranges, false);
+    if (prepare) ReserveInsertionHistory(ranges, false);
     PadSharedIndentation(ranges);
     for (size_t i = ranges.size(); i > 0; --i) {
         auto& range = *ranges[i - 1];
@@ -4008,7 +4023,17 @@ NativeTextCopy EditorControl::Core::CopyDocumentRange(Sci::Position start, Sci::
         typedEnclosure_->start = Sci::invalidPosition;
         return std::move(typedEnclosure_->prepared);
     }
-    NativeTextCopy copy{RangeText(start, end), {}};
+    NativeTextCopy copy;
+    if (rangeEnclosures_ && !rangeEnclosures_->empty()) {
+        // Temporary separators and virtual padding can move the selection.
+        // Fill the reserved buffers from its current bounds, right to left.
+        copy = std::move(rangeEnclosures_->back());
+        rangeEnclosures_->pop_back();
+        copy.bytes.resize(end - start);
+        pdoc->GetCharRange(copy.bytes.data(), start, end - start);
+    } else {
+        copy.bytes = RangeText(start, end);
+    }
     NativeByteRuns::CopyRanges(copy.raw, *nativeBytes_.Snapshot(), start, end, 0);
     // InsertCharacter copies before clearing only when enclosing a selection.
     // Prepare the shifted origins before the original range can be lost.
