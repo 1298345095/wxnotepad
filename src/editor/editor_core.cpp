@@ -421,7 +421,7 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
     };
     const bool column = each && sel.IsRectangular();
     const auto complete = [&] {
-        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishSeparatedReplacement);
         const bool padding = !entered && (each ? HasVirtualStart(sel) : sel.RangeMain().caret.VirtualSpace() != 0);
         const core::UndoGroup group(pdoc, column || padding);
         if (padding && !(each ? PrepareVirtualInsertions(true) : RealizeCompletionCaret())) return;
@@ -1676,28 +1676,27 @@ void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterS
         // InsertCharacter filters secondary selections before checking protection.
         // Reject the actual replacement before filtering or reporting CharAdded.
         if (RangeContainsProtected(start, end)) return;
-        if (!text.empty() && CoversOnlyRow(*pdoc, {start, end})) {
-            // The core removes the old selection or overwritten scalar
-            // before inserting the character or enclosing the selection.
-            core::SelectionPosition separator(end);
-            const auto raw = nativeBytes_.Snapshot();
-            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            if (!raw->empty()) {
-                // Even a temporary separator discards Redo. Prepare the
-                // deletion and any enclosing copy before that first write.
-                nativeBytes_.ReserveDeferredDeletion(start, end, 0, pdoc->IsCollectingUndo());
-                if (source == Scintilla::CharacterSource::DirectInput && text.size() == 1 && !range.Empty() &&
-                    !sel.IsRectangular() && TypingAssistance::CanEncloseSelection(text.front(), autoInsertMask)) {
-                    nativeBytes_.ExpectInsertion(start, end - start + EnclosureDelimiterBytes,
-                                                 EnclosedNativeRanges(*raw));
-                    nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
-                }
-            }
-            return WithTrackedSeparators({&separator, 1}, '\r', [&] { TypeCharacter(text, source); });
-        }
-        if (!followsCR || end == start || pdoc->CharAt(end) != '\n') {
+        const bool onlyRow = CoversOnlyRow(*pdoc, {start, end});
+        if (text.empty() || (!onlyRow && !BetweenCRAndLF(*pdoc, {start, end}))) {
             TypeCharacter(text, source);
             return;
+        }
+        // Even a temporary separator discards Redo. Prepare the deletion,
+        // any enclosing copy and the separator removal before that write.
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishSeparatedReplacement);
+        const auto raw = nativeBytes_.Snapshot();
+        if (!raw->empty()) {
+            if (source == Scintilla::CharacterSource::DirectInput && text.size() == 1 && !range.Empty() &&
+                !sel.IsRectangular() && TypingAssistance::CanEncloseSelection(text.front(), autoInsertMask)) {
+                NativeByteRanges enclosed;
+                NativeByteRuns::CopyRanges(enclosed, *raw, start, end, 1);
+                nativeBytes_.ExpectInsertion(start, end - start + EnclosureDelimiterBytes, std::move(enclosed));
+            }
+            nativeBytes_.ReserveSeparatedReplacement(start, end, pdoc->IsCollectingUndo());
+        }
+        if (onlyRow) {
+            core::SelectionPosition separator(end);
+            return WithTrackedSeparators({&separator, 1}, '\r', [&] { TypeCharacter(text, source); });
         }
         // The core deletes the selection before typing or enclosing it.
         // Temporarily widen the following LF to keep the row's markers
@@ -2338,7 +2337,7 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
             sel.SetSelection(main);
         }
         // Enter deletes the remaining selection before inserting its EOL.
-        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishSeparatedReplacement);
         // Multi-caret indentation uses the target for each insertion.
         wxON_BLOCK_EXIT_SET(targetRange, targetRange);
         window_.typing_.BeginNewLine();
@@ -2357,10 +2356,9 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
             if (!additionalSelectionTyping || sel.Count() == 1) {
                 const auto range = ReplacementLineRange(true).value_or(sel.RangeMain()).AsSegment();
                 preserve(range);
-                // Reserve the old row's Undo data before the temporary LF
-                // can create a history entry or discard a pending Redo.
-                if (CoversOnlyRow(*pdoc, range))
-                    nativeBytes_.ReserveDeferredDeletion(0, range.end.Position(), 1, pdoc->IsCollectingUndo());
+                if (!separators.empty())
+                    nativeBytes_.ReserveSeparatedReplacement(range.start.Position(), range.end.Position(),
+                                                             pdoc->IsCollectingUndo(), before);
             } else {
                 order.resize(sel.Count());
                 std::iota(order.begin(), order.end(), size_t{});

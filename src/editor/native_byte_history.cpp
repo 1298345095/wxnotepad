@@ -77,9 +77,10 @@ void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, in
     reservedDeletion_.emplace(start + inserted, end - start, std::move(next_), std::move(preparedAction_));
 }
 
-void NativeByteHistory::ReserveSeparatedReplacement(intptr_t start, intptr_t end, bool collecting) {
+void NativeByteHistory::ReserveSeparatedReplacement(intptr_t start, intptr_t end, bool collecting,
+                                                    bool separatorBefore) {
     if (start >= end) return;
-    ReserveDeferredDeletion(start, end, 0, collecting);
+    ReserveDeferredDeletion(start, end, separatorBefore ? 1 : 0, collecting);
     ReserveReplacement(start, end, collecting);
     if (current_->empty() || end >= current_->back().end) return;
     // Removing the temporary separator shifts the same trailing runs as
@@ -88,12 +89,18 @@ void NativeByteHistory::ReserveSeparatedReplacement(intptr_t start, intptr_t end
     reservedCleanup_->reserve(reservedInsertion_->capacity());
 }
 
+void NativeByteHistory::FinishSeparatedReplacement() {
+    // A nested InsertDocumentCopy can finish its own insertion before
+    // the caller removes the separator.
+    reservedCleanup_.reset();
+    FinishInsertion();
+}
+
 void NativeByteHistory::FinishInsertion() {
     expected_.reset();
     reservedDeletion_.reset();
     reservedInsertion_.reset();
     reservedSuffix_.reset();
-    reservedCleanup_.reset();
     reservedAction_ = {};
     next_.reset();
     changed_.reset();

@@ -14,7 +14,8 @@ public:
     void ReserveReplacement(intptr_t start, intptr_t end, bool collecting, const NativeTextCopy* moved = nullptr);
     void ReserveEnclosure(intptr_t start, intptr_t end);
     void ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting);
-    void ReserveSeparatedReplacement(intptr_t start, intptr_t end, bool collecting);
+    void ReserveSeparatedReplacement(intptr_t start, intptr_t end, bool collecting, bool separatorBefore = false);
+    void FinishSeparatedReplacement();
     void FinishInsertion();
     void BeforeChange(int action, bool collecting, bool undo, bool redo, bool insertion, intptr_t position,
                       intptr_t length, const char* source = nullptr);
