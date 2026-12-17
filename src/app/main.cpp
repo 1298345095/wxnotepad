@@ -4,6 +4,7 @@
 #include "app/windows_system_integration.h"
 #endif
 #include "app/editor_frame.h"
+#include "app/status_fields.h"
 #include "app/editor_printing.h"
 #include "app/dialogs/document_dialogs.h"
 #include <utility>
@@ -302,6 +303,8 @@ class NotepadApp final : public wxApp {
             !(options.publicWindowPosition ? ApplyPublicWindowPosition(*frame, *options.windowPosition)
                                            : ApplyInitialWindowPosition(*frame, *options.windowPosition)))
             return false;
+        const auto startupFeedback =
+            frame->GetStatusBar() ? frame->GetStatusBar()->GetStatusText(StatusField::Feedback) : wxString{};
         const auto load = PrepareStartupFile(*frame, options);
         if (!CheckStartupClipboardCapture(frame)) return false;
         if (load == StartupLoad::Cancelled) return true;
@@ -325,6 +328,11 @@ class NotepadApp final : public wxApp {
 #endif
             }
         }
+        // Opening the initial startup document clears stale document feedback;
+        // retain startup placement feedback until a later search or user load.
+        if (opened && !startupFeedback.empty() && frame->GetStatusBar() &&
+            frame->GetStatusBar()->GetStatusText(StatusField::Feedback).empty())
+            frame->SetStatusText(startupFeedback, StatusField::Feedback);
         if (!opened && options.request.scheme)
             frame->OpenRestartDocument({}, std::nullopt, options.request.scheme, false, 0, 0);
         if (options.request.titleExcerpt) frame->SetStartupTitleExcerpt(*options.request.titleExcerpt);
