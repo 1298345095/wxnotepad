@@ -345,6 +345,7 @@ private:
     Scintilla::Internal::SelectionSegment StreamReplacementRange(bool keepAdditional) const;
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
+    int ApplyTab();
     int ApplyIndent(Scintilla::Message message);
 
     EditorControl& window_;

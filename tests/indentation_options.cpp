@@ -541,6 +541,27 @@ void MixedEndingIndent(EditorControl* editor) {
     }
     editor->Send(SetUseTabs, 0);
     editor->Send(SetTabIndents, 1);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "abc", reverse ? 3 : 0, reverse ? 0 : 3);
+        editor->Send(AddSelection, 3, 3);
+        const auto mark = editor->Send(MarkerAdd, 0, 1);
+        editor->Send(Tab);
+        const auto check = [&] {
+            Require(editor->Send(MarkerLineFromHandle, mark) == 0 && NativeSearch::Text(editor) == "    " &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 4,
+                    "Tab retains the only row's bookmark with a trailing caret");
+        };
+        check();
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "abc" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == (reverse ? 3 : 0) &&
+                    editor->Send(GetSelectionNCaret, 0) == (reverse ? 0 : 3) && editor->Send(GetCurrentPos) == 3 &&
+                    editor->Send(MarkerLineFromHandle, mark) == 0,
+                "Undo restores the directed full selection, trailing caret and bookmark");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, mark);
+    }
     for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {
         Reset(editor, "    ", 2, 2);
         const auto only = editor->Send(MarkerAdd, 0, 1);
