@@ -885,6 +885,10 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
     const auto paste = editor.Send(GetMultiPaste);
     editor.Send(SetMultipleSelection, 1);
     editor.Send(SetAdditionalSelectionTyping, 1);
+    const auto tabs = editor.Send(GetUseTabs);
+    const auto indent = editor.Send(GetTabIndents);
+    editor.Send(SetUseTabs, 1);
+    editor.Send(SetTabIndents, 0);
     std::string original = "A \nB ";
     const auto tail = AppendRawRuns(original);
     auto kept = tail;
@@ -895,8 +899,8 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
         --span.end;
     }
     for (const bool column : {false, true}) {
-        for (const std::string_view command : {"each", "replace", "paste", "swap"}) {
-            const bool each = command == "each";
+        for (const std::string_view command : {"tab", "each", "replace", "paste", "swap"}) {
+            const bool each = command == "each" || command == "tab";
             editor.Send(SetMultiPaste,
                         std::to_underlying(each ? Scintilla::MultiPaste::Each : Scintilla::MultiPaste::Once));
             EditorCoreObservation::SetNativeText(editor, original, raw);
@@ -914,6 +918,8 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
             const auto replace = [&] {
                 if (command == "replace")
                     editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+                else if (command == "tab")
+                    editor.Send(Tab);
                 else if (command == "paste" || each)
                     editor.Send(Paste);
                 else
@@ -939,7 +945,10 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
                 Require(!failure.Injected(), "plain insertion reuses the prepared byte snapshot");
             }
             const auto check = [&] {
-                Require(TestEditor::Text(&editor) == (each ? "X \nX" : "X \n") + original.substr(4) &&
+                Require(TestEditor::Text(&editor) == (command == "tab" ? "\t \n\t"
+                                                      : each           ? "X \nX"
+                                                                       : "X \n") +
+                                                         original.substr(4) &&
                             *editor.RawNativeBytes() == (each ? tail : kept),
                         "plain replacement inserts at exactly the requested ranges");
             };
@@ -953,6 +962,52 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
     editor.Send(SetAdditionalSelectionTyping, additional);
     editor.Send(SetMultipleSelection, multiple);
     editor.Send(SetMultiPaste, paste);
+    editor.Send(SetUseTabs, tabs);
+    editor.Send(SetTabIndents, indent);
+}
+
+void CheckTabExposedIndentation(EditorControl& editor) {
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto tabs = editor.Send(GetUseTabs);
+    const auto indent = editor.Send(GetTabIndents);
+    const auto width = editor.Send(GetIndent);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetUseTabs, 0);
+    editor.Send(SetTabIndents, 1);
+    editor.Send(SetIndent, 2);
+    std::string original = "A z\nB z ";
+    const auto kept = AppendRawRuns(original);
+    auto raw = kept;
+    raw.insert(raw.begin(), {{0, 2}, {4, 6}});
+    EditorCoreObservation::SetNativeText(editor, original, raw);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetSel, 5, 4);
+    editor.Send(AddSelection, 0, 1);
+    const auto tab = [&] { editor.Send(Tab); };
+    RejectAllocation(&editor, raw.size() + 2, tab, 1);
+    const auto checkOriginal = [&] {
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    !editor.Send(GetModify) && editor.Send(GetSelections) == 2 && editor.Send(GetAnchor) == 1 &&
+                    editor.Send(GetCurrentPos) == 0,
+                "rejected Tab retains both selected letters and their native spaces");
+    };
+    checkOriginal();
+    tab();
+    const auto check = [&] {
+        Require(TestEditor::Text(&editor) == "  z\n  " + original.substr(6) && *editor.RawNativeBytes() == kept &&
+                    editor.Send(GetSelectionNCaret, 0) == 6 && editor.Send(GetCurrentPos) == 2,
+                "Tab replaces both exposed indentation prefixes in document order");
+    };
+    check();
+    editor.Send(Undo);
+    checkOriginal();
+    editor.Send(Redo);
+    check();
+    editor.Send(SetIndent, width);
+    editor.Send(SetTabIndents, indent);
+    editor.Send(SetUseTabs, tabs);
+    editor.Send(SetMultipleSelection, multiple);
 }
 
 void CheckMixedMainReplacement(EditorControl& editor) {
@@ -2346,6 +2401,7 @@ public:
                 CheckRejectedColumnRows(*frame->Editor());
                 CheckColumnAtStreamRanges(*frame->Editor());
                 CheckPlainReplacementAtRanges(*frame->Editor());
+                CheckTabExposedIndentation(*frame->Editor());
                 CheckMixedMainReplacement(*frame->Editor());
                 CheckPasteEachMixedRows(*frame->Editor());
                 CheckMixedColumnInput(*frame->Editor());

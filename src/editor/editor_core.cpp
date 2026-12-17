@@ -2381,12 +2381,14 @@ int EditorControl::Core::ApplyTab() {
             !pdoc->useTabs && native && !RawNativeBytes()->empty() ? KeyInsertion::TabSpaces : KeyInsertion::None;
         return ApplyIndent(Message::Tab);
     };
-    if (sel.Empty() || pdoc->IsReadOnly()) return indent();
+    if (pdoc->IsReadOnly()) return indent();
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishSeparatedReplacement);
     // Inspect the actual ranges after TabAtStreamRanges has ordered
     // carets and combined blocks. One range can cover the whole row
     // even when another caret sits at its endpoint.
     const bool single = sel.Count() == 1;
+    if (!single && !nativeBytes_.Snapshot()->empty()) ReserveTabEdits();
+    if (sel.Empty()) return indent();
     if (!single && pdoc->LinesTotal() != 1) return indent();
     for (size_t i = 0; i < sel.Count(); ++i) {
         const auto range = sel.Range(i).AsSegment();
