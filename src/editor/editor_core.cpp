@@ -2313,17 +2313,24 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         wxON_BLOCK_EXIT_SET(targetRange, targetRange);
         window_.typing_.BeginNewLine();
         StyleBeforeInput('\n');
-        const bool before = pdoc->eolMode == Scintilla::EndOfLine::Cr;
+        // On the only row, appending a temporary separator would make it
+        // part of a whole-line selection. Keep it before the row instead.
+        const bool before = pdoc->LinesTotal() == 1 || pdoc->eolMode == Scintilla::EndOfLine::Cr;
         std::vector<core::SelectionPosition> separators;
         std::vector<size_t> order;
         bool adjoining = false;
         if (!ac.Active() && !pdoc->IsReadOnly() && !sel.IsRectangular() && !sel.Empty()) {
             const auto preserve = [&](core::SelectionSegment range) {
-                if (PreserveMixedRow(*pdoc, range, true))
+                if (CoversOnlyRow(*pdoc, range) || PreserveMixedRow(*pdoc, range, true))
                     separators.emplace_back(before ? range.start.Position() : range.end.Position());
             };
             if (!additionalSelectionTyping || sel.Count() == 1) {
-                preserve(ReplacementLineRange(true).value_or(sel.RangeMain()).AsSegment());
+                const auto range = ReplacementLineRange(true).value_or(sel.RangeMain()).AsSegment();
+                preserve(range);
+                // Reserve the old row's Undo data before the temporary LF
+                // can create a history entry or discard a pending Redo.
+                if (CoversOnlyRow(*pdoc, range))
+                    nativeBytes_.ReserveDeferredDeletion(0, range.end.Position(), 1, pdoc->IsCollectingUndo());
             } else {
                 order.resize(sel.Count());
                 std::iota(order.begin(), order.end(), size_t{});
