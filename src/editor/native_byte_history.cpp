@@ -40,7 +40,10 @@ void NativeByteHistory::ReserveReplacement(intptr_t start, intptr_t end, bool co
     // ranges and undo node while the original target is still intact.
     const auto first = std::ranges::lower_bound(*current_, start, {}, &NativeByteRange::start);
     const auto last = std::ranges::upper_bound(first, current_->end(), end, {}, &NativeByteRange::end);
-    const auto remaining = current_->size() - static_cast<size_t>(last - first);
+    // A run crossing both boundaries leaves a piece on either side of
+    // the replacement once a temporary separator splits it.
+    const bool split = first != current_->begin() && (first - 1)->end > end;
+    const auto remaining = current_->size() - static_cast<size_t>(last - first) + split;
     // An enclosing keystroke can already have reserved this copy before
     // inserting a temporary separator. Reuse its storage and Undo node.
     if (!reservedInsertion_) reservedInsertion_ = std::make_shared<NativeByteRanges>();
@@ -74,11 +77,23 @@ void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, in
     reservedDeletion_.emplace(start + inserted, end - start, std::move(next_), std::move(preparedAction_));
 }
 
+void NativeByteHistory::ReserveSeparatedReplacement(intptr_t start, intptr_t end, bool collecting) {
+    if (start >= end) return;
+    ReserveDeferredDeletion(start, end, 0, collecting);
+    ReserveReplacement(start, end, collecting);
+    if (current_->empty() || end >= current_->back().end) return;
+    // Removing the temporary separator shifts the same trailing runs as
+    // inserting the replacement. Neither edit may allocate after deletion.
+    reservedCleanup_ = std::make_shared<NativeByteRanges>();
+    reservedCleanup_->reserve(reservedInsertion_->capacity());
+}
+
 void NativeByteHistory::FinishInsertion() {
     expected_.reset();
     reservedDeletion_.reset();
     reservedInsertion_.reset();
     reservedSuffix_.reset();
+    reservedCleanup_.reset();
     reservedAction_ = {};
     next_.reset();
     changed_.reset();
@@ -112,13 +127,13 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
             (expected_->source ? expected_->source == source : expected_->position == position))
             changed_ = expected_->ranges;
     } else if (affectsExistingRanges) {
-        auto removed = std::make_shared<NativeByteRanges>();
+        NativeByteRanges removed;
         for (const auto& range : *current_) {
             const auto start = std::max(position, range.start);
             const auto end = std::min(position + length, range.end);
-            if (start < end) Append(*removed, start - position, end - position);
+            if (start < end) Append(removed, start - position, end - position);
         }
-        if (!removed->empty()) changed_ = std::move(removed);
+        if (!removed.empty()) changed_ = std::make_shared<const NativeByteRanges>(std::move(removed));
     }
     // Allocate before the core mutates text. The post-edit hook only fills the
     // reserved vector and publishes it, before optional host callbacks run.
@@ -128,6 +143,8 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         if (insertion && reservedInsertion_ && !reservedDeletion_) {
             next_ = std::move(reservedInsertion_);
             reservedInsertion_ = std::move(reservedSuffix_);
+        } else if (!insertion && length == 1 && reservedCleanup_ && changed_->empty() && !undo && !redo) {
+            next_ = std::move(reservedCleanup_);
         } else {
             next_ = std::make_shared<NativeByteRanges>();
         }

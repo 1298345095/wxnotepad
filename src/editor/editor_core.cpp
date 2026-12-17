@@ -435,8 +435,7 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
             if (!each || sel.Count() == 1) {
                 const auto end = separators.front().Position();
                 const auto start = end - static_cast<Sci::Position>(entered);
-                nativeBytes_.ReserveDeferredDeletion(start, end, 0, pdoc->IsCollectingUndo());
-                nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
+                nativeBytes_.ReserveSeparatedReplacement(start, end, pdoc->IsCollectingUndo());
             }
             WithTrackedSeparators(separators, '\r', show);
         }

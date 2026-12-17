@@ -373,12 +373,21 @@ void CheckMixedRowReplacement(EditorControl& editor) {
     Require(*editor.RawNativeBytes() == replaced, "Redo restores the native replacement runs");
 }
 
+NativeByteRanges AppendRawRuns(std::string& original) {
+    NativeByteRanges raw;
+    for (int i = 0; i < 22; ++i) {
+        const auto start = static_cast<intptr_t>(original.size());
+        original += "é ";
+        raw.push_back({start, start + 2});
+    }
+    return raw;
+}
+
 void CheckRejectedRowCompletion(EditorControl& editor, bool call, bool mixed) {
     const std::string prefix = "fofofofofofofofofofofofo";
     const auto candidate = prefix + (call ? "bar()" : "bar");
     const std::string leading = mixed ? "a\r" : "";
-    const std::string trailing = mixed ? "\nb" : "";
-    const auto original = leading + prefix + trailing;
+    std::string original = leading + prefix;
     const auto end = static_cast<intptr_t>(leading.size() + prefix.size());
     NativeByteRanges raw;
     for (auto pos = static_cast<intptr_t>(leading.size()); pos < end; pos += 2)
@@ -387,9 +396,13 @@ void CheckRejectedRowCompletion(EditorControl& editor, bool call, bool mixed) {
     const auto line = mixed ? 1 : 0;
     NativeByteRanges kept;
     if (mixed) {
-        raw.push_back({end + 1, end + 2});
-        const auto last = static_cast<intptr_t>(leading.size() + candidate.size() + 1);
-        kept.push_back({last, last + 1});
+        original += '\n';
+        kept = AppendRawRuns(original);
+        raw.insert(raw.end(), kept.begin(), kept.end());
+        for (auto& run : kept) {
+            run.start += candidate.size() - prefix.size();
+            run.end += candidate.size() - prefix.size();
+        }
     }
     EditorCoreObservation::SetNativeText(editor, original, raw);
     editor.Send(EmptyUndoBuffer);
@@ -405,8 +418,8 @@ void CheckRejectedRowCompletion(EditorControl& editor, bool call, bool mixed) {
         else
             editor.Send(AutoCShow, prefix.size(), reinterpret_cast<intptr_t>(candidate.c_str()));
     };
-    const auto reject = [&](size_t count) {
-        RejectAllocation(&editor, count, complete);
+    const auto reject = [&](size_t count, size_t skip = 0) {
+        RejectAllocation(&editor, count, complete, skip);
         Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
                     editor.Send(CanRedo) && !editor.Send(GetModify) && !editor.Send(AutoCActive) &&
                     editor.Send(GetCurrentPos) == end && editor.Send(GetAnchor) == anchor &&
@@ -414,15 +427,19 @@ void CheckRejectedRowCompletion(EditorControl& editor, bool call, bool mixed) {
                 "rejected row completion preserves the prefix, bookmark and pending Redo");
     };
     reject(raw.size() + removed + 1);
-    if (mixed) reject(kept.size() + 1);
+    if (mixed) {
+        // Both inserting the label and removing the temporary CR shift the suffix.
+        reject(kept.size() + 1);
+        reject(kept.size() + 1, 1);
+    }
     editor.Send(Redo);
     Require(TestEditor::Text(&editor) == original + "!", "the original Redo survives rejected completion");
     editor.Send(Undo);
     editor.Send(SetSel, anchor, end);
     complete();
     const auto check = [&] {
-        Require(TestEditor::Text(&editor) == leading + candidate + trailing && *editor.RawNativeBytes() == kept &&
-                    editor.Send(MarkerLineFromHandle, marker) == line,
+        Require(TestEditor::Text(&editor) == leading + candidate + original.substr(end) &&
+                    *editor.RawNativeBytes() == kept && editor.Send(MarkerLineFromHandle, marker) == line,
                 "retry completes the row without losing its bookmark");
     };
     check();
@@ -583,16 +600,6 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
     editor.Send(SetUseTabs, tabs);
     editor.Send(SetEOLMode, eol);
     Require(retained, "failed replacement insertion reservation keeps the original target");
-}
-
-NativeByteRanges AppendRawRuns(std::string& original) {
-    NativeByteRanges raw;
-    for (int i = 0; i < 22; ++i) {
-        const auto start = static_cast<intptr_t>(original.size());
-        original += "é ";
-        raw.push_back({start, start + 2});
-    }
-    return raw;
 }
 
 void CheckRejectedSingleRowReplacement(EditorControl& editor) {
