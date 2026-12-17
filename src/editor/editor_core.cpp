@@ -2387,7 +2387,9 @@ int EditorControl::Core::ApplyTab() {
     // carets and combined blocks. One range can cover the whole row
     // even when another caret sits at its endpoint.
     const bool single = sel.Count() == 1;
-    if (!single && !nativeBytes_.Snapshot()->empty()) ReserveTabEdits();
+    const bool inlineTab =
+        single && pdoc->SciLineFromPosition(sel.MainAnchor()) == pdoc->SciLineFromPosition(sel.MainCaret());
+    if (!inlineTab) ReserveIndentEdits(Message::Tab);
     if (sel.Empty()) return indent();
     if (!single && pdoc->LinesTotal() != 1) return indent();
     for (size_t i = 0; i < sel.Count(); ++i) {
@@ -2404,9 +2406,7 @@ int EditorControl::Core::ApplyTab() {
             return result;
         }
     }
-    if (single && !nativeBytes_.Snapshot()->empty() &&
-        pdoc->SciLineFromPosition(sel.MainAnchor()) == pdoc->SciLineFromPosition(sel.MainCaret()))
-        ReserveSelectionReplacement();
+    if (inlineTab && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement();
     return indent();
 }
 
@@ -2516,8 +2516,10 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         keyInsertion_ = KeyInsertion::DuplicateLine;
     else
         keyInsertion_ = KeyInsertion::None;
-    if (message == Message::LineIndent || message == Message::LineDedent) return IndentCaretLines(message);
-    if (message == Message::BackTab) return ApplyIndent(message);
+    if (message == Message::LineIndent || message == Message::LineDedent || message == Message::BackTab) {
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishRangeEdits);
+        return message == Message::BackTab ? ApplyIndent(message) : IndentCaretLines(message);
+    }
     const bool deleting = DeletionMayJoinCharacters(message);
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
