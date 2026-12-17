@@ -1559,7 +1559,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
                 lParam = reinterpret_cast<intptr_t>(normalized.data());
             }
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            ReserveColumnPaste(normalized.empty() ? rows : std::string_view(normalized), 0, additionalSelectionTyping);
+            ReserveClearSelection(additionalSelectionTyping, normalized.empty() ? rows : std::string_view(normalized));
             wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
             convertPastes = false;
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
@@ -1585,31 +1585,41 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     if (ReplaceMainText(ConstCharPtrFromSPtr(lParam)) && mayJoin) RepairJoinedCharacters(window_);
 }
 
-void EditorControl::Core::ReserveColumnPaste(std::string_view rows, size_t separators, bool keepAdditional) {
+void EditorControl::Core::ReserveClearSelection(bool keepAdditional, std::optional<std::string_view> columnRows,
+                                                size_t separators) {
     const auto raw = nativeBytes_.Snapshot();
     if (raw->empty() || pdoc->IsReadOnly()) return;
     // ClearSelection filters stream ranges before expanding line mode.
     // Even a secondary range before the insertion can shift native bytes.
     const auto count = sel.IsRectangular() || keepAdditional ? sel.Count() : 1;
+    if (!columnRows) {
+        if (count == 1) return ReserveSelectionReplacement(!keepAdditional);
+        if (sel.Empty()) return;
+    }
     const auto main = ReplacementLineRange(!keepAdditional).value_or(sel.RangeMain());
     const auto rangeAt = [&](size_t i) -> const core::SelectionRange& { return count == 1 ? main : sel.Range(i); };
     auto start = main.Start().Position();
     for (size_t i = 0; i < count; ++i)
         start = std::min(start, rangeAt(i).Start().Position());
     if (start >= raw->back().end) return;
-    const auto last = rows.find_last_not_of("\r\n");
-    if (last == rows.npos && count == 1 && !separators) return;
-    rows = last == rows.npos ? std::string_view{} : rows.substr(0, last + 1);
-    const auto breaks = std::ranges::count_if(rows, [](char ch) { return ch == '\r' || ch == '\n'; });
-    if (!breaks && sel.Empty() && !sel.Start().VirtualSpace()) return;
-    // Appended lines cannot split any existing native ranges.
-    const auto lines = pdoc->SciLineFromPosition(raw->back().end - 1) - pdoc->SciLineFromPosition(start) + 1;
-    nativeBytes_.ReserveColumnEdits(std::min<size_t>(breaks + 1, lines) + separators);
+    size_t insertions = 1;
+    if (columnRows) {
+        auto rows = *columnRows;
+        const auto last = rows.find_last_not_of("\r\n");
+        if (last == rows.npos && count == 1 && !separators) return;
+        rows = last == rows.npos ? std::string_view{} : rows.substr(0, last + 1);
+        const auto breaks = std::ranges::count_if(rows, [](char ch) { return ch == '\r' || ch == '\n'; });
+        if (!breaks && sel.Empty() && !sel.Start().VirtualSpace()) return;
+        // Appended lines cannot split any existing native ranges.
+        const auto lines = pdoc->SciLineFromPosition(raw->back().end - 1) - pdoc->SciLineFromPosition(start) + 1;
+        insertions = std::min<size_t>(breaks + 1, lines) + separators;
+    }
+    nativeBytes_.ReserveRangeEdits(insertions);
     if (pdoc->IsCollectingUndo()) {
         // Stack Undo nodes in reverse deletion order before any edit.
         for (size_t i = count; i-- > 0;) {
             const auto& part = rangeAt(i);
-            nativeBytes_.ReserveColumnDeletion(part.Start().Position(), part.End().Position());
+            nativeBytes_.ReserveRangeDeletion(part.Start().Position(), part.End().Position());
         }
     }
 }
@@ -1635,7 +1645,7 @@ bool EditorControl::Core::ReplaceMainText(std::string_view text, PasteShape shap
     if (const auto replaced = TryInsertBeforeRemoval(ReplacementRange::Selection, text)) {
         if (!*replaced) return false;
     } else {
-        if (!text.empty() && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
+        if (!text.empty() || sel.Count() > 1) ReserveClearSelection(additionalSelectionTyping);
         ClearSelection();
         // ReplaceSel inserts at the physical byte without padding. Insertion
         // notifications consume virtual space, so the live caret can already
@@ -3538,7 +3548,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             }
         }
         if (!append && shape == PasteShape::rectangular)
-            ReserveColumnPaste(text.text, mixedRows.size(), keepAdditional);
+            ReserveClearSelection(keepAdditional, text.text, mixedRows.size());
         for (const auto line : mixedRows)
             if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
         // Preserve a column before ClearSelection thins it, but capture
@@ -3615,7 +3625,8 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                                   ? TryInsertBeforeRemoval(ReplacementRange::Selection, text.text)
                                   : std::nullopt;
         if (!replaced) {
-            if (shape == PasteShape::stream && !text.text.empty()) ReserveSelectionReplacement(!keepAdditional);
+            if (shape == PasteShape::stream && !text.text.empty() && (!separateInsertions || sel.Count() == 1))
+                ReserveClearSelection(keepAdditional);
             insert();
         } else if (!*replaced) {
             return;
