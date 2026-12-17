@@ -277,6 +277,17 @@ private:
     Core& editor_;
 };
 
+decltype(auto) EditorControl::Core::WithSelectionDeletion(const auto& erase) {
+    // Rectangular Backspace redispatches as a stream command after widening
+    // mixed rows. Keep the original batch alive through that inner command.
+    if (!additionalSelectionTyping || sel.Count() < 2 || sel.Empty() || pdoc->IsReadOnly() ||
+        nativeBytes_.RangeEditsActive() || nativeBytes_.Snapshot()->empty())
+        return erase();
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishRangeEdits);
+    ReserveMultipleReplacements(0);
+    return erase();
+}
+
 void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     // Case mapping replaces each range directly, bypassing ClearSelection.
     // Check all original rows before changing even the first one.
@@ -663,7 +674,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             const auto lines = pdoc->LinesTotal();
             const core::UndoGroup group(pdoc);
             RunStreamEdit(StreamEdit::Selection, [&] {
-                ScintillaBase::WndProc(message, wParam, lParam);
+                WithSelectionDeletion([&] { ScintillaBase::WndProc(message, wParam, lParam); });
                 RepairAfterDeletion(lines);
             });
             return 0;
@@ -2060,6 +2071,24 @@ bool EditorControl::Core::DeleteColumn(Message message) {
 
     // Check the whole character on every row before widening any range.
     if (!carets && !lineFragment && SelectionExpansionProtected()) return true;
+    const bool prepare = !carets && !lineFragment && sel.Count() > 1 && !nativeBytes_.Snapshot()->empty();
+    wxON_BLOCK_EXIT0([&] {
+        if (prepare) nativeBytes_.FinishRangeEdits();
+    });
+    if (prepare) {
+        // At most one temporary LF per row. Plan aligned deletions before
+        // changing the live corners or inserting the first separator.
+        nativeBytes_.ReserveRangeEdits(sel.Count());
+        if (pdoc->IsCollectingUndo()) {
+            for (size_t i = sel.Count(); i-- > 0;) {
+                auto range = sel.Range(i);
+                if (!range.Length()) continue;
+                AlignCharacterRange(range);
+                if (!RangeContainsProtected(range))
+                    nativeBytes_.ReserveRangeDeletion(range.Start().Position(), range.End().Position());
+            }
+        }
+    }
     const CommandUndoGroup group(*this);
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (!lineFragment && !carets && sel.Range(i).Length()) AlignCharacterRange(sel.Range(i));
@@ -2266,7 +2295,8 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::ApplyBackspace(Message message) {
     const auto erase = [&] { return ScintillaBase::KeyCommand(message); };
-    if (!(pdoc->backspaceUnindents & backspaceUnindent) || !DeletingAtCarets() || pdoc->IsReadOnly()) return erase();
+    if (!DeletingAtCarets()) return WithSelectionDeletion(erase);
+    if (!(pdoc->backspaceUnindents & backspaceUnindent) || pdoc->IsReadOnly()) return erase();
     std::vector<core::SelectionPosition> separators;
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (!additionalSelectionTyping && i != sel.Main()) continue;
@@ -3144,7 +3174,7 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
             const auto limit = LineDeletionEnd(window_, start, end);
             if (limit != end) SetSelection(start, limit);
         }
-        ClearSelection();
+        WithSelectionDeletion([&] { ClearSelection(); });
         RepairAfterDeletion(lines);
     });
 }

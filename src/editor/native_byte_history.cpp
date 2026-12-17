@@ -117,7 +117,7 @@ void NativeByteHistory::ReserveRangeCopy(NativeByteRanges& copy, intptr_t start,
 void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting) {
     // A prepared range batch already owns the deletion nodes. Taking
     // a snapshot here would pin the scratch buffer needed by the insert.
-    if (rangeBuffers_.front()) return;
+    if (RangeEditsActive()) return;
     if (current_->empty() || start >= current_->back().end) return;
     // An insertion before these bytes shifts them together. Removing a
     // later range leaves them in place. Both preserve the relative undo
@@ -200,7 +200,7 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         reservedAction_ = std::move(pending.node);
         rangeDeletions_.pop_back();
         changed_ = reservedAction_.mapped();
-    } else if (affectsExistingRanges && (collecting || !rangeBuffers_.front())) {
+    } else if (affectsExistingRanges && (collecting || !RangeEditsActive())) {
         NativeByteRanges removed;
         NativeByteRuns::CopyRanges(removed, *current_, position, position + length, 0);
         if (!removed.empty()) changed_ = std::make_shared<const NativeByteRanges>(std::move(removed));
@@ -215,7 +215,7 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
             reservedInsertion_ = std::move(reservedSuffix_);
         } else if (!insertion && length == 1 && reservedCleanup_ && changed_->empty() && !undo && !redo) {
             next_ = std::move(reservedCleanup_);
-        } else if (rangeBuffers_.front() && !undo && !redo) {
+        } else if (RangeEditsActive() && !undo && !redo) {
             // Published snapshots can outlive an edit in a host callback.
             // Reuse only a buffer that no reader (including current_) owns.
             for (const auto& buffer : rangeBuffers_) {
@@ -227,7 +227,7 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         }
         if (!next_) next_ = std::make_shared<NativeByteRanges>();
         // Removing a row can only shrink or merge the existing runs.
-        if (!insertion && rangeBuffers_.front())
+        if (!insertion && RangeEditsActive())
             next_->reserve(current_->size());
         else
             next_->reserve(current_->size() + changed_->size() + 1);
