@@ -67,6 +67,16 @@ void NativeByteHistory::ReserveEnclosure(intptr_t start, intptr_t end) {
     reservedSuffix_->reserve(current_->size() + split + 1);
 }
 
+void NativeByteHistory::ReserveColumnEdits(size_t rows) {
+    // Padding and text at the same destination split at most one raw
+    // range per row. Alternate snapshots so a tall rectangle only needs
+    // storage for the current and next edit.
+    for (auto& buffer : columnBuffers_) {
+        buffer = std::make_shared<NativeByteRanges>();
+        buffer->reserve(current_->size() + rows);
+    }
+}
+
 void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting) {
     if (current_->empty() || start >= current_->back().end) return;
     // An insertion before these bytes shifts them together. Removing a
@@ -97,6 +107,7 @@ void NativeByteHistory::FinishSeparatedReplacement() {
 }
 
 void NativeByteHistory::FinishInsertion() {
+    columnBuffers_ = {};
     expected_.reset();
     reservedDeletion_.reset();
     reservedInsertion_.reset();
@@ -152,9 +163,17 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
             reservedInsertion_ = std::move(reservedSuffix_);
         } else if (!insertion && length == 1 && reservedCleanup_ && changed_->empty() && !undo && !redo) {
             next_ = std::move(reservedCleanup_);
-        } else {
-            next_ = std::make_shared<NativeByteRanges>();
+        } else if (columnBuffers_.front() && !undo && !redo) {
+            // Published snapshots can outlive an edit in a host callback.
+            // Reuse only a buffer that no reader (including current_) owns.
+            for (const auto& buffer : columnBuffers_) {
+                if (buffer.use_count() != 1) continue;
+                next_ = buffer;
+                next_->clear();
+                break;
+            }
         }
+        if (!next_) next_ = std::make_shared<NativeByteRanges>();
         next_->reserve(current_->size() + changed_->size() + 1);
     }
     if (!undo && !redo && collecting) PrepareAction(action);
