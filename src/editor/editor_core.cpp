@@ -1559,7 +1559,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
                 lParam = reinterpret_cast<intptr_t>(normalized.data());
             }
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            ReserveColumnPaste(normalized.empty() ? rows : std::string_view(normalized), 0);
+            ReserveColumnPaste(normalized.empty() ? rows : std::string_view(normalized), 0, additionalSelectionTyping);
             wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
             convertPastes = false;
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
@@ -1585,18 +1585,20 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     if (ReplaceMainText(ConstCharPtrFromSPtr(lParam)) && mayJoin) RepairJoinedCharacters(window_);
 }
 
-void EditorControl::Core::ReserveColumnPaste(std::string_view rows, size_t separators) {
+void EditorControl::Core::ReserveColumnPaste(std::string_view rows, size_t separators, bool keepAdditional) {
     const auto raw = nativeBytes_.Snapshot();
-    if (raw->empty() || pdoc->IsReadOnly() || (!sel.IsRectangular() && sel.Count() != 1)) return;
-    const auto range = ReplacementLineRange(true).value_or(sel.RangeMain());
-    // The upper corner may be on the right edge. The first and last
-    // actual ranges give the left edges in either vertical direction.
-    const auto start = sel.IsRectangular()
-                           ? std::min(sel.Range(0).Start(), sel.Range(sel.Count() - 1).Start()).Position()
-                           : range.Start().Position();
+    if (raw->empty() || pdoc->IsReadOnly()) return;
+    // ClearSelection filters stream ranges before expanding line mode.
+    // Even a secondary range before the insertion can shift native bytes.
+    const auto count = sel.IsRectangular() || keepAdditional ? sel.Count() : 1;
+    const auto main = ReplacementLineRange(!keepAdditional).value_or(sel.RangeMain());
+    const auto rangeAt = [&](size_t i) -> const core::SelectionRange& { return count == 1 ? main : sel.Range(i); };
+    auto start = main.Start().Position();
+    for (size_t i = 0; i < count; ++i)
+        start = std::min(start, rangeAt(i).Start().Position());
     if (start >= raw->back().end) return;
     const auto last = rows.find_last_not_of("\r\n");
-    if (last == rows.npos && sel.Count() == 1 && !separators) return;
+    if (last == rows.npos && count == 1 && !separators) return;
     rows = last == rows.npos ? std::string_view{} : rows.substr(0, last + 1);
     const auto breaks = std::ranges::count_if(rows, [](char ch) { return ch == '\r' || ch == '\n'; });
     if (!breaks && sel.Empty() && !sel.Start().VirtualSpace()) return;
@@ -1604,10 +1606,9 @@ void EditorControl::Core::ReserveColumnPaste(std::string_view rows, size_t separ
     const auto lines = pdoc->SciLineFromPosition(raw->back().end - 1) - pdoc->SciLineFromPosition(start) + 1;
     nativeBytes_.ReserveColumnEdits(std::min<size_t>(breaks + 1, lines) + separators);
     if (pdoc->IsCollectingUndo()) {
-        // ClearSelection visits disjoint rectangle rows in selection
-        // order. Stack their Undo nodes before any temporary LF or edit.
-        for (size_t i = sel.Count(); i-- > 0;) {
-            const auto& part = sel.Count() == 1 ? range : sel.Range(i);
+        // Stack Undo nodes in reverse deletion order before any edit.
+        for (size_t i = count; i-- > 0;) {
+            const auto& part = rangeAt(i);
             nativeBytes_.ReserveColumnDeletion(part.Start().Position(), part.End().Position());
         }
     }
@@ -3536,7 +3537,8 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                     mixedRows.push_back(pdoc->SciLineFromPosition(range.start.Position()));
             }
         }
-        if (!append && shape == PasteShape::rectangular) ReserveColumnPaste(text.text, mixedRows.size());
+        if (!append && shape == PasteShape::rectangular)
+            ReserveColumnPaste(text.text, mixedRows.size(), keepAdditional);
         for (const auto line : mixedRows)
             if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
         // Preserve a column before ClearSelection thins it, but capture
