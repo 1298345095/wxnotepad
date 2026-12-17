@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/native_byte_ranges.h"
+#include <array>
 #include <map>
 #include <optional>
 
@@ -13,6 +14,7 @@ public:
     void ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges, const char* source = nullptr);
     void ReserveReplacement(intptr_t start, intptr_t end, bool collecting, const NativeTextCopy* moved = nullptr);
     void ReserveEnclosure(intptr_t start, intptr_t end);
+    void ReserveColumnEdits(size_t rows);
     void ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting);
     void ReserveSeparatedReplacement(intptr_t start, intptr_t end, bool collecting, bool separatorBefore = false);
     void FinishSeparatedReplacement();
@@ -50,6 +52,7 @@ private:
     std::shared_ptr<NativeByteRanges> reservedInsertion_;
     std::shared_ptr<NativeByteRanges> reservedSuffix_;
     std::shared_ptr<NativeByteRanges> reservedCleanup_;
+    std::array<std::shared_ptr<NativeByteRanges>, 2> columnBuffers_;
     Actions::node_type reservedAction_;
     NativeByteSnapshot changed_;
     std::shared_ptr<NativeByteRanges> next_;

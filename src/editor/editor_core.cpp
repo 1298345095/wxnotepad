@@ -1558,6 +1558,8 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
                 wParam = normalized.size();
                 lParam = reinterpret_cast<intptr_t>(normalized.data());
             }
+            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+            ReserveColumnPaste(normalized.empty() ? rows : std::string_view(normalized), false);
             wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
             convertPastes = false;
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
@@ -1581,6 +1583,24 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
                          (!inserting && !sel.Empty() && window_.UsesNativeCharacterBoundaries());
     const core::UndoGroup group(pdoc);
     if (ReplaceMainText(ConstCharPtrFromSPtr(lParam)) && mayJoin) RepairJoinedCharacters(window_);
+}
+
+void EditorControl::Core::ReserveColumnPaste(std::string_view rows, bool separateRow) {
+    const auto raw = nativeBytes_.Snapshot();
+    if (raw->empty() || pdoc->IsReadOnly() || sel.Count() != 1) return;
+    const auto range = ReplacementLineRange(true).value_or(sel.RangeMain());
+    const auto start = range.Start().Position();
+    const auto end = range.End().Position();
+    if (start >= raw->back().end) return;
+    const auto last = rows.find_last_not_of("\r\n");
+    if (last == rows.npos) return;
+    rows = rows.substr(0, last + 1);
+    const auto breaks = std::ranges::count_if(rows, [](char ch) { return ch == '\r' || ch == '\n'; });
+    if (!breaks && range.Empty() && !range.Start().VirtualSpace()) return;
+    // Appended lines cannot split any existing native ranges.
+    const auto lines = pdoc->SciLineFromPosition(raw->back().end - 1) - pdoc->SciLineFromPosition(start) + 1;
+    if (separateRow) nativeBytes_.ReserveDeferredDeletion(start, end, 1, pdoc->IsCollectingUndo());
+    nativeBytes_.ReserveColumnEdits(std::min<size_t>(breaks + 1, lines) + separateRow);
 }
 
 bool EditorControl::Core::TryReplaceColumnRow(std::string_view rows) {
@@ -3505,9 +3525,10 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                 if (BetweenCRAndLF(*pdoc, range))
                     mixedRows.push_back(pdoc->SciLineFromPosition(range.start.Position()));
             }
-            for (const auto line : mixedRows)
-                if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
         }
+        if (!append && shape == PasteShape::rectangular) ReserveColumnPaste(text.text, !mixedRows.empty());
+        for (const auto line : mixedRows)
+            if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
         // Preserve a column before ClearSelection thins it, but capture
         // stream carets only after filtering and removing duplicates.
         const bool linePaste = !append && shape == PasteShape::line && sel.Empty() && !pdoc->IsReadOnly();
