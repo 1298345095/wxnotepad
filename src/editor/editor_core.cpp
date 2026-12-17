@@ -1465,6 +1465,20 @@ std::optional<Sci::Position> EditorControl::Core::TryInsertBeforeRemoval(Replace
     if (!NeedsInsertionFirst(*pdoc, range, text)) return std::nullopt;
     const auto start = range.start.Position();
     const auto end = range.end.Position();
+    if (multiple && !nativeBytes_.Snapshot()->empty()) {
+        // The main span includes all touching ranges. It is removed
+        // first, then ClearSelection removes the disjoint spans in
+        // selection order. Prepare that entire sequence before inserting.
+        nativeBytes_.ReserveRangeEdits(1);
+        if (pdoc->IsCollectingUndo()) {
+            for (size_t i = sel.Count(); i-- > 0;) {
+                const auto part = sel.Range(i).AsSegment();
+                if (part.end.Position() <= start || part.start.Position() >= end)
+                    nativeBytes_.ReserveRangeDeletion(part.start.Position(), part.end.Position());
+            }
+            nativeBytes_.ReserveRangeDeletion(start, end);
+        }
+    }
     const core::UndoGroup group(pdoc);
     const auto inserted = InsertBeforeRemoving(start, end, text, source);
     if (!inserted) return 0;

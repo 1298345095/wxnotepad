@@ -955,6 +955,72 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
     editor.Send(SetMultiPaste, paste);
 }
 
+void CheckMixedMainReplacement(EditorControl& editor) {
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    const auto paste = editor.Send(GetMultiPaste);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    editor.Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    std::string original = "A \rBC\nD ";
+    auto kept = AppendRawRuns(original);
+    auto raw = kept;
+    raw.insert(raw.begin(), {{0, 1}, {3, 5}, {6, 7}});
+    for (auto& span : kept) {
+        span.start -= 3;
+        span.end -= 3;
+    }
+    for (const bool direct : {true, false}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor.Send(Undo);
+        editor.Send(SetSel, 0, 1);
+        editor.Send(AddSelection, 7, 6);
+        editor.Send(AddSelection, 3, 4);
+        editor.Send(AddSelection, 4, 5);
+        const auto marker = editor.Send(MarkerAdd, 1, 0);
+        editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+        const auto replace = [&] {
+            if (direct)
+                editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+            else
+                editor.Send(Paste);
+        };
+        RejectAllocation(&editor, raw.size() + 1, replace, 1);
+        const auto checkOriginal = [&] {
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        editor.Send(CanRedo) && !editor.Send(GetModify) && editor.Send(GetSelections) == 4 &&
+                        editor.Send(GetAnchor) == 5 && editor.Send(GetCurrentPos) == 4 &&
+                        editor.Send(MarkerLineFromHandle, marker) == 1,
+                    "rejected mixed-row replacement preserves both adjacent and disjoint ranges");
+        };
+        checkOriginal();
+        {
+            const auto bytes =
+                CompletionAllocationFault::ByteVectorAllocationSize(raw.size() * sizeof(NativeByteRange));
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            replace();
+            Require(!failure.Injected(), "clearing the last disjoint span reuses the prepared snapshot");
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == " \rX\n" + original.substr(7) && *editor.RawNativeBytes() == kept &&
+                        editor.Send(MarkerLineFromHandle, marker) == 1 && editor.Send(GetCurrentPos) == 3,
+                    "the main mixed row retains its marker while ranges on either side are removed");
+        };
+        check();
+        editor.Send(Undo);
+        checkOriginal();
+        editor.Send(Redo);
+        check();
+        editor.Send(MarkerDeleteHandle, marker);
+    }
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+    editor.Send(SetMultiPaste, paste);
+}
+
 void CheckPasteEachMixedRows(EditorControl& editor) {
     const auto multiple = editor.Send(GetMultipleSelection);
     const auto additional = editor.Send(GetAdditionalSelectionTyping);
@@ -2220,6 +2286,7 @@ public:
                 CheckRejectedColumnRows(*frame->Editor());
                 CheckColumnAtStreamRanges(*frame->Editor());
                 CheckPlainReplacementAtRanges(*frame->Editor());
+                CheckMixedMainReplacement(*frame->Editor());
                 CheckPasteEachMixedRows(*frame->Editor());
                 CheckMixedColumnInput(*frame->Editor());
                 CheckPublishedColumnSnapshot();
