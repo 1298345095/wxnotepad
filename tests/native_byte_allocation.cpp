@@ -979,31 +979,46 @@ void CheckTabExposedIndentation(EditorControl& editor) {
     const auto kept = AppendRawRuns(original);
     auto raw = kept;
     raw.insert(raw.begin(), {{0, 2}, {4, 6}});
-    EditorCoreObservation::SetNativeText(editor, original, raw);
-    editor.Send(EmptyUndoBuffer);
-    editor.Send(SetSavePoint);
-    editor.Send(SetSel, 5, 4);
-    editor.Send(AddSelection, 0, 1);
-    const auto tab = [&] { editor.Send(Tab); };
-    RejectAllocation(&editor, raw.size() + 2, tab, 1);
-    const auto checkOriginal = [&] {
-        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
-                    !editor.Send(GetModify) && editor.Send(GetSelections) == 2 && editor.Send(GetAnchor) == 1 &&
-                    editor.Send(GetCurrentPos) == 0,
-                "rejected Tab retains both selected letters and their native spaces");
-    };
-    checkOriginal();
-    tab();
-    const auto check = [&] {
-        Require(TestEditor::Text(&editor) == "  z\n  " + original.substr(6) && *editor.RawNativeBytes() == kept &&
-                    editor.Send(GetSelectionNCaret, 0) == 6 && editor.Send(GetCurrentPos) == 2,
-                "Tab replaces both exposed indentation prefixes in document order");
-    };
-    check();
-    editor.Send(Undo);
-    checkOriginal();
-    editor.Send(Redo);
-    check();
+    for (const bool both : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        if (both) {
+            editor.Send(SetSel, 5, 4);
+            editor.Send(AddSelection, 0, 1);
+        } else {
+            editor.Send(SetSel, 1, 0);
+        }
+        const auto tab = [&] { editor.Send(Tab); };
+        RejectAllocation(&editor, raw.size() + (both ? 2 : 1), tab, 1);
+        const auto checkOriginal = [&] {
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        !editor.Send(GetModify) && editor.Send(GetSelections) == (both ? 2 : 1) &&
+                        editor.Send(GetAnchor) == 1 && editor.Send(GetCurrentPos) == 0,
+                    "rejected Tab retains the selected letters and their native spaces");
+        };
+        checkOriginal();
+        {
+            const auto bytes =
+                CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 2) * sizeof(NativeByteRange));
+            const CompletionAllocationFault::ScopedFailure failure(bytes, both ? 2 : 0);
+            tab();
+            Require(!failure.Injected(), "the exposed whitespace has its own prepared deletion record");
+        }
+        auto expected = kept;
+        if (!both) expected.insert(expected.begin(), {4, 6});
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == (both ? "  z\n  " + original.substr(6) : "  " + original.substr(2)) &&
+                        *editor.RawNativeBytes() == expected && (!both || editor.Send(GetSelectionNCaret, 0) == 6) &&
+                        editor.Send(GetCurrentPos) == 2,
+                    "Tab replaces exposed indentation prefixes in document order");
+        };
+        check();
+        editor.Send(Undo);
+        checkOriginal();
+        editor.Send(Redo);
+        check();
+    }
     editor.Send(SetIndent, width);
     editor.Send(SetTabIndents, indent);
     editor.Send(SetUseTabs, tabs);

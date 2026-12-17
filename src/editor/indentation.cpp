@@ -233,8 +233,11 @@ void EditorControl::Core::ReserveIndentEdits(Message message) {
             }
             // Deleting the selection can expose more leading whitespace.
             // The core then replaces that prefix before inserting the tab.
+            const bool rewritesPrefix = limit && (left < start || end < *limit);
+            if (sel.Count() == 1 && !rewritesPrefix && !range.Start().VirtualSpace())
+                return ReserveSelectionReplacement();
             if (collecting) {
-                if (limit &&
+                if (rewritesPrefix &&
                     (NativeByteRuns::Intersects(*raw, left, start) || NativeByteRuns::Intersects(*raw, end, *limit)))
                     nativeBytes_.ReserveRangeDeletion(left, *limit);
                 nativeBytes_.ReserveRangeDeletion(start, end);
