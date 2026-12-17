@@ -682,6 +682,75 @@ void CheckRejectedSingleRowTyping(EditorControl& editor) {
     }
 }
 
+void CheckRejectedMixedRowKeys(EditorControl& editor) {
+    const auto savedMode = editor.Send(GetEOLMode);
+    std::string original = "a\r";
+    const auto start = static_cast<intptr_t>(original.size());
+    const auto body = AppendRawRuns(original);
+    const auto end = static_cast<intptr_t>(original.size());
+    original += '\n';
+    const auto tail = AppendRawRuns(original);
+    auto raw = body;
+    raw.insert(raw.end(), tail.begin(), tail.end());
+    using enum Scintilla::EndOfLine;
+    for (const auto& [key, mode] :
+         {std::pair{'X', Lf}, std::pair{'(', Lf}, std::pair{'\n', Lf}, std::pair{'\n', Cr}, std::pair{'\n', CrLf}}) {
+        editor.Send(SetEOLMode, std::to_underlying(mode));
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, end, start);
+        editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor.Send(Undo);
+        const auto marker = editor.Send(MarkerAdd, 1, 0);
+        const auto type = [&] {
+            if (key == '\n')
+                editor.Send(NewLine);
+            else
+                TypeCharacter(editor, key);
+        };
+        const auto reject = [&](size_t count, size_t skip = 0) {
+            RejectAllocation(&editor, count, type, skip);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        editor.Send(CanRedo) && !editor.Send(GetModify) && editor.Send(GetAnchor) == end &&
+                        editor.Send(GetCurrentPos) == start && editor.Send(MarkerLineFromHandle, marker) == 1,
+                    "rejected key between CR and LF preserves the row, selection and pending Redo");
+        };
+        reject(raw.size() + body.size() + 1);
+        const auto slots = (key == '(' ? raw.size() : tail.size()) + 1;
+        reject(slots);
+        reject(slots, 1);
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == original + "!", "the pending Redo remains usable after a rejected key");
+        editor.Send(Undo);
+        type();
+        const auto replacement = key == '('    ? "(" + original.substr(start, end - start) + ")"
+                                 : key == '\n' ? "\r\n"
+                                               : "X";
+        const auto shift = static_cast<intptr_t>(replacement.size()) - (end - start);
+        NativeByteRanges expected;
+        if (key == '(')
+            for (const auto& range : body)
+                expected.push_back({range.start + 1, range.end + 1});
+        for (const auto& range : tail)
+            expected.push_back({range.start + shift, range.end + shift});
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == original.substr(0, start) + replacement + original.substr(end) &&
+                        *editor.RawNativeBytes() == expected &&
+                        editor.Send(MarkerLineFromHandle, marker) == (key == '\n' ? 2 : 1),
+                    "retrying a key retains the adjacent line endings, bookmark and remaining native runs");
+        };
+        check();
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "Undo restores the complete mixed row after retry");
+        editor.Send(Redo);
+        check();
+        editor.Send(MarkerDeleteHandle, marker);
+    }
+    editor.Send(SetEOLMode, savedMode);
+}
+
 void CheckRejectedLineCopies(EditorControl& editor) {
     std::string original = "head\n";
     const auto raw = AppendRawRuns(original);
@@ -1616,6 +1685,7 @@ public:
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedSingleRowReplacement(*frame->Editor());
                 CheckRejectedSingleRowTyping(*frame->Editor());
+                CheckRejectedMixedRowKeys(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());
                 CheckNativeEncodingBlocks();
