@@ -27,8 +27,17 @@ void NativeByteHistory::ExpectInsertion(intptr_t position, intptr_t length, Nati
         expected_->position = position;
         return;
     }
-    expected_ = std::make_unique<ExpectedInsertion>(
-        position, length, std::make_shared<const NativeByteRanges>(std::move(ranges)), source);
+    if (!rangeInsertions_.empty()) {
+        // The core has shifted the copied ranges past the opening delimiter.
+        // Transfer them to the prepared snapshot at the live insertion point.
+        auto& pending = rangeInsertions_.back();
+        *pending.ranges = std::move(ranges);
+        expected_.emplace(position, length, std::move(pending.ranges), source);
+        reservedAction_ = std::move(pending.node);
+        rangeInsertions_.pop_back();
+    } else {
+        expected_.emplace(position, length, std::make_shared<const NativeByteRanges>(std::move(ranges)), source);
+    }
     active_ = true;
 }
 
@@ -78,16 +87,31 @@ void NativeByteHistory::ReserveRangeEdits(size_t insertions) {
     }
 }
 
-void NativeByteHistory::ReserveRangeDeletion(intptr_t start, intptr_t end) {
-    if (start >= end) return;
+size_t NativeByteHistory::RangeCount(intptr_t start, intptr_t end) const {
+    if (start >= end) return 0;
     const auto first = std::ranges::upper_bound(*current_, start, {}, &NativeByteRange::end);
     const auto last = std::ranges::lower_bound(first, current_->end(), end, {}, &NativeByteRange::start);
-    if (first == last) return;
+    return static_cast<size_t>(last - first);
+}
+
+void NativeByteHistory::ReserveRangeDeletion(intptr_t start, intptr_t end) {
+    const auto count = RangeCount(start, end);
+    if (!count) return;
     auto removed = std::make_shared<NativeByteRanges>();
-    removed->reserve(static_cast<size_t>(last - first));
+    removed->reserve(count);
     Actions prepared;
     prepared.emplace(0, removed);
-    rangeActions_.emplace_back(std::move(removed), prepared.extract(prepared.begin()));
+    rangeDeletions_.emplace_back(std::move(removed), prepared.extract(prepared.begin()));
+}
+
+void NativeByteHistory::ReserveRangeCopy(NativeByteRanges& copy, intptr_t start, intptr_t end, bool collecting) {
+    const auto count = RangeCount(start, end);
+    if (!count) return;
+    copy.reserve(count);
+    auto ranges = std::make_shared<NativeByteRanges>();
+    Actions prepared;
+    if (collecting) prepared.emplace(0, ranges);
+    rangeInsertions_.emplace_back(std::move(ranges), prepared.extract(0));
 }
 
 void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting) {
@@ -126,7 +150,8 @@ void NativeByteHistory::FinishRangeEdits() {
     // A virtual indentation rewrite can finish its own insertion while
     // the remaining destinations still need their prepared history.
     rangeBuffers_ = {};
-    rangeActions_.clear();
+    rangeDeletions_.clear();
+    rangeInsertions_.clear();
     FinishInsertion();
 }
 
@@ -167,13 +192,13 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         if (expected_ && expected_->length == length &&
             (expected_->source ? expected_->source == source : expected_->position == position))
             changed_ = expected_->ranges;
-    } else if (!rangeActions_.empty() && NativeByteRuns::Intersects(*current_, position, position + length)) {
+    } else if (!rangeDeletions_.empty() && NativeByteRuns::Intersects(*current_, position, position + length)) {
         // Earlier stream ranges can overlap this one. Record only the
         // live bytes that this Undo action actually removes.
-        auto& pending = rangeActions_.back();
-        NativeByteRuns::CopyRanges(*pending.removed, *current_, position, position + length, 0);
+        auto& pending = rangeDeletions_.back();
+        NativeByteRuns::CopyRanges(*pending.ranges, *current_, position, position + length, 0);
         reservedAction_ = std::move(pending.node);
-        rangeActions_.pop_back();
+        rangeDeletions_.pop_back();
         changed_ = reservedAction_.mapped();
     } else if (affectsExistingRanges && (collecting || !rangeBuffers_.front())) {
         NativeByteRanges removed;
