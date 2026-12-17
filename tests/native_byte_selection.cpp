@@ -370,6 +370,72 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
     editor.Send(SetTabIndents, indent);
 }
 
+void CheckDeleteAtRanges(EditorControl& editor) {
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    for (const bool column : {false, true}) {
+        // Deleting A from the rectangle also widens its preceding CR.
+        std::string original = column ? "a\rA\nB\n" : "A \nB ";
+        const auto suffix = original.size();
+        auto kept = AppendRawRuns(original);
+        auto raw = kept;
+        if (column)
+            raw.insert(raw.begin(), {{2, 3}, {4, 5}});
+        else
+            raw.insert(raw.begin(), {{0, 1}, {3, 4}});
+        for (auto& span : kept) {
+            span.start -= column ? 1 : 2;
+            span.end -= column ? 1 : 2;
+        }
+        for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, Cut}) {
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor.Send(Undo);
+            if (column) {
+                editor.Send(SetRectangularSelectionAnchor, 5);
+                editor.Send(SetRectangularSelectionCaret, 2);
+            } else {
+                editor.Send(SetSel, 3, 4);
+                editor.Send(AddSelection, 0, 1);
+            }
+            const auto erase = [&] { editor.Send(command); };
+            RejectAllocation(&editor, raw.size() + (column ? 2 : 0), erase, 1);
+            const auto checkOriginal = [&] {
+                Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw &&
+                            !editor.Send(CanUndo) && editor.Send(CanRedo) && !editor.Send(GetModify) &&
+                            editor.Send(GetSelections) == 2 && bool(editor.Send(SelectionIsRectangle)) == column &&
+                            editor.Send(GetCurrentPos) == (column ? 2 : 0),
+                        "deletion retains all native selections and Redo on failure or Undo");
+            };
+            checkOriginal();
+            {
+                const auto bytes =
+                    CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+                const CompletionAllocationFault::ScopedFailure failure(bytes);
+                erase();
+                Require(!failure.Injected(), "deleting the next selection reuses the reserved storage");
+            }
+            const auto check = [&] {
+                Require(TestEditor::Text(&editor) == (column ? "a\r\n\n\n" : " \n ") + original.substr(suffix) &&
+                            *editor.RawNativeBytes() == kept && editor.Send(GetSelections) == 2 &&
+                            editor.Send(GetSelectionEmpty),
+                        "deletion clears each native selection and keeps the remaining runs");
+            };
+            check();
+            editor.Send(Undo);
+            checkOriginal();
+            editor.Send(Redo);
+            check();
+        }
+    }
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+}
+
 void CheckTypedEnclosuresAtRanges(EditorControl& editor) {
     const auto multiple = editor.Send(GetMultipleSelection);
     const auto additional = editor.Send(GetAdditionalSelectionTyping);
@@ -1040,6 +1106,7 @@ void CheckSelectionEdits(EditorControl& editor) {
     CheckColumnAtStreamRanges(editor);
     CheckPlainReplacementAtRanges(editor);
     CheckTypedEnclosuresAtRanges(editor);
+    CheckDeleteAtRanges(editor);
     CheckTabExposedIndentation(editor);
     CheckBlockIndentHistory(editor);
     CheckMixedMainReplacement(editor);

@@ -179,6 +179,7 @@ private:
     bool InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator);
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
+    decltype(auto) WithSelectionDeletion(const auto& erase);
     bool DeletingAtCarets() const noexcept {
         // Decide between selected text and adjacent characters using only
         // the ranges that survive filtering for Delete and Backspace.

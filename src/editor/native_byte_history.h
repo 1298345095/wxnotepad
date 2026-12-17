@@ -14,6 +14,7 @@ public:
     void ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges, const char* source = nullptr);
     void ReserveReplacement(intptr_t start, intptr_t end, bool collecting, const NativeTextCopy* moved = nullptr);
     void ReserveEnclosure(intptr_t start, intptr_t end);
+    bool RangeEditsActive() const noexcept { return rangeBuffers_.front() != nullptr; }
     void ReserveRangeEdits(size_t insertions);
     void ReserveRangeDeletion(intptr_t start, intptr_t end);
     void ReserveRangeCopy(NativeByteRanges& copy, intptr_t start, intptr_t end, bool collecting);
