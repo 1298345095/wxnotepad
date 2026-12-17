@@ -602,6 +602,69 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
     Require(retained, "failed replacement insertion reservation keeps the original target");
 }
 
+void CheckRejectedColumnReplacement(EditorControl& editor) {
+    std::string original = "A ";
+    const auto tail = AppendRawRuns(original);
+    auto raw = tail;
+    raw.insert(raw.begin(), {0, 1});
+    const auto tabs = editor.Send(GetUseTabs);
+    const auto indent = editor.Send(GetTabIndents);
+    const auto paste = editor.Send(GetMultiPaste);
+    editor.Send(SetUseTabs, 1);
+    editor.Send(SetTabIndents, 0);
+    for (const bool reverse : {false, true}) {
+        const auto anchor = reverse ? 1 : 0;
+        const auto caret = reverse ? 0 : 1;
+        for (const std::string_view operation : {"replace", "tab", "swap", "paste", "each"}) {
+            editor.Send(SetMultiPaste, std::to_underlying(operation == "each" ? Scintilla::MultiPaste::Each
+                                                                              : Scintilla::MultiPaste::Once));
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor.Send(Undo);
+            editor.Send(SetRectangularSelectionAnchor, anchor);
+            editor.Send(SetRectangularSelectionCaret, caret);
+            editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            const auto replace = [&] {
+                if (operation == "replace")
+                    editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+                else if (operation == "tab")
+                    editor.Send(Tab);
+                else if (operation == "swap")
+                    editor.SwapClipboard();
+                else
+                    editor.Send(Paste);
+            };
+            RejectAllocation(&editor, raw.size(), replace);
+            const auto originalColumn = [&] {
+                Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw &&
+                            !editor.Send(CanUndo) && editor.Send(CanRedo) && !editor.Send(GetModify) &&
+                            editor.Send(SelectionIsRectangle) && editor.Send(GetRectangularSelectionAnchor) == anchor &&
+                            editor.Send(GetRectangularSelectionCaret) == caret,
+                        "the single-row rectangle retains both corners, original bytes and history");
+            };
+            originalColumn();
+            // Swap publishes the selection before editing the document.
+            if (operation == "swap") editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            replace();
+            const auto expected = (operation == "tab" ? "\t" : "X") + original.substr(1);
+            const auto check = [&] {
+                Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == tail,
+                        "retry replaces just the selected native byte on one column row");
+            };
+            check();
+            editor.Send(Undo);
+            originalColumn();
+            editor.Send(Redo);
+            check();
+        }
+    }
+    editor.Send(SetUseTabs, tabs);
+    editor.Send(SetTabIndents, indent);
+    editor.Send(SetMultiPaste, paste);
+}
+
 void CheckRejectedSingleRowReplacement(EditorControl& editor) {
     std::string original;
     const auto raw = AppendRawRuns(original);
@@ -1696,6 +1759,7 @@ public:
                 CheckRejectedUncomment(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedSingleRowReplacement(*frame->Editor());
+                CheckRejectedColumnReplacement(*frame->Editor());
                 CheckRejectedSingleRowTyping(*frame->Editor());
                 CheckRejectedMixedRowKeys(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
