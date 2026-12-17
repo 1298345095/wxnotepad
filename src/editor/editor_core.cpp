@@ -2387,11 +2387,9 @@ int EditorControl::Core::ApplyTab() {
     // carets and combined blocks. One range can cover the whole row
     // even when another caret sits at its endpoint.
     const bool single = sel.Count() == 1;
-    const bool inlineTab =
-        single && pdoc->SciLineFromPosition(sel.MainAnchor()) == pdoc->SciLineFromPosition(sel.MainCaret());
-    if (!inlineTab) ReserveIndentEdits(Message::Tab);
-    if (sel.Empty()) return indent();
-    if (!single && pdoc->LinesTotal() != 1) return indent();
+    const bool empty = sel.Empty();
+    if (!single || empty) ReserveIndentEdits(Message::Tab);
+    if (empty || (!single && pdoc->LinesTotal() != 1)) return indent();
     for (size_t i = 0; i < sel.Count(); ++i) {
         const auto range = sel.Range(i).AsSegment();
         if (CoversOnlyRow(*pdoc, range) || (single && PreserveMixedRow(*pdoc, range, false))) {
@@ -2406,7 +2404,7 @@ int EditorControl::Core::ApplyTab() {
             return result;
         }
     }
-    if (inlineTab && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement();
+    if (single) ReserveIndentEdits(Message::Tab);
     return indent();
 }
 
