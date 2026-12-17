@@ -565,6 +565,53 @@ void CheckRejectedSingleRowReplacement(EditorControl& editor) {
     }
 }
 
+void CheckRejectedSingleRowTyping(EditorControl& editor) {
+    std::string original;
+    const auto raw = AppendRawRuns(original);
+    for (const auto& [ch, close] : {std::pair{'X', '\0'}, std::pair{'(', ')'}, std::pair{'[', ']'}, std::pair{'{', '}'},
+                                    std::pair{'"', '"'}, std::pair{'\'', '\''}, std::pair{'`', '`'}}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, original.size(), 0);
+        editor.Send(SetSavePoint);
+        editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor.Send(Undo);
+        const auto marker = editor.Send(MarkerAdd, 0, 0);
+        const auto type = [&] { TypeCharacter(editor, ch); };
+        const auto reject = [&](size_t size) {
+            RejectAllocation(&editor, size, type);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        editor.Send(CanRedo) && !editor.Send(GetModify) &&
+                        editor.Send(GetAnchor) == editor.Send(GetLength) && !editor.Send(GetCurrentPos) &&
+                        editor.Send(MarkerLineFromHandle, marker) == 0,
+                    "rejected typing over the only row preserves the original selection and pending Redo");
+        };
+        reject(raw.size() * 2 + 1);
+        if (close) reject(raw.size() + 1);
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == original + "!", "the original Redo remains usable");
+        editor.Send(Undo);
+        type();
+        auto expected = close ? raw : NativeByteRanges{};
+        for (auto& range : expected) {
+            ++range.start;
+            ++range.end;
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == (close ? ch + original + close : "X") &&
+                        *editor.RawNativeBytes() == expected && editor.Send(MarkerLineFromHandle, marker) == 0,
+                    "retried typing over the only row keeps only the enclosed native bytes");
+        };
+        check();
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo restores the native bytes after retrying single-row typing");
+        editor.Send(Redo);
+        check();
+        editor.Send(MarkerDeleteHandle, marker);
+    }
+}
+
 void CheckRejectedLineCopies(EditorControl& editor) {
     std::string original = "head\n";
     const auto raw = AppendRawRuns(original);
@@ -1498,6 +1545,7 @@ public:
                 CheckRejectedUncomment(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedSingleRowReplacement(*frame->Editor());
+                CheckRejectedSingleRowTyping(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());
                 CheckNativeEncodingBlocks();
