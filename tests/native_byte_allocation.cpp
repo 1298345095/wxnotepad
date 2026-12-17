@@ -736,6 +736,62 @@ void CheckRejectedColumnInput(EditorControl& editor, bool multiple, size_t skip 
     }
 }
 
+void CheckRejectedColumnRows(EditorControl& editor) {
+    std::string original = "AB \nCD ";
+    const auto kept = AppendRawRuns(original);
+    auto raw = kept;
+    raw.insert(raw.begin(), {{0, 1}, {5, 6}});
+    for (const bool direct : {true, false}) {
+        if (!direct) {
+            TestEditor::ResetStream(&editor, "XY\nPQ", 0, 0);
+            editor.Send(SetRectangularSelectionAnchor, 0);
+            editor.Send(SetRectangularSelectionCaret, 5);
+            editor.Send(Copy);
+        }
+        for (const auto [anchor, caret] : {std::pair{0, 6}, {6, 0}, {2, 4}, {4, 2}}) {
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor.Send(Undo);
+            editor.Send(SetRectangularSelectionAnchor, anchor);
+            editor.Send(SetRectangularSelectionCaret, caret);
+            const auto replace = [&] {
+                if (direct)
+                    editor.Send(ReplaceRectangular, 5, reinterpret_cast<intptr_t>("XY\nPQ"));
+                else
+                    editor.Send(Paste);
+            };
+            RejectAllocation(&editor, raw.size() + 2, replace, 1);
+            const auto checkOriginal = [&] {
+                Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw &&
+                            !editor.Send(CanUndo) && editor.Send(CanRedo) && !editor.Send(GetModify) &&
+                            editor.Send(SelectionIsRectangle) && editor.Send(GetRectangularSelectionAnchor) == anchor &&
+                            editor.Send(GetRectangularSelectionCaret) == caret,
+                        "rejecting a multi-row replacement keeps both native rows, corners and Redo");
+            };
+            checkOriginal();
+            {
+                // Without preparation, the second deletion allocates this snapshot after the first row is gone.
+                const auto bytes =
+                    CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+                const CompletionAllocationFault::ScopedFailure failure(bytes);
+                replace();
+                Require(!failure.Injected(), "no second-row snapshot allocation after clearing the first row");
+            }
+            const auto check = [&] {
+                Require(TestEditor::Text(&editor) == "XY \nPQ" + original.substr(6) && *editor.RawNativeBytes() == kept,
+                        "multi-row replacement removes only selected native bytes");
+            };
+            check();
+            editor.Send(Undo);
+            checkOriginal();
+            editor.Send(Redo);
+            check();
+        }
+    }
+}
+
 void CheckMixedColumnInput(EditorControl& editor) {
     std::string original = "z\rA\nb\nc ";
     auto kept = AppendRawRuns(original);
@@ -1934,6 +1990,7 @@ public:
                 CheckRejectedColumnInput(*frame->Editor(), false);
                 CheckRejectedColumnInput(*frame->Editor(), true);
                 CheckRejectedColumnInput(*frame->Editor(), true, 1);
+                CheckRejectedColumnRows(*frame->Editor());
                 CheckMixedColumnInput(*frame->Editor());
                 CheckPublishedColumnSnapshot();
                 CheckCountedColumnRows(*frame->Editor());

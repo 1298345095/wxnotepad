@@ -15,6 +15,7 @@ public:
     void ReserveReplacement(intptr_t start, intptr_t end, bool collecting, const NativeTextCopy* moved = nullptr);
     void ReserveEnclosure(intptr_t start, intptr_t end);
     void ReserveColumnEdits(size_t rows);
+    void ReserveColumnDeletion(intptr_t start, intptr_t end);
     void ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting);
     void ReserveSeparatedReplacement(intptr_t start, intptr_t end, bool collecting, bool separatorBefore = false);
     void FinishSeparatedReplacement();
@@ -53,6 +54,7 @@ private:
     std::shared_ptr<NativeByteRanges> reservedSuffix_;
     std::shared_ptr<NativeByteRanges> reservedCleanup_;
     std::array<std::shared_ptr<NativeByteRanges>, 2> columnBuffers_;
+    std::vector<Actions::node_type> columnActions_;
     Actions::node_type reservedAction_;
     NativeByteSnapshot changed_;
     std::shared_ptr<NativeByteRanges> next_;
