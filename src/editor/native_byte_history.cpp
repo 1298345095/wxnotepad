@@ -41,9 +41,11 @@ void NativeByteHistory::ReserveReplacement(intptr_t start, intptr_t end, bool co
     const auto first = std::ranges::lower_bound(*current_, start, {}, &NativeByteRange::start);
     const auto last = std::ranges::upper_bound(first, current_->end(), end, {}, &NativeByteRange::end);
     const auto remaining = current_->size() - static_cast<size_t>(last - first);
-    reservedInsertion_ = std::make_shared<NativeByteRanges>();
+    // An enclosing keystroke can already have reserved this copy before
+    // inserting a temporary separator. Reuse its storage and Undo node.
+    if (!reservedInsertion_) reservedInsertion_ = std::make_shared<NativeByteRanges>();
     reservedInsertion_->reserve(remaining + (expected_ ? expected_->ranges->size() : 0) + 1);
-    if (collecting && expected_) {
+    if (collecting && expected_ && (reservedAction_.empty() || reservedAction_.mapped() != expected_->ranges)) {
         Actions prepared;
         prepared.emplace(0, expected_->ranges);
         reservedAction_ = prepared.extract(prepared.begin());

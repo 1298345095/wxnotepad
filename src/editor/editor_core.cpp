@@ -172,6 +172,16 @@ bool BetweenCRAndLF(const core::Document& document, core::SelectionSegment range
            document.CharAt(end) == '\n';
 }
 
+constexpr intptr_t EnclosureDelimiterBytes = 2;
+
+NativeByteRanges EnclosedNativeRanges(NativeByteRanges ranges) {
+    for (auto& span : ranges) {
+        ++span.start;
+        ++span.end;
+    }
+    return ranges;
+}
+
 bool CoversOnlyRow(const core::Document& document, core::SelectionSegment range) {
     return range.start.Position() == 0 && !range.start.VirtualSpace() && range.end.Position() > 0 &&
            range.end.Position() == document.LengthNoExcept() && document.LinesTotal() == 1;
@@ -1663,6 +1673,19 @@ void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterS
             // The core removes the old selection or overwritten scalar
             // before inserting the character or enclosing the selection.
             core::SelectionPosition separator(end);
+            const auto raw = nativeBytes_.Snapshot();
+            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+            if (!raw->empty()) {
+                // Even a temporary separator discards Redo. Prepare the
+                // deletion and any enclosing copy before that first write.
+                nativeBytes_.ReserveDeferredDeletion(start, end, 0, pdoc->IsCollectingUndo());
+                if (source == Scintilla::CharacterSource::DirectInput && text.size() == 1 && !range.Empty() &&
+                    !sel.IsRectangular() && TypingAssistance::CanEncloseSelection(text.front(), autoInsertMask)) {
+                    nativeBytes_.ExpectInsertion(start, end - start + EnclosureDelimiterBytes,
+                                                 EnclosedNativeRanges(*raw));
+                    nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
+                }
+            }
             return WithTrackedSeparators({&separator, 1}, '\r', [&] { TypeCharacter(text, source); });
         }
         if (!followsCR || end == start || pdoc->CharAt(end) != '\n') {
@@ -3611,8 +3634,7 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
         if ((typedEnclosure_ || keyInsertion_ == KeyInsertion::CompletionPrefix) && has(BeforeDelete)) {
             if (typedEnclosure_ && !typedEnclosure_->empty()) {
                 // The core surrounds the copied bytes with two ASCII delimiters.
-                constexpr intptr_t delimiterBytes = 2;
-                nativeBytes_.ExpectInsertion(modification.position, modification.length + delimiterBytes,
+                nativeBytes_.ExpectInsertion(modification.position, modification.length + EnclosureDelimiterBytes,
                                              std::exchange(*typedEnclosure_, {}));
             }
             nativeBytes_.ReserveReplacement(modification.position, modification.position + modification.length,
@@ -3838,13 +3860,7 @@ NativeTextCopy EditorControl::Core::CopyDocumentRange(Sci::Position start, Sci::
     NativeByteRuns::CopyRanges(copy.raw, *nativeBytes_.Snapshot(), start, end, 0);
     // InsertCharacter copies before clearing only when enclosing a selection.
     // Prepare the shifted origins before the original range can be lost.
-    if (typedEnclosure_) {
-        *typedEnclosure_ = copy.raw;
-        for (auto& range : *typedEnclosure_) {
-            ++range.start;
-            ++range.end;
-        }
-    }
+    if (typedEnclosure_) *typedEnclosure_ = EnclosedNativeRanges(copy.raw);
     return copy;
 }
 

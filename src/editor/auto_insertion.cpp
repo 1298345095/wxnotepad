@@ -78,6 +78,13 @@ std::optional<AutoInsertCharacter> AutoInsertIndex(int ch) {
 }
 } // namespace
 
+bool TypingAssistance::CanEncloseSelection(int ch, int mask) {
+    // Editor::InsertCharacter wraps selected bytes only for brackets and
+    // quotes. Angle brackets and commas are handled after typing.
+    const auto index = AutoInsertIndex(ch);
+    return index && *index != AngleBracket && *index != Comma && (mask & (1U << *index));
+}
+
 bool TypingAssistance::NeedsStylesBeforeInput(int ch) const {
     if (ch == '\n') return autoIndent_ && styles_.autoIndentWordStyle != 0;
     if (ch == '>') return completionSettings_.completeOption & WordCompletionOption::CloseTags;
