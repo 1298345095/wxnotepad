@@ -339,7 +339,8 @@ private:
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     bool TryReplaceColumnRow(std::string_view rows);
-    void ReserveColumnPaste(std::string_view rows, size_t separators, bool keepAdditional);
+    void ReserveClearSelection(bool keepAdditional, std::optional<std::string_view> columnRows = {},
+                               size_t separators = 0);
     bool ReplaceMainText(std::string_view text, PasteShape shape = PasteShape::stream);
     Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text,
                                        ReplacementRange source = ReplacementRange::Selection);

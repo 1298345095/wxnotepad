@@ -68,17 +68,17 @@ void NativeByteHistory::ReserveEnclosure(intptr_t start, intptr_t end) {
     reservedSuffix_->reserve(current_->size() + split + 1);
 }
 
-void NativeByteHistory::ReserveColumnEdits(size_t rows) {
+void NativeByteHistory::ReserveRangeEdits(size_t insertions) {
     // Padding and text at the same destination split at most one raw
     // range per row. Alternate snapshots so a tall rectangle only needs
     // storage for the current and next edit.
-    for (auto& buffer : columnBuffers_) {
+    for (auto& buffer : rangeBuffers_) {
         buffer = std::make_shared<NativeByteRanges>();
-        buffer->reserve(current_->size() + rows);
+        buffer->reserve(current_->size() + insertions);
     }
 }
 
-void NativeByteHistory::ReserveColumnDeletion(intptr_t start, intptr_t end) {
+void NativeByteHistory::ReserveRangeDeletion(intptr_t start, intptr_t end) {
     if (start >= end) return;
     const auto first = std::ranges::upper_bound(*current_, start, {}, &NativeByteRange::end);
     const auto last = std::ranges::lower_bound(first, current_->end(), end, {}, &NativeByteRange::start);
@@ -87,7 +87,7 @@ void NativeByteHistory::ReserveColumnDeletion(intptr_t start, intptr_t end) {
     removed->reserve(static_cast<size_t>(last - first));
     Actions prepared;
     prepared.emplace(0, removed);
-    columnActions_.emplace_back(std::move(removed), prepared.extract(prepared.begin()));
+    rangeActions_.emplace_back(std::move(removed), prepared.extract(prepared.begin()));
 }
 
 void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting) {
@@ -120,8 +120,8 @@ void NativeByteHistory::FinishSeparatedReplacement() {
 }
 
 void NativeByteHistory::FinishInsertion() {
-    columnBuffers_ = {};
-    columnActions_.clear();
+    rangeBuffers_ = {};
+    rangeActions_.clear();
     expected_.reset();
     reservedDeletion_.reset();
     reservedInsertion_.reset();
@@ -158,15 +158,15 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         if (expected_ && expected_->length == length &&
             (expected_->source ? expected_->source == source : expected_->position == position))
             changed_ = expected_->ranges;
-    } else if (!columnActions_.empty() && NativeByteRuns::Intersects(*current_, position, position + length)) {
+    } else if (!rangeActions_.empty() && NativeByteRuns::Intersects(*current_, position, position + length)) {
         // Earlier stream ranges can overlap this one. Record only the
         // live bytes that this Undo action actually removes.
-        auto& pending = columnActions_.back();
+        auto& pending = rangeActions_.back();
         NativeByteRuns::CopyRanges(*pending.removed, *current_, position, position + length, 0);
         reservedAction_ = std::move(pending.node);
-        columnActions_.pop_back();
+        rangeActions_.pop_back();
         changed_ = reservedAction_.mapped();
-    } else if (affectsExistingRanges && (collecting || !columnBuffers_.front())) {
+    } else if (affectsExistingRanges && (collecting || !rangeBuffers_.front())) {
         NativeByteRanges removed;
         NativeByteRuns::CopyRanges(removed, *current_, position, position + length, 0);
         if (!removed.empty()) changed_ = std::make_shared<const NativeByteRanges>(std::move(removed));
@@ -181,10 +181,10 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
             reservedInsertion_ = std::move(reservedSuffix_);
         } else if (!insertion && length == 1 && reservedCleanup_ && changed_->empty() && !undo && !redo) {
             next_ = std::move(reservedCleanup_);
-        } else if (columnBuffers_.front() && !undo && !redo) {
+        } else if (rangeBuffers_.front() && !undo && !redo) {
             // Published snapshots can outlive an edit in a host callback.
             // Reuse only a buffer that no reader (including current_) owns.
-            for (const auto& buffer : columnBuffers_) {
+            for (const auto& buffer : rangeBuffers_) {
                 if (buffer.use_count() != 1) continue;
                 next_ = buffer;
                 next_->clear();
@@ -193,7 +193,7 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         }
         if (!next_) next_ = std::make_shared<NativeByteRanges>();
         // Removing a row can only shrink or merge the existing runs.
-        if (!insertion && columnBuffers_.front())
+        if (!insertion && rangeBuffers_.front())
             next_->reserve(current_->size());
         else
             next_->reserve(current_->size() + changed_->size() + 1);

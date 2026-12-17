@@ -879,6 +879,78 @@ void CheckColumnAtStreamRanges(EditorControl& editor) {
     editor.Send(SetMultiPaste, paste);
 }
 
+void CheckPlainReplacementAtRanges(EditorControl& editor) {
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    const auto paste = editor.Send(GetMultiPaste);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    editor.Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    std::string original = "A \nB ";
+    auto kept = AppendRawRuns(original);
+    auto raw = kept;
+    raw.insert(raw.begin(), {{0, 1}, {3, 4}});
+    for (auto& span : kept) {
+        --span.start;
+        --span.end;
+    }
+    for (const bool column : {false, true}) {
+        for (const std::string_view command : {"replace", "paste", "swap"}) {
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor.Send(Undo);
+            if (column) {
+                editor.Send(SetRectangularSelectionAnchor, 4);
+                editor.Send(SetRectangularSelectionCaret, 0);
+            } else {
+                editor.Send(SetSel, 3, 4);
+                editor.Send(AddSelection, 0, 1);
+            }
+            const auto replace = [&] {
+                if (command == "replace")
+                    editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+                else if (command == "paste")
+                    editor.Send(Paste);
+                else
+                    editor.SwapClipboard();
+            };
+            editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            RejectAllocation(&editor, raw.size() + 1, replace, 1);
+            const auto checkOriginal = [&] {
+                Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw &&
+                            !editor.Send(CanUndo) && editor.Send(CanRedo) && !editor.Send(GetModify) &&
+                            editor.Send(GetSelections) == 2 && bool(editor.Send(SelectionIsRectangle)) == column &&
+                            !editor.Send(GetCurrentPos),
+                        "plain replacement reserves the insertion before removing either selected byte");
+            };
+            checkOriginal();
+            if (command == "swap") editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            {
+                // The insertion used to allocate after both deletions.
+                const auto bytes =
+                    CompletionAllocationFault::ByteVectorAllocationSize((raw.size() - 1) * sizeof(NativeByteRange));
+                const CompletionAllocationFault::ScopedFailure failure(bytes);
+                replace();
+                Require(!failure.Injected(), "plain insertion reuses the prepared byte snapshot");
+            }
+            const auto check = [&] {
+                Require(TestEditor::Text(&editor) == "X \n" + original.substr(4) && *editor.RawNativeBytes() == kept,
+                        "plain replacement inserts once after deleting both ranges");
+            };
+            check();
+            editor.Send(Undo);
+            checkOriginal();
+            editor.Send(Redo);
+            check();
+        }
+    }
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+    editor.Send(SetMultiPaste, paste);
+}
+
 void CheckMixedColumnInput(EditorControl& editor) {
     std::string original = "z\rA\nb\nc ";
     auto kept = AppendRawRuns(original);
@@ -921,7 +993,7 @@ void CheckMixedColumnInput(EditorControl& editor) {
 void CheckPublishedColumnSnapshot() {
     NativeByteHistory history;
     history.Reset(std::make_shared<const NativeByteRanges>(NativeByteRanges{{0, 12}}));
-    history.ReserveColumnEdits(4);
+    history.ReserveRangeEdits(4);
     const auto insert = [&](intptr_t at) {
         history.BeforeChange(0, false, false, false, true, at, 1);
         history.AfterChange(true, at, 1);
@@ -2079,6 +2151,7 @@ public:
                 CheckRejectedColumnInput(*frame->Editor(), true, 1);
                 CheckRejectedColumnRows(*frame->Editor());
                 CheckColumnAtStreamRanges(*frame->Editor());
+                CheckPlainReplacementAtRanges(*frame->Editor());
                 CheckMixedColumnInput(*frame->Editor());
                 CheckPublishedColumnSnapshot();
                 CheckCountedColumnRows(*frame->Editor());
