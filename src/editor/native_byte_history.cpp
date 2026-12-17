@@ -91,6 +91,9 @@ void NativeByteHistory::ReserveRangeDeletion(intptr_t start, intptr_t end) {
 }
 
 void NativeByteHistory::ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting) {
+    // A prepared range batch already owns the deletion nodes. Taking
+    // a snapshot here would pin the scratch buffer needed by the insert.
+    if (rangeBuffers_.front()) return;
     if (current_->empty() || start >= current_->back().end) return;
     // An insertion before these bytes shifts them together. Removing a
     // later range leaves them in place. Both preserve the relative undo
@@ -119,9 +122,15 @@ void NativeByteHistory::FinishSeparatedReplacement() {
     FinishInsertion();
 }
 
-void NativeByteHistory::FinishInsertion() {
+void NativeByteHistory::FinishRangeEdits() {
+    // A virtual indentation rewrite can finish its own insertion while
+    // the remaining destinations still need their prepared history.
     rangeBuffers_ = {};
     rangeActions_.clear();
+    FinishInsertion();
+}
+
+void NativeByteHistory::FinishInsertion() {
     expected_.reset();
     reservedDeletion_.reset();
     reservedInsertion_.reset();

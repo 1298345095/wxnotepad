@@ -1558,7 +1558,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
                 wParam = normalized.size();
                 lParam = reinterpret_cast<intptr_t>(normalized.data());
             }
-            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishRangeEdits);
             ReserveClearSelection(additionalSelectionTyping, normalized.empty() ? rows : std::string_view(normalized));
             wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
             convertPastes = false;
@@ -1641,7 +1641,7 @@ bool EditorControl::Core::TryReplaceColumnRow(std::string_view rows) {
 }
 
 bool EditorControl::Core::ReplaceMainText(std::string_view text, PasteShape shape) {
-    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishRangeEdits);
     if (const auto replaced = TryInsertBeforeRemoval(ReplacementRange::Selection, text)) {
         if (!*replaced) return false;
     } else {
@@ -3462,11 +3462,27 @@ void EditorControl::Core::SyncColumnRanges(core::Selection::SelTypes mode) {
 }
 
 void EditorControl::Core::PasteAtRanges(std::string_view text) {
-    // Distinct physical carets need no extra storage or sorting.
+    const bool prepare = sel.Count() > 1 && !nativeBytes_.Snapshot()->empty();
+    if (prepare) nativeBytes_.ReserveRangeEdits(sel.Count());
+    // Distinct physical carets need no sorting or deletion records.
     if (sel.Empty() && !HasVirtualStart(sel)) return InsertPaste(text);
     // Like InsertCharacter, visit the rightmost range first so deletion
     // cannot pull a trailing caret back or consume its virtual space.
     const auto ranges = sel.SortedRanges();
+    if (prepare && pdoc->IsCollectingUndo()) {
+        // Paste visits the rightmost destination first. Stack each
+        // deletion in the opposite order, including blank indentation
+        // that RealizeVirtualSpace may rebuild before inserting text.
+        for (const auto* range : ranges) {
+            const auto start = range->Start();
+            if (start.VirtualSpace()) {
+                const auto line = pdoc->SciLineFromPosition(start.Position());
+                if (pdoc->GetLineIndentPosition(line) == start.Position())
+                    nativeBytes_.ReserveRangeDeletion(pdoc->LineStart(line), start.Position());
+            }
+            nativeBytes_.ReserveRangeDeletion(start.Position(), range->End().Position());
+        }
+    }
     PadSharedIndentation(ranges);
     for (size_t i = ranges.size(); i > 0; --i) {
         auto& range = *ranges[i - 1];
@@ -3618,7 +3634,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                     text.text += "\r\n";
             }
         }
-        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishRangeEdits);
         const core::UndoGroup undo(pdoc);
         // Paste Each retains secondary ranges even when typing would drop them.
         const auto replaced = shape == PasteShape::stream && !separateInsertions

@@ -885,9 +885,9 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
     const auto paste = editor.Send(GetMultiPaste);
     editor.Send(SetMultipleSelection, 1);
     editor.Send(SetAdditionalSelectionTyping, 1);
-    editor.Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
     std::string original = "A \nB ";
-    auto kept = AppendRawRuns(original);
+    const auto tail = AppendRawRuns(original);
+    auto kept = tail;
     auto raw = kept;
     raw.insert(raw.begin(), {{0, 1}, {3, 4}});
     for (auto& span : kept) {
@@ -895,7 +895,10 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
         --span.end;
     }
     for (const bool column : {false, true}) {
-        for (const std::string_view command : {"replace", "paste", "swap"}) {
+        for (const std::string_view command : {"each", "replace", "paste", "swap"}) {
+            const bool each = command == "each";
+            editor.Send(SetMultiPaste,
+                        std::to_underlying(each ? Scintilla::MultiPaste::Each : Scintilla::MultiPaste::Once));
             EditorCoreObservation::SetNativeText(editor, original, raw);
             editor.Send(EmptyUndoBuffer);
             editor.Send(SetSavePoint);
@@ -911,13 +914,13 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
             const auto replace = [&] {
                 if (command == "replace")
                     editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
-                else if (command == "paste")
+                else if (command == "paste" || each)
                     editor.Send(Paste);
                 else
                     editor.SwapClipboard();
             };
             editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
-            RejectAllocation(&editor, raw.size() + 1, replace, 1);
+            RejectAllocation(&editor, raw.size() + (each ? 2 : 1), replace, 1);
             const auto checkOriginal = [&] {
                 Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw &&
                             !editor.Send(CanUndo) && editor.Send(CanRedo) && !editor.Send(GetModify) &&
@@ -936,8 +939,9 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
                 Require(!failure.Injected(), "plain insertion reuses the prepared byte snapshot");
             }
             const auto check = [&] {
-                Require(TestEditor::Text(&editor) == "X \n" + original.substr(4) && *editor.RawNativeBytes() == kept,
-                        "plain replacement inserts once after deleting both ranges");
+                Require(TestEditor::Text(&editor) == (each ? "X \nX" : "X \n") + original.substr(4) &&
+                            *editor.RawNativeBytes() == (each ? tail : kept),
+                        "plain replacement inserts at exactly the requested ranges");
             };
             check();
             editor.Send(Undo);
@@ -946,6 +950,70 @@ void CheckPlainReplacementAtRanges(EditorControl& editor) {
             check();
         }
     }
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+    editor.Send(SetMultiPaste, paste);
+}
+
+void CheckPasteEachMixedRows(EditorControl& editor) {
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    const auto paste = editor.Send(GetMultiPaste);
+    const auto tabs = editor.Send(GetUseTabs);
+    editor.Send(SetUseTabs, 0);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    editor.Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+    std::string original = "a\rB\nc\r \n";
+    auto kept = AppendRawRuns(original);
+    auto raw = kept;
+    raw.insert(raw.begin(), {{2, 3}, {6, 7}});
+    for (auto& span : kept) {
+        span.start += 2;
+        span.end += 2;
+    }
+    for (const bool virtualSpace : {true, false}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, 2, virtualSpace ? 3 : 2);
+        const int second = virtualSpace ? 7 : 6;
+        editor.Send(AddSelection, second, second);
+        if (virtualSpace) {
+            editor.Send(SetSelectionNAnchorVirtualSpace, 1, 1);
+            editor.Send(SetSelectionNCaretVirtualSpace, 1, 1);
+        }
+        editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+        const auto insert = [&] { editor.Send(Paste); };
+        RejectAllocation(&editor, raw.size() + 2, insert, 1);
+        const auto checkOriginal = [&] {
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        !editor.Send(GetModify) && editor.Send(GetSelections) == 2 &&
+                        editor.Send(GetSelectionNCaretVirtualSpace, 1) == (virtualSpace ? 1 : 0),
+                    "Paste Each retains both mixed rows and virtual space on failure and Undo");
+        };
+        checkOriginal();
+        {
+            const auto count = virtualSpace ? raw.size() - 1 : raw.size() + 1;
+            const auto bytes = CompletionAllocationFault::ByteVectorAllocationSize(count * sizeof(NativeByteRange));
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            insert();
+            Require(!failure.Injected(), "every Paste Each destination retains its prepared storage");
+        }
+        auto expected = kept;
+        if (!virtualSpace) expected.insert(expected.begin(), {{3, 4}, {8, 9}});
+        const auto check = [&] {
+            const auto prefix = virtualSpace ? "a\rX\nc\r  X\n" : "a\rXB\nc\rX \n";
+            Require(TestEditor::Text(&editor) == prefix + original.substr(8) && *editor.RawNativeBytes() == expected,
+                    "each caret inserts on its own row without merging CR and LF");
+        };
+        check();
+        editor.Send(Undo);
+        checkOriginal();
+        editor.Send(Redo);
+        check();
+    }
+    editor.Send(SetUseTabs, tabs);
     editor.Send(SetAdditionalSelectionTyping, additional);
     editor.Send(SetMultipleSelection, multiple);
     editor.Send(SetMultiPaste, paste);
@@ -1003,7 +1071,7 @@ void CheckPublishedColumnSnapshot() {
     insert(5);
     insert(9);
     insert(13);
-    history.FinishInsertion();
+    history.FinishRangeEdits();
     Require(*first == NativeByteRanges{{0, 1}, {2, 13}} &&
                 *history.Snapshot() == NativeByteRanges{{0, 1}, {2, 5}, {6, 9}, {10, 13}, {14, 16}},
             "later column edits leave a retained native byte snapshot intact");
@@ -2152,6 +2220,7 @@ public:
                 CheckRejectedColumnRows(*frame->Editor());
                 CheckColumnAtStreamRanges(*frame->Editor());
                 CheckPlainReplacementAtRanges(*frame->Editor());
+                CheckPasteEachMixedRows(*frame->Editor());
                 CheckMixedColumnInput(*frame->Editor());
                 CheckPublishedColumnSnapshot();
                 CheckCountedColumnRows(*frame->Editor());
