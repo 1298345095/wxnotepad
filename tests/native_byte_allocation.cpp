@@ -373,6 +373,67 @@ void CheckMixedRowReplacement(EditorControl& editor) {
     Require(*editor.RawNativeBytes() == replaced, "Redo restores the native replacement runs");
 }
 
+void CheckRejectedRowCompletion(EditorControl& editor, bool call, bool mixed) {
+    const std::string prefix = "fofofofofofofofofofofofo";
+    const auto candidate = prefix + (call ? "bar()" : "bar");
+    const std::string leading = mixed ? "a\r" : "";
+    const std::string trailing = mixed ? "\nb" : "";
+    const auto original = leading + prefix + trailing;
+    const auto end = static_cast<intptr_t>(leading.size() + prefix.size());
+    NativeByteRanges raw;
+    for (auto pos = static_cast<intptr_t>(leading.size()); pos < end; pos += 2)
+        raw.push_back({pos, pos + 1});
+    const auto removed = raw.size();
+    const auto line = mixed ? 1 : 0;
+    NativeByteRanges kept;
+    if (mixed) {
+        raw.push_back({end + 1, end + 2});
+        const auto last = static_cast<intptr_t>(leading.size() + candidate.size() + 1);
+        kept.push_back({last, last + 1});
+    }
+    EditorCoreObservation::SetNativeText(editor, original, raw);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    editor.Send(Undo);
+    const auto anchor = end + (call && mixed);
+    editor.Send(SetSel, anchor, end);
+    const auto marker = editor.Send(MarkerAdd, line, 0);
+    const auto complete = [&] {
+        if (call)
+            InsertSingleCompletion(editor, candidate.c_str(), prefix);
+        else
+            editor.Send(AutoCShow, prefix.size(), reinterpret_cast<intptr_t>(candidate.c_str()));
+    };
+    const auto reject = [&](size_t count) {
+        RejectAllocation(&editor, count, complete);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    editor.Send(CanRedo) && !editor.Send(GetModify) && !editor.Send(AutoCActive) &&
+                    editor.Send(GetCurrentPos) == end && editor.Send(GetAnchor) == anchor &&
+                    editor.Send(MarkerLineFromHandle, marker) == line,
+                "rejected row completion preserves the prefix, bookmark and pending Redo");
+    };
+    reject(raw.size() + removed + 1);
+    if (mixed) reject(kept.size() + 1);
+    editor.Send(Redo);
+    Require(TestEditor::Text(&editor) == original + "!", "the original Redo survives rejected completion");
+    editor.Send(Undo);
+    editor.Send(SetSel, anchor, end);
+    complete();
+    const auto check = [&] {
+        Require(TestEditor::Text(&editor) == leading + candidate + trailing && *editor.RawNativeBytes() == kept &&
+                    editor.Send(MarkerLineFromHandle, marker) == line,
+                "retry completes the row without losing its bookmark");
+    };
+    check();
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+            "one Undo restores the row after retrying completion");
+    editor.Send(Redo);
+    check();
+    editor.Send(MarkerDeleteHandle, marker);
+}
+
 void CheckSingleCompletionFailure(EditorControl& editor) {
     const auto choose = editor.Send(AutoCGetChooseSingle);
     const auto ignoreCase = editor.Send(AutoCGetIgnoreCase);
@@ -386,6 +447,8 @@ void CheckSingleCompletionFailure(EditorControl& editor) {
         const auto multi =
             action == Action::Once ? Scintilla::MultiAutoComplete::Once : Scintilla::MultiAutoComplete::Each;
         editor.Send(AutoCSetMulti, std::to_underlying(multi));
+        CheckRejectedRowCompletion(editor, action == Action::Call, false);
+        CheckRejectedRowCompletion(editor, action == Action::Call, true);
         EditorCoreObservation::SetNativeText(editor, original, raw);
         editor.Send(EmptyUndoBuffer);
         editor.Send(SetSavePoint);

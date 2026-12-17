@@ -413,7 +413,6 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
         // A single case-insensitive choice deletes each prefix immediately
         // before inserting its replacement, without a popup callback.
         wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
-        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         if (ac.ignoreCase && entered) keyInsertion_ = KeyInsertion::CompletionPrefix;
         if (each && source == CompletionSource::Word)
             CompleteEachCall(entered, label);
@@ -422,6 +421,7 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
     };
     const bool column = each && sel.IsRectangular();
     const auto complete = [&] {
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         const bool padding = !entered && (each ? HasVirtualStart(sel) : sel.RangeMain().caret.VirtualSpace() != 0);
         const core::UndoGroup group(pdoc, column || padding);
         if (padding && !(each ? PrepareVirtualInsertions(true) : RealizeCompletionCaret())) return;
@@ -430,6 +430,14 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
         } else {
             std::ranges::sort(separators);
             separators.erase(std::ranges::unique(separators).begin(), separators.end());
+            // With one destination the prefix is fixed. Prepare both edits
+            // before the temporary CR can discard a pending Redo.
+            if (!each || sel.Count() == 1) {
+                const auto end = separators.front().Position();
+                const auto start = end - static_cast<Sci::Position>(entered);
+                nativeBytes_.ReserveDeferredDeletion(start, end, 0, pdoc->IsCollectingUndo());
+                nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
+            }
             WithTrackedSeparators(separators, '\r', show);
         }
         // AutoCompleteInsert moves each row independently. Rebuild the
