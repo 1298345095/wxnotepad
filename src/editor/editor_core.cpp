@@ -1684,19 +1684,20 @@ void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterS
         // Even a temporary separator discards Redo. Prepare the deletion,
         // any enclosing copy and the separator removal before that write.
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishSeparatedReplacement);
-        const auto raw = nativeBytes_.Snapshot();
-        if (!raw->empty()) {
-            if (source == Scintilla::CharacterSource::DirectInput && text.size() == 1 && !range.Empty() &&
-                !sel.IsRectangular() && TypingAssistance::CanEncloseSelection(text.front(), autoInsertMask)) {
-                NativeByteRanges enclosed;
-                NativeByteRuns::CopyRanges(enclosed, *raw, start, end, 1);
-                nativeBytes_.ExpectInsertion(start, end - start + EnclosureDelimiterBytes, std::move(enclosed));
-            }
-            nativeBytes_.ReserveSeparatedReplacement(start, end, pdoc->IsCollectingUndo());
+        TypedEnclosure enclosure;
+        if (source == Scintilla::CharacterSource::DirectInput && text.size() == 1 && !range.Empty() &&
+            !sel.IsRectangular() && TypingAssistance::CanEncloseSelection(text.front(), autoInsertMask)) {
+            enclosure.start = start;
+            enclosure.prepared = CopyDocumentRange(start, end);
+            const auto length = end - start + EnclosureDelimiterBytes;
+            enclosure.prepared.bytes.reserve(length);
+            nativeBytes_.ExpectInsertion(start, length, EnclosedNativeRanges(enclosure.prepared.raw));
         }
+        nativeBytes_.ReserveSeparatedReplacement(start, end, pdoc->IsCollectingUndo());
+        const auto type = [&] { TypeCharacter(text, source, &enclosure); };
         if (onlyRow) {
             core::SelectionPosition separator(end);
-            return WithTrackedSeparators({&separator, 1}, '\r', [&] { TypeCharacter(text, source); });
+            return WithTrackedSeparators({&separator, 1}, '\r', type);
         }
         // The core deletes the selection before typing or enclosing it.
         // Temporarily widen the following LF to keep the row's markers
@@ -1704,7 +1705,7 @@ void EditorControl::Core::Character(std::string_view text, Scintilla::CharacterS
         const core::UndoGroup group(pdoc);
         const auto suffix = pdoc->LengthNoExcept() - end;
         if (!pdoc->InsertString(end, "\r")) return;
-        RunNativeOperation([&] { TypeCharacter(text, source); });
+        RunNativeOperation(type);
         const auto separator = pdoc->LengthNoExcept() - suffix - 1;
         if (separator > 0 && pdoc->IsCrLf(separator) && pdoc->CharAt(separator - 1) != '\r')
             pdoc->DeleteChars(separator, 1);
@@ -1853,7 +1854,8 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
     WithSeparateRowEndings(rows, insert);
 }
 
-void EditorControl::Core::TypeCharacter(std::string_view text, Scintilla::CharacterSource source) {
+void EditorControl::Core::TypeCharacter(std::string_view text, Scintilla::CharacterSource source,
+                                        TypedEnclosure* prepared) {
     const bool direct = source == Scintilla::CharacterSource::DirectInput;
     if (direct && text.size() == 1) StyleBeforeInput(text.front());
     if (vs.ProtectionActive() && !pdoc->IsReadOnly() &&
@@ -1878,11 +1880,11 @@ void EditorControl::Core::TypeCharacter(std::string_view text, Scintilla::Charac
             InsertCharacter(text, source);
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
-    } else if (direct && !nativeBytes_.Snapshot()->empty() && (inOverstrike || !sel.Empty())) {
-        NativeByteRanges enclosed;
+    } else if (direct && (prepared || !nativeBytes_.Snapshot()->empty()) && (inOverstrike || !sel.Empty())) {
+        TypedEnclosure enclosed;
         wxON_BLOCK_EXIT_SET(typedEnclosure_, typedEnclosure_);
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-        typedEnclosure_ = &enclosed;
+        typedEnclosure_ = prepared ? prepared : &enclosed;
         InsertCharacter(text, source);
     } else {
         InsertCharacter(text, source);
@@ -3637,10 +3639,10 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
         // Reserve against the actual deletion after selection filtering.
         // Each completion prefix can follow earlier edits in the same group.
         if ((typedEnclosure_ || keyInsertion_ == KeyInsertion::CompletionPrefix) && has(BeforeDelete)) {
-            if (typedEnclosure_ && !typedEnclosure_->empty()) {
+            if (typedEnclosure_ && !typedEnclosure_->shifted.empty()) {
                 // The core surrounds the copied bytes with two ASCII delimiters.
                 nativeBytes_.ExpectInsertion(modification.position, modification.length + EnclosureDelimiterBytes,
-                                             std::exchange(*typedEnclosure_, {}));
+                                             std::exchange(typedEnclosure_->shifted, {}));
             }
             nativeBytes_.ReserveReplacement(modification.position, modification.position + modification.length,
                                             pdoc->IsCollectingUndo());
@@ -3861,11 +3863,18 @@ std::string EditorControl::Core::NativeBytesAfter(intptr_t position, std::option
 }
 
 NativeTextCopy EditorControl::Core::CopyDocumentRange(Sci::Position start, Sci::Position end) const {
+    // An appended separator leaves the original selection in place.
+    // Its copy and the shifted byte origins are already prepared.
+    if (typedEnclosure_ && typedEnclosure_->start == start &&
+        static_cast<Sci::Position>(typedEnclosure_->prepared.bytes.size()) == end - start) {
+        typedEnclosure_->start = Sci::invalidPosition;
+        return std::move(typedEnclosure_->prepared);
+    }
     NativeTextCopy copy{RangeText(start, end), {}};
     NativeByteRuns::CopyRanges(copy.raw, *nativeBytes_.Snapshot(), start, end, 0);
     // InsertCharacter copies before clearing only when enclosing a selection.
     // Prepare the shifted origins before the original range can be lost.
-    if (typedEnclosure_) *typedEnclosure_ = EnclosedNativeRanges(copy.raw);
+    if (typedEnclosure_) typedEnclosure_->shifted = EnclosedNativeRanges(copy.raw);
     return copy;
 }
 

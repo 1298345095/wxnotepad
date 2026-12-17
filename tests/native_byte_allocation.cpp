@@ -657,7 +657,10 @@ void CheckRejectedSingleRowTyping(EditorControl& editor) {
                     "rejected typing over the only row preserves the original selection and pending Redo");
         };
         reject(raw.size() * 2 + 1);
-        if (close) reject(raw.size() + 1);
+        if (close) {
+            reject(raw.size());
+            reject(raw.size() + 1);
+        }
         editor.Send(Redo);
         Require(TestEditor::Text(&editor) == original + "!", "the original Redo remains usable");
         editor.Send(Undo);
@@ -717,6 +720,7 @@ void CheckRejectedMixedRowKeys(EditorControl& editor) {
                     "rejected key between CR and LF preserves the row, selection and pending Redo");
         };
         reject(raw.size() + body.size() + 1);
+        if (key == '(') reject(body.size());
         const auto slots = (key == '(' ? raw.size() : tail.size()) + 1;
         reject(slots);
         reject(slots, 1);
