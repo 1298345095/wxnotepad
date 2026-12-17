@@ -329,7 +329,12 @@ private:
     int KeyCommand(Scintilla::Message message) override;
     int ApplyKeyCommand(Scintilla::Message message);
     int RunPreparedKeyCommand(Scintilla::Message message);
-    void TypeCharacter(std::string_view text, Scintilla::CharacterSource source);
+    struct TypedEnclosure {
+        NativeByteRanges shifted;
+        Sci::Position start = Sci::invalidPosition;
+        NativeTextCopy prepared;
+    };
+    void TypeCharacter(std::string_view text, Scintilla::CharacterSource source, TypedEnclosure* prepared = nullptr);
     void CancelStaleCompletion();
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
@@ -359,7 +364,7 @@ private:
     enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces, CompletionPrefix };
     KeyInsertion keyInsertion_ = KeyInsertion::None;
     std::span<Scintilla::Internal::SelectionPosition> trackedSeparators_;
-    NativeByteRanges* typedEnclosure_ = nullptr;
+    TypedEnclosure* typedEnclosure_ = nullptr;
     std::optional<EditTarget> dragSource_;
     struct DropPreparation;
     const DropPreparation* pendingDrop_ = nullptr;
