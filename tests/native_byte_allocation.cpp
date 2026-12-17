@@ -1268,6 +1268,66 @@ void CheckRejectedSingleRowTyping(EditorControl& editor) {
     }
 }
 
+void CheckAdjacentEnter(EditorControl& editor) {
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    const auto eol = editor.Send(GetEOLMode);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    std::string original = "a\rBC\nz ";
+    auto kept = AppendRawRuns(original);
+    auto raw = kept;
+    raw.insert(raw.begin(), {2, 4});
+    for (auto& span : kept) {
+        span.start += 2;
+        span.end += 2;
+    }
+    for (const bool reverse : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor.Send(Undo);
+        editor.Send(SetSel, reverse ? 4 : 2, 3);
+        editor.Send(AddSelection, 3, reverse ? 2 : 4);
+        const auto marker = editor.Send(MarkerAdd, 1, 0);
+        const auto enter = [&] { editor.Send(NewLine); };
+        RejectAllocation(&editor, raw.size() + 3, enter, 1);
+        const auto checkOriginal = [&] {
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        editor.Send(CanRedo) && !editor.Send(GetModify) && editor.Send(GetSelections) == 2 &&
+                        editor.Send(GetAnchor) == (reverse ? 2 : 4) && editor.Send(GetCurrentPos) == 3 &&
+                        editor.Send(MarkerLineFromHandle, marker) == 1,
+                    "rejected Enter keeps both adjacent selections and the original mixed row");
+        };
+        checkOriginal();
+        {
+            const auto bytes =
+                CompletionAllocationFault::ByteVectorAllocationSize(raw.size() * sizeof(NativeByteRange));
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            enter();
+            Require(!failure.Injected(), "both CRLF insertions reuse the prepared snapshots");
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == "a\r\r\n\r\n" + original.substr(4) &&
+                        *editor.RawNativeBytes() == kept && editor.Send(GetSelections) == 2 &&
+                        editor.Send(GetCurrentPos) == (reverse ? 4 : 6) &&
+                        editor.Send(MarkerLineFromHandle, marker) == 3,
+                    "Enter inserts one CRLF per adjacent selection and carries the row marker");
+        };
+        check();
+        editor.Send(Undo);
+        checkOriginal();
+        editor.Send(Redo);
+        check();
+        editor.Send(MarkerDeleteHandle, marker);
+    }
+    editor.Send(SetEOLMode, eol);
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+}
+
 void CheckRejectedMixedRowKeys(EditorControl& editor) {
     const auto savedMode = editor.Send(GetEOLMode);
     const auto tabs = editor.Send(GetUseTabs);
@@ -2292,6 +2352,7 @@ public:
                 CheckPublishedColumnSnapshot();
                 CheckCountedColumnRows(*frame->Editor());
                 CheckRejectedSingleRowTyping(*frame->Editor());
+                CheckAdjacentEnter(*frame->Editor());
                 CheckRejectedMixedRowKeys(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());

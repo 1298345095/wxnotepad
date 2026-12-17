@@ -1465,20 +1465,7 @@ std::optional<Sci::Position> EditorControl::Core::TryInsertBeforeRemoval(Replace
     if (!NeedsInsertionFirst(*pdoc, range, text)) return std::nullopt;
     const auto start = range.start.Position();
     const auto end = range.end.Position();
-    if (multiple && !nativeBytes_.Snapshot()->empty()) {
-        // The main span includes all touching ranges. It is removed
-        // first, then ClearSelection removes the disjoint spans in
-        // selection order. Prepare that entire sequence before inserting.
-        nativeBytes_.ReserveRangeEdits(1);
-        if (pdoc->IsCollectingUndo()) {
-            for (size_t i = sel.Count(); i-- > 0;) {
-                const auto part = sel.Range(i).AsSegment();
-                if (part.end.Position() <= start || part.start.Position() >= end)
-                    nativeBytes_.ReserveRangeDeletion(part.start.Position(), part.end.Position());
-            }
-            nativeBytes_.ReserveRangeDeletion(start, end);
-        }
-    }
+    if (multiple && !nativeBytes_.Snapshot()->empty()) ReserveMultipleReplacements(1, range);
     const core::UndoGroup group(pdoc);
     const auto inserted = InsertBeforeRemoving(start, end, text, source);
     if (!inserted) return 0;
@@ -1628,14 +1615,23 @@ void EditorControl::Core::ReserveClearSelection(bool keepAdditional, std::option
         const auto lines = pdoc->SciLineFromPosition(raw->back().end - 1) - pdoc->SciLineFromPosition(start) + 1;
         insertions = std::min<size_t>(breaks + 1, lines) + separators;
     }
+    if (count > 1) return ReserveMultipleReplacements(insertions);
     nativeBytes_.ReserveRangeEdits(insertions);
-    if (pdoc->IsCollectingUndo()) {
-        // Stack Undo nodes in reverse deletion order before any edit.
-        for (size_t i = count; i-- > 0;) {
-            const auto& part = rangeAt(i);
-            nativeBytes_.ReserveRangeDeletion(part.Start().Position(), part.End().Position());
-        }
+    if (pdoc->IsCollectingUndo()) nativeBytes_.ReserveRangeDeletion(main.Start().Position(), main.End().Position());
+}
+
+void EditorControl::Core::ReserveMultipleReplacements(size_t insertions, std::optional<core::SelectionSegment> first) {
+    nativeBytes_.ReserveRangeEdits(insertions);
+    if (!pdoc->IsCollectingUndo()) return;
+    // ClearSelection and EnterAtStreamRanges visit ranges in selection
+    // order. Stack their Undo nodes in reverse. An insert-first replacement
+    // consumes all ranges touching the main span before the disjoint ones.
+    for (size_t i = sel.Count(); i-- > 0;) {
+        const auto part = sel.Range(i).AsSegment();
+        if (!first || part.end.Position() <= first->start.Position() || part.start.Position() >= first->end.Position())
+            nativeBytes_.ReserveRangeDeletion(part.start.Position(), part.end.Position());
     }
+    if (first) nativeBytes_.ReserveRangeDeletion(first->start.Position(), first->end.Position());
 }
 
 bool EditorControl::Core::TryReplaceColumnRow(std::string_view rows) {
@@ -2479,6 +2475,11 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
                 }
                 preserve(removed);
             }
+        }
+        if (!ac.Active() && !pdoc->IsReadOnly() && additionalSelectionTyping && sel.Count() > 1 &&
+            !nativeBytes_.Snapshot()->empty()) {
+            // Prepare every EOL before widening any mixed rows.
+            ReserveMultipleReplacements(sel.Count() + separators.size());
         }
         const auto enter = [&] {
             if (!ac.Active() && !nativeBytes_.Snapshot()->empty())

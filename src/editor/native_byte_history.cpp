@@ -119,7 +119,7 @@ void NativeByteHistory::FinishSeparatedReplacement() {
     // A nested InsertDocumentCopy can finish its own insertion before
     // the caller removes the separator.
     reservedCleanup_.reset();
-    FinishInsertion();
+    FinishRangeEdits();
 }
 
 void NativeByteHistory::FinishRangeEdits() {
