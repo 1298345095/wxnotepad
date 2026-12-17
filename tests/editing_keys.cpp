@@ -268,6 +268,31 @@ void ColumnPasteOverOnlyRow(EditorControl* editor) {
             }
         }
     }
+    constexpr char oneRow[] = "中\0Z\r\n\n";
+    for (const bool column : {false, true}) {
+        Reset(editor, "aXYb", 1);
+        if (column) {
+            editor->Send(SetRectangularSelectionAnchor, 3);
+            editor->Send(SetRectangularSelectionCaret, 1);
+        } else {
+            editor->Send(SetSel, 3, 1);
+        }
+        editor->Send(ReplaceRectangular, sizeof(oneRow) - 1, reinterpret_cast<intptr_t>(oneRow));
+        const auto check = [&] {
+            Require(Text(editor) == "a" + std::string(oneRow, sizeof("中\0Z") - 1) + "b" &&
+                        editor->Send(GetCurrentPos) == 1 && editor->Send(GetAnchor) == 1 &&
+                        !editor->Send(SelectionIsRectangle),
+                    "one column row inserts all counted bytes and leaves the caret at its start");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == "aXYb" && !editor->Send(CanUndo) &&
+                    bool(editor->Send(SelectionIsRectangle)) == column && editor->Send(GetAnchor) == 3 &&
+                    editor->Send(GetCurrentPos) == 1,
+                "Undo restores the directed range before single-row column input");
+        editor->Send(Redo);
+        check();
+    }
     constexpr char counted[] = "\r\nX\0Z\r\r\nY\n";
     for (const auto eol : {Scintilla::EndOfLine::CrLf, Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::Cr}) {
         Reset(editor, "abc", 0);
