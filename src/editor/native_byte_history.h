@@ -16,6 +16,7 @@ public:
     void ReserveEnclosure(intptr_t start, intptr_t end);
     void ReserveRangeEdits(size_t insertions);
     void ReserveRangeDeletion(intptr_t start, intptr_t end);
+    void FinishRangeEdits();
     void ReserveDeferredDeletion(intptr_t start, intptr_t end, intptr_t inserted, bool collecting);
     void ReserveSeparatedReplacement(intptr_t start, intptr_t end, bool collecting, bool separatorBefore = false);
     void FinishSeparatedReplacement();
