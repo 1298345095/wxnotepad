@@ -725,6 +725,56 @@ void CheckRejectedColumnInput(EditorControl& editor) {
     }
 }
 
+void CheckCountedColumnRows(EditorControl& editor) {
+    std::string original = "a\nb ";
+    const auto raw = AppendRawRuns(original);
+    const std::string row("中\0Z", sizeof("中\0Z") - 1);
+    for (const bool skipFirst : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, 0, 0);
+        const auto input = skipFirst ? "\n" + row : row;
+        const auto insert = [&] {
+            editor.Send(ReplaceRectangular, input.size(), reinterpret_cast<intptr_t>(input.data()));
+        };
+        RejectAllocation(&editor, raw.size() + 1, insert);
+        Require(!editor.Send(GetCurrentPos) && !editor.Send(GetAnchor),
+                "rejecting a column insertion leaves the original caret before any skipped rows");
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "rejecting the first column insertion leaves the original bytes intact");
+        const auto allocation =
+            CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+        bool split = false;
+        {
+            // A second allocation at this size would split one row between
+            // the lead and trail bytes of the first character.
+            const CompletionAllocationFault::ScopedFailure failure(allocation, 1);
+            insert();
+            split = failure.Injected();
+        }
+        const auto expected = std::string(original).insert(skipFirst ? 2 : 0, row);
+        auto shifted = raw;
+        for (auto& range : shifted) {
+            range.start += row.size();
+            range.end += row.size();
+        }
+        const auto check = [&] {
+            Require(!split, "one row must not require another native byte vector after its first character");
+            Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == shifted &&
+                        !editor.Send(GetCurrentPos) && !editor.Send(GetAnchor),
+                    "a counted column row is inserted without splitting a UTF-8 character across edits");
+        };
+        check();
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && *editor.RawNativeBytes() == raw &&
+                    !editor.Send(GetAnchor) && !editor.Send(GetCurrentPos),
+                "one Undo removes the complete counted row");
+        editor.Send(Redo);
+        check();
+    }
+}
+
 void CheckRejectedSingleRowReplacement(EditorControl& editor) {
     std::string original;
     const auto raw = AppendRawRuns(original);
@@ -1821,6 +1871,7 @@ public:
                 CheckRejectedSingleRowReplacement(*frame->Editor());
                 CheckRejectedColumnReplacement(*frame->Editor());
                 CheckRejectedColumnInput(*frame->Editor());
+                CheckCountedColumnRows(*frame->Editor());
                 CheckRejectedSingleRowTyping(*frame->Editor());
                 CheckRejectedMixedRowKeys(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
