@@ -194,6 +194,7 @@ private:
     int TabAtCarets(Scintilla::Message message);
     enum class ReplacementRange { Target, Selection };
     bool PrepareVirtualInsertions(bool multiple);
+    void ReserveInsertionDeletions(std::span<Scintilla::Internal::SelectionRange* const> ranges, bool overtype);
     bool PrepareVirtualIndentation(Scintilla::Internal::SelectionPosition pos,
                                    ReplacementRange source = ReplacementRange::Selection);
     void PadSharedIndentation(const std::vector<Scintilla::Internal::SelectionRange*>& ranges,
