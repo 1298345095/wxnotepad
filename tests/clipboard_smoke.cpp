@@ -424,7 +424,11 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     Require(Text(editor) == "ab中文\tX12\ncd日本\tY34", "rectangle inserts each Unicode/tab row at the same column");
     undo("ab12\ncd34");
     const auto saved = wxFileName::GetCwd() + "/clipboard-shape-editor.txt";
-    Require(frame->SaveAs(saved).status == SaveStatus::Saved, "save actual rectangle edit result");
+    const auto saveResult = frame->SaveAs(saved);
+    if (saveResult.status != SaveStatus::Saved)
+        std::println(stderr, "Rectangle Save As failed (status {}, path {}): {}", std::to_underlying(saveResult.status),
+                     saved.utf8_string(), saveResult.error.utf8_string());
+    Require(saveResult.status == SaveStatus::Saved, "save actual rectangle edit result");
     {
         wxFFile file(saved, "rb");
         std::string bytes(static_cast<size_t>(file.Length()), '\0');
