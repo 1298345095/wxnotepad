@@ -188,6 +188,13 @@ The patch has these narrowly scoped purposes:
   before calling `Core::PrepareDrop`. The host clears the virtual column
   when it includes the padding in the inserted bytes, so the core does
   not add it twice.
+- `Editor::PasteRectangular` inserts each row's counted text in one operation.
+  Per-byte edits can leave an incomplete UTF-8 character if the host fails
+  to reserve native byte ranges. A local insertion position keeps skipped
+  rows out of the selection at the first edit and after a failed paste.
+  Check embedded NULs, blank rows, padding and Undo with
+  `original_editing_keys`, `original_clipboard_shapes`
+  and `native_byte_allocation_failures` on upgrades.
 - `Selection::RemoveDuplicates` transfers the primary selection to the
   surviving caret when the two coincide. Check nonadjacent selection
   indices with `original_navigation_bindings` and `indentation_options`.

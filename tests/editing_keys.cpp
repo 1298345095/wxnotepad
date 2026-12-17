@@ -1696,6 +1696,21 @@ void RectangleRowSeparators(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto convert = editor->Send(GetPasteConvertEndings);
     const auto eol = editor->Send(GetEOLMode);
+    constexpr char skipped[] = "\r\n\n中";
+    Reset(editor, "a\nb\nc", 0);
+    editor->Send(ReplaceRectangular, sizeof(skipped) - 1, reinterpret_cast<intptr_t>(skipped));
+    const auto checkOrigin = [&] {
+        Require(editor->Send(GetCurrentPos) == 0 && editor->Send(GetAnchor) == 0,
+                "leading empty rows do not move the rectangle's insertion origin");
+    };
+    Require(Text(editor) == "a\nb\n中c", "the first nonempty column row goes on its own line");
+    checkOrigin();
+    editor->Send(Undo);
+    Require(Text(editor) == "a\nb\nc" && !editor->Send(CanUndo), "Undo removes the inserted column row");
+    checkOrigin();
+    editor->Send(Redo);
+    Require(Text(editor) == "a\nb\n中c", "Redo skips the same two rows");
+    checkOrigin();
     for (const char* original : {"def\nabc", "Wide\niii", "m\n\ttext"}) {
         const auto replace = [&](const char* rows, int length) {
             Reset(editor, original, 1);
