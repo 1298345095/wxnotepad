@@ -1010,6 +1010,61 @@ void CheckTabExposedIndentation(EditorControl& editor) {
     editor.Send(SetMultipleSelection, multiple);
 }
 
+void CheckBlockIndentHistory(EditorControl& editor) {
+    const auto tabs = editor.Send(GetUseTabs);
+    const auto indent = editor.Send(GetIndent);
+    editor.Send(SetUseTabs, 0);
+    editor.Send(SetIndent, 2);
+    const std::string block = "    A\n    B";
+    std::string original = block + "\n";
+    const auto tail = AppendRawRuns(original);
+    auto raw = tail;
+    raw.insert(raw.begin(), {{0, 4}, {6, 10}});
+    for (const auto command : {LineIndent, LineDedent, Tab, BackTab}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor.Send(Undo);
+        editor.Send(SetSel, block.size(), 0);
+        const auto change = [&] { editor.Send(command); };
+        RejectAllocation(&editor, raw.size() + 2, change, 1);
+        const auto checkOriginal = [&] {
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        editor.Send(CanRedo) && !editor.Send(GetModify) &&
+                        editor.Send(GetAnchor) == std::ssize(block) && !editor.Send(GetCurrentPos),
+                    "rejected block indentation retains both native prefixes, selection and Redo");
+        };
+        checkOriginal();
+        {
+            const auto bytes =
+                CompletionAllocationFault::ByteVectorAllocationSize((raw.size() - 1) * sizeof(NativeByteRange));
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            change();
+            Require(!failure.Injected(), "the final prefix is inserted without allocating another snapshot");
+        }
+        const bool forward = command == LineIndent || command == Tab;
+        const std::string padding(forward ? 6 : 2, ' ');
+        const auto expected = padding + "A\n" + padding + "B" + original.substr(block.size());
+        auto kept = tail;
+        for (auto& span : kept) {
+            span.start += forward ? 4 : -4;
+            span.end += forward ? 4 : -4;
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == kept,
+                    "block indentation replaces both native prefixes in one step");
+        };
+        check();
+        editor.Send(Undo);
+        checkOriginal();
+        editor.Send(Redo);
+        check();
+    }
+    editor.Send(SetIndent, indent);
+    editor.Send(SetUseTabs, tabs);
+}
+
 void CheckMixedMainReplacement(EditorControl& editor) {
     const auto multiple = editor.Send(GetMultipleSelection);
     const auto additional = editor.Send(GetAdditionalSelectionTyping);
@@ -2402,6 +2457,7 @@ public:
                 CheckColumnAtStreamRanges(*frame->Editor());
                 CheckPlainReplacementAtRanges(*frame->Editor());
                 CheckTabExposedIndentation(*frame->Editor());
+                CheckBlockIndentHistory(*frame->Editor());
                 CheckMixedMainReplacement(*frame->Editor());
                 CheckPasteEachMixedRows(*frame->Editor());
                 CheckMixedColumnInput(*frame->Editor());
