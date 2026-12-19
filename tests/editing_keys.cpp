@@ -14,7 +14,6 @@
 #endif
 #include "steady_stopwatch.h"
 #include <cstdio>
-#include <cstring>
 #include <print>
 #include <stdexcept>
 #include <string>
@@ -222,9 +221,9 @@ void ColumnPasteOverOnlyRow(EditorControl* editor) {
     const auto mode = editor->Send(GetEOLMode);
     for (const bool direct : {true, false}) {
         for (const bool multiple : {false, true}) {
-            const auto rows = multiple ? "X\nY" : "X";
+            const std::string rows = multiple ? "X\nY" : "X";
             if (!direct) {
-                Reset(editor, rows, 0);
+                Reset(editor, rows.c_str(), 0);
                 editor->Send(SetRectangularSelectionAnchor, 0);
                 editor->Send(SetRectangularSelectionCaret, editor->Send(GetLength));
                 editor->Send(Copy);
@@ -243,7 +242,7 @@ void ColumnPasteOverOnlyRow(EditorControl* editor) {
                     }
                     const auto marker = editor->Send(MarkerAdd, 0, 0);
                     if (direct)
-                        editor->Send(ReplaceRectangular, std::strlen(rows), reinterpret_cast<intptr_t>(rows));
+                        editor->Send(ReplaceRectangular, rows.size(), reinterpret_cast<intptr_t>(rows.data()));
                     else
                         editor->Send(Paste);
                     const auto check = [&] {

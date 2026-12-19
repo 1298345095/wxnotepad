@@ -187,9 +187,9 @@ void CheckUnpaintedScopes(EditorFrame* frame) {
     Require(passed, "completion respects comment and string exclusions on both sides of an unpainted caret");
 
     settings.completeOption = WordCompletionOption::Default;
-    for (const auto* text : {"/// @par ", "/// \\par "}) {
-        const auto caret = static_cast<intptr_t>(std::strlen(text)) - 1;
-        TestEditor::ResetStream(editor, text, caret, caret);
+    for (const std::string& text : {std::string("/// @par "), std::string("/// \\par ")}) {
+        const auto caret = std::ssize(text) - 1;
+        TestEditor::ResetStream(editor, text.c_str(), caret, caret);
         CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
         Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == text,
                 "disabled comment completion also suppresses special documentation keywords");
@@ -479,9 +479,9 @@ void CheckVirtualPrefix(EditorFrame* frame) {
     bool intact = true;
     enum class Action { Collect, Confirm, Direct };
     for (const auto action : {Action::Collect, Action::Confirm, Action::Direct}) {
-        for (const auto* input : {"alpha al", "alpha alpine al"}) {
-            const auto end = static_cast<intptr_t>(std::strlen(input));
-            TestEditor::ResetStream(editor, input, end, end);
+        for (const std::string& input : {std::string("alpha al"), std::string("alpha alpine al")}) {
+            const auto end = std::ssize(input);
+            TestEditor::ResetStream(editor, input.c_str(), end, end);
             if (action == Action::Confirm) {
                 CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings, false);
                 Require(editor->Send(AutoCActive), "open completion before moving into virtual space");

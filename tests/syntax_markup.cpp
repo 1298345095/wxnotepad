@@ -589,7 +589,7 @@ void Commands(EditorFrame* frame) {
     struct Boundary {
         const char* scheme;
         const char* before;
-        const char* selection;
+        std::string_view selection;
         const char* after;
         bool block;
     };
@@ -604,7 +604,7 @@ void Commands(EditorFrame* frame) {
          }) {
         TestSyntax::SelectScheme(frame, fixture.scheme, TestSyntax::Command);
         const auto start = std::string_view(fixture.before).find(fixture.selection);
-        const auto end = start + std::strlen(fixture.selection);
+        const auto end = start + fixture.selection.size();
         const auto command = fixture.block ? "Toggle Block Comment" : "Toggle Line Comment";
         for (const bool reverse : {false, true}) {
             TestEditor::ResetStream(editor, fixture.before, reverse ? end : start, reverse ? start : end);

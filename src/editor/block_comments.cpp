@@ -6,12 +6,13 @@
 #include <SciLexer.h>
 #include <wx/scopeguard.h>
 #include <algorithm>
-#include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
-bool EncloseBlockComment(EditorControl& editor, const char* open, const char* close, bool newLine, bool alternative) {
+bool EncloseBlockComment(EditorControl& editor, std::string_view open, std::string_view close, bool newLine,
+                         bool alternative) {
     using Scintilla::Message;
     const auto selectionMode = static_cast<Scintilla::SelectionMode>(editor.Send(Message::GetSelectionMode));
     // The original line-comment fallback accepts a single rectangular row.
@@ -33,7 +34,7 @@ bool EncloseBlockComment(EditorControl& editor, const char* open, const char* cl
             const auto last = editor.Send(Message::LineFromPosition, end);
             end = editor.Send(Message::PositionFromLine, last + 1);
         }
-        const auto marker = [&](const char* text, intptr_t position, bool followedBySource) {
+        const auto marker = [&](std::string_view text, intptr_t position, bool followedBySource) {
             std::string result;
             if (!wholeLines &&
                 position != editor.Send(Message::PositionFromLine, editor.Send(Message::LineFromPosition, position)))
@@ -59,7 +60,8 @@ bool EncloseBlockComment(EditorControl& editor, const char* open, const char* cl
                          editor.Send(Message::GetLineEndPosition, last), open, close);
         return true;
     }
-    return editor.EncloseSelection(wxString::FromUTF8(open), wxString::FromUTF8(close));
+    return editor.EncloseSelection(wxString::FromUTF8(open.data(), open.size()),
+                                   wxString::FromUTF8(close.data(), close.size()));
 }
 
 intptr_t FindDelimiter(EditorControl& editor, Scintilla::TextToFindFull& search, bool newLine) {
@@ -200,7 +202,8 @@ bool FindNestedPair(EditorControl& editor, Scintilla::TextToFindFull& opening, S
 bool FindBlockPair(EditorControl& editor, Scintilla::TextToFindFull& opening, Scintilla::TextToFindFull& closing,
                    Scintilla::CharacterRangeFull selection, bool newLine) {
     if (!opening.textLength || !closing.textLength) return false;
-    const bool identical = std::strcmp(opening.lpstrText, closing.lpstrText) == 0;
+    const bool identical = std::string_view(opening.lpstrText, static_cast<size_t>(opening.textLength)) ==
+                           std::string_view(closing.lpstrText, static_cast<size_t>(closing.textLength));
     const auto rules = RulesFor(editor.Send(Scintilla::Message::GetLexer));
     // MATLAB and Octave nest standalone markers. Scilab shares their lexer.
     if (!identical && rules.nested && (rules.lexer != SCLEX_MATLAB || newLine))
@@ -299,8 +302,8 @@ bool TargetEditGroup::RemoveEnclosure(const Scintilla::CharacterRangeFull& openi
 }
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
-bool EditorControl::ToggleBlockComments(const char* open, const char* close, int commentStyleLast, bool newLine,
-                                        bool alternative) {
+bool EditorControl::ToggleBlockComments(std::string_view open, std::string_view close, int commentStyleLast,
+                                        bool newLine, bool alternative) {
     using Scintilla::Message;
     // Adapted from Notepad4 89b8b36 EditAutoC.cpp::EditUncommentBlock and
     // EditToggleCommentBlock. Include line and documentation comment styles.
@@ -320,10 +323,10 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
     auto [start, end] = core_->BlockCommentRange(probe, commentStyleLast);
     if (start == end || (!newLine && end < selectionEnd)) return enclose();
     // Adjacent comments can share one uninterrupted style run.
-    const auto openLength = static_cast<Scintilla::Position>(std::strlen(open));
-    const auto closeLength = static_cast<Scintilla::Position>(std::strlen(close));
-    Scintilla::TextToFindFull opening{{start, end}, open, openLength, {0, 0}};
-    Scintilla::TextToFindFull closing{{start, end}, close, closeLength, {0, 0}};
+    const auto openLength = static_cast<Scintilla::Position>(open.size());
+    const auto closeLength = static_cast<Scintilla::Position>(close.size());
+    Scintilla::TextToFindFull opening{{start, end}, open.data(), openLength, {0, 0}};
+    Scintilla::TextToFindFull closing{{start, end}, close.data(), closeLength, {0, 0}};
     if (!FindBlockPair(*this, opening, closing, {selectionStart, selectionEnd}, newLine)) return enclose();
     start = opening.chrgText.cpMin;
     end = closing.chrgText.cpMin;

@@ -232,11 +232,13 @@ void ReverseMixedLines(EditorControl* editor) {
         }
     }
     for (const auto& [before, after] :
-         {std::pair{"p\rA\nB\n\nq", "p\r\r\nB\nA\nq"}, std::pair{"p\n\nB\rA\nq", "p\nA\nB\r\r\nq"},
-          std::pair{"p\rA\nB\rC\n\nD\n\nq", "p\r\r\nD\r\r\nC\nB\nA\nq"}}) {
+         {std::pair{std::string("p\rA\nB\n\nq"), std::string("p\r\r\nB\nA\nq")},
+          std::pair{std::string("p\n\nB\rA\nq"), std::string("p\nA\nB\r\r\nq")},
+          std::pair{std::string("p\rA\nB\rC\n\nD\n\nq"), std::string("p\r\r\nD\r\r\nC\nB\nA\nq")}}) {
         for (const bool reverse : {false, true}) {
-            const auto end = static_cast<intptr_t>(std::strlen(before)) - 1;
-            TestEditor::ResetStream(editor, before, reverse ? end : 2, reverse ? 2 : end, Scintilla::EndOfLine::Lf);
+            const auto end = std::ssize(before) - 1;
+            TestEditor::ResetStream(editor, before.c_str(), reverse ? end : 2, reverse ? 2 : end,
+                                    Scintilla::EndOfLine::Lf);
             const auto count = editor->Send(GetLineCount);
             editor->Send(LineReverse);
             Require(TestEditor::Text(editor) == after && editor->Send(GetLineCount) == count,
