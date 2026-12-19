@@ -713,9 +713,9 @@ void CheckClipboardCommands(EditorFrame* frame, Popup& popup, const wxPoint& scr
     editor->Send(SetSelectionMode, static_cast<uintptr_t>(Scintilla::SelectionMode::Lines));
     popup.Open(screen);
     const auto lineClipboard = peer.Request("paste");
-    Require(lineClipboard == "first" &&
+    Require(lineClipboard == "first\n" &&
                 editor->Send(GetSelectionMode) == static_cast<int>(Scintilla::SelectionMode::Lines),
-            "native popup Copy preserves line-selection bytes and mode");
+            "native popup Copy includes the selected line ending and preserves line mode");
     TestEditor::RequireSelection(editor, 5, 0, "original line selection excludes EOL and preserves direction");
     TestEditor::ResetStream(editor, "alpha beta\nnext line", 10, 6);
     popup.action = wxID_COPY;

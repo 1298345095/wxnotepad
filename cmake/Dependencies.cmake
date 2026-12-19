@@ -14,6 +14,6 @@ endif()
 
 file(READ "${NOTEPAD4_SOURCE}/wxnotepad-source.json" source_record)
 string(JSON core_revision GET "${source_record}" revision)
-if(NOT core_revision STREQUAL "89b8b36e0ee2c23f73be922315f17261ccfbbe1a")
+if(NOT core_revision STREQUAL "35f165be2a32f5942772b088b9b991f633bfd676")
     message(FATAL_ERROR "Unexpected Notepad4 core revision: ${core_revision}")
 endif()

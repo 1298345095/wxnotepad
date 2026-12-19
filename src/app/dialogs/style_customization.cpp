@@ -5,6 +5,7 @@
 #include "app/dialogs/scheme_tree_images.h"
 #include "app/localization.h"
 #include "settings/settings_store.h"
+#include "text/utf16_prefix.h"
 #include <wx/colordlg.h>
 #include <wx/fontdlg.h>
 #include <wx/filedlg.h>
@@ -23,6 +24,9 @@
 #ifdef __WXMSW__
 #include <wx/msw/wrapwin.h>
 #include <commdlg.h>
+#elif defined(__WXGTK__)
+#include <wx/fontutil.h>
+#include <gtk/gtk.h>
 #endif
 
 namespace {
@@ -243,13 +247,21 @@ private:
         return scheme.tokenStyles.try_emplace(key, settings_.fonts.TokenStyle(data.language, *data.style))
             .first->second;
     }
+    wxString EditedValue(size_t limit) const {
+        // The control accepts multiple lines, but each INI value occupies one.
+        auto value = edit_->GetValue();
+        value.Replace("\r\n", " ");
+        value.Replace("\r", " ");
+        value.Replace("\n", " ");
+        return Utf16::Prefix(value, limit);
+    }
     void CommitEdit() {
         const auto* data = Selected();
         if (!data) return;
         if (data->style)
-            Value(*data) = edit_->GetValue().Left(StyleProfileLimits::StyleCharacters);
+            Value(*data) = EditedValue(StyleProfileLimits::StyleCharacters);
         else if (!data->global) {
-            const auto value = edit_->GetValue();
+            const auto value = EditedValue(StyleProfileLimits::ExtensionCharacters);
             settings_.schemeExtensions[data->language] = value.empty() ? SyntaxExtensionsFor(data->language) : value;
         }
     }
@@ -330,7 +342,7 @@ private:
             !source || !source->style)
             return;
         tree_->SelectItem(event.GetItem());
-        copiedStyle_ = edit_->GetValue().Left(StyleProfileLimits::StyleCharacters);
+        copiedStyle_ = EditedValue(StyleProfileLimits::StyleCharacters);
         event.Allow();
     }
     void EndCopy(wxTreeEvent& event) {
@@ -398,13 +410,15 @@ private:
     void ChooseFont() {
         const auto* selected = Selected();
         if (!selected || !selected->style) return;
-        const bool globalBase = selected->global && (wxString::FromUTF8(selected->style->key) == "Default Code Style" ||
-                                                     wxString::FromUTF8(selected->style->key) == "Default Text Style");
-        const auto initial =
-            StyleFont(settings_.fonts, edit_->GetValue(), settings_.fonts.Scheme(current_).useCode, globalBase);
+        const auto key = wxString::FromUTF8(selected->style->key);
+        const bool globalBase = selected->global && (key == "Default Code Style" || key == "Default Text Style");
+        const bool useCode = globalBase
+                                 ? key == "Default Code Style"
+                                 : settings_.fonts.Scheme(selected->global ? current_ : selected->language).useCode;
+        const auto initial = StyleFont(settings_.fonts, edit_->GetValue(), useCode, globalBase);
         wxFontData data;
-        data.SetInitialFont(initial);
-        auto foreground = DefaultStyleForeground(settings_.fonts, settings_.fonts.Scheme(current_).useCode);
+        data.SetInitialFont(FontChooserInitialFont(*this, initial));
+        auto foreground = DefaultStyleForeground(settings_.fonts, useCode);
         foreground.SetRGB(StyleColour(edit_->GetValue(), "fore", foreground.GetRGB()));
         data.SetColour(foreground);
         data.EnableEffects(true);
@@ -505,6 +519,24 @@ private:
     wxButton *font_, *fore_, *back_, *reset_;
 };
 } // namespace
+
+wxFont FontChooserInitialFont([[maybe_unused]] wxWindow& parent, const wxFont& requested) {
+#ifdef __WXGTK__
+    // GTK can render an alias or synthetic weight without a matching chooser
+    // entry. Select Pango's actual face, retaining the requested point size.
+    auto* context = gtk_widget_get_pango_context(GTK_WIDGET(parent.GetHandle()));
+    if (auto* loaded = pango_context_load_font(context, requested.GetNativeFontInfo()->description)) {
+        wxNativeFontInfo native;
+        native.description = pango_font_describe(loaded);
+        g_object_unref(loaded);
+        wxFont effective(native);
+        effective.SetFractionalPointSize(requested.GetFractionalPointSize());
+        return effective;
+    }
+#endif
+    return requested;
+}
+
 void CustomizeSyntaxStyles(wxWindow* parent, SyntaxLanguage current, OriginalSettings& settings, SettingsStore* store,
                            const std::function<void()>& preview) {
     const auto backup = settings.fonts;

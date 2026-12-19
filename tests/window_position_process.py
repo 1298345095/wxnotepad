@@ -445,6 +445,7 @@ def main():
             app = launch()
             try:
                 within_work_area(app)
+                no_history = native_rectangle(app)
                 app.close()
                 assert read_settings(config) == original
             finally:
@@ -456,6 +457,26 @@ def main():
                 app.close()
             finally:
                 app.stop()
+        # Reuse the actual resolution section recorded by the native frame.
+        # The right edge cannot be represented, but Wayland only needs the size.
+        config.write_text(
+            "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n"
+            f"[{section}]\nWindowPosX=2147483647\nWindowPosY=120\nWindowSizeX=640\nWindowSizeY=480\n",
+            encoding="utf-16",
+        )
+        original = read_settings(config)
+        app = launch()
+        try:
+            if wayland:
+                size = tuple(int(app.state[key]) for key in ("frame_width", "frame_height"))
+                assert size == (640, 480), ("Wayland ignores stale position fields", size)
+            else:
+                actual = native_rectangle(app)
+                assert actual == no_history, ("invalid history falls back to default placement", actual, no_history)
+            app.close()
+            assert read_settings(config) == original
+        finally:
+            app.stop()
         config.write_text("[Settings]\nSaveSettings=1\n[Settings2]\nUILanguage=1033\n", encoding="utf-16")
         app = launch(("-pos", "100,120,640,480,1"))
         try:

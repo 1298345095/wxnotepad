@@ -3,8 +3,10 @@
 #include "editor/completion_styles.h"
 #include "editor/word_completion.h"
 #include "settings/original_settings_constants.h"
+#include <cstdint>
 #include <functional>
 #include <utility>
+#include <vector>
 
 class EditorControl;
 namespace Scintilla {
@@ -24,8 +26,11 @@ public:
     void ResetCompletionState() noexcept { completionState_ = {}; }
     void SetStyles(CompletionStyles styles) { styles_ = std::move(styles); }
     void SetAutoInsertMask(int mask);
+    static bool CanEncloseSelection(int ch, int mask);
+    bool NeedsStylesBeforeInput(int ch) const;
     bool AutoIndentEnabled() const { return autoIndent_; }
     void SetAutoIndent(bool enabled) { autoIndent_ = enabled; }
+    void BeginNewLine() { nextIndentSelection_ = 0; }
 
     // True means selection acceptance consumed the notification. Other events
     // continue through the core's ordinary UI-state notification path.
@@ -47,4 +52,6 @@ private:
     CompletionStyles styles_;
     int autoInsertMask_ = AutoInsertMask_Default;
     bool autoIndent_ = true;
+    size_t nextIndentSelection_ = 0;
+    std::vector<std::pair<intptr_t, intptr_t>> indentOrder_;
 };

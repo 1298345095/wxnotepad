@@ -122,7 +122,9 @@ private:
         for (bool found = directory.GetFirst(&name, {}, ProgramEntries); found; found = directory.GetNext(&name)) {
 #ifndef __WXMSW__
             const wxFileName file(directory_, name);
-            if (file.GetExt() != "desktop" && access(file.GetFullPath().utf8_str(), X_OK) != 0) continue;
+            const auto path = file.GetFullPath();
+            // Directory enumeration also returns pipes and dangling symlinks.
+            if (!wxFileExists(path) || (file.GetExt() != "desktop" && access(path.utf8_str(), X_OK) != 0)) continue;
             const auto extension = file.GetExt().Lower();
             if (extension == "exe" || extension == "lnk" || extension == "bat" || extension == "cmd") continue;
 #endif
@@ -149,27 +151,12 @@ wxString DocumentArgument(wxString path) {
     if (const auto target = ShellLinks::ReadTarget(path, SLGP_RAWPATH)) return *target;
     return path;
 }
-wxString QuoteArgument(const wxString& argument) {
-    wxString result = "\"";
-    size_t slashes = 0;
-    for (const auto character : argument) {
-        if (character == '\\') {
-            ++slashes;
-            continue;
-        }
-        result += wxString('\\', slashes * (character == '"' ? 2 : 1));
-        slashes = 0;
-        if (character == '"') result += '\\';
-        result += character;
-    }
-    result += wxString('\\', slashes * 2);
-    return result + "\"";
-}
 #endif
 bool LaunchProgram(wxWindow* parent, const wxString& program, const wxString& document, const wxString& directory,
                    wxString& error) {
 #ifdef __WXMSW__
-    const auto argument = document.empty() ? wxString{} : QuoteArgument(DocumentArgument(document));
+    const auto argument =
+        document.empty() ? wxString{} : NativeLaunch::QuoteWindowsArgument(DocumentArgument(document));
     SHELLEXECUTEINFOW launch{};
     launch.cbSize = sizeof(launch);
     launch.fMask = SEE_MASK_FLAG_NO_UI;
@@ -184,7 +171,8 @@ bool LaunchProgram(wxWindow* parent, const wxString& program, const wxString& do
 #else
     (void)parent;
     if (wxFileName(program).GetExt() == "desktop") {
-        GDesktopAppInfo* application = g_desktop_app_info_new_from_filename(program.utf8_str());
+        // The directory may have changed since the chooser was populated.
+        auto* application = wxFileExists(program) ? g_desktop_app_info_new_from_filename(program.utf8_str()) : nullptr;
         if (!application) {
             // TRANSLATORS: Linux IDM_FILE_OPENWITH error loading a native .desktop program entry; no parameters.
             error = _("Could not load the desktop application entry.");
@@ -259,11 +247,12 @@ bool EditorFrame::OpenDocumentWith() {
     if (preferences.saveBeforeRunningTools && !ConfirmDiscardChanges(_("Save changes to %s before running tools?")))
         return false;
     if (preferences.openWithDirectory.empty()) preferences.openWithDirectory = DefaultProgramDirectory();
+    const auto path = document_.Path();
     OpenWithDialog chooser(this, preferences.openWithDirectory, preferences.windowLayoutRTL);
-    if (chooser.ShowModal() != wxID_OK) return false;
-    const auto directory = document_.Path().empty() ? wxString{} : wxFileName(document_.Path()).GetPath();
+    if (chooser.ShowModal() != wxID_OK || path != document_.Path()) return false;
+    const auto directory = path.empty() ? wxString{} : wxFileName(path).GetPath();
     wxString error;
-    if (LaunchProgram(this, chooser.SelectedProgram(), document_.Path(), directory, error)) return true;
+    if (LaunchProgram(this, chooser.SelectedProgram(), path, directory, error)) return true;
     // TRANSLATORS: IDM_FILE_OPENWITH error title; the message body contains the native launch error.
     wxMessageBox(error, _("Could not open document with program"), wxOK | wxICON_ERROR, this);
     return false;

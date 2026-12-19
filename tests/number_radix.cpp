@@ -5,6 +5,7 @@
 #include "encoded_file_helpers.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include "number_radix_fixtures.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
@@ -78,6 +79,34 @@ public:
 void SelectionAndHistory(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    for (const auto& [before, after] : {std::pair{"15\rkeep\n16\r\n", "0xf\rkeep\n0x10\r\n"},
+                                        {"abc\rkeep\nxyz\r\n", "abc\rkeep\nxyz\r\n"},
+                                        {"\n\n\r\n", "\n\n\r\n"}}) {
+        const auto length = static_cast<intptr_t>(std::string_view(before).size());
+        const auto converted = static_cast<intptr_t>(std::string_view(after).size());
+        Reset(editor, before, length, 0);
+        const auto middle = editor->Send(MarkerAdd, 1, 0);
+        const auto last = editor->Send(MarkerAdd, 3, 0);
+        const auto check = [&] {
+            Require(editor->Send(MarkerLineFromHandle, middle) == 1 && editor->Send(MarkerLineFromHandle, last) == 3,
+                    "number conversion keeps bookmarks on the untouched row and final empty row");
+        };
+        Menu(frame, "To Hexadecimal");
+        Require(TestEditor::Text(editor) == after, "convert numbers across mixed line endings");
+        TestEditor::RequireSelection(editor, converted, 0, "select the converted rows backwards");
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "one Undo restores all rows even for identical output");
+        TestEditor::RequireSelection(editor, length, 0, "Undo restores the original range");
+        check();
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after && !editor->Send(CanRedo), "Redo restores all converted rows");
+        TestEditor::RequireSelection(editor, 0, 0, "Redo collapses at the original target start");
+        check();
+        editor->Send(MarkerDeleteHandle, middle);
+        editor->Send(MarkerDeleteHandle, last);
+    }
     for (const char* command : {"To Hexadecimal", "To Decimal", "To Binary", "To Octet"}) {
         const int id = frame->GetMenuBar()->FindMenuItem("Edit", command);
         TestEditor::ResetStream(editor, "plain text", 10, 0);
@@ -135,6 +164,18 @@ void SelectionAndHistory(EditorFrame* frame) {
             "read-only core preserves original bytes and save point");
     TestEditor::RequireSelection(editor, 0, 3, "read-only replacement retains captured formatted endpoint");
     editor->Send(SetReadOnly, 0);
+    for (const char* suffix : {"中", "😀", "\r\n"}) {
+        for (bool reverse : {true, false}) {
+            Reset(editor, std::string("12") + suffix, reverse ? 2 : 0, reverse ? 0 : 2);
+            editor->Send(SetReadOnly, 1);
+            Menu(frame, "To Hexadecimal");
+            editor->Send(SetReadOnly, 0);
+            TestEditor::RequireSelection(editor, reverse ? 2 : 0, reverse ? 0 : 2,
+                                         "read-only conversion does not split the next character or CRLF");
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == suffix, "deleting the selection preserves all adjacent bytes");
+        }
+    }
 
     TestEditor::ResetStream(editor, "head12tail", 4, 6);
     Menu(frame, "To Hexadecimal");
@@ -196,6 +237,94 @@ void SavedBytes(EditorFrame* frame) {
                                          "Undo and Save restore independent original disk bytes",
                                          "Redo and Save restore independent converted disk bytes"});
     }
+#ifdef __WXMSW__
+    {
+        using enum Scintilla::Message;
+        const auto path = directory / "native-trails.txt";
+        EditorControl control(frame);
+        DocumentSession document(control);
+        TestFiles::WriteBytes(path, "seed");
+        const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+                "open a native GBK document for numeric conversion");
+        EditorCoreObservation::SetNativeText(control, "12\x81Z", {{2, 4}});
+        control.Send(SetSel, 2, 0);
+        control.Send(SetReadOnly, 1);
+        Require(control.ConvertNumberRadix(16), "attempt read-only conversion beside a GBK character");
+        control.Send(SetReadOnly, 0);
+        TestEditor::RequireSelection(&control, 2, 0, "read-only conversion keeps the GBK pair together");
+        control.Send(Clear);
+        Require(TestEditor::Text(&control) == "\x81Z" && *control.RawNativeBytes() == NativeByteRanges{{0, 2}},
+                "deleting the selection preserves the adjacent GBK character and its byte range");
+        // The first three bytes of the two GBK pairs also encode a single UTF-8 character.
+        EditorCoreObservation::SetNativeText(control, "1\xe4\xb8\xadZ", {{1, 5}});
+        control.Send(SetSel, 0, 1);
+        control.Send(SetReadOnly, 1);
+        Require(control.ConvertNumberRadix(16), "attempt read-only conversion beside two GBK characters");
+        control.Send(SetReadOnly, 0);
+        TestEditor::RequireSelection(&control, 0, 3, "a valid boundary between GBK pairs stays selectable");
+        NativeTextCopy source{"\x81Z15 \x81_16 id17", {{0, 1}, {5, 6}}};
+        control.PrepareHexReplacement(source);
+        Require(source.raw == NativeByteRanges{{0, 2}, {5, 7}}, "GBK lead bytes consume their ASCII trails");
+        EditorCoreObservation::SetNativeText(control, source.bytes, source.raw);
+        control.Send(EmptyUndoBuffer);
+        control.Send(SetSavePoint);
+        control.Send(SelectAll);
+        const std::string expected = "\x81Z0xf \x81_0x10 id17";
+        Require(control.ConvertNumberRadix(16) && TestEditor::Text(&control) == expected &&
+                    *control.RawNativeBytes() == NativeByteRanges{{0, 2}, {6, 8}},
+                "GBK letter and underscore trails do not hide adjacent numbers");
+        control.Send(Undo);
+        Require(TestEditor::Text(&control) == source.bytes && *control.RawNativeBytes() == source.raw &&
+                    !control.Send(GetModify),
+                "Undo restores numbers and their native neighbors");
+        control.Send(Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                "Redo and Save retain GBK bytes alongside converted numbers");
+        // Removing just the lead bytes makes the remaining ASCII part of
+        // an identifier or a numeric prefix again, even though it stays marked.
+        NativeTextCopy joined{"\x81Z15 \x81_16 0\x81xFF \x81Z15", {{0, 1}, {5, 6}, {11, 12}, {16, 17}}};
+        control.PrepareHexReplacement(joined);
+        EditorCoreObservation::SetNativeText(control, joined.bytes, joined.raw);
+        for (const auto lead : {11, 5, 0})
+            control.Send(DeleteRange, lead, 1);
+        const std::string standalone = "Z15 _16 0xFF \x81Z15";
+        const auto remaining = control.RawNativeBytes();
+        Require(TestEditor::Text(&control) == standalone &&
+                    *remaining == NativeByteRanges{{0, 1}, {4, 5}, {9, 10}, {13, 15}},
+                "retain three standalone ASCII bytes and one complete native character");
+        control.Send(EmptyUndoBuffer);
+        control.Send(SetSavePoint);
+        control.Send(SelectAll);
+        const std::string binary = "Z15 _16 0b11111111 \x81Z0b1111";
+        Require(control.ConvertNumberRadix(2), "convert after deleting native leads");
+        Require(TestEditor::Text(&control) == binary && *control.RawNativeBytes() == NativeByteRanges{{19, 21}},
+                "respect restored identifiers and hexadecimal syntax while preserving the remaining GBK pair");
+        control.Send(Undo);
+        Require(TestEditor::Text(&control) == standalone && *control.RawNativeBytes() == *remaining &&
+                    !control.Send(GetModify),
+                "Undo restores the remaining marked bytes");
+        control.Send(Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == binary,
+                "save converted numbers without changing the intact native character");
+        EditorCoreObservation::SetNativeText(control, "\x81Z15", {{0, 2}});
+        control.Send(SetSel, 4, 1);
+        Require(control.ConvertNumberRadix(16) && TestEditor::Text(&control) == "\x81Z0xf" &&
+                    *control.RawNativeBytes() == NativeByteRanges{{0, 2}},
+                "a selection starting on a native trail keeps the original character intact");
+    }
+    TestFiles::CheckNativeTransform(frame, directory / "native.txt", "255 \xc2\x81", "0xff \xc2\x81",
+                                    [](EditorControl& editor) {
+                                        editor.Send(Message::SelectAll);
+                                        editor.ConvertNumberRadix(16);
+                                    });
+    TestFiles::CheckNativeTransform(frame, directory / "multiple.txt", "255 \xc2\x81", "255 0xff\n\xc2\x81",
+                                    [](EditorControl& editor) {
+                                        editor.Send(Message::SetSel, 0, 3);
+                                        editor.Send(Message::AddSelection, 6, 4);
+                                        editor.ConvertNumberRadix(16);
+                                    });
+#endif
     std::filesystem::remove_all(directory);
     std::puts("PASS: encoded disk bytes, BOM/EOL metadata and saved Undo/Redo");
 }
@@ -214,6 +343,13 @@ public:
                 Menu(frame, "To Hexadecimal");
                 Require(TestEditor::Text(editor) == "0 0xff 0x100", "hexadecimal matches original runtime fixture");
                 std::puts("PASS: native hexadecimal command matches original runtime fixture");
+                TestEditor::ResetStream(editor, "aé|15", 1, 2, Scintilla::EndOfLine::Lf);
+                editor->Send(Message::AddSelection, 6, 4);
+                Require(editor->ConvertNumberRadix(16) && TestEditor::Text(editor) == "aé|é\n0xf",
+                        "radix conversion gathers complete secondary characters and replaces only the main selection");
+                editor->Send(Message::Undo);
+                Require(TestEditor::Text(editor) == "aé|15" && !editor->Send(Message::CanUndo),
+                        "one Undo restores the main selection bytes");
                 Fixtures(frame);
                 SelectionAndHistory(frame);
                 NativeShortcuts(frame);

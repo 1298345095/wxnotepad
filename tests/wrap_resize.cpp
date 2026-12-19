@@ -93,6 +93,16 @@ void RepeatedLineLayout(EditorFrame* frame, const std::filesystem::path& directo
     }
     Prepare(frame, large);
     auto* editor = frame->Editor();
+    constexpr int requestedLine = 4;
+    constexpr int visibleLine = 24;
+    const auto topDocumentLine = [&] { return editor->Send(DocLineFromVisible, editor->Send(GetFirstVisibleLine)); };
+    editor->Send(ScrollVertical, requestedLine, 0);
+    Require(topDocumentLine() == requestedLine, "the initial wrapped scroll reaches its requested line");
+    editor->Send(SetFirstVisibleLine, editor->Send(VisibleFromDocLine, visibleLine));
+    Require(topDocumentLine() == visibleLine, "a newer scroll moves the viewport before rewrapping");
+    Resize(frame, Widths.front());
+    Require(topDocumentLine() == visibleLine, "rewrapping must not replay an earlier scroll request");
+    Resize(frame, Widths.back());
     editor->Send(InsertText, text.size(), reinterpret_cast<intptr_t>("!"));
     editor->Send(Undo);
     for (int pass = 0; pass < ResizePasses; ++pass) {

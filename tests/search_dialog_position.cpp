@@ -96,6 +96,28 @@ void Run(EditorFrame* frame, const wxString& path, const wxString& mode, int exp
         std::printf("CLIENT_WIDTH=%d\n", dialog->GetClientSize().x);
         std::printf("POSITION_SECTION=%s\n", section.utf8_str().data());
         std::printf("COORDINATES=%d\n", coordinates);
+    } else if (mode == "shared-width") {
+        const int initialWidth = dialog->GetSize().x;
+        const int wider = dialog->ConvertPixelsToDialog(wxSize(initialWidth + dialog->FromDIP(110), 0)).x;
+        SettingsStore peer(path);
+        peer.CaptureFindReplaceWidth(screen, wider);
+        Require(peer.Save(true), "a peer widens Find while it is open");
+        NativeSearch::Command(frame, saveSettings);
+        NativeSearch::Click(dialog, wxID_CANCEL);
+        NativeSearch::Command(frame, saveSettings);
+        Require(SettingsStore(path).LoadFindReplacePosition(screen).clientWidthDialogUnits == wider,
+                "closing an unchanged Find after an intervening save preserves the peer's width");
+
+        NativeSearch::Command(frame, wxID_FIND);
+        Await([&] { return GeometrySettled(dialog) && dialog->GetSize().x > initialWidth; },
+              "reopening Find uses the peer's wider size");
+        NativeSearch::Click(dialog, wxID_CANCEL);
+        peer.CaptureFindReplaceWidth(screen, 0);
+        Require(peer.Save(true), "a peer resets the saved width");
+        NativeSearch::Command(frame, saveSettings);
+        NativeSearch::Command(frame, wxID_FIND);
+        Await([&] { return GeometrySettled(dialog) && dialog->GetSize().x == initialWidth; },
+              "reopening after a reset releases the cached wider dialog size");
     } else if (mode == "width-only") {
         const int widenedWidth = dialog->GetSize().x + dialog->FromDIP(80);
         dialog->SetSize(wxSize(widenedWidth, dialog->GetSize().y));

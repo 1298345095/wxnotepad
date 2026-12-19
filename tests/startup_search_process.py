@@ -359,11 +359,17 @@ def preferences(executable, root):
     config = executable.parent / "Notepad4.ini"
     target = root / "preferences.txt"
     env = environment(executable, root / "children")
-    for index, (flags, data, query, start, end) in enumerate(
+    transform = 8 << 10
+    wildcard = 16 << 10
+    boost_regex = 0xA0
+    for index, (option, flags, data, query, start, end) in enumerate(
         (
-            (8192, b"alpha\r\nmid\r\nalpha\r\n", r"mid\r\nalpha", 7, 17),
-            (4, b"Alpha alpha", "alpha", 6, 11),
-            (2, b"alphabet alpha", "alpha", 9, 14),
+            ("-mr", transform, b"a \ba", r"\ba", 0, 1),
+            ("-mr", wildcard, b"axb a.b", "a.b", 0, 3),
+            ("-m", wildcard, b"axb a?b", "a?b", 0, 3),
+            ("-m", transform, b"alpha\r\nmid\r\nalpha\r\n", r"mid\r\nalpha", 7, 17),
+            ("-m", 4, b"Alpha alpha", "alpha", 6, 11),
+            ("-m", 2, b"alphabet alpha", "alpha", 9, 14),
         )
     ):
         settings(config, 1033, f"WordWrap=0\nSelectOption=0\nSaveFindReplace=1\nFindReplaceFlag={flags}\n")
@@ -373,12 +379,12 @@ def preferences(executable, root):
             encoding="utf-16",
         )
         target.write_bytes(data)
-        app = Process(executable, root / f"preferences-{index}", env, arguments=("-m", query, str(target)), cwd=root)
+        app = Process(executable, root / f"preferences-{index}", env, arguments=(option, query, str(target)), cwd=root)
         requester = None
         try:
             assert_match(app, start, end)
             requester = pending_start(
-                executable, root / f"preferences-request-{index}", env, ("-ns", "-m", query, str(target)), root
+                executable, root / f"preferences-request-{index}", env, ("-ns", option, query, str(target)), root
             )
             assert requester.process.wait(timeout=5) == 0
             app.send("snapshot")
@@ -387,7 +393,8 @@ def preferences(executable, root):
             stored = read_settings(config)
             assert [stored["Recent Find"][key] for key in ("01", "02")] == ['"older"', '"oldest"']
             assert stored["Recent Replace"]["01"] == '"swap"'
-            assert stored["Settings"]["FindReplaceFlag"] == str(flags), stored["Settings"]
+            expected_flags = boost_regex if option == "-mr" else flags
+            assert stored["Settings"]["FindReplaceFlag"] == str(expected_flags), stored["Settings"]
             app.send("save")
             assert target.read_bytes() == data
             app.close()

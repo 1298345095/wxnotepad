@@ -3,6 +3,7 @@
 #include "app/expression_evaluator.h"
 #include "editor/editor_control.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/target_edit.h"
 #include <wx/msgdlg.h>
 #include <wx/translation.h>
 #include <algorithm>
@@ -71,30 +72,36 @@ void EditorFrame::CalculateExpression(ExpressionScope scope) {
         ShowRectangularSelectionWarning(this);
         return;
     }
-    const bool nativeDefaultEncoding = document_.IsDefaultEncoding();
-    auto selected = editor_->SelectedBytes(nativeDefaultEncoding, SelectionFormat::Text);
+    const auto nativeCodePage = document_.NativeBufferCodePage();
+    auto selected = editor_->SelectedBytes(nativeCodePage, SelectionFormat::Text);
     const auto originalSourceBytes = selected.size() + 1;
-    if (nativeDefaultEncoding) selected = NativeDefaultEncodingUnicode(selected);
+    if (nativeCodePage) selected = NativeDefaultEncodingUnicode(selected, nativeCodePage);
     constexpr size_t OriginalMinimumCharacters = 1024;
     constexpr size_t OriginalAllocationAlignment = 16;
     const auto allocated = std::max(OriginalMinimumCharacters, (originalSourceBytes + OriginalAllocationAlignment - 1) &
                                                                    ~(OriginalAllocationAlignment - 1));
     auto result =
         EvaluateExpression(wxString::FromUTF8(selected.c_str()), allocated * 2 + OriginalMinimumCharacters, scope);
-    if (document_.IsDefaultEncoding()) {
-        result.text = NativeDefaultEncodingText(result.text);
-        result.error = NativeDefaultEncodingText(result.error);
+    if (nativeCodePage) {
+        result.text = NativeDefaultEncodingText(result.text, *nativeCodePage);
+        result.error = NativeDefaultEncodingText(result.error, *nativeCodePage);
     }
-    const auto start = editor_->Send(Message::GetSelectionStart);
-    const auto end = editor_->Send(Message::GetSelectionEnd);
     if (!result.error.empty()) {
+        const auto start = editor_->Send(Message::GetSelectionStart);
         const auto position = ErrorPosition(*editor_, start, result);
         const auto error = result.error.utf8_string();
         editor_->Send(Message::ShowNotification, static_cast<uintptr_t>(position) << 2,
                       reinterpret_cast<intptr_t>(error.c_str()));
     } else if (!result.text.empty()) {
         const auto inserted = (" " + result.text).utf8_string();
+        // Evaluation still reads the original ranges. Only the insertion
+        // point moves when the main endpoint splits a character or CRLF.
+        const auto end = AlignedSelectionRange(*editor_).second;
+        if (IsProtectedEdit(*editor_, end, end)) return;
+        const auto revision = editor_->DocumentRevision();
+        const TargetEditGroup group(*editor_);
         editor_->Send(Message::InsertText, end, reinterpret_cast<intptr_t>(inserted.c_str()));
-        editor_->Send(Message::SetSel, end, end + static_cast<intptr_t>(inserted.size()));
+        if (editor_->DocumentRevision() != revision || editor_->Send(Message::GetReadOnly))
+            SetSelectionAfterEdit(*editor_, end, end + static_cast<intptr_t>(inserted.size()));
     }
 }

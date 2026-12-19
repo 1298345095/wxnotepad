@@ -59,6 +59,10 @@ def main():
         )
         startup = folder / "startup.txt"
         startup.write_bytes(b"settings survive\r\nstartup file loading\nlast")
+        # Installed templates can be read-only even when the user's configuration is writable.
+        template = seed.read_bytes()
+        seed.chmod(0o444)
+        stack.callback(seed.chmod, 0o644)
         app = Application(executable, folder, environment)
         try:
             view(app.state, True, True, False)
@@ -80,6 +84,7 @@ def main():
             assert app.state["auto_shrink_scroll_width"] == "1", app.state
             assert app.state["auto_indent"] == "0", app.state
             app.close()
+            assert seed.read_bytes() == template, "initialization must not change the template"
             saved = (config_folder / "Notepad4.ini").read_bytes().decode("utf-16")
             assert "WordWrap=0" in saved and "ShowLineNumbers=0" in saved and "ViewWhiteSpace=1" in saved, repr(saved)
             assert "DefaultEOLMode=1" in saved and "WarnLineEndings=0" in saved, repr(saved)

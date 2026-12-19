@@ -1,6 +1,7 @@
 // Adapted from pinned Scintilla HanjaDic.cxx / ScintillaWin::SelectionToHangul.
 // Copyright 2015 Neil Hodgson; see licenses/Scintilla.txt.
 #include "editor/editor_core.h"
+#include "editor/command_undo_group.h"
 #include <wx/string.h>
 #include <windows.h>
 #include <ole2.h>
@@ -93,8 +94,11 @@ bool EditorControl::Core::ConvertHanja() {
     // Pinned ToggleHanja rejects multiple carets before SelectionToHangul.
     // The menu is disabled without a selection, so it never invokes IME candidates.
     if (sel.Count() > 1 || sel.Empty()) return true;
-    const auto start = sel.RangeMain().Start().Position();
-    const auto length = sel.RangeMain().Length();
+    AdjustedRanges adjusted;
+    if (!CollectStreamRanges(StreamEdit::MapText, adjusted)) return true;
+    const auto& range = adjusted.ranges.empty() ? sel.RangeMain() : adjusted.ranges.front();
+    const auto start = range.Start().Position();
+    const auto length = range.Length();
     if (pdoc->CountUTF16(start, start + length) <= 0) return true;
     const auto input = RangeText(start, start + length);
     auto text = wxString::FromUTF8(input.data(), input.size()).ToStdWstring();
@@ -102,7 +106,8 @@ bool EditorControl::Core::ConvertHanja() {
     if (!dictionary.Open()) return false;
     if (dictionary.Map(text)) {
         const auto output = wxString(text).ToStdString(wxConvUTF8);
-        const Scintilla::Internal::UndoGroup undo(pdoc);
+        const CommandUndoGroup undo(*this);
+        ApplyStreamRanges(adjusted);
         ClearSelection();
         InsertPaste(output);
     }

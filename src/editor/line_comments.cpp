@@ -1,6 +1,9 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
+#include "editor/selection_scope.h"
+#include "editor/target_edit.h"
 #include <algorithm>
 #include <cstring>
+#include <optional>
 #include <string>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
@@ -18,29 +21,30 @@ bool MatchesComment(const char* bytes, const char* prefix, intptr_t length) {
     return true;
 }
 
-void AddLineComment(EditorControl& editor, intptr_t line, intptr_t indent, intptr_t end, intptr_t column,
-                    bool singleLine, const char* prefix, const std::string& padded) {
+void AddLineComment(EditorControl& editor, intptr_t line, intptr_t position, intptr_t end,
+                    std::optional<intptr_t> column, const char* prefix, const std::string& padded) {
     using enum Scintilla::Message;
-    const auto position = editor.Send(FindColumn, line, column);
-    if (column == 0 || singleLine || indent != end) {
+    if (position < end || !column) {
         const char* comment = position == end ? prefix : padded.c_str();
         editor.Send(InsertText, position, reinterpret_cast<intptr_t>(comment));
         return;
     }
+    const auto current = editor.Send(GetColumn, position, line);
     intptr_t tabs = 0;
-    auto spaces = column;
+    auto spaces = *column - current;
     if (editor.Send(GetUseTabs)) {
         const auto tabWidth = editor.Send(GetTabWidth);
-        tabs = spaces / tabWidth;
-        spaces %= tabWidth;
+        // Existing spaces can put the first tab partway to the next stop.
+        tabs = *column / tabWidth - current / tabWidth;
+        if (tabs) spaces = *column % tabWidth;
     }
     const std::string comment = std::string(tabs, '\t') + std::string(spaces, ' ') + prefix;
     editor.Send(InsertText, position, reinterpret_cast<intptr_t>(comment.c_str()));
 }
 
-void ToggleLineComment(EditorControl& editor, intptr_t line, intptr_t column, bool singleLine, const char* prefix,
+void ToggleLineComment(EditorControl& editor, intptr_t line, std::optional<intptr_t> column, const char* prefix,
                        intptr_t prefixLength, const std::string& padded, bool spaceAfterComment, bool requireBoundary,
-                       CommentAction& action) {
+                       CommentAction& action, bool& skipped) {
     using enum CommentAction;
     using enum Scintilla::Message;
     const auto indent = editor.Send(GetLineIndentPosition, line);
@@ -51,26 +55,31 @@ void ToggleLineComment(EditorControl& editor, intptr_t line, intptr_t column, bo
         length >= prefixLength && MatchesComment(bytes, prefix, prefixLength) &&
         (!requireBoundary || length == prefixLength || static_cast<unsigned char>(bytes[prefixLength]) <= ' ');
     if (action == None) action = commented ? Delete : Add;
-    if (!commented) {
-        if (action == Add) AddLineComment(editor, line, indent, end, column, singleLine, prefix, padded);
-        return;
-    }
     if (action == Delete) {
+        if (!commented) return;
         auto commentStart = indent;
         auto commentEnd = indent + prefixLength;
         if (spaceAfterComment && length > prefixLength && bytes[prefixLength] == ' ') ++commentEnd;
         if (commentEnd == end) commentStart = editor.Send(PositionFromLine, line);
-        editor.Send(DeleteRange, commentStart, commentEnd - commentStart);
+        if (IsProtectedEdit(editor, commentStart, commentEnd))
+            skipped = true;
+        else
+            editor.Send(DeleteRange, commentStart, commentEnd - commentStart);
         return;
     }
-    const auto position = editor.Send(FindColumn, line, column);
-    if (position != indent) editor.Send(InsertText, position, reinterpret_cast<intptr_t>(padded.c_str()));
+    // With no nonblank line to align to, append at each line's own indent.
+    const auto position = column ? editor.Send(FindColumn, line, *column) : end;
+    if (commented && position == indent) return;
+    if (IsProtectedEdit(editor, position, position))
+        skipped = true;
+    else
+        AddLineComment(editor, line, position, end, column, prefix, padded);
 }
 } // namespace
 
 bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterComment) {
     using Scintilla::Message;
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
 
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditToggleLineComments.
     // A trailing space in the original prefix requests a mandatory pad (m4).
@@ -87,25 +96,43 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     const auto prefixLength = static_cast<intptr_t>(std::strlen(prefix));
     const auto firstLine = Send(Message::LineFromPosition, selectionStart);
     auto lastLine = Send(Message::LineFromPosition, selectionEnd);
-    if (selectionEnd <= Send(Message::PositionFromLine, lastLine) && lastLine > firstLine) --lastLine;
+    if (lastLine > firstLine && IsExclusiveLineStart(*this, selectionEnd, lastLine)) --lastLine;
 
-    intptr_t commentColumn = 1023 - prefixLength;
+    constexpr intptr_t OriginalCommentBufferBytes = 1024;
+    const auto maxColumn = OriginalCommentBufferBytes - 1 - prefixLength;
+    std::optional<intptr_t> commentColumn;
     for (auto line = firstLine; line <= lastLine; ++line) {
         const auto indent = Send(Message::GetLineIndentPosition, line);
         if (indent != Send(Message::GetLineEndPosition, line))
-            commentColumn = std::min(commentColumn, Send(Message::GetColumn, indent, line));
+            commentColumn = std::min(commentColumn.value_or(maxColumn), Send(Message::GetColumn, indent, line));
     }
 
     auto action = CommentAction::None;
     const std::string padded = std::string(prefix) + (spaceAfterComment ? " " : "");
-    Send(Message::BeginUndoAction);
-    for (auto line = firstLine; line <= lastLine; ++line)
-        ToggleLineComment(*this, line, commentColumn, firstLine == lastLine, prefix, prefixLength, padded,
-                          spaceAfterComment, requireBoundary, action);
-    Send(Message::EndUndoAction);
+    // A marker-only line between CR and LF disappears when uncommented.
+    // Count from the end so the next edit and final selection stay in scope.
+    const auto lines = Send(Message::GetLineCount);
+    const auto revision = DocumentRevision();
+    const auto linesAfter = lines - lastLine - 1;
+    bool skipped = false;
+    // Pinned EditToggleLineComments records Redo before expanding the
+    // visible selection to whole lines.
+    {
+        constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+        Send(Message::SetStatus, ok);
+        const TargetEditGroup group(*this);
+        for (auto remaining = lastLine - firstLine + 1; remaining > 0; --remaining) {
+            const auto line = Send(Message::GetLineCount) - linesAfter - remaining;
+            ToggleLineComment(*this, line, commentColumn, prefix, prefixLength, padded, spaceAfterComment,
+                              requireBoundary, action, skipped);
+            if (Send(Message::GetStatus) != ok) return true;
+        }
+        core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
+    }
+    if (skipped && DocumentRevision() == revision) return true;
     if (selectionStart != selectionEnd) {
         const auto start = Send(Message::PositionFromLine, firstLine);
-        const auto end = Send(Message::PositionFromLine, lastLine + 1);
+        const auto end = Send(Message::PositionFromLine, Send(Message::GetLineCount) - linesAfter);
         Send(Message::SetSel, current == selectionStart ? end : start, current == selectionStart ? start : end);
     }
     return true;

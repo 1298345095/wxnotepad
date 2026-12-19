@@ -1,6 +1,7 @@
 #include "diagnostics/print.h"
 #include "document/encoding/encoding_detection.h"
 #include "document/encoding/euc_jp_codec.h"
+#include "document/encoding/wx_conversion.h"
 #include "file_helpers.h"
 #include <algorithm>
 #include <cstdio>
@@ -14,6 +15,24 @@ void Require(bool condition, const char* message) {
 
 int main() {
     try {
+#ifdef __WXMSW__
+        using namespace EncodingConversion;
+        constexpr unsigned invalidPage = 0xffffffffu;
+        const auto fails = [](auto convert) {
+            try {
+                convert();
+            } catch (const ConversionFailure&) {
+                return true;
+            }
+            return false;
+        };
+        Require(fails([] { EncodeWindowsNoBestFit("x", invalidPage); }), "failed DBCS conversion aborts saving");
+        Require(fails([] { EncodeWindowsZeroFlags("x", invalidPage); }), "failed sizing aborts saving");
+        // GB18030 rejects no-best-fit flags but succeeds with zero flags.
+        Require(fails([] { EncodeWindowsNoBestFit("x", 54936); }), "failed preflight must not fall back");
+        Require(EncodeWindowsNoBestFit({}, 950).bytes.empty() && EncodeWindowsZeroFlags({}, 54936).empty(),
+                "empty documents still encode successfully");
+#endif
         const auto source = MatchSourceEncoding("EUC-JP");
         Require(source.encoding.has_value() && !source.unsupportedCodePage.has_value(),
                 "original EUC-JP alias resolves to delivered CP20932");

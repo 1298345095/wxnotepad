@@ -1,7 +1,9 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "app/window_request.h"
 #include "editor/editor_control.h"
+#include "search/search_session.h"
 #include "document/document_session.h"
 #include "native_search_helpers.h"
 #include "native_paint_helpers.h"
@@ -76,6 +78,89 @@ void SlicedFindAll(EditorControl* editor, wxTextCtrl* query, const wxButton* act
     Require(result->GetLabel() == "1 match" && editor->Send(Message::IndicatorValueAt, 8, start) &&
                 editor->Send(Message::IndicatorValueAt, 8, end + 2),
             "a multiline Boost pattern can span the first search slice with dot-all off");
+
+    constexpr auto boundary = firstSlice + ShortLineBytes;
+    constexpr auto crossing = boundary - 4;
+    slicedText.replace(crossing, 6, "AB\r\nCD");
+    slicedText.replace(end, 6, "AB\r\nCD");
+    Load(editor, slicedText);
+    SearchSession search(*editor);
+    search.Configure({"", "", {}, true, true});
+    editor->Send(Message::SetSel, end, end + 6);
+    Require(search.SaveSelectionAsFindText(false), "capture the literal multiline selection");
+    search.FindAll();
+    const auto timeout = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (editor->Occurrences().Pending() && std::chrono::steady_clock::now() < timeout) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    Require(!editor->Occurrences().Pending() && search.MatchCount() == 2 &&
+                editor->Send(Message::IndicatorValueAt, 8, crossing) &&
+                editor->Send(Message::IndicatorValueAt, 8, boundary + 1) &&
+                editor->Send(Message::IndicatorValueAt, 8, end),
+            "a literal multiline selection crossing a slice is marked exactly once");
+    const auto line = editor->Send(Message::LineFromPosition, crossing);
+    Require((editor->Send(Message::MarkerGet, line) & 1) && (editor->Send(Message::MarkerGet, line + 1) & 1),
+            "literal newlines bookmark the same lines as transformed escapes");
+
+    // Each Kelvin sign folds to one ASCII k. The matched prefix extends
+    // farther back from the slice boundary than the entire query length.
+    constexpr intptr_t foldedStart = boundary - 8;
+    slicedText.replace(foldedStart, 10, "\u212a\u212a\r\nCD");
+    slicedText.replace(end, 6, "kk\r\nCD");
+    Load(editor, slicedText);
+    search.Configure({"kk\r\nCD", "", {}, true, true});
+    for (const bool select : {false, true}) {
+        search.FindAll(select);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (editor->Occurrences().Pending() && std::chrono::steady_clock::now() < deadline) {
+            wxYield();
+            wxMilliSleep(1);
+        }
+        Require(!editor->Occurrences().Pending() && search.MatchCount() == 2,
+                "folded multiline matches across a search slice count once each");
+        if (select)
+            Require(editor->Send(Message::GetSelections) == 2 &&
+                        editor->Send(Message::GetSelectionNAnchor, 0) == foldedStart &&
+                        editor->Send(Message::GetSelectionNCaret, 0) == boundary + 2,
+                    "Select All keeps the full folded range across slices");
+        else
+            Require(editor->Send(Message::IndicatorValueAt, 8, foldedStart) &&
+                        editor->Send(Message::IndicatorValueAt, 8, boundary + 1),
+                    "Find All highlights the full folded range across slices");
+    }
+}
+void DenseSelectAll(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using Clock = std::chrono::steady_clock;
+    constexpr intptr_t matches = 12000;
+    constexpr intptr_t matchesPerLine = 60;
+    std::string input;
+    for (intptr_t i = 0; i < matches; ++i)
+        input += ((i + 1) % matchesPerLine == 0) ? "a\n" : "a";
+    Load(editor, input);
+    editor->Send(SetRectangularSelectionAnchor, 1);
+    editor->Send(SetRectangularSelectionCaret, matchesPerLine + 3);
+    const auto begin = Clock::now();
+    editor->Occurrences().FindAll("a", Scintilla::FindOption::MatchCase, false, false, true);
+    while (editor->Occurrences().Pending() && Clock::now() - begin < std::chrono::seconds(5)) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    std::println(stderr, "{} matches selected in {} ms", matches,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - begin).count());
+    Require(!editor->Occurrences().Pending() && editor->Occurrences().MatchCount() == matches &&
+                editor->Send(GetSelections) == matches && editor->Send(GetMainSelection) == matches - 1 &&
+                !editor->Send(SelectionIsRectangle),
+            "dense Select All keeps each match and replaces the rectangle");
+    for (intptr_t i = 0; i < matches; ++i) {
+        const auto offset = i + i / matchesPerLine;
+        Require(editor->Send(GetSelectionNAnchor, i) == offset && editor->Send(GetSelectionNCaret, i) == offset + 1,
+                "adjacent matches remain separate and ordered across batches");
+    }
+    Require(Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "selecting many matches leaves text and history alone");
+    editor->Send(ClearSelections);
 }
 class FindAllApp final : public wxApp {
 public:
@@ -104,6 +189,17 @@ public:
                             editor->Send(Message::IndicatorValueAt, 8, 8),
                         "Find All marks every occurrence");
                 Selection(editor, 4, 7, "Find All preserves selection");
+                const auto overtype = editor->Send(Message::GetOvertype);
+                for (const bool direct : {false, true}) {
+                    if (direct)
+                        editor->Send(Message::SetOvertype, overtype);
+                    else
+                        editor->Send(Message::EditToggleOvertype);
+                    NativePaint::Complete(editor);
+                    Require(editor->Send(Message::GetOvertype) == (direct ? overtype : !overtype) &&
+                                result->GetLabel() == "3 matches" && editor->Occurrences().FindAllCount() == 3,
+                            "changing insertion mode preserves explicit Find All results");
+                }
                 Require(Text(editor) == "one one\none" && !editor->Send(Message::GetModify) &&
                             !editor->Send(Message::CanUndo),
                         "Find All preserves bytes and history");
@@ -122,6 +218,30 @@ public:
                 run();
                 Require((editor->Send(Message::MarkerGet, 0) & 1) && (editor->Send(Message::MarkerGet, 1) & 1),
                         "Find All bookmarks each matched line");
+                const auto saveFind = frame->GetMenuBar()->FindMenuItem("Search", "Save Find Text");
+                Command(frame, saveFind);
+                NativePaint::Complete(editor);
+                Require(result->GetLabel() == "3 matches" && marked(0), "saving the same query retains its matches");
+                query->SetValue("on");
+                run();
+                query->SetValue("draft");
+                Command(frame, saveFind);
+                NativePaint::Complete(editor);
+                Require(query->GetValue() == "draft" && result->GetLabel().empty() && !marked(0) &&
+                            (editor->Send(Message::MarkerGet, 0) & 1),
+                        "saving a different selection clears stale matches but retains the draft and bookmarks");
+                query->SetValue("one");
+                run();
+                Toggle(regex, true);
+                query->SetValue("[");
+                Require(marked(0) && result->GetLabel() == "3 matches", "draft edits keep the submitted results");
+                Click(query->GetParent(), wxID_FORWARD);
+                NativePaint::Complete(editor);
+                Require(!marked(0) && result->GetLabel().empty() && (editor->Send(Message::MarkerGet, 0) & 1),
+                        "a failed Find Next clears the old query's count and marks but keeps bookmarks");
+                Toggle(regex, false);
+                query->SetValue("one");
+                run();
                 query->SetValue("one ");
                 Require(marked(0) && result->GetLabel() == "3 matches",
                         "editing the query retains submitted Find All state until a dialog action");
@@ -147,6 +267,12 @@ public:
                 Require(Text(editor) == "!one one\none", "marking retains original redo edit");
                 std::puts("PASS: bookmark default, enable/disable, query/edit invalidation and redo");
 
+                load("\U00010400 \U00010428");
+                query->SetValue(wxString::FromUTF8("\U00010400"));
+                run();
+                Require(result->GetLabel() == "2 matches" && marked(0) && marked(5),
+                        "Find All folds supplementary Deseret letters");
+
                 load("one one\none");
                 Toggle(regex, true);
                 Toggle(bookmark, true);
@@ -167,6 +293,14 @@ public:
                 NativePaint::Complete(editor);
                 Require(result->GetLabel() == "Invalid regular expression" && !marked(0),
                         "invalid patterns clear markings and retain error feedback across editor UI updates");
+                WindowRequest request;
+                request.search = StartupSearch{"one"};
+                Require(frame->ReceiveWindowRequest(request) == OpenStatus::Opened, "receive a search without a file");
+                NativePaint::Complete(editor);
+                Require(result->GetLabel().empty() && query->GetValue() == "(",
+                        "a forwarded search clears the old regex error without changing the open draft");
+                run();
+                Require(result->GetLabel() == "Invalid regular expression", "the draft can be resubmitted");
                 editor->Send(Message::InsertText, 0, reinterpret_cast<intptr_t>("!"));
                 NativePaint::Complete(editor);
                 Require(result->GetLabel().empty(), "document edits clear stale invalid-pattern feedback");
@@ -210,6 +344,7 @@ public:
                 std::puts("PASS: multiline regex bookmark scope and Unicode byte boundaries");
 
                 SlicedFindAll(editor, query, action, result);
+                DenseSelectAll(editor);
 
                 load("void f() {\n  needle();\n}\n");
                 TestSyntax::SelectScheme(frame, "C/C++", Command);
@@ -238,6 +373,13 @@ public:
                 Require(result->GetLabel().empty() && editor->Send(Message::MarkerNext, 0, 1) == -1 && !marked(0),
                         "document replacement clears count, marks and bookmarks");
                 Toggle(regex, true);
+                query->SetValue("(");
+                run();
+                Require(result->GetLabel() == "Invalid regular expression",
+                        "Find All validates a regex even when the document is empty");
+                query->SetValue(R"(\A\z)");
+                run();
+                Require(result->GetLabel() == "1 match", "Find All counts an empty-document assertion once");
                 query->SetValue("$");
                 run();
                 Require(result->GetLabel() == "1 match", "original dollar anchor counts an empty document");

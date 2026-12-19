@@ -3,10 +3,13 @@
 #include "editor_test_helpers.h"
 #include "els_failure_test_helpers.h"
 #include "encoded_file_helpers.h"
+#include "editor/platform/custom_case.h"
+#include "native_transform_helpers.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
 #include "settings/settings_store.h"
 #include "transliteration_test_helpers.h"
+#include <SciLexer.h>
 #include <wx/wx.h>
 #include <array>
 #include <cstring>
@@ -135,6 +138,91 @@ void SavedBytes(EditorFrame* frame) {
     std::filesystem::remove_all(directory);
     std::puts("PASS: 128 exact Latin saved-byte workflows");
 }
+void PartialTransliteration(EditorControl* editor) {
+    TestEditor::ResetStream(editor, "xМy", 2, 1);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && TestEditor::Text(editor) == "xMy",
+            "ELS receives the complete Cyrillic letter at a split selection");
+    TestEditor::RequireSelection(editor, 2, 1, "ELS selects the reversed transliteration");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "xМy" && !editor->Send(CanUndo), "Undo restores the Cyrillic letter");
+    TestEditor::RequireSelection(editor, 2, 1, "Undo restores the original partial Cyrillic selection");
+    editor->Send(SetSel, 2, 3);
+    {
+        TestEls::ApiPatch absent("MappingGetServices");
+        absent.Fail();
+        Require(!editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin), "failed ELS reports failure");
+    }
+    TestEditor::RequireSelection(editor, 2, 3, "failed ELS preserves the exact partial selection");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "xMy", "failed ELS keeps pending Redo");
+
+    TestEditor::ResetStream(editor, "xМy", 2, 1);
+    editor->Send(AddSelection, 2, 3);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && TestEditor::Text(editor) == "xMy" &&
+                editor->Send(GetSelections) == 1,
+            "two selected halves of one letter produce a single ELS mapping");
+    TestEditor::RequireSelection(editor, 2, 1, "the merged result keeps the primary selection direction");
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                editor->Send(GetSelectionNAnchor, 0) == 2 && editor->Send(GetSelectionNCaret, 0) == 1 &&
+                editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 2,
+            "Undo restores both halves of a merged ELS selection");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "xMy" && editor->Send(GetSelections) == 1,
+            "Redo restores the single transliterated result");
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    TestEditor::ResetStream(editor, "xМy", 3, 1);
+    editor->Send(StartStyling, 2);
+    editor->Send(SetStyling, 1, locked);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && TestEditor::Text(editor) == "xМy" &&
+                !editor->Send(CanUndo),
+            "protected Cyrillic text skips ELS without reporting a service failure");
+    TestEditor::RequireSelection(editor, 3, 1, "protected ELS input keeps the original selection");
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
+}
+void NativeTransliteration(EditorFrame* frame) {
+    EditorControl editor(frame);
+    const std::string before = "Привет \xc2\x81 Москва";
+    const std::string after = "Privet \xc2\x81 Moskva";
+    EditorCoreObservation::SetNativeText(editor, before, {{13, 15}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetSel, before.size(), 0);
+    Require(editor.Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin), "Windows ELS maps the native selection");
+    Require(TestEditor::Text(&editor) == after && *editor.RawNativeBytes() == NativeByteRanges{{7, 9}},
+            "Latin conversion preserves native bytes between translated words");
+    TestEditor::RequireSelection(&editor, after.size(), 0, "Latin conversion keeps the reversed selection");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == NativeByteRanges{{13, 15}} &&
+                !editor.Send(GetModify),
+            "one Undo restores the native range and save point");
+    editor.Send(Redo);
+    Require(TestEditor::Text(&editor) == after && *editor.RawNativeBytes() == NativeByteRanges{{7, 9}},
+            "Redo restores the shifted native range");
+
+    editor.Send(Undo);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetSelection, 15, 0);
+    editor.Send(AddSelection, before.size(), 16);
+    {
+        TestEls::LaterRecognitionFailure failSecond;
+        Require(!editor.Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && failSecond.calls == 2 &&
+                    failSecond.firstChanges,
+                "a later recognition error aborts the whole native conversion");
+    }
+    Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == NativeByteRanges{{13, 15}} &&
+                !editor.Send(GetModify) && !editor.Send(CanUndo) && editor.Send(CanRedo),
+            "failed recognition preserves native ranges and pending Redo");
+    editor.Send(Redo);
+    Require(TestEditor::Text(&editor) == after && *editor.RawNativeBytes() == NativeByteRanges{{7, 9}},
+            "pending Redo remains usable after failed recognition");
+}
+
 void Failures(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const auto& [command, sample] :
@@ -247,9 +335,11 @@ public:
                 if (localized)
                     LocalizedCommands(frame, language);
                 else {
+                    PartialTransliteration(frame->Editor());
                     Reference(frame);
                     SavedBytes(frame);
                     Failures(frame);
+                    NativeTransliteration(frame);
                 }
                 result_ = 0;
             } catch (const std::exception& error) {

@@ -67,7 +67,6 @@ void ApplyHighContrast(EditorControl& editor) {
          {Scintilla::Element::Caret, Scintilla::Element::CaretAdditional, Scintilla::Element::List})
         editor.Send(SetElementColour, std::to_underlying(element), 0xff000000U | text);
     editor.Send(SetElementColour, std::to_underlying(Scintilla::Element::ListBack), 0xff000000U | paper);
-    editor.Send(SetElementColour, std::to_underlying(Scintilla::Element::CaretLineBack), 0);
     editor.Send(SetFoldMarginColour, 1, paper);
     editor.Send(SetFoldMarginHiColour, 1, paper);
     for (auto marker = std::to_underlying(Scintilla::MarkerOutline::FolderEnd);
@@ -81,17 +80,16 @@ void ApplyHighContrast(EditorControl& editor) {
     editor.Send(SetElementColour, std::to_underlying(Scintilla::Element::WhiteSpace), 0xff000000U | text);
     editor.Send(ResetElementColour, std::to_underlying(Scintilla::Element::WhiteSpaceBack));
 }
-void ApplyWhitespace(EditorControl& editor, const wxString& whitespace, unsigned foreground) {
+void ApplyWhitespace(EditorControl& editor, const wxString& whitespace) {
     for (const auto& [element, key] :
          {std::pair{Scintilla::Element::WhiteSpace, "fore"}, std::pair{Scintilla::Element::WhiteSpaceBack, "back"}}) {
         const auto alpha = element == Scintilla::Element::WhiteSpace
                                ? std::clamp(StyleInteger(whitespace, "alpha", 255), 0, 255)
                                : 255;
-        if (StyleProperty(whitespace, key).empty())
-            editor.Send(ResetElementColour, std::to_underlying(element));
+        if (const auto colour = StyleColour(whitespace, key))
+            editor.Send(SetElementColour, std::to_underlying(element), *colour | (static_cast<unsigned>(alpha) << 24U));
         else
-            editor.Send(SetElementColour, std::to_underlying(element),
-                        StyleColour(whitespace, key, foreground) | (static_cast<unsigned>(alpha) << 24U));
+            editor.Send(ResetElementColour, std::to_underlying(element));
     }
 }
 void ApplyChangeHistory(EditorControl& editor) {
@@ -128,12 +126,10 @@ wxString FontSettings::TokenStyle(SyntaxLanguage language, const StyleDefinition
 }
 
 void ApplyLongLineColour(EditorControl& editor) {
-    // Original default fore:#FFC000 in Scintilla's BGR representation.
-    constexpr unsigned DefaultLongLineForeground = 0x00c0ff;
-    const auto background = StyleSystemColour(wxSYS_COLOUR_3DLIGHT);
+    const auto fallback = StyleSystemColour(wxSYS_COLOUR_3DLIGHT);
     const bool line = editor.Send(GetEdgeMode) == std::to_underlying(Scintilla::EdgeVisualStyle::Line);
-    const auto colour = StyleColour(editor.Fonts().GlobalStyle("Long Line Marker"), line ? "fore" : "back",
-                                    line ? DefaultLongLineForeground : background.GetRGB());
+    const auto colour =
+        StyleColour(editor.Fonts().GlobalStyle("Long Line Marker"), line ? "fore" : "back", fallback.GetRGB());
     editor.Send(SetEdgeColour, colour);
 }
 
@@ -188,7 +184,7 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
     caretColour = StyleColour(caret, "back", caretColour);
     if (VerifyContrast(caretColour, background)) caretColour |= 0xff000000U;
     editor.Send(SetElementColour, std::to_underlying(Scintilla::Element::CaretAdditional), caretColour);
-    ApplyWhitespace(editor, global("Whitespace"), foreground);
+    ApplyWhitespace(editor, global("Whitespace"));
     const auto ime = StyleColour(global("IME Indicator"), "fore", 0x00108010);
     for (int id = std::to_underlying(Scintilla::IndicatorNumbers::Ime);
          id <= std::to_underlying(Scintilla::IndicatorNumbers::ImeMax); ++id)
@@ -197,8 +193,9 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
     editor.Send(SetFoldMarginColour, 1, StyleColour(folding, "back", background));
     editor.Send(SetFoldMarginHiColour, 1, StyleColour(folding, "back", background));
     const auto marker = global("Folding Marker");
-    const auto markerLine = StyleColour(marker, "fore", 0x00ff8080);
-    const auto markerFill = StyleColour(marker, "back", 0x00e6d8ad);
+    const bool dark = profile.theme == StyleTheme::Dark;
+    const auto markerLine = StyleColour(marker, "fore", dark ? 0x00808080 : 0x00ff8080);
+    const auto markerFill = StyleColour(marker, "back", dark ? 0x00606060 : 0x00e6d8ad);
     for (auto id = std::to_underlying(Scintilla::MarkerOutline::FolderEnd);
          id <= std::to_underlying(Scintilla::MarkerOutline::FolderOpen); ++id) {
         editor.Send(MarkerSetForeTranslucent, id, 0xff000000U | background);
@@ -209,11 +206,15 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
         editor.Send(MarkerSetForeTranslucent, std::to_underlying(id), 0xff000000U | markerFill);
     editor.Send(CallTipSetBack, editor.Send(StyleGetBack, std::to_underlying(Scintilla::StylesCommon::CallTip)));
     editor.Send(CallTipSetFore, editor.Send(StyleGetFore, std::to_underlying(Scintilla::StylesCommon::CallTip)));
+    // Style_SetLexer copies the Link hotspot along with its visual attributes.
+    // Caret-based Open Selection uses it to find the full destination span.
+    constexpr auto link = std::to_underlying(Scintilla::StylesCommon::Link);
+    editor.Send(StyleSetHotSpot, link, true);
     InstallTokens(editor, language, baseSize);
     const auto lexer = SyntaxFor(language).lexer;
     if (lexer == SCLEX_MARKDOWN) {
-        for (const auto id : {SCE_MARKDOWN_PLAIN_LINK, SCE_MARKDOWN_PAREN_LINK, SCE_MARKDOWN_ANGLE_LINK})
-            ApplyStyleText(editor, id, global("Link"), baseSize);
+        editor.Send(CopyStyles, link,
+                    SCE_MARKDOWN_PLAIN_LINK | (SCE_MARKDOWN_PAREN_LINK << 8) | (SCE_MARKDOWN_ANGLE_LINK << 16));
         InstallTokens(editor, SyntaxLanguage::Html, baseSize, 0, SCE_H_QUESTION);
     }
     if (lexer == SCLEX_HTML || lexer == SCLEX_PHPSCRIPT) {
@@ -223,9 +224,7 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
         if (lexer == SCLEX_PHPSCRIPT) InstallTokens(editor, SyntaxLanguage::Html, baseSize, 0, SCE_H_QUESTION);
     }
     if (lexer == SCLEX_REBOL) {
-        // Pinned Styles.cpp copies the complete global link style to URL/email tokens.
-        editor.Send(CopyStyles, std::to_underlying(Scintilla::StylesCommon::Link),
-                    SCE_REBOL_URL | (SCE_REBOL_EMAIL << 8));
+        editor.Send(CopyStyles, link, SCE_REBOL_URL | (SCE_REBOL_EMAIL << 8));
     }
     ApplyChangeHistory(editor);
     editor.SetBookmarkMarginVisible(editor.BookmarkMarginVisible());

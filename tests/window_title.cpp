@@ -4,7 +4,7 @@
 #include "native_key_helpers.h"
 #include "settings/settings_store.h"
 #include "file_command_driver.h"
-#include "file_helpers.h"
+#include "encoded_file_helpers.h"
 #include "app/localization.h"
 #include <wx/filename.h>
 #include <wx/ffile.h>
@@ -165,9 +165,10 @@ void Lifecycle(EditorFrame* frame) {
     editor->Send(SetSavePoint);
     Require(frame->NewDocument(), "New succeeds without discarding unsaved content");
     Require(NativeTitle(frame) == "Untitled - wxnotepad", "New clears a transient captured excerpt");
-    const auto first = wxFileName::CreateTempFileName("excerpt first ");
-    const auto second = wxFileName::CreateTempFileName("excerpt second ");
-    const auto saved = wxFileName::CreateTempFileName("excerpt saved ");
+    const TestFiles::TemporaryRoot root;
+    const auto first = TestFiles::Filename(root.Path() / "excerpt first.txt");
+    const auto second = TestFiles::Filename(root.Path() / "excerpt second.txt");
+    const auto saved = TestFiles::Filename(root.Path() / "excerpt saved.txt");
     for (const auto& path : {first, second}) {
         wxFFile file(path, "wb");
         Require(file.Write("captured text") && file.Close(), "write excerpt lifecycle input");
@@ -212,8 +213,35 @@ void Lifecycle(EditorFrame* frame) {
     NativeSearch::Command(frame, readOnlyFile);
     Require(frame->SaveAs(saved).status == SaveStatus::Saved && !NativeTitle(frame).StartsWith("\""),
             "Save As clears the captured excerpt after success");
-    for (const auto& path : {first, second, saved})
-        wxRemoveFile(path);
+}
+void LiteralPaths(EditorFrame* frame) {
+    const TestFiles::TemporaryRoot root;
+    Require(wxSetEnv("WXNOTEPAD_TITLE_TOKEN", "expanded"), "set title fixture variable");
+#ifdef __WXMSW__
+    const auto literal = root.Path() / "%WXNOTEPAD_TITLE_TOKEN%.txt";
+#else
+    const auto literal = root.Path() / "$WXNOTEPAD_TITLE_TOKEN.txt";
+#endif
+    const auto other = root.Path() / "expanded.txt";
+    TestFiles::WriteBytes(literal, "first");
+    TestFiles::WriteBytes(other, "second");
+    Require(frame->Open(TestFiles::Filename(literal)).status == OpenStatus::Opened, "open a literal variable name");
+    frame->SetStartupTitleExcerpt("first");
+    Require(frame->Open(TestFiles::Filename(other)).status == OpenStatus::Opened &&
+                TestEditor::Text(frame) == "second" && NativeTitle(frame).StartsWith("expanded.txt"),
+            "a different file must clear the excerpt even if environment expansion would equate the paths");
+}
+void ChooserExcerpt(EditorFrame* frame) {
+    const TestFiles::TemporaryRoot root;
+    const auto file = root.Path() / "chooser.txt";
+    TestFiles::WriteBytes(file, "text");
+    const auto path = TestFiles::Filename(file);
+    Require(frame->Open(path).status == OpenStatus::Opened, "open the Open As fixture");
+    frame->SetStartupTitleExcerpt("first");
+    NativeDialogs::FileCommandDriver chooser(NativeDialogs::FileDialogProfile::Open, wxID_OK, path);
+    Require(frame->OpenAs(FileEncoding::Utf8).status == OpenStatus::Opened && chooser.choosers == 1 &&
+                NativeTitle(frame).StartsWith("chooser.txt"),
+            "the Open As chooser clears the excerpt even when choosing the same file");
 }
 void Localized(EditorFrame* frame, bool traditional) {
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
@@ -278,6 +306,14 @@ void NativeAnsi(EditorFrame* frame) {
     if (!chinese) expected += "...";
     Require(NativeTitle(frame) == "\"" + expected + "\" - wxnotepad", "native ANSI excerpt keeps original byte bound");
     Require(State(frame) == before, "native ANSI excerpt preserves exact text, directed selection and history");
+    for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+        TestFiles::OpenEmptyAnsi(frame, TestFiles::TemporaryDirectory("excerpt-ansi.txt"), page);
+        TestEditor::ResetStream(frame->Editor(), "中", 0, 3);
+        Menu(frame, "Text Excerpt");
+        Require(NativeTitle(frame) ==
+                    wxString::FromUTF8(page == FileEncoding::Gbk ? "\"中\" - wxnotepad" : "\"?\" - wxnotepad"),
+                "title excerpt uses the document ANSI code page");
+    }
 #else
     (void)frame;
 #endif
@@ -306,6 +342,8 @@ public:
                     Modes(frame);
                     Excerpts(frame);
                     Lifecycle(frame);
+                    LiteralPaths(frame);
+                    ChooserExcerpt(frame);
                 }
                 std::puts("PASS: native original window title modes");
             } catch (const std::exception& error) {

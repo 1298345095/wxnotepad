@@ -1,7 +1,9 @@
 #include "app/startup_options.h"
 #include "app/new_window.h"
 #include "settings/original_settings.h"
+#include "settings/original_settings_constants.h"
 #include "editor/title_excerpt.h"
+#include "text/ascii_case.h"
 #include <wx/app.h>
 #include <array>
 #include <algorithm>
@@ -61,12 +63,11 @@ struct StartupParser {
             current = *end == L',' ? end + 1 : end;
         }
         if (!count) return false;
-        constexpr unsigned MaximumJumpTabWidth = 256; // Pinned EditLexer.h::TAB_WIDTH_MAX.
-        constexpr unsigned JumpTabWidthShift = 4;
-        const auto type = displayColumns
-                              ? std::min(static_cast<unsigned>(values[2]), MaximumJumpTabWidth) << JumpTabWidthShift
-                              : static_cast<unsigned>(std::to_underlying(Scintilla::ColumnType::Character)) +
-                                    static_cast<unsigned>(values[2] & 1);
+        constexpr unsigned MaximumJumpTabWidth = OriginalSettingLimits::MaxTabWidth;
+        const auto type = displayColumns ? std::min(static_cast<unsigned>(values[2]), MaximumJumpTabWidth)
+                                               << InitialLocation::TabWidthShift
+                                         : static_cast<unsigned>(std::to_underlying(Scintilla::ColumnType::Character)) +
+                                               static_cast<unsigned>(values[2] & 1);
         options.request.initialLocation = InitialLocation{values[0], values[1], type};
         return true;
     }
@@ -119,9 +120,10 @@ struct StartupParser {
             return true;
         }
 #endif
-        if (argument == "--observe")
+        if (argument == "--observe") {
+            options.observationSwitches.push_back(index - 1);
             options.observation = argv[index++];
-        else if (argument == "--startup-file")
+        } else if (argument == "--startup-file")
             options.request.startup = argv[index++];
         else if (argument == "--window-position") {
             options.windowPosition = argv[index++];
@@ -154,7 +156,7 @@ struct StartupParser {
 
     bool ParseCurrentEncoding(const wxString& option) {
         // Pinned ParseCommandLineEncoding/ParseCommandLineOption grammar.
-        auto suffix = option.Lower();
+        auto suffix = LowerAscii(option);
         if (suffix == "a" || suffix == "ansi" || suffix == "mbcs") {
             options.request.currentEncoding = NativeEncodingChoice();
             return options.request.currentEncoding.has_value();
@@ -215,7 +217,7 @@ struct StartupParser {
             options.pasteBoard = true;
         else if (option.CmpNoCase("c") == 0)
             options.clipboardImport = true;
-        else if (option.CmpNoCase("i") == 0)
+        else if (option == "i" || option == "I")
             options.startInTray = true;
         else if (option.CmpNoCase("ro") == 0)
             options.request.readOnly = true;

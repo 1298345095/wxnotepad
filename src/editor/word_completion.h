@@ -1,4 +1,6 @@
 #pragma once
+#include <cstdint>
+#include <string_view>
 #include <wx/string.h>
 class EditorControl;
 struct SyntaxDefinition;
@@ -53,6 +55,7 @@ struct WordCompletionSettings {
 enum class WordCompletionCondition { Normal, CharacterAdded, CharacterDeleted };
 struct WordCompletionState {
     unsigned previousItemCount = 0;
+    intptr_t prefixEnd = 0;
 };
 void CompleteWord(EditorControl& editor, const SyntaxDefinition& definition, const WordCompletionSettings& settings,
                   bool autoInsert = true, WordCompletionCondition condition = WordCompletionCondition::Normal);
@@ -60,5 +63,6 @@ void CompleteWord(EditorControl& editor, const SyntaxDefinition& definition, con
 namespace Scintilla {
 struct NotificationData;
 }
+bool InsertSingleCompletion(EditorControl& editor, const char* candidate, std::string_view prefix);
 void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& settings,
                           const Scintilla::NotificationData& notification);

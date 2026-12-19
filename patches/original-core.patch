@@ -283,6 +283,16 @@
  //#include <boost/regex/v5/c_regex_traits.hpp>
  #if defined(_WIN32) && !defined(BOOST_REGEX_NO_W32)
  //#     include <boost/regex/v5/w32_regex_traits.hpp>
+--- a/scintilla/include/ScintillaTypes.h
++++ b/scintilla/include/ScintillaTypes.h
+@@ -295,6 +295,7 @@
+ 	Posix = 0x40,
+ 	Cxx11RegEx = 0x80,
+ 	RegexDotAll = 0x100,
++	RegexNotBol = 0x200,
+ };
+ 
+ enum class ChangeHistoryOption {
 --- a/scintilla/include/VectorISA.h
 +++ b/scintilla/include/VectorISA.h
 @@ -16,7 +16,12 @@
@@ -298,6 +308,347 @@
  
  #if defined(__aarch64__) || defined(_M_ARM64)
  	#define NP2_TARGET_ARM		1
+--- a/scintilla/src/AutoComplete.h
++++ b/scintilla/src/AutoComplete.h
+@@ -39,6 +39,11 @@
+ 	 *  Ordering::Custom:      Handle non-alphabetical entries; start up performance cost for generating a sorted lookup table
+ 	 */
+ 	Scintilla::Ordering autoSort = Scintilla::Ordering::PreSorted;
++
++	// Only the final type marker separates the label from its image number.
++	static constexpr std::string_view ItemLabel(std::string_view item, char typeSeparator) noexcept {
++		return item.substr(0, item.rfind(typeSeparator));
++	}
+ 
+ 	AutoComplete();
+ 	// Deleted so AutoComplete objects can not be copied.
+--- a/scintilla/src/AutoComplete.cxx
++++ b/scintilla/src/AutoComplete.cxx
+@@ -81,35 +81,21 @@
+ 	std::vector<int> indices;
+ 
+ 	Sorter(const AutoComplete *ac, const char *list_) : ignoreCase{ac->ignoreCase}, list(list_) {
+-		int i = 0;
+-		if (!list[i]) {
+-			// Empty list has a single empty member
+-			indices.push_back(i); // word start
+-			indices.push_back(i); // word end
+-		}
+-		const char separator = ac->GetSeparator();
+-		const char typesep = ac->GetTypesep();
+-		while (list[i]) {
+-			indices.push_back(i); // word start
+-			while (list[i] != typesep && list[i] != separator && list[i]) {
+-				++i;
+-			}
+-			indices.push_back(i); // word end
+-			if (list[i] == typesep) {
+-				while (list[i] != separator && list[i]) {
+-					++i;
+-				}
+-			}
+-			if (list[i] == separator) {
+-				++i;
+-				// preserve trailing separator as blank entry
+-				if (!list[i]) {
+-					indices.push_back(i);
+-					indices.push_back(i);
+-				}
+-			}
+-		}
+-		indices.push_back(i); // index of last position
++		// Keep full item offsets for reordering, but compare the labels
++		// the list box displays. A trailing separator adds an empty item.
++		std::string_view items(list);
++		for (;;) {
++			const int start = static_cast<int>(items.data() - list);
++			const size_t end = items.find(ac->GetSeparator());
++			const auto label = AutoComplete::ItemLabel(items.substr(0, end), ac->GetTypesep());
++			indices.push_back(start);
++			indices.push_back(start + static_cast<int>(label.size()));
++			if (end == items.npos) {
++				indices.push_back(start + static_cast<int>(items.size()));
++				break;
++			}
++			items.remove_prefix(end + 1);
++		}
+ 	}
+ 
+ 	bool operator()(int a, int b) const noexcept {
+@@ -224,6 +210,9 @@
+ 
+ void AutoComplete::Select(const char *word) {
+ 	const size_t lenWord = strlen(word);
++	// Custom ordering breaks ties within the best available prefix class.
++	// RespectCase narrows it only when an exact-case match exists.
++	bool requireExactCase = !ignoreCase;
+ 	int location = -1;
+ 	int start = 0; // lower bound of the api array block to search
+ 	int end = lb->Length() - 1; // upper bound of the api array block to search
+@@ -254,6 +243,7 @@
+ 				for (; pivot <= end; pivot++) {
+ 					item = lb->GetValue(sortMatrix[pivot]);
+ 					if (!strncmp(word, item.c_str(), lenWord)) {
++						requireExactCase = true;
+ 						location = pivot;
+ 						break;
+ 					}
+@@ -279,7 +269,7 @@
+ 				const std::string item = lb->GetValue(sortMatrix[i]);
+ 				if (CompareNCaseInsensitive(word, item.c_str(), lenWord) != 0)
+ 					break;
+-				if (sortMatrix[i] < sortMatrix[location] && !strncmp(word, item.c_str(), lenWord))
++				if (sortMatrix[i] < sortMatrix[location] && (!requireExactCase || !strncmp(word, item.c_str(), lenWord)))
+ 					location = i;
+ 			}
+ 		}
+--- a/scintilla/src/CellBuffer.h
++++ b/scintilla/src/CellBuffer.h
+@@ -74,7 +74,7 @@
+ 	SplitVector<char> style;
+ 
+ 	bool collectingUndo = true;
+-	const std::unique_ptr<UndoHistory> uh;
++	std::unique_ptr<UndoHistory> uh;
+ 
+ 	std::unique_ptr<ChangeHistory> changeHistory;
+ 
+@@ -166,6 +166,9 @@
+ 	void SetSavePoint();
+ 	[[nodiscard]] bool IsSavePoint() const noexcept;
+ 
++	void SwapUndoHistory(std::unique_ptr<UndoHistory> &history) noexcept {
++		uh.swap(history);
++	}
+ 	void TentativeStart() noexcept;
+ 	void TentativeCommit() noexcept;
+ 	[[nodiscard]] bool TentativeActive() const noexcept;
+--- a/scintilla/src/CellBuffer.cxx
++++ b/scintilla/src/CellBuffer.cxx
+@@ -723,10 +723,14 @@
+ 
+ void CellBuffer::TentativeStart() noexcept {
+ 	uh->TentativeStart();
++	if (changeHistory)
++		changeHistory->SetTentative(true);
+ }
+ 
+ void CellBuffer::TentativeCommit() noexcept {
+ 	uh->TentativeCommit();
++	if (changeHistory)
++		changeHistory->SetTentative(false);
+ }
+ 
+ int CellBuffer::TentativeSteps() noexcept {
+@@ -1493,9 +1497,11 @@
+ 
+ void CellBuffer::PerformUndoStep() {
+ 	const Action previousStep = uh->GetUndoStep();
+-	// PreviousBeforeSavePoint and AfterDetachPoint are called since acting on the previous action,
+-	// that is currentAction-1
+-	if (changeHistory && uh->PreviousBeforeSavePoint()) {
++	// Undo acts on currentAction - 1. Only the prefix shared with the
++	// saved branch can revert saved text.
++	const bool detached = changeHistory && uh->AfterDetachPoint();
++	const bool reverting = changeHistory && !detached && uh->PreviousBeforeSavePoint();
++	if (reverting) {
+ 		changeHistory->StartReversion();
+ 	}
+ 	if (previousStep.at == ActionType::insert) {
+@@ -1504,14 +1510,13 @@
+ 				"CellBuffer::PerformUndoStep: deletion must be less than document length.");
+ 		}
+ 		if (changeHistory) {
+-			changeHistory->DeleteRange(previousStep.position, previousStep.lenData,
+-				uh->PreviousBeforeSavePoint() && !uh->AfterDetachPoint());
++			changeHistory->DeleteRange(previousStep.position, previousStep.lenData, reverting);
+ 		}
+ 		BasicDeleteChars(previousStep.position, previousStep.lenData);
+ 	} else if (previousStep.at == ActionType::remove) {
+ 		BasicInsertString(previousStep.position, previousStep.data, previousStep.lenData);
+ 		if (changeHistory) {
+-			changeHistory->UndoDeleteStep(previousStep.position, previousStep.lenData, uh->AfterDetachPoint());
++			changeHistory->UndoDeleteStep(previousStep.position, previousStep.lenData, detached);
+ 		}
+ 	}
+ 	uh->CompletedUndoStep();
+@@ -1531,23 +1536,25 @@
+ 
+ void CellBuffer::PerformRedoStep() {
+ 	const Action actionStep = uh->GetRedoStep();
++	// Redo acts on currentAction. The common prefix stays saved even
++	// when later edits have made the original save point unreachable.
++	const bool detached = changeHistory && uh->AfterOrAtDetachPoint();
++	const bool beforeSave = changeHistory && !detached && uh->BeforeSavePoint();
+ 	if (actionStep.at == ActionType::insert) {
+ 		BasicInsertString(actionStep.position, actionStep.data, actionStep.lenData);
+ 		if (changeHistory) {
+-			changeHistory->Insert(actionStep.position, actionStep.lenData, collectingUndo,
+-				uh->BeforeSavePoint() && !uh->AfterOrAtDetachPoint());
++			changeHistory->Insert(actionStep.position, actionStep.lenData, collectingUndo, beforeSave);
+ 		}
+ 	} else if (actionStep.at == ActionType::remove) {
+ 		if (changeHistory) {
+-			changeHistory->DeleteRangeSavingHistory(actionStep.position, actionStep.lenData,
+-				uh->BeforeReachableSavePoint(), uh->AfterOrAtDetachPoint());
++			changeHistory->DeleteRangeSavingHistory(actionStep.position, actionStep.lenData, beforeSave, detached);
+ 		}
+ 		BasicDeleteChars(actionStep.position, actionStep.lenData);
+ 	}
++	uh->CompletedRedoStep();
+ 	if (changeHistory && uh->AfterSavePoint()) {
+ 		changeHistory->EndReversion();
+ 	}
+-	uh->CompletedRedoStep();
+ }
+ 
+ int CellBuffer::UndoActions() const noexcept {
+--- a/scintilla/src/ChangeHistory.h
++++ b/scintilla/src/ChangeHistory.h
+@@ -69,7 +69,7 @@
+ 	void PushDeletionAt(Sci::Position position, EditionCount ec);
+ 	void InsertFrontDeletionAt(Sci::Position position, EditionCount ec);
+ 	void SaveRange(Sci::Position position, Sci::Position length);
+-	void PopDeletion(Sci::Position position, Sci::Position deleteLength);
++	void PopDeletion(Sci::Position position, Sci::Position deleteLength, bool popMarker = true);
+ 	void SaveHistoryForDelete(Sci::Position position, Sci::Position deleteLength);
+ 	void DeleteRangeSavingHistory(Sci::Position position, Sci::Position deleteLength);
+ 	void SetSavePoint();
+@@ -85,6 +85,7 @@
+ 	ChangeLog changeLog;
+ 	std::unique_ptr<ChangeLog> changeLogReversions;
+ 	int historicEpoch = -1;
++	bool tentative = false;
+ 
+ public:
+ 	explicit ChangeHistory(Sci::Position length=0);
+@@ -93,6 +94,7 @@
+ 	void DeleteRange(Sci::Position position, Sci::Position deleteLength, bool reverting);
+ 	void DeleteRangeSavingHistory(Sci::Position position, Sci::Position deleteLength, bool beforeSave, bool isDetached);
+ 
++	void SetTentative(bool active) noexcept { tentative = active; }
+ 	void StartReversion();
+ 	void EndReversion() noexcept;
+ 
+--- a/scintilla/src/ChangeHistory.cxx
++++ b/scintilla/src/ChangeHistory.cxx
+@@ -212,17 +212,14 @@
+ void ChangeLog::SaveRange(Sci::Position position, Sci::Position length) {
+ 	// Save insertEdition range into undo stack
+ 	changeStack.AddStep();
+-	Sci::Position positionInsertion = position;
+-	const ptrdiff_t editionStart = insertEdition.ValueAt(positionInsertion);
+-	if (editionStart == 0) {
+-		positionInsertion = insertEdition.EndRun(positionInsertion);
+-	}
+ 	const Sci::Position positionMax = position + length;
+-	while (positionInsertion < positionMax) {
+-		const Sci::Position positionEndInsertion = insertEdition.EndRun(positionInsertion);
+-		changeStack.PushInsertion(positionInsertion, std::min(positionEndInsertion, positionMax) - positionInsertion,
+-			insertEdition.ValueAt(positionInsertion));
+-		positionInsertion = insertEdition.EndRun(positionEndInsertion);
++	// Saved and unsaved runs can touch. Skip only unchanged runs.
++	for (Sci::Position pos = position; pos < positionMax;) {
++		const Sci::Position end = std::min(insertEdition.EndRun(pos), positionMax);
++		const int edition = insertEdition.ValueAt(pos);
++		if (edition != 0)
++			changeStack.PushInsertion(pos, end - pos, edition);
++		pos = end;
+ 	}
+ 	Sci::Position positionDeletion = position + 1;
+ 	while (positionDeletion <= positionMax) {
+@@ -237,15 +234,19 @@
+ 	}
+ }
+ 
+-void ChangeLog::PopDeletion(Sci::Position position, Sci::Position deleteLength) {
+-	// Just performed InsertSpace(position, deleteLength) so *this* element in
+-	// deleteEdition moved forward by deleteLength
+-	EditionSetOwned eso = deleteEdition.Extract(position + deleteLength);
+-	deleteEdition.SetValueAt(position, std::move(eso));
++void ChangeLog::PopDeletion(Sci::Position position, Sci::Position deleteLength, bool popMarker) {
++	// InsertSpace shifted any collapsed markers to the end of the range.
++	// Detached edits save existing reversions without adding a marker.
+ 	const EditionSetOwned empty{};
+-	const EditionSetOwned &editions = deleteEdition.ValueOr(position, empty);
+-	assert(editions);
+-	EditionSetPop(*editions);
++	EditionSetOwned editions;
++	if (deleteEdition.ValueOr(position + deleteLength, empty)) {
++		// Re-inserting other markers may reallocate the sparse vector.
++		editions = deleteEdition.Extract(position + deleteLength);
++	}
++	if (popMarker) {
++		assert(editions);
++		EditionSetPop(*editions);
++	}
+ 	const int inserts = changeStack.PopStep();
+ 	for (int i = 0; i < inserts;) {
+ 		const ChangeSpan span = changeStack.PopSpan(inserts - i);
+@@ -267,8 +268,8 @@
+ 		}
+ 	}
+ 
+-	if (editions->empty()) {
+-		deleteEdition.SetValueAt(position, EditionSetOwned{});
++	if (editions && !editions->empty()) {
++		deleteEdition.SetValueAt(position, std::move(editions));
+ 	}
+ }
+ 
+@@ -362,9 +363,12 @@
+ 	assert(DeletionCount(position, deleteLength-1) == 0);
+ 	changeLog.DeleteRange(position, deleteLength);
+ 	if (changeLogReversions) {
+-		changeLogReversions->DeleteRangeSavingHistory(position, deleteLength);
+-		if (reverting) {
++		// Only undo of a saved insertion has a matching PopDeletion on redo.
++		if (reverting && !tentative) {
++			changeLogReversions->DeleteRangeSavingHistory(position, deleteLength);
+ 			changeLogReversions->PushDeletionAt(position, { changeRevertedOriginal, 1 });
++		} else {
++			changeLogReversions->DeleteRange(position, deleteLength);
+ 		}
+ 	}
+ 	Check();
+@@ -374,16 +378,19 @@
+ 	changeLog.DeleteRangeSavingHistory(position, deleteLength);
+ 	changeLog.PushDeletionAt(position, { beforeSave ? changeSaved : changeModified, 1 });
+ 	if (changeLogReversions) {
+-		if (isDetached) {
+-			changeLogReversions->SaveHistoryForDelete(position, deleteLength);
+-		}
+-		changeLogReversions->DeleteRange(position, deleteLength);
++		if (tentative || isDetached) {
++			changeLogReversions->DeleteRangeSavingHistory(position, deleteLength);
++		} else {
++			changeLogReversions->DeleteRange(position, deleteLength);
++		}
+ 	}
+ 	Check();
+ }
+ 
+ void ChangeHistory::StartReversion() {
+-	if (!changeLogReversions) {
++	// Preview history may have an unreachable save point. Its rollback
++	// never crosses a real save point or starts a new reversion log.
++	if (!tentative && !changeLogReversions) {
+ 		changeLogReversions = std::make_unique<ChangeLog>();
+ 		changeLogReversions->Clear(changeLog.Length());
+ 	}
+@@ -406,8 +413,10 @@
+ 	changeLog.PopDeletion(position, deleteLength);
+ 	if (changeLogReversions) {
+ 		changeLogReversions->InsertSpace(position, deleteLength);
+-		if (!isDetached) {
+-			changeLogReversions->Insert(position, deleteLength, 1);
++		if (tentative || isDetached) {
++			changeLogReversions->PopDeletion(position, deleteLength, false);
++		} else {
++			changeLogReversions->Insert(position, deleteLength, changeRevertedOriginal);
+ 		}
+ 	}
+ 	Check();
 --- a/scintilla/src/Debugging.h
 +++ b/scintilla/src/Debugging.h
 @@ -64,6 +64,9 @@
@@ -310,9 +661,72 @@
  void Assert(const char *c, const char *file, int line) noexcept CLANG_ANALYZER_NORETURN;
  
  }
+--- a/scintilla/src/Decoration.h
++++ b/scintilla/src/Decoration.h
+@@ -34,7 +34,7 @@
+ 	virtual int GetCurrentValue() const noexcept = 0;
+ 
+ 	// Returns with changed=true if some values may have changed
+-	virtual FillResult<Sci::Position> FillRange(Sci::Position position, int value, Sci::Position fillLength) = 0;
++	virtual FillResult<Sci::Position> FillRange(int indicator, Sci::Position position, int value, Sci::Position fillLength) = 0;
+ 	virtual void InsertSpace(Sci::Position position, Sci::Position insertLength) = 0;
+ 	virtual void DeleteRange(Sci::Position position, Sci::Position deleteLength) = 0;
+ 	virtual void DeleteLexerDecorations() = 0;
+--- a/scintilla/src/Decoration.cxx
++++ b/scintilla/src/Decoration.cxx
+@@ -120,7 +120,7 @@
+ 	}
+ 
+ 	// Returns changed=true if some values may have changed
+-	FillResult<Sci::Position> FillRange(Sci::Position position, int value, Sci::Position fillLength) override;
++	FillResult<Sci::Position> FillRange(int indicator, Sci::Position position, int value, Sci::Position fillLength) override;
+ 
+ 	void InsertSpace(Sci::Position position, Sci::Position insertLength) override;
+ 	void DeleteRange(Sci::Position position, Sci::Position deleteLength) override;
+@@ -157,7 +157,6 @@
+ 
+ template <typename POS>
+ Decoration<POS> *DecorationList<POS>::Create(int indicator, Sci::Position length) {
+-	currentIndicator = indicator;
+ 	auto decoNew = std::make_unique<Decoration<POS>>(indicator);
+ 	decoNew->rs.InsertSpace(0, pos_cast(length));
+ 
+@@ -186,7 +185,6 @@
+ template <typename POS>
+ void DecorationList<POS>::SetCurrentIndicator(int indicator) noexcept {
+ 	currentIndicator = indicator;
+-	current = DecorationFromIndicator(indicator);
+ 	currentValue = 1;
+ }
+ 
+@@ -196,18 +194,19 @@
+ }
+ 
+ template <typename POS>
+-FillResult<Sci::Position> DecorationList<POS>::FillRange(Sci::Position position, int value, Sci::Position fillLength) {
+-	if (!current) {
+-		current = DecorationFromIndicator(currentIndicator);
++FillResult<Sci::Position> DecorationList<POS>::FillRange(int indicator, Sci::Position position, int value, Sci::Position fillLength) {
++	// Cache the last fill independently of the indicator selected by the container.
++	if (!current || current->Indicator() != indicator) {
++		current = DecorationFromIndicator(indicator);
+ 		if (!current) {
+-			current = Create(currentIndicator, lengthDocument);
++			current = Create(indicator, lengthDocument);
+ 		}
+ 	}
+ 	// Converting result from POS to Sci::Position as callers not polymorphic.
+ 	const FillResult<POS> frInPOS = current->rs.FillRange(pos_cast(position), value, pos_cast(fillLength));
+ 	const FillResult<Sci::Position> fr{ frInPOS.changed, frInPOS.position, frInPOS.fillLength };
+ 	if (current->Empty()) {
+-		Delete(currentIndicator);
++		Delete(indicator);
+ 	}
+ 	return fr;
+ }
 --- a/scintilla/src/Document.cxx
 +++ b/scintilla/src/Document.cxx
-@@ -28,7 +28,11 @@
+@@ -29,7 +29,11 @@
  #include <iterator>
  #include <memory>
  
@@ -324,7 +738,71 @@
  #if defined(BOOST_REGEX_STANDALONE)
  #include <boost/regex.hpp>
  #elif !defined(NO_CXX11_REGEX)
-@@ -1315,6 +1319,19 @@
+@@ -1078,23 +1082,34 @@
+ 	return pos;
+ }
+ 
++// A supplementary character has two UTF-16 positions. The public
++// position API represents their boundary halfway through its UTF-8 bytes.
++Sci::Position Document::NextPositionUTF16(Sci::Position pos, int direction) const noexcept {
++	if (dbcsCodePage == CpUtf8 && UTF8IsTrailByte(cb.UCharAt(pos))) {
++		const Sci::Position edge = MovePositionOutsideChar(pos, direction, false);
++		if (edge != pos)
++			return edge;
++	}
++	const Sci::Position next = NextPosition(pos, direction);
++	if (std::abs(next - pos) == UTF8MaxBytes)
++		return pos + (next - pos) / 2;
++	return next;
++}
++
+ Sci::Position Document::GetRelativePositionUTF16(Sci::Position positionStart, Sci::Position characterOffset) const noexcept {
+-	Sci::Position pos = positionStart;
+-	if (dbcsCodePage) {
+-		const int increment = (characterOffset > 0) ? 1 : -1;
+-		while (characterOffset != 0) {
+-			const Sci::Position posNext = NextPosition(pos, increment);
+-			if (posNext == pos)
+-				return Sci::invalidPosition;
+-			if (std::abs(pos - posNext) > 3)	// 4 byte character = 2*UTF16.
+-				characterOffset -= increment;
+-			pos = posNext;
+-			characterOffset -= increment;
+-		}
+-	} else {
+-		pos = positionStart + characterOffset;
+-		if (!IsValidIndex(pos, LengthNoExcept()))
++	Sci::Position pos = ClampPositionIntoDocument(positionStart);
++	if (!dbcsCodePage) {
++		if (characterOffset < -pos || characterOffset > LengthNoExcept() - pos)
+ 			return Sci::invalidPosition;
++		return pos + characterOffset;
++	}
++	const int increment = (characterOffset > 0) ? 1 : -1;
++	while (characterOffset != 0) {
++		const Sci::Position next = NextPositionUTF16(pos, increment);
++		if (next == pos)
++			return Sci::invalidPosition;
++		pos = next;
++		characterOffset -= increment;
+ 	}
+ 	return pos;
+ }
+@@ -1298,8 +1313,11 @@
+ }
+ 
+ void Document::ModifiedAt(Sci::Position pos) noexcept {
+-	if (endStyled > pos)
+-		endStyled = pos;
++	// Deleting through EOF changes the final token without leaving
++	// any bytes after pos for EnsureStyledTo() to see as unstyled.
++	if (endStyled >= pos) {
++		endStyled = (pos > 0 && pos == LengthNoExcept()) ? NextPosition(pos, -1) : pos;
++	}
+ }
+ 
+ void Document::CheckReadOnly() noexcept {
+@@ -1321,6 +1339,19 @@
  	}
  }
  
@@ -344,7 +822,7 @@
  // Document only modified by gateways DeleteChars, InsertString, Undo, Redo, and SetStyleAt.
  // SetStyleAt does not change the persistent state of a document
  
-@@ -1329,17 +1346,17 @@
+@@ -1335,27 +1366,24 @@
  	if (enteredModification != 0) {
  		return false;
  	}
@@ -367,7 +845,18 @@
  		const Sci::Line prevLinesTotal = LinesTotal();
  		const bool startSavePoint = cb.IsSavePoint();
  		bool startSequence = false;
-@@ -1357,7 +1374,6 @@
+ 		const char *text = cb.DeleteChars(pos, len, startSequence);
+ 		if (startSavePoint && cb.IsCollectingUndo())
+ 			NotifySavePoint(false);
+-		if ((pos < LengthNoExcept()) || (pos == 0))
+-			ModifiedAt(pos);
+-		else
+-			ModifiedAt(NextPosition(pos, -1));
++		ModifiedAt(pos);
+ 		NotifyModified(
+ 			DocModification(
+ 				ModificationFlags::DeleteText | ModificationFlags::User |
+@@ -1363,7 +1391,6 @@
  				pos, len,
  				LinesTotal() - prevLinesTotal, text));
  	}
@@ -375,7 +864,7 @@
  	return !cb.IsReadOnly();
  }
  
-@@ -1393,7 +1409,7 @@
+@@ -1399,7 +1426,7 @@
  	if (enteredModification != 0) {
  		return 0;
  	}
@@ -384,7 +873,7 @@
  	insertionSet = false;
  	insertion.clear();
  	NotifyModified(
-@@ -1403,21 +1419,20 @@
+@@ -1409,21 +1436,20 @@
  			0, s));
  	if (insertionSet) {
  		if (insertion.empty()) {
@@ -410,7 +899,7 @@
  	const Sci::Line prevLinesTotal = LinesTotal();
  	const bool startSavePoint = cb.IsSavePoint();
  	bool startSequence = false;
-@@ -1444,7 +1459,6 @@
+@@ -1450,7 +1476,6 @@
  	if (insertionSet) {	// Free memory as could be large
  		std::string().swap(insertion);
  	}
@@ -418,7 +907,7 @@
  	return insertLength;
  }
  
-@@ -1477,7 +1491,7 @@
+@@ -1483,7 +1508,7 @@
  	Sci::Position newPos = -1;
  	CheckReadOnly();
  	if ((enteredModification == 0) && (cb.IsCollectingUndo())) {
@@ -427,7 +916,19 @@
  		if (!cb.IsReadOnly()) {
  			const bool startSavePoint = cb.IsSavePoint();
  			bool multiLine = false;
-@@ -1540,7 +1554,6 @@
+@@ -1506,10 +1531,7 @@
+ 				}
+ 				cb.PerformUndoStep();
+ 				if (action.at != ActionType::container) {
+-					if ((action.at == ActionType::insert) && (action.position >= LengthNoExcept()) && (action.position > 0))
+-						ModifiedAt(NextPosition(action.position, -1));
+-					else
+-						ModifiedAt(action.position);
++					ModifiedAt(action.position);
+ 					newPos = action.position;
+ 				}
+ 
+@@ -1546,7 +1568,6 @@
  			if (startSavePoint != endSavePoint)
  				NotifySavePoint(endSavePoint);
  		}
@@ -435,7 +936,7 @@
  	}
  	return newPos;
  }
-@@ -1549,7 +1562,7 @@
+@@ -1555,7 +1576,7 @@
  	Sci::Position newPos = -1;
  	CheckReadOnly();
  	if ((enteredModification == 0) && (cb.IsCollectingUndo())) {
@@ -444,7 +945,7 @@
  		if (!cb.IsReadOnly()) {
  			const bool startSavePoint = cb.IsSavePoint();
  			bool multiLine = false;
-@@ -1600,7 +1613,6 @@
+@@ -1606,7 +1627,6 @@
  			if (startSavePoint != endSavePoint)
  				NotifySavePoint(endSavePoint);
  		}
@@ -452,7 +953,122 @@
  	}
  	return newPos;
  }
-@@ -2216,7 +2228,12 @@
+@@ -1643,14 +1663,12 @@
+ 	}
+ }
+ 
+-Sci::Position Document::BackSpace(Sci::Position caretPosition, bool allowLineStartDeletion) {
+-	// Returns valid position only for complex cases where changing indentation may have
+-	// replaced text so the automatic selection movement may be wrong.
+-	const Sci::Line lineCurrentPos = SciLineFromPosition(caretPosition);
++Document::BackSpaceEdit Document::PlanBackSpace(Sci::Position caretPosition, Sci::Line lineCurrentPos, Sci::Position column, bool allowLineStartDeletion) const noexcept {
++	// The editor supplies the display column and checks the entire edit for protected styles.
++	using Kind = BackSpaceEdit::Kind;
+ 	if (allowLineStartDeletion || (LineStart(lineCurrentPos) != caretPosition)) {
+ 		const char chPrev = CharAt(caretPosition - 1);
+ 		if (IsSpaceOrTab(chPrev)) {
+-			const Sci::Position column = GetColumn(caretPosition, lineCurrentPos);
+ 			const int indentation = GetLineIndentation(lineCurrentPos);
+ 			if (column > 0 && (column <= indentation || chPrev == ' ')) {
+ 				const int indentationStep = IndentSize();
+@@ -1659,25 +1677,24 @@
+ 					indentationChange = indentationStep;
+ 				}
+ 				if (column <= indentation && (backspaceUnindents & 1)) {
+-					return SetLineIndentation(lineCurrentPos, indentation - indentationChange);
++					return {Kind::Indent, indentation - indentationChange};
+ 				}
+ 				if (indentationChange > 1 && (backspaceUnindents & 2)) {
+-					const Sci_Position minPos = std::max(lineCurrentPos, caretPosition - indentationChange);
++					const Sci_Position minPos = std::max(LineStart(lineCurrentPos), caretPosition - indentationChange);
+ 					Sci::Position pos = caretPosition - 1;
+ 					while (pos >= minPos && CharAt(pos) == ' ') {
+ 						--pos;
+ 					}
+ 					++pos;
+ 					if (pos == minPos) {
+-						DeleteChars(pos, indentationChange);
+-						return pos;
++						return {Kind::Spaces, pos};
+ 					}
+ 				}
+ 			}
+ 		}
+-		DelCharBack(caretPosition);
+-	}
+-	return Sci::invalidPosition;
++		return {Kind::Character};
++	}
++	return {Kind::None};
+ }
+ 
+ int SCI_METHOD Document::GetLineIndentation(Sci_Line line) const noexcept {
+@@ -1716,6 +1733,16 @@
+ 		const Sci::Position thisLineStart = LineStart(line);
+ 		const Sci::Position indentPos = GetLineIndentPosition(line);
+ 		const UndoGroup ug(this);
++		// Deleting the entire buffer resets all per-line data. When the only
++		// row is indentation, append its replacement before removing the old
++		// prefix so the row also survives Undo and Redo.
++		if (!linebuf.empty() && thisLineStart == 0 && indentPos > 0 && indentPos == LengthNoExcept()) {
++			const Sci::Position inserted = InsertString(indentPos, linebuf);
++			if (inserted > 0) {
++				DeleteChars(0, indentPos);
++			}
++			return inserted;
++		}
+ 		DeleteChars(thisLineStart, indentPos - thisLineStart);
+ 		return thisLineStart + InsertString(thisLineStart, linebuf);
+ 	}
+@@ -1763,21 +1790,19 @@
+ }
+ 
+ Sci::Position Document::CountCharacters(Sci::Position startPos, Sci::Position endPos) const noexcept {
+-	// startPos = MovePositionOutsideChar(startPos, 1, false);
+-	// endPos = MovePositionOutsideChar(endPos, -1, false);
++	// NextPosition stops advancing at EOF even if the requested range
++	// still refers to a longer document.
++	const Sci::Position end = ClampPositionIntoDocument(endPos);
+ 	Sci::Position count = 0;
+-	Sci::Position i = startPos;
+-	while (i < endPos) {
++	for (Sci::Position pos = ClampPositionIntoDocument(startPos); pos < end; pos = NextPosition(pos, 1))
+ 		count++;
+-		i = NextPosition(i, 1);
+-	}
+ 	return count;
+ }
+ 
+ void Document::CountCharactersAndColumns(sptr_t lParam) const noexcept {
+ 	TextToFindFull *ft = AsPointer<TextToFindFull *>(lParam);
+-	const Sci::Position startPos = ft->chrg.cpMin;
+-	const Sci::Position endPos = ft->chrg.cpMax;
++	const Sci::Position startPos = ClampPositionIntoDocument(ft->chrg.cpMin);
++	const Sci::Position endPos = ClampPositionIntoDocument(ft->chrg.cpMax);
+ 	Sci::Position count = ft->chrgText.cpMin;
+ 	Sci::Position column = ft->chrgText.cpMax;
+ 
+@@ -1802,17 +1827,10 @@
+ }
+ 
+ Sci::Position Document::CountUTF16(Sci::Position startPos, Sci::Position endPos) const noexcept {
+-	// startPos = MovePositionOutsideChar(startPos, 1, false);
+-	// endPos = MovePositionOutsideChar(endPos, -1, false);
++	const Sci::Position end = ClampPositionIntoDocument(endPos);
+ 	Sci::Position count = 0;
+-	Sci::Position i = startPos;
+-	while (i < endPos) {
++	for (Sci::Position pos = ClampPositionIntoDocument(startPos); pos < end; pos = NextPositionUTF16(pos, 1))
+ 		count++;
+-		const Sci::Position next = NextPosition(i, 1);
+-		if ((next - i) > 3)
+-			count++;
+-		i = next;
+-	}
+ 	return count;
+ }
+ 
+@@ -2259,7 +2277,12 @@
  			charBytes[b] = cb.UCharAt(position + b);
  		}
  		const CharacterExtracted charExtracted = CharacterExtracted(charBytes.data(), widthCharBytes);
@@ -465,6 +1081,199 @@
  		charInfo.lenCharacters = len;
  		charInfo.lenBytes = charExtracted.widthBytes;
  	} else {
+@@ -2548,9 +2571,9 @@
+ 	return -1;
+ }
+ 
+-const char *Document::SubstituteByPosition(const char *text, Sci::Position *length) {
++const char *Document::SubstituteByPosition(const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) {
+ 	if (regex)
+-		return regex->SubstituteByPosition(this, text, length);
++		return regex->SubstituteByPosition(this, text, length, captures);
+ 	return nullptr;
+ }
+ 
+@@ -2859,8 +2882,11 @@
+ }
+ 
+ void SCI_METHOD Document::DecorationFillRange(Sci_Position position, int value, Sci_Position fillLength) {
+-	const FillResult<Sci::Position> fr = decorations->FillRange(
+-		position, value, fillLength);
++	FillIndicator(decorations->GetCurrentIndicator(), position, value, fillLength);
++}
++
++void Document::FillIndicator(int indicator, Sci::Position position, int value, Sci::Position fillLength) {
++	const FillResult<Sci::Position> fr = decorations->FillRange(indicator, position, value, fillLength);
+ 	if (fr.changed) {
+ 		const DocModification mh(ModificationFlags::ChangeIndicator | ModificationFlags::User,
+ 			fr.position, fr.fillLength);
+@@ -3439,7 +3465,7 @@
+ 
+ 	Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, FindOption flags, Sci::Position *length) override;
+ 
+-	const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length) override;
++	const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) override;
+ 
+ #if defined(BOOST_REGEX_STANDALONE) || !defined(NO_CXX11_REGEX)
+ 	Sci::Position CxxRegexFindText(const Document *doc, const RESearchRange &resr, const char *pattern, FindOption flags, Sci::Position *length);
+@@ -3629,6 +3655,9 @@
+ 		boost::regex_constants::match_flag_type flagsMatch = MatchFlags(doc, resr.startPos, resr.endPos, lineStartPos, lineEndPos);
+ 		if (FlagSet(flags, FindOption::RegexDotAll)) {
+ 			flagsMatch = flagsMatch & ~boost::regex_constants::match_not_dot_newline;
++		}
++		if (FlagSet(flags, FindOption::RegexNotBol)) {
++			flagsMatch |= boost::regex_constants::match_not_bol;
+ 		}
+ 		matched = boost::regex_search(itStart, itEnd, match, regexp, flagsMatch);
+ 	} else {
+@@ -3922,7 +3951,7 @@
+ 	return pos;
+ }
+ 
+-const char *BuiltinRegex::SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length) {
++const char *BuiltinRegex::SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) {
+ 	// boost::regex or std::regex version of this function should be substituted by wrapping format method of
+ 	// match_results for max compatibility. eg. catch group $0-$9. see detail:
+ 	// https://www.boost.org/doc/libs/release/libs/regex/doc/html/boost_regex/format/boost_format_syntax.html
+@@ -3978,6 +4007,7 @@
+ 				const Sci::Position len = search.eopat[patNum] - startPos;
+ 				if (len > 0) {	// Will be null if try for a match that did not occur
+ 					const size_t size = substituted.length();
++					if (captures) captures->push_back({startPos, len, size});
+ 					substituted.resize(size + len);
+ 					doc->GetCharRange(substituted.data() + size, startPos, len);
+ 				}
+--- a/scintilla/src/Document.h
++++ b/scintilla/src/Document.h
+@@ -131,6 +131,13 @@
+ 	}
+ };
+ 
++// Document span copied by a backreference and its byte offset in the expansion.
++struct RegexCapture {
++	Sci::Position start;
++	Sci::Position length;
++	size_t offset;
++};
++
+ /**
+  * Interface class for regular expression searching
+  */
+@@ -141,7 +148,7 @@
+ 	virtual Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, Scintilla::FindOption flags, Sci::Position *length) = 0;
+ 
+ 	///@return String with the substitutions, must remain valid until the next call or destruction
+-	virtual const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length) = 0;
++	virtual const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) = 0;
+ };
+ 
+ /// Factory function for RegexSearchBase
+@@ -374,7 +381,6 @@
+ 		ldMarkers, ldLevels, ldState, ldMargin, ldAnnotation, ldEOLAnnotation, ldSize
+ 	};
+ 	std::unique_ptr<PerLine> perLineData[ldSize];
+-	LineMarkers *Markers() const noexcept;
+ 	LineLevels *Levels() const noexcept;
+ 	LineState *States() const noexcept;
+ 	LineAnnotation *Margins() const noexcept;
+@@ -459,6 +465,7 @@
+ 	bool InGoodUTF8(Sci::Position pos, Sci::Position &start, Sci::Position &end) const noexcept;
+ 	Sci::Position MovePositionOutsideChar(Sci::Position pos, int moveDir, bool checkLineEnd = true) const noexcept;
+ 	Sci::Position NextPosition(Sci::Position pos, int moveDir) const noexcept;
++	Sci::Position NextPositionUTF16(Sci::Position pos, int direction) const noexcept;
+ 	bool NextCharacter(Sci::Position &pos, int moveDir) const noexcept;	// Returns true if pos changed
+ 	CharacterExtracted CharacterAfter(Sci::Position position) const noexcept;
+ 	CharacterExtracted CharacterBefore(Sci::Position position) const noexcept;
+@@ -535,6 +542,9 @@
+ 	void BeginDelaySavePoint() noexcept;
+ 	void EndDelaySavePoint() noexcept;
+ 
++	void SwapUndoHistory(std::unique_ptr<UndoHistory> &history) noexcept {
++		cb.SwapUndoHistory(history);
++	}
+ 	void TentativeStart() noexcept {
+ 		cb.TentativeStart();
+ 	}
+@@ -612,7 +622,11 @@
+ 
+ 	void DelChar(Sci::Position pos);
+ 	void DelCharBack(Sci::Position pos);
+-	Sci::Position BackSpace(Sci::Position caretPosition, bool allowLineStartDeletion);
++	struct BackSpaceEdit {
++		enum class Kind { None, Character, Indent, Spaces } kind;
++		Sci::Position value = 0;
++	};
++	BackSpaceEdit PlanBackSpace(Sci::Position caretPosition, Sci::Line lineCurrentPos, Sci::Position column, bool allowLineStartDeletion) const noexcept;
+ 
+ 	char CharAt(Sci::Position position) const noexcept {
+ 		return cb.CharAt(position);
+@@ -635,6 +649,7 @@
+ 	int CheckRange(const char *chars, const char *styles, Sci::Position position, Sci::Position rangeLength) const noexcept {
+ 		return cb.CheckRange(chars, styles, position, rangeLength);
+ 	}
++	LineMarkers *Markers() const noexcept;
+ 	MarkerMask GetMark(Sci::Line line, bool includeChangeHistory) const noexcept;
+ 	Sci::Line MarkerNext(Sci::Line lineStart, MarkerMask mask) const noexcept;
+ 	int AddMark(Sci::Line line, int markerNum);
+@@ -688,7 +703,7 @@
+ 	bool HasCaseFolder() const noexcept;
+ 	void SetCaseFolder(std::unique_ptr<CaseFolder> pcf_) noexcept;
+ 	Sci::Position FindText(Sci::Position minPos, Sci::Position maxPos, const char *search, Scintilla::FindOption flags, Sci::Position *length);
+-	const char *SubstituteByPosition(const char *text, Sci::Position *length);
++	const char *SubstituteByPosition(const char *text, Sci::Position *length, std::vector<RegexCapture> *captures = nullptr);
+ 	Scintilla::LineCharacterIndexType LineCharacterIndex() const noexcept;
+ 	void AllocateLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
+ 	void ReleaseLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
+@@ -720,6 +735,7 @@
+ 		return styleClock;
+ 	}
+ 	void IncrementStyleClock() noexcept;
++	void FillIndicator(int indicator, Sci::Position position, int value, Sci::Position fillLength);
+ 	void SCI_METHOD DecorationSetCurrentIndicator(int indicator) noexcept override;
+ 	void SCI_METHOD DecorationFillRange(Sci_Position position, int value, Sci_Position fillLength) override;
+ 	LexInterface *GetLexInterface() const noexcept;
+@@ -855,6 +871,9 @@
+ public:
+ 	virtual ~DocWatcher() = default;
+ 
++	// A container can retain native character spans inside a UTF-8 document.
++	virtual bool IsNativeContinuation(Sci::Position) { return false; }
++
+ 	virtual void NotifyModifyAttempt(Document *doc, void *userData) noexcept = 0;
+ 	virtual void NotifySavePoint(Document *doc, void *userData, bool atSavePoint) noexcept = 0;
+ 	virtual void NotifyModified(Document *doc, DocModification mh, void *userData) = 0;
+--- a/scintilla/src/PerLine.h
++++ b/scintilla/src/PerLine.h
+@@ -45,6 +45,29 @@
+ 	void InsertLine(Sci::Line line) override;
+ 	void InsertLines(Sci::Line line, Sci::Line lines) override;
+ 	void RemoveLine(Sci::Line line) override;
++
++	struct SavedLine {
++		Sci::Line line;
++		std::unique_ptr<MarkerHandleSet> marks;
++	};
++	void SaveRange(std::vector<SavedLine> &saved, Sci::Line first, Sci::Line last) const {
++		if (!markers.Length())
++			return;
++		// Removal merges markers into the first line even if it was empty.
++		for (Sci::Line line = first; line <= last; line++) {
++			if (markers[line] || line == first) {
++				saved.push_back({line, markers[line] ? std::make_unique<MarkerHandleSet>(*markers[line]) : nullptr});
++			}
++		}
++	}
++	void RestoreRange(std::vector<SavedLine> &saved, Sci::Line lines) {
++		if (!saved.empty() && !markers.Length())
++			markers.InsertEmpty(0, lines);
++		for (auto &entry : saved) {
++			if (IsValidIndex(entry.line, markers.Length()))
++				markers[entry.line] = std::move(entry.marks);
++		}
++	}
+ 
+ 	MarkerMask MarkValue(Sci::Line line) const noexcept;
+ 	Sci::Line MarkerNext(Sci::Line lineStart, MarkerMask mask) const noexcept;
 --- a/scintilla/src/ParallelSupport.h
 +++ b/scintilla/src/ParallelSupport.h
 @@ -1,3 +1,4 @@
@@ -521,18 +1330,29 @@
  
  namespace Scintilla::Internal {
  
-@@ -560,6 +562,8 @@
+@@ -347,7 +349,7 @@
+ 	SelectionPosition SCICALL SPositionFromLocation(Point pt, bool canReturnInvalid = false, bool charPosition = false, bool virtualSpace = true);
+ 	Sci::Position SCICALL PositionFromLocation(Point pt, bool canReturnInvalid = false, bool charPosition = false);
+ 	SelectionPosition SPositionFromLineX(Sci::Line lineDoc, int x);
+-	Sci::Position PositionFromLineX(Sci::Line lineDoc, int x);
++	virtual Sci::Position PositionFromLineX(Sci::Line lineDoc, int x);
+ 	Sci::Line SCICALL LineFromLocation(Point pt) const noexcept;
+ 	void SetTopLine(Sci::Line topLineNew) noexcept;
+ 
+@@ -560,6 +562,10 @@
  
  	virtual void CopyToClipboard(const SelectionText &selectedText) const = 0;
  	std::string RangeText(Sci::Position start, Sci::Position end) const;
++	virtual NativeTextCopy PrepareDrop(std::string_view value, SelectionPosition &position) = 0;
 +	virtual NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const = 0;
 +	virtual Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) = 0;
++	virtual Sci::Position DeleteCharacterAt(Sci::Position position, bool backspace) = 0;
  	bool CopyLineRange(SelectionText &ss, bool allowProtected = true) const;
  	void CopySelectionRange(SelectionText &ss, bool allowLineCopy = false) const;
  	void CopyRangeToClipboard(Sci::Position start, Sci::Position end, bool lineCopy = false) const;
 --- a/scintilla/src/Editor.cxx
 +++ b/scintilla/src/Editor.cxx
-@@ -25,10 +25,16 @@
+@@ -26,10 +26,16 @@
  #include <algorithm>
  #include <iterator>
  #include <memory>
@@ -549,7 +1369,7 @@
  #include "ScintillaTypes.h"
  #include "ScintillaMessages.h"
  #include "ScintillaStructures.h"
-@@ -260,7 +266,15 @@
+@@ -261,7 +267,15 @@
  			vs.Refresh(*surface, pdoc->tabInChars);
  		}
  		SetScrollBars();
@@ -565,7 +1385,7 @@
  	}
  }
  
-@@ -1103,7 +1117,7 @@
+@@ -1104,7 +1118,7 @@
  	}
  	SetSelection(selectionStart, selectionEnd);
  
@@ -574,7 +1394,7 @@
  
  	const Point currentLocation = LocationFromPosition(CurrentPosition());
  	const Sci::Line currentLine = LineFromLocation(currentLocation);
-@@ -1117,7 +1131,7 @@
+@@ -1118,7 +1132,7 @@
  		pdoc->InsertString(pdoc->LengthNoExcept(), eol);
  	GoToLine(currentLine + lineDelta);
  
@@ -583,7 +1403,7 @@
  	if (appendEol) {
  		const Sci::Position lengthInserted = pdoc->InsertString(CurrentPosition() + selectionLength, eol);
  		selectionLength += lengthInserted;
-@@ -1618,7 +1632,9 @@
+@@ -1619,7 +1633,9 @@
  		length = std::min(length/(blockSize/2), linesBeingWrapped);
  		const uint32_t threadCount = std::min(static_cast<uint32_t>(length), model.hardwareConcurrency);
  
@@ -594,7 +1414,7 @@
  		std::vector<std::future<void>> features;
  		for (uint32_t i = 0; i < threadCount; i++) {
  			features.push_back(std::async(std::launch::async, [this] {
-@@ -1683,7 +1699,7 @@
+@@ -1684,7 +1700,7 @@
  		wrappedBytesAllThread.fetch_add(wrappedBytesOneThread, std::memory_order_relaxed);
  	}
  
@@ -603,7 +1423,144 @@
  	static VOID CALLBACK WorkCallback([[maybe_unused]] PTP_CALLBACK_INSTANCE instance, PVOID context, [[maybe_unused]] PTP_WORK work) {
  		WrapBlockWorker *worker = static_cast<WrapBlockWorker *>(context);
  		worker->DoWork();
-@@ -2579,6 +2595,30 @@
+@@ -2150,7 +2166,7 @@
+ 	}
+ 	const Sci::Line line = pdoc->SciLineFromPosition(position.Position());
+ 	const Sci::Position indent = pdoc->GetLineIndentPosition(line);
+-	if (indent == position.Position()) {
++	if (indent == position.Position() && !RangeContainsProtected(pdoc->LineStart(line), indent)) {
+ 		return SelectionPosition(pdoc->SetLineIndentation(line, pdoc->GetLineIndentation(line) + position.VirtualSpace()));
+ 	}
+ 	const std::string spaceText(position.VirtualSpace(), ' ');
+@@ -2202,37 +2218,44 @@
+ 			SelectionRange *currentSel = *rit;
+ 			if (!RangeContainsProtected(*currentSel)) {
+ 				Sci::Position positionInsert = currentSel->Start().Position();
+-				std::string text;
++				NativeTextCopy text;
+ 				bool forward = false;
+ 				if (!currentSel->Empty()) {
+ 					if (encloseCh) {
+ 						const Sci::Position selectionLength = currentSel->Length();
+ 						if (selectionLength) {
+ 							forward = currentSel->anchor < currentSel->caret;
+-							text.resize(selectionLength + 2);
+-							text[0] = sv[0];
+-							pdoc->GetCharRange(text.data() + 1, positionInsert, selectionLength);
+-							text[selectionLength + 1] = encloseCh;
++							text = CopyDocumentRange(positionInsert, positionInsert + selectionLength);
++							text.bytes.insert(text.bytes.begin(), sv[0]);
++							text.bytes.push_back(encloseCh);
++							for (auto &range : text.raw) {
++								++range.start;
++								++range.end;
++							}
+ 						}
+ 					}
+ 					ClearSelectionRange(*currentSel);
+ 				} else if (inOverstrike) {
+ 					if (positionInsert < pdoc->LengthNoExcept()) {
+ 						if (!pdoc->IsPositionInLineEnd(positionInsert)) {
+-							pdoc->DelChar(positionInsert);
++							positionInsert = DeleteCharacterAt(positionInsert, false);
++							if (positionInsert == Sci::invalidPosition) {
++								handled = true;
++								continue;
++							}
+ 							currentSel->ClearVirtualSpace();
+ 						}
+ 					}
+ 				}
+-				const SelectionPosition selInsert = RealizeVirtualSpace(currentSel->Start());
++				const SelectionPosition selInsert = RealizeVirtualSpace(SelectionPosition(positionInsert, currentSel->Start().VirtualSpace()));
+ 				positionInsert = selInsert.Position();
+-				if (text.empty()) {
++				if (text.bytes.empty()) {
+ 					const Sci::Position lengthInserted = pdoc->InsertString(positionInsert, sv);
+ 					if (lengthInserted > 0) {
+ 						*currentSel = SelectionRange(positionInsert + lengthInserted);
+ 					}
+ 				} else {
+-					const Sci::Position lengthInserted = pdoc->InsertString(positionInsert, text);
++					const Sci::Position lengthInserted = InsertDocumentCopy(positionInsert, std::move(text));
+ 					if (lengthInserted > 0) {
+ 						handled = true;
+ 						if (forward) {
+@@ -2477,8 +2500,10 @@
+ 	sel.RangeMain() = SelectionRange(pos);
+ 	Sci::Line line = pdoc->SciLineFromPosition(sel.MainCaret());
+ 	const UndoGroup ug(pdoc);
+-	sel.RangeMain().caret = RealizeVirtualSpace(sel.RangeMain().caret);
+-	const int xInsert = XFromPosition(sel.RangeMain().caret);
++	// A leading empty row may advance to another line before the first
++	// edit. Keep the original selection intact for failure and Undo.
++	SelectionPosition destination = RealizeVirtualSpace(pos);
++	const int xInsert = XFromPosition(destination);
+ 	bool prevCr = false;
+ 	constexpr Sci::Position maxBatchSpaces = 8192;
+ 	XYPOSITION maxSpaceWidth = 0;
+@@ -2497,10 +2522,10 @@
+ 				pdoc->InsertString(pdoc->LengthNoExcept(), eol);
+ 			}
+ 			// Pad the end of lines with spaces if required
+-			sel.RangeMain().caret.SetPosition(PositionFromLineX(line, xInsert));
+-			const int xCurrent = XFromPosition(sel.RangeMain().caret);
++			destination.SetPosition(PositionFromLineX(line, xInsert));
++			const int xCurrent = XFromPosition(destination);
+ 			if ((xCurrent < xInsert) && (i + 1 < text.length())) {
+-				if (pdoc->IsLineEndPosition(sel.MainCaret())) {
++				if (pdoc->IsLineEndPosition(destination.Position())) {
+ 					int xAfterBatch = xCurrent;
+ 					while ((xAfterBatch < xInsert) && (maxSpaceWidth > 0)) {
+ 						const int missing = xInsert - xAfterBatch;
+@@ -2510,22 +2535,29 @@
+ 						}
+ 						const Sci::Position batchSpaces = std::min(spacesEstimate - 1, maxBatchSpaces);
+ 						const std::string pad(static_cast<size_t>(batchSpaces), ' ');
+-						const Sci::Position lengthInserted = pdoc->InsertString(sel.MainCaret(), pad);
+-						sel.RangeMain().caret.Add(lengthInserted);
+-						xAfterBatch = XFromPosition(sel.RangeMain().caret);
++						const Sci::Position lengthInserted = pdoc->InsertString(destination.Position(), pad);
++						destination.Add(lengthInserted);
++						xAfterBatch = XFromPosition(destination);
+ 					}
+ 				}
+ 
+-				while (XFromPosition(sel.RangeMain().caret) < xInsert) {
++				while (XFromPosition(destination) < xInsert) {
+ 					assert(pdoc);
+-					const Sci::Position lengthInserted = pdoc->InsertString(sel.MainCaret(), " ", 1);
+-					sel.RangeMain().caret.Add(lengthInserted);
++					const Sci::Position lengthInserted = pdoc->InsertString(destination.Position(), " ", 1);
++					destination.Add(lengthInserted);
+ 				}
+ 			}
+ 			prevCr = text[i] == '\r';
+ 		} else {
+-			const Sci::Position lengthInserted = pdoc->InsertString(sel.MainCaret(), text.substr(i, 1));
+-			sel.RangeMain().caret.Add(lengthInserted);
++			// Commit the counted row together. Per-byte insertions expose
++			// incomplete characters to notifications and allocation failures.
++			const size_t start = i;
++			while (i + 1 < text.size() && !IsEOLCharacter(text[i + 1]))
++				++i;
++			const Sci::Position lengthInserted = pdoc->InsertString(destination.Position(), text.substr(start, i - start + 1));
++			if (!lengthInserted)
++				break;
++			destination.Add(lengthInserted);
+ 			prevCr = false;
+ 		}
+ 	}
+@@ -2555,7 +2587,7 @@
+ 					caretPosition = sel.Range(r).caret.Position();
+ 				}
+ 				if ((sel.Count() == 1) || !pdoc->IsPositionInLineEnd(caretPosition)) {
+-					pdoc->DelChar(caretPosition);
++					DeleteCharacterAt(caretPosition, false);
+ 					sel.Range(r).ClearVirtualSpace();
+ 				}  // else multiple selection so don't eat line ends
+ 			} else {
+@@ -2576,6 +2608,30 @@
  }
  
  void Editor::RestoreSelection(Sci::Position newPos, UndoRedo history) {
@@ -634,7 +1591,7 @@
  	EnsureModelState();
  	if (FlagSet(undoSelectionHistoryOption, UndoSelectionHistoryOption::Enabled) && modelState) {
  		// Undo wants the element after the current as it just undid it
-@@ -2586,14 +2626,17 @@
+@@ -2583,14 +2639,17 @@
  		const SelectionWithScroll selAndLine = modelState->SelectionFromStack(index, history);
  		if (!selAndLine.selection.empty()) {
  			if (FlagSet(undoSelectionHistoryOption, UndoSelectionHistoryOption::Scroll)) {
@@ -654,7 +1611,7 @@
  				// Restore main if possible.
  				if (mainForRectangular < sel.Count()) {
  					sel.SetMain(mainForRectangular);
-@@ -2605,7 +2648,13 @@
+@@ -2602,7 +2661,13 @@
  	}
  	if (newPos >= 0)
  		SetEmptySelection(newPos);
@@ -669,7 +1626,91 @@
  }
  
  void Editor::Undo() {
-@@ -2990,6 +3039,27 @@
+@@ -2626,18 +2691,73 @@
+ 		allowLineStartDeletion = false;
+ 	const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty());
+ 	if (sel.Empty()) {
+-		for (size_t r = 0; r < sel.Count(); r++) {
++		// Resolve smart tab stops from right to left without reordering the selections.
++		std::vector<std::pair<Sci::Position, size_t>> order;
++		// Deletion notifications clear virtual space even at the start of a deletion.
++		// Keep virtual moves separate so a line join cannot turn one into a text edit.
++		std::vector<std::pair<Sci::Position, size_t>> virtualMoves;
++		const bool multiple = sel.Count() > 1 && sel.selType == Selection::SelTypes::stream;
++		if (multiple) {
++			order.reserve(sel.Count());
++			for (size_t i = 0; i < sel.Count(); ++i) {
++				const SelectionPosition caret = sel.Range(i).caret;
++				if (caret.VirtualSpace())
++					virtualMoves.emplace_back(caret.VirtualSpace(), i);
++				else
++					order.emplace_back(caret.Position(), i);
++			}
++			std::sort(order.rbegin(), order.rend());
++		}
++		const size_t count = multiple ? order.size() : sel.Count();
++		for (size_t i = 0; i < count; ++i) {
++			const size_t r = multiple ? order[i].second : i;
+ 			const Sci::Position caretPosition = sel.Range(r).caret.Position();
+-			if (!RangeContainsProtected(caretPosition - 1, caretPosition)) {
+-				if (!sel.Range(r).BackSpaceVirtual()) {
+-					const Sci::Position posSelect = pdoc->BackSpace(caretPosition, allowLineStartDeletion);
+-					if (posSelect >= 0) {
+-						// SetEmptySelection
+-						sel.Range(r) = SelectionRange(posSelect);
+-					}
++			// An edit to the right can move this caret only if it covered it.
++			if (i && multiple && caretPosition != order[i].first) {
++				sel.Range(r) = sel.Range(order[i - 1].second);
++				continue;
++			}
++			if (sel.Range(r).BackSpaceVirtual() || RangeContainsProtected(caretPosition - 1, caretPosition))
++				continue;
++			const Sci::Line line = pdoc->SciLineFromPosition(caretPosition);
++			const Sci::Position column = pdoc->backspaceUnindents && IsSpaceOrTab(pdoc->CharAt(caretPosition - 1))
++				? WndProc(Message::GetColumn, caretPosition, line) : 0;
++			const auto edit = pdoc->PlanBackSpace(caretPosition, line, column, allowLineStartDeletion);
++			using Kind = Document::BackSpaceEdit::Kind;
++			switch (edit.kind) {
++			case Kind::Indent: {
++				const Sci::Position start = pdoc->LineStart(line);
++				if (RangeContainsProtected(start, pdoc->GetLineIndentPosition(line)))
++					break;
++				const Sci::Position end = pdoc->SetLineIndentation(line, static_cast<int>(edit.value));
++				sel.Range(r) = SelectionRange(end);
++				// Replacing a blank line's indentation leaves its old end at the insertion point.
++				if (!virtualMoves.empty() && pdoc->IsLineEndPosition(end)) {
++					for (const auto &move : virtualMoves) {
++						if (sel.Range(move.second).caret.Position() == start)
++							sel.Range(move.second) = SelectionRange(end);
++					}
++				}
++				break;
++			}
++			case Kind::Spaces:
++				if (!RangeContainsProtected(edit.value, caretPosition)) {
++					pdoc->DeleteChars(edit.value, caretPosition - edit.value);
++					sel.Range(r) = SelectionRange(edit.value);
+ 				}
+-			} else {
+-				sel.Range(r).ClearVirtualSpace();
++				break;
++			case Kind::Character:
++				DeleteCharacterAt(caretPosition, true);
++				break;
++			case Kind::None:
++				break;
+ 			}
+ 		}
++		for (const auto &[space, i] : virtualMoves) {
++			const Sci::Position pos = sel.Range(i).caret.Position();
++			if (pdoc->IsLineEndPosition(pos)) {
++				sel.Range(i) = SelectionRange(SelectionPosition(pos, space));
++				sel.Range(i).BackSpaceVirtual();
++			}
++		}
+ 		ThinRectangularRange();
+@@ -2943,6 +3063,27 @@
  }
  
  void Editor::NotifyModified(Document *, DocModification mh, void *) {
@@ -697,7 +1738,7 @@
  	// omitted ContainerNeedsUpdate(Update::Content);
  	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
  		ContainerNeedsUpdate(Update::Text);
-@@ -3059,7 +3129,7 @@
+@@ -3012,7 +3153,7 @@
  		}
  		if (FlagSet(mh.modificationType, (ModificationFlags::BeforeInsert | ModificationFlags::BeforeDelete)) && pcs->HiddenLines()) {
  			// Some lines are hidden so may need shown.
@@ -706,7 +1747,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Update contraction state for inserted and removed lines
-@@ -3078,7 +3148,7 @@
+@@ -3031,7 +3172,7 @@
  			const Sci::Line lineDoc = pdoc->SciLineFromPosition(mh.position);
  			if (vs.annotationVisible != AnnotationVisible::Hidden) {
  				if (pcs->SetHeight(lineDoc, pcs->GetHeight(lineDoc) + static_cast<int>(mh.annotationLinesAdded))) {
@@ -715,7 +1756,7 @@
  				}
  				Redraw();
  			}
-@@ -3089,7 +3159,7 @@
+@@ -3042,7 +3183,7 @@
  			}
  		}
  		if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
@@ -724,7 +1765,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Avoid scrolling of display if change before current display
-@@ -3097,7 +3167,7 @@
+@@ -3050,7 +3191,7 @@
  				const Sci::Line newTop = std::clamp<Sci::Line>(topLine + mh.linesAdded, 0, MaxScrollPos());
  				if (newTop != topLine) {
  					SetTopLine(newTop);
@@ -733,7 +1774,7 @@
  				}
  			}
  
-@@ -3121,7 +3191,7 @@
+@@ -3074,7 +3215,7 @@
  	}
  
  	if (mh.linesAdded != 0 && !CanDeferToLastStep(mh)) {
@@ -742,7 +1783,7 @@
  	}
  
  	if (FlagSet(mh.modificationType, (ModificationFlags::ChangeMarker | ModificationFlags::ChangeMargin))) {
-@@ -3135,12 +3205,12 @@
+@@ -3088,12 +3229,12 @@
  		}
  	}
  	if ((FlagSet(mh.modificationType, ModificationFlags::ChangeFold)) && (FlagSet(foldAutomatic, AutomaticFold::Change))) {
@@ -757,7 +1798,7 @@
  		Redraw();
  	}
  
-@@ -3422,17 +3492,17 @@
+@@ -3375,17 +3516,17 @@
  		const UndoGroup ug(pdoc);
  
  		const Sci::Position startPrevious = pdoc->LineStart(line - 1);
@@ -784,7 +1825,7 @@
  		// Move caret to start of current line
  		MovePositionTo(SelectionPosition(startCurrent));
  	}
-@@ -3452,15 +3522,15 @@
+@@ -3405,15 +3546,15 @@
  		const Sci::Line lineNum1 = lineStart + i;
  		Sci::Position lineStart2 = pdoc->LineStart(lineNum2);
  		const Sci::Position lineStart1 = pdoc->LineStart(lineNum1);
@@ -806,7 +1847,7 @@
  	}
  	// Wholly select all affected lines
  	sel.RangeMain() = SelectionRange(pdoc->LineStart(lineStart),
-@@ -3484,11 +3554,11 @@
+@@ -3437,11 +3578,11 @@
  			start = SelectionPosition(pdoc->LineStart(line));
  			end = SelectionPosition(pdoc->LineEnd(line));
  		}
@@ -820,7 +1861,116 @@
  	}
  	if (sel.Count() && sel.IsRectangular()) {
  		SelectionPosition last = sel.Last();
-@@ -6118,6 +6188,12 @@
+@@ -4317,6 +4458,19 @@
+ 	if (sel.IsRectangular()) {
+ 		sel.selType = Selection::SelTypes::stream;
+ 	}
++	// A previous BackTab can replace the entire indentation of a blank row.
++	// Remember which later carets should move to a stop instead of dedenting again.
++	std::vector<Sci::Position> virtualColumns;
++	if (!forwards && !lineIndent && pdoc->tabIndents && sel.Count() > 1) {
++		for (size_t r = 0; r < sel.Count(); ++r) {
++			if (const Sci::Position space = sel.Range(r).caret.VirtualSpace()) {
++				if (virtualColumns.empty())
++					virtualColumns.resize(sel.Count());
++				virtualColumns[r] = space;
++			}
++		}
++	}
++	Sci::Line lastIndentedLine = -1;
+ 	for (size_t r = 0; r < sel.Count(); r++) {
+ 		const Sci::Position anchorPosition = sel.Range(r).anchor.Position();
+ 		Sci::Line lineOfAnchor = pdoc->SciLineFromPosition(anchorPosition);
+@@ -4330,10 +4484,22 @@
+ 				const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
+ 				const Sci::Position column = pdoc->GetColumn(caretPosition, lineCurrentPos);
+ 				if (column <= indentation && pdoc->tabIndents) {
+-					// Inside initial whitespace
+-					const Sci::Position posSelect = pdoc->SetLineIndentation(
+-						lineCurrentPos, indentation + indentationStep - (indentation % indentationStep));
+-					sel.Range(r) = SelectionRange(posSelect);
++					const Sci::Position target = indentation + indentationStep - (indentation % indentationStep);
++					if (lineCurrentPos == lastIndentedLine) {
++						// Rebuilding this prefix again would move earlier carets to
++						// column zero. Extend it from its current visual column.
++						const int width = pdoc->tabInChars;
++						const Sci::Position tabs = pdoc->useTabs ? target / width - indentation / width : 0;
++						std::string padding(tabs, '\t');
++						padding.append(tabs ? target % width : target - indentation, ' ');
++						const Sci::Position end = pdoc->GetLineIndentPosition(lineCurrentPos);
++						sel.Range(r) = SelectionRange(end + pdoc->InsertString(end, padding));
++					} else {
++						const Sci::Position end = pdoc->SetLineIndentation(lineCurrentPos, target);
++						sel.Range(r) = SelectionRange(end);
++						if (end > pdoc->LineStart(lineCurrentPos))
++							lastIndentedLine = lineCurrentPos;
++					}
+ 				} else {
+ 					if (pdoc->useTabs) {
+ 						const Sci::Position lengthInserted = pdoc->InsertString(caretPosition, "\t");
+@@ -4347,15 +4513,20 @@
+ 				}
+ 			} else {
+ 				const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
+-				const Sci::Position column = pdoc->GetColumn(caretPosition, lineCurrentPos);
++				const Sci::Position virtualSpace = virtualColumns.empty() ? sel.Range(r).caret.VirtualSpace() : virtualColumns[r];
++				if (virtualSpace && !sel.Range(r).caret.VirtualSpace())
++					caretPosition = pdoc->LineEnd(lineCurrentPos);
++				const Sci::Position textColumn = WndProc(Message::GetColumn, caretPosition, lineCurrentPos);
++				const Sci::Position column = textColumn + virtualSpace;
+ 				if (column <= indentation && pdoc->tabIndents) {
+ 					const Sci::Position posSelect = pdoc->SetLineIndentation(lineCurrentPos, indentation - indentationStep);
+ 					sel.Range(r) = SelectionRange(posSelect);
+ 				} else {
+ 					const Sci::Position newColumn = std::max<Sci::Position>(0,
+ 						((column - 1) / pdoc->tabInChars) * pdoc->tabInChars);
+-					const Sci::Position newPos = pdoc->FindColumn(lineCurrentPos, newColumn);
+-					sel.Range(r) = SelectionRange(newPos);
++					const Sci::Position newPos = WndProc(Message::FindColumn, lineCurrentPos, newColumn);
++					const Sci::Position space = std::max<Sci::Position>(0, newColumn - textColumn);
++					sel.Range(r) = SelectionRange(SelectionPosition(newPos, space));
+ 				}
+ 			}
+ 		} else {	// Multiline or LineIndent
+@@ -4684,7 +4855,8 @@
+ 	if (inDragDrop == DragDrop::dragging)
+ 		dropWentOutside = false;
+ 
+-	const bool positionWasInSelection = PositionInSelection(position.Position());
++	const bool positionWasInSelection = position.VirtualSpace() && sel.Count() == 1
++		? sel.RangeMain().Contains(position) : PositionInSelection(position.Position());
+ 
+ 	const bool positionOnEdgeOfSelection =
+ 		(position == SelectionStart()) || (position == SelectionEnd());
+@@ -4697,6 +4869,7 @@
+ 
+ 		const UndoGroup ug(pdoc);
+ 
++		auto convertedText = PrepareDrop(value, position);
+ 		SelectionPosition positionAfterDeletion = position;
+ 		if ((inDragDrop == DragDrop::dragging) && moving) {
+ 			// Remove dragged out text
+@@ -4719,17 +4892,14 @@
+ 		}
+ 		position = positionAfterDeletion;
+ 
+-		const std::string convertedText = Document::TransformLineEnds(value, pdoc->eolMode);
+-
+ 		if (rectangular) {
+-			PasteRectangular(position, convertedText);
++			PasteRectangular(position, convertedText.bytes);
+ 			// Should try to select new rectangle but it may not be a rectangle now so just select the drop position
+ 			SetEmptySelection(position);
+ 		} else {
+ 			position = MovePositionOutsideChar(position, sel.MainCaret() - position.Position());
+ 			position = RealizeVirtualSpace(position);
+-			const Sci::Position lengthInserted = pdoc->InsertString(
+-				position.Position(), convertedText);
++			const Sci::Position lengthInserted = InsertDocumentCopy(position.Position(), std::move(convertedText));
+ 			if (lengthInserted > 0) {
+ 				SelectionPosition posAfterInsertion = position;
+ 				posAfterInsertion.Add(lengthInserted);
+@@ -6069,6 +6239,12 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(technology);
  	surf->Init(wMain.GetID());
@@ -833,7 +1983,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -6128,6 +6204,11 @@
+@@ -6079,6 +6255,11 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(printing ? Technology::Default : technology);
  	surf->Init(sid, wMain.GetID(), printing);
@@ -845,6 +1995,348 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
+@@ -6644,10 +6825,18 @@
+ 		return pdoc->MovePositionOutsideChar(PositionFromUPtr(wParam) + 1, 1, true);
+ 
+ 	case Message::PositionRelative:
+-		return pdoc->GetRelativePosition(PositionFromUPtr(wParam), lParam);
+-
+-	case Message::PositionRelativeCodeUnits:
+-		return pdoc->GetRelativePositionUTF16(PositionFromUPtr(wParam), lParam);
++	case Message::PositionRelativeCodeUnits: {
++		// Document queries use invalidPosition to report exhaustion. The
++		// public messages clip a request to the corresponding document edge.
++		const Sci::Position start = pdoc->ClampPositionIntoDocument(PositionFromUPtr(wParam));
++			if (lParam > pdoc->LengthNoExcept() - start)
++			return pdoc->LengthNoExcept();
++		if (lParam < -start)
++			return 0;
++		const Sci::Position pos = iMessage == Message::PositionRelative ?
++			pdoc->GetRelativePosition(start, lParam) : pdoc->GetRelativePositionUTF16(start, lParam);
++		return pos != Sci::invalidPosition ? pos : (lParam < 0 ? 0 : pdoc->LengthNoExcept());
++	}
+ 
+ 	case Message::LineScroll:
+ 		ScrollTo(topLine + lParam);
+@@ -8399,16 +8588,23 @@
+ 		return AsInteger<sptr_t>(pdoc->AsDocumentEditable());
+ 
+ 	case Message::SetDocPointer:
+-		CancelModes();
+-		SetDocPointer(static_cast<Document *>(AsPointer<IDocumentEditable *>(lParam)));
++		if (AsPointer<IDocumentEditable *>(lParam) != pdoc->AsDocumentEditable()) {
++			CancelModes();
++			SetDocPointer(static_cast<Document *>(AsPointer<IDocumentEditable *>(lParam)));
++		}
+ 		return 0;
+ 
+-	case Message::CreateDocument: {
+-			Document *doc = new Document(static_cast<DocumentOption>(lParam));
++	case Message::CreateDocument:
++	case Message::CreateLoader: {
++			// Detached storage must not reset the active view's contraction state.
++			auto doc = std::make_unique<Document>(static_cast<DocumentOption>(lParam));
++			doc->Allocate(PositionFromUPtr(wParam));
+ 			doc->AddRef();
+-			doc->Allocate(PositionFromUPtr(wParam));
+-			pcs = ContractionStateCreate(pdoc->IsLarge());
+-			return AsInteger<sptr_t>(doc->AsDocumentEditable());
++			if (iMessage == Message::CreateLoader) {
++				doc->SetUndoCollection(false);
++				return AsInteger<sptr_t>(static_cast<ILoader *>(doc.release()));
++			}
++			return AsInteger<sptr_t>(doc.release()->AsDocumentEditable());
+ 		}
+ 
+ 	case Message::AddRefDocument:
+@@ -8421,15 +8617,6 @@
+ 
+ 	case Message::GetDocumentOptions:
+ 		return static_cast<sptr_t>(pdoc->Options());
+-
+-	case Message::CreateLoader: {
+-			Document *doc = new Document(static_cast<DocumentOption>(lParam));
+-			doc->AddRef();
+-			doc->Allocate(PositionFromUPtr(wParam));
+-			doc->SetUndoCollection(false);
+-			pcs = ContractionStateCreate(pdoc->IsLarge());
+-			return AsInteger<sptr_t>(doc);
+-		}
+ 
+ 	case Message::SetModEventMask:
+ 		modEventMask = static_cast<ModificationFlags>(wParam);
+--- a/scintilla/src/ScintillaBase.cxx
++++ b/scintilla/src/ScintillaBase.cxx
+@@ -254,10 +254,9 @@
+ 	if (ind < IndicatorNumbers::Container || ind > IndicatorNumbers::Max) {
+ 		return;
+ 	}
+-	pdoc->DecorationSetCurrentIndicator(indicator);
+ 	for (size_t r = 0; r < sel.Count(); r++) {
+ 		const Sci::Position positionInsert = sel.Range(r).Start().Position();
+-		pdoc->DecorationFillRange(positionInsert - len, 1, len);
++		pdoc->FillIndicator(indicator, positionInsert - len, 1, len);
+ 	}
+ }
+ 
+@@ -294,7 +293,7 @@
+ 		if (list && !strchr(list, ac.GetSeparator())) {
+ 			// list contains just one item so choose it
+ 			const std::string_view item(list);
+-			const std::string_view choice = item.substr(0, item.find_first_of(ac.GetTypesep()));
++			const std::string_view choice = AutoComplete::ItemLabel(item, ac.GetTypesep());
+ 			if (ac.ignoreCase) {
+ 				// May need to convert the case before invocation, so remove lenEntered characters
+ 				AutoCompleteInsert(sel.MainCaret() - lenEntered, lenEntered, choice);
+@@ -1276,8 +1275,7 @@
+ 
+ void Document::HighlightUrl(Sci_PositionU startPos, Sci_Position length, const uint32_t (&urlIgnoreStyle)[8]) {
+ 	// ignore lexer backtracking, which is usually used to reconstruct lexer state and rarely change style
+-	DecorationSetCurrentIndicator(INDICATOR_LINK);
+-	DecorationFillRange(startPos, 0, length); // clear all
++	FillIndicator(INDICATOR_LINK, startPos, 0, length); // clear all
+ 	// Markdown https://github.github.com/gfm/#autolinks-extension-
+ 	enum class AutoLink {
+ 		None,
+@@ -1314,6 +1312,21 @@
+ 	};
+ 
+ 	const SplitView cbView = cb.AllView();
++	// An ASCII-looking trail byte has the same URL class as its non-ASCII
++	// lead. Keep the original byte offsets for the indicator range.
++	const auto urlByteAt = [&](Sci_PositionU pos) -> uint8_t {
++		const uint8_t ch = cbView.CharAt(pos);
++		if (!ch || ch >= 0x80 || !pos)
++			return ch;
++		const uint8_t prev = cbView[pos - 1];
++		if (prev >= 0x80) {
++			for (const auto &entry : watchers) {
++				if (entry.watcher->IsNativeContinuation(pos))
++					return prev;
++			}
++		}
++		return ch;
++	};
+ 	const Sci_PositionU endPos = startPos + length;
+ 	Sci_PositionU backPos = startPos;
+ 
+@@ -1324,10 +1337,12 @@
+ 	const __m256i colon = _mm256_set1_epi8(':');
+ 	const __m256i slash = _mm256_set1_epi8('/');
+ 	const __m256i www = _mm256_set1_epi8('w');
++	const __m256i caseBit = _mm256_set1_epi8('W' ^ 'w');
+ #elif NP2_USE_SSE2
+ 	const __m128i colon = _mm_set1_epi8(':');
+ 	const __m128i slash = _mm_set1_epi8('/');
+ 	const __m128i www = _mm_set1_epi8('w');
++	const __m128i caseBit = _mm_set1_epi8('W' ^ 'w');
+ #endif
+ 
+ 	do {
+@@ -1347,7 +1362,9 @@
+ 						const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + startPos + 1));
+ 						// (colon & slash) | (www & www)
+ 						const __m256i mask1 = _mm256_and_si256(_mm256_cmpeq_epi8(chunk1, colon), _mm256_cmpeq_epi8(chunk2, slash));
+-						const __m256i mask2 = _mm256_and_si256(_mm256_cmpeq_epi8(chunk1, www), _mm256_cmpeq_epi8(chunk2, www));
++						const __m256i mask2 = _mm256_and_si256(
++							_mm256_cmpeq_epi8(_mm256_or_si256(chunk1, caseBit), www),
++							_mm256_cmpeq_epi8(_mm256_or_si256(chunk2, caseBit), www));
+ 						uint32_t mask = mm256_movemask_epi8(_mm256_or_si256(mask1, mask2));
+ 						if (mask != 0) {
+ 							mask = np2::ctz(mask);
+@@ -1363,7 +1380,9 @@
+ 						const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + startPos + 1));
+ 						// (colon & slash) | (www & www)
+ 						const __m128i mask1 = _mm_and_si128(_mm_cmpeq_epi8(chunk1, colon), _mm_cmpeq_epi8(chunk2, slash));
+-						const __m128i mask2 = _mm_and_si128(_mm_cmpeq_epi8(chunk1, www), _mm_cmpeq_epi8(chunk2, www));
++						const __m128i mask2 = _mm_and_si128(
++							_mm_cmpeq_epi8(_mm_or_si128(chunk1, caseBit), www),
++							_mm_cmpeq_epi8(_mm_or_si128(chunk2, caseBit), www));
+ 						uint32_t mask = mm_movemask_epi8(_mm_or_si128(mask1, mask2));
+ 						if (mask != 0) {
+ 							mask = np2::ctz(mask);
+@@ -1375,17 +1394,12 @@
+ #endif // end NP2_USE_SSE2
+ 
+ 					ch = ptr[startPos++];
+-					if (ch == ':' || ch == 'w') {
+-						chNext = cbView[startPos];
+-						if ((ch == ':' && chNext == '/') || (ch == 'w' && chNext == 'w')) {
+-							++startPos;
+-							ch = chNext;
+-							chNext = cbView[startPos];
+-							if (ch == chNext) {
+-								find = true;
+-								break;
+-							}
+-						}
++					if ((ch == ':' && cbView[startPos] == '/' && cbView[startPos + 1] == '/')
++						|| (UnsafeLower(ch) == 'w' && UnsafeLower(cbView[startPos]) == 'w' && UnsafeLower(cbView[startPos + 1]) == 'w'
++							&& urlByteAt(startPos - 1) == ch)) {
++						++startPos;
++						find = true;
++						break;
+ 					}
+ 				} while (startPos < maxPos);
+ 				if (find) {
+@@ -1396,42 +1410,37 @@
+ 			if (startPos >= endPos) {
+ 				break;
+ 			}
+-			uint8_t chPrev = cbView.CharAt(startPos - 3);
++			uint8_t chPrev = startPos >= 3 ? urlByteAt(startPos - 3) : 0;
+ 			chNext = cbView[++startPos];
+-			if (ch == '/') {
+-				if (startPos > 5 && (kUrlCharClass[chPrev] & UrlCharMask_SchemeName) && !(kUrlCharClass[chNext] & UrlCharMask_Invalid)) {
+-					const int initStyle = StyleIndexAt(startPos - 3);
+-					if (!BitTestEx(urlIgnoreStyle, initStyle) && StyleIndexAt(startPos - 4) == initStyle) {
+-						// backtrack to find scheme name before '://', this is more efficient than forward check every word
+-						constexpr int kMinSchemeNameLength = 2;
+-						constexpr int kMaxSchemeNameLength = 32;
+-						Sci_PositionU pos = startPos - 5;
+-						while (true) {
+-							ch = cbView[pos];
++			if (ch == ':') {
++				// Count the scheme itself, excluding the :// already consumed.
++				constexpr Sci_PositionU kMinSchemeNameLength = 2;
++				constexpr Sci_PositionU kMaxSchemeNameLength = 32;
++				const Sci_PositionU schemeEnd = startPos - 3;
++				if (schemeEnd >= backPos + kMinSchemeNameLength && (kUrlCharClass[chPrev] & UrlCharMask_SchemeName) && !(kUrlCharClass[chNext] & UrlCharMask_Invalid)) {
++					const int initStyle = StyleIndexAt(schemeEnd);
++					if (!BitTestEx(urlIgnoreStyle, initStyle) && StyleIndexAt(schemeEnd - 1) == initStyle) {
++						Sci_PositionU pos = schemeEnd;
++						chPrev = 0;
++						while (pos > backPos) {
++							ch = urlByteAt(pos - 1);
+ 							if (!(kUrlCharClass[ch] & UrlCharMask_SchemeName)) {
++								if (!IsDBCSLeadByte(ch))
++									chPrev = ch;
+ 								break;
+ 							}
+-							if (StyleIndexAt(pos) != initStyle) {
+-								++pos;
+-								ch = chPrev;
++							if (StyleIndexAt(pos - 1) != initStyle)
+ 								break;
+-							}
+-							if (pos == backPos || pos + kMaxSchemeNameLength < startPos) {
++							--pos;
++							if (schemeEnd - pos > kMaxSchemeNameLength)
+ 								break;
+-							}
+-							chPrev = ch;
+-							--pos;
+ 						}
+-						if (IsDBCSLeadByte(ch)) {
+-							++pos;
+-							ch = chPrev;
+-						}
+-						chPrev = '\0';
+-						while (pos < startPos && !IsAlpha(ch)) {
+-							chPrev = ch;
+-							ch = cbView[++pos];
+-						}
+-						if (startPos >= pos + kMinSchemeNameLength && !(kUrlCharClass[chPrev] & UrlCharMask_Identifier)) {
++						// Never highlight a suffix as a different protocol.
++						if (schemeEnd - pos > kMaxSchemeNameLength)
++							continue;
++						while (pos < schemeEnd && !IsAlpha(cbView[pos]))
++							chPrev = cbView[pos++];
++						if (schemeEnd - pos >= kMinSchemeNameLength && !(kUrlCharClass[chPrev] & UrlCharMask_Identifier)) {
+ 							result = AutoLink::Path;
+ 							linkStyle = initStyle;
+ 							backPos = pos;
+@@ -1456,16 +1465,23 @@
+ 
+ 		if (result != AutoLink::None) {
+ 			int parenCount = 0;
+-			uint8_t chNext = cbView[startPos];
++			int bracketCount = 0;
++			uint8_t chNext = urlByteAt(startPos);
+ 			do {
+ 				const uint8_t ch = chNext;
+-				chNext = cbView[++startPos];
++				chNext = urlByteAt(++startPos);
+ 				if (ch == '(') {
+ 					++parenCount;
+ 				} else if (ch == ')') {
+ 					--parenCount;
++				} else if (ch == '[') {
++					++bracketCount;
++				} else if (ch == ']') {
++					--bracketCount;
+ 				}
+-				bool invalid = (chNext == ')' && parenCount == 0) || (kUrlCharClass[chNext] & UrlCharMask_Invalid);
++				// Brackets can enclose an IPv6 host or the whole link in prose.
++				bool invalid = (chNext == ')' && parenCount == 0) || (chNext == ']' && bracketCount == 0)
++					|| (kUrlCharClass[chNext] & UrlCharMask_Invalid);
+ 				const bool punctuation = (kUrlCharClass[ch] & UrlCharMask_Punctuation);
+ 				if (!invalid && (kUrlCharClass[chNext] & UrlCharMask_Punctuation)) {
+ 					// avoid highlight style delimiter as URL, TODO: using info from lexer style
+@@ -1480,7 +1496,7 @@
+ 								invalid = true;
+ 								break;
+ 							}
+-							const uint8_t chPrev = cbView[pos];
++							const uint8_t chPrev = urlByteAt(pos);
+ 							if (!(kUrlCharClass[chPrev] & UrlCharMask_Punctuation)) {
+ 								break;
+ 							}
+@@ -1488,9 +1504,10 @@
+ 					}
+ 				}
+ 				if (invalid) {
+-					const int offset = (!punctuation || ch == '/' || (ch == ')' && parenCount == 0)) ? 0 : 1;
++					const bool paired = (ch == ')' && parenCount == 0) || (ch == ']' && bracketCount == 0);
++					const int offset = (!punctuation || ch == '/' || paired) ? 0 : 1;
+ 					const Sci::Position linkLen = startPos - backPos - offset;
+-					DecorationFillRange(backPos, 1, linkLen);
++					FillIndicator(INDICATOR_LINK, backPos, 1, linkLen);
+ 					backPos = startPos;
+ 					result = AutoLink::None;
+ 					break;
+--- a/scintilla/src/Selection.cxx
++++ b/scintilla/src/Selection.cxx
+@@ -651,7 +651,9 @@
+ 			while (j < ranges.size()) {
+ 				if (ranges[i] == ranges[j]) {
+ 					ranges.erase(ranges.begin() + j);
+-					if (mainRange >= j)
++					if (mainRange == j)
++						mainRange = i;
++					else if (mainRange > j)
+ 						mainRange--;
+ 				} else {
+ 					j++;
+--- a/scintilla/src/SplitVector.h
++++ b/scintilla/src/SplitVector.h
+@@ -151,12 +151,14 @@
+ #endif
+ 			// Move the gap to the end
+ 			GapTo(lengthBody);
+-			gapLength += newSize - currentSize - sentinel;
+ 			// RoomFor implements a growth strategy but so does vector::resize so
+ 			// ensure vector::resize allocates exactly the amount wanted by
+ 			// calling reserve first.
+ 			body.reserve(newSize);
+ 			body.resize(newSize);
++			// Publish the usable gap only after successful growth. The previous
++			// allocation already included its sentinel bytes.
++			gapLength = static_cast<ptrdiff_t>(newSize - sentinel) - lengthBody;
+ #if ENABLE_SHOW_DEBUG_INFO
+ 			printf("after %s(%td, %zu) part1Length=%td, gapLength=%td, lengthBody=%td, growSize=%zu\n",
+ 				__func__, newSize, currentSize, part1Length, gapLength, lengthBody, growSize);
+@@ -405,6 +407,10 @@
+ 	/// passed to a function expecting a NUL terminated string.
+ 	const T *BufferPointer() noexcept {
+ 		static_assert(sizeof(T) == sizeof(char));
++		if (body.empty()) {
++			static constexpr T empty[sizeof(int)]{};
++			return empty;
++		}
+ 		GapTo(lengthBody);
+ 		T * const data = body.data();
+ 		memset(data + lengthBody, 0, sizeof(int));
 --- a/scintilla/src/Platform.h
 +++ b/scintilla/src/Platform.h
 @@ -172,6 +172,9 @@
@@ -1377,3 +2869,43 @@
  }
  
  void SurfaceD2D::DrawTextCommon(PRectangle rc, const Font *font_, XYPOSITION ybase, std::string_view text, int codePageOverride, UINT fuOptions) {
+--- a/scintilla/lexlib/DocUtils.h
++++ b/scintilla/lexlib/DocUtils.h
+@@ -11,6 +11,15 @@
+ 
+ constexpr bool IsHtmlTagChar(int ch) noexcept {
+ 	return IsAlphaNumeric(ch) || ch == '-' || ch == ':';
++}
++
++// A raw text end tag needs a delimiter after its complete name.
++inline bool MatchHtmlEndTagName(const LexAccessor &styler, Sci_Position pos, const char *tag) noexcept {
++	if (!styler.MatchLowerCase(pos, tag)) {
++		return false;
++	}
++	const int delimiter = styler.SafeGetCharAt(pos + static_cast<Sci_Position>(strlen(tag)));
++	return AnyOf(delimiter, '>', '/', ' ', '\t', '\n', '\f', '\r');
+ }
+ 
+ constexpr bool IsHtmlAttrStart(int ch) noexcept {
+--- a/scintilla/lexers/LexHTML.cxx
++++ b/scintilla/lexers/LexHTML.cxx
+@@ -624,7 +624,7 @@
+ 		else if ((inScriptType == eNonHtmlScript) && (ch == '<' && chNext == '/') && stateTerminateScript(state)) {
+ 			// Check if it's the end of the script tag (or any other HTML tag)
+ 			const char *tag = (scriptLanguage == eScriptCSS)? "style" : "script";
+-			const bool match = styler.MatchLowerCase(i + 2, tag);
++			const bool match = MatchHtmlEndTagName(styler, i + 2, tag);
+ 			if (match) {
+ 				// closing tag of the script (it's a closing HTML tag anyway)
+ 				styler.ColorTo(i, state);
+--- a/scintilla/lexers/LexPHP.cxx
++++ b/scintilla/lexers/LexPHP.cxx
+@@ -275,7 +275,7 @@
+ 	}
+ 
+ 	const char *tag = (block == HtmlTextBlock::Script)? "script" : "style";
+-	const bool match = sc.styler.MatchLowerCase(sc.currentPos + 2, tag);
++	const bool match = MatchHtmlEndTagName(sc.styler, sc.currentPos + 2, tag);
+ 	if (match) {
+ 		kwType = KeywordType::None;
+ 		tagType = HtmlTagType::None;

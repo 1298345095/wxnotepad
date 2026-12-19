@@ -133,7 +133,7 @@ void Drag(EditorControl* editor, intptr_t anchor, intptr_t caret, bool control =
     constexpr int motionSteps = 12;
     const auto start = Point(editor, anchor);
     const auto finish = Point(editor, caret);
-    wxMilliSleep(550);
+    NativeSelection::WaitForSingleClick();
     NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, start, control, alt);
     wxYield();
     // wxMSW filters duplicate motion coordinates. Move through the actual path

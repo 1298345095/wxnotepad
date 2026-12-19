@@ -261,6 +261,11 @@ msgstr "列(留空或 1 - %lld)(&C):"
 msgid "&Column sort (rectangular selection)."
 msgstr "行列排序(矩形选择)(&C)。"
 
+#. TRANSLATORS: Go To Line column field for an empty document, with no byte positions.
+#: src/app/dialogs/go_to_line_dialog.cpp
+msgid "&Column:"
+msgstr "列(&C):"
+
 #. TRANSLATORS: IDD_RUN command input label; the field accepts a program and its arguments.
 #. TRANSLATORS: IDD_RUN command input accessible name, matching its visible label.
 #: src/app/run_command.cpp
@@ -2010,6 +2015,10 @@ msgstr "注释"
 msgid "Comments"
 msgstr "注释"
 
+#: src/document/document_session.cpp
+msgid "Commit or cancel the current IME input before saving."
+msgstr "请先确认或取消当前输入法中的文字，再保存文件。"
+
 #. TRANSLATORS: IME mode cannot change while its current composition is active.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Commit or cancel the current IME input before switching modes."
@@ -2134,11 +2143,21 @@ msgstr "复制为富文本(&R)"
 msgid "Could not access %s"
 msgstr "无法访问 %s"
 
+#. TRANSLATORS: Allocation or size limit failure while preparing the document for loading or saving.
+#: src/document/document_session.cpp
+msgid "Could not allocate enough memory for the document."
+msgstr "无法为文档分配足够的内存。"
+
 #. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply failure; %s contains the detailed errors.
 #: src/app/windows_system_integration.cpp
 #, c-format
 msgid "Could not apply system integration settings: %s"
 msgstr "无法应用系统集成设置：%s"
+
+#. TRANSLATORS: The file or clipboard text was loaded but the requested output encoding could not be applied.
+#: src/app/new_window.cpp
+msgid "Could not apply the requested document encoding."
+msgstr "无法应用指定的文档编码。"
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Could not change color mode"
@@ -2170,6 +2189,11 @@ msgstr "无法更改文件所有者的写入权限：%s"
 #: src/document/document_file.cpp
 msgid "Could not close the completed temporary file."
 msgstr "无法关闭已写入完毕的临时文件。"
+
+#. TRANSLATORS: A startup or forwarded request failed to change the document line endings.
+#: src/app/new_window.cpp
+msgid "Could not convert the line endings."
+msgstr "无法转换换行符。"
 
 #: src/document/document_file.cpp
 msgid "Could not create a temporary file beside the destination. Check the folder and access permissions."
@@ -2205,6 +2229,21 @@ msgstr "无法执行文档"
 #: src/app/dialogs/style_customization.cpp
 msgid "Could not export schemes"
 msgstr "无法导出语法高亮设置"
+
+#. TRANSLATORS: Line ending conversion or trailing space removal failed before writing the document.
+#: src/document/document_session.cpp
+msgid "Could not finish cleaning up the document before saving."
+msgstr "保存前未能完成文档清理。"
+
+#. TRANSLATORS: Appending clipboard text failed, possibly after inserting part of it.
+#: src/app/main.cpp src/app/paste_board.cpp
+msgid "Could not finish inserting clipboard text."
+msgstr "未能完整插入剪贴板文字。"
+
+#. TRANSLATORS: The editor stopped during replacement. Earlier matches may already have changed.
+#: src/app/dialogs/selection_warning.h
+msgid "Could not finish replacing text. Check the document before continuing."
+msgstr "未能完成文本替换。请先检查文档再继续。"
 
 #: src/app/dialogs/style_customization.cpp
 msgid "Could not import schemes"
@@ -2279,7 +2318,6 @@ msgstr "无法保留目标文件的权限。"
 msgid "Could not print \"%s\"."
 msgstr "无法打印“%s”。"
 
-#. TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
 #. TRANSLATORS: A continuous Paste Board native read failed; no edit was made.
 #: src/app/main.cpp src/app/paste_board.cpp
 msgid "Could not read clipboard text. The document was not changed."
@@ -2319,6 +2357,11 @@ msgstr "无法读取程序目录。"
 #: src/app/editor_frame_commands.cpp
 msgid "Could not reload file"
 msgstr "无法重新加载文件"
+
+#. TRANSLATORS: The editor could not clear the previous document for Open or New.
+#: src/document/document_session.cpp
+msgid "Could not replace the current document."
+msgstr "无法替换当前文档。"
 
 #: src/document/document_file.cpp
 #, c-format
@@ -4988,20 +5031,11 @@ msgid "Save changes to %s before creating a new document?"
 msgstr "创建新文档前保存对 %s 的修改？"
 
 #. TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-#: src/app/editor_frame.cpp src/app/new_window.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_favorites.cpp
+#: src/app/new_window.cpp
 #, c-format
 msgid "Save changes to %s before opening another file?"
 msgstr "打开另一个文件前保存对 %s 的修改？"
-
-#: src/app/editor_frame_favorites.cpp
-#, c-format
-msgid "Save changes to %s before opening favorites?"
-msgstr "打开收藏夹前保存对 %s 的更改？"
-
-#: src/app/editor_frame.cpp
-#, c-format
-msgid "Save changes to %s before opening recent files?"
-msgstr "打开最近的文件前保存对 %s 的修改？"
 
 #: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp
 #, c-format
@@ -5083,6 +5117,11 @@ msgstr "脚本 Shebang 行(&B)"
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Scroll Past &Last Line"
 msgstr "滚动超出末行(&L)"
+
+#. TRANSLATORS: The search engine could not complete the requested search.
+#: src/app/dialogs/find_replace_dialog.cpp src/app/editor_frame.cpp
+msgid "Search failed"
+msgstr "搜索失败"
 
 #: src/app/editor_frame_commands.cpp
 msgid "Search on &Wikipedia"

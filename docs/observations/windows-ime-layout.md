@@ -23,8 +23,19 @@ Inline-to-Windowed path where Space could discard the uncommitted composition.
 Preedit characters use the core's tentative document text, normal styles and
 wrapping. The system composition window is suppressed in inline mode; native
 candidate positioning follows the original Chinese/Japanese/Korean rules.
-Cancellation rolls back tentative text. A committed result uses the original
-IME-result insertion and undo operations.
+The Windows adapter starts tentative editing before replacing the selection
+or padding virtual columns. Every update restores the original selections,
+including their order and direction. Cancelling restores marker handles on
+the original rows even when the preview replaced the entire document.
+Committing a word uses the same range
+and indentation handling as typing, preserves the IME character source and
+groups the entire result into one undo action.
+
+While an inline preview is present, Save and Save Copy ask the user to
+confirm or cancel the input before retrying. The check precedes cleanup and
+opening a write transaction. Save Backup is disabled during that interval,
+and periodic backup leaves the revision eligible for its next timer tick.
+Windowed input with no tentative document bytes can still save normally.
 
 Windowed composition font height now comes from the current style's zoomed
 point size and window DPI. The previous adapter used the complete line height,
@@ -45,6 +56,17 @@ is saved as `AutoShrinkScrollWidth` in the separate `[wxnotepad]` INI section,
 with the existing Save Settings On Exit / Save Settings Now rules.
 
 ## Verification
+
+`windows_ime_geometry` also calls the Windows adapter directly with preedit
+and result strings. It checks shared virtual columns, bookmarks between CR
+and LF, cancellation of a selection replacement and Undo/Redo. It verifies
+that protected destinations reject a whole word before any caret edits text,
+marks a character or clears pending Redo. With undo recording disabled, only
+confirmed text enters the document. Preview updates and cancellation preserve
+pending Redo, its selection and native byte ranges, even when Redo reaches
+the save point. Carets stay inside each preview and snap to the start of
+a supplementary character when the reported UTF-16 offset splits its
+surrogate pair. These checks do not switch keyboard layouts.
 
 The new `windows_inline_ime_input` test uses actual native Pinyin keyboard
 input and observes the OS composition/result messages. It checks that preedit

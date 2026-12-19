@@ -1,6 +1,8 @@
 #include "settings/ini_update.h"
 #include "settings/ini_document.h"
-#include <wx/file.h>
+#include "settings/ini_text.h"
+#include "document/document_file.h"
+#include "document/encoding/wx_conversion.h"
 #include <wx/filename.h>
 #ifdef __WXMSW__
 #include <windows.h>
@@ -12,7 +14,11 @@
 #endif
 
 IniDirectoryUpdate::IniDirectoryUpdate(const wxString& file) {
-    wxFileName name(file);
+    // Lock the directory where replacement happens, including when the
+    // configured name is a symlink into a different directory.
+    const auto target = DocumentFiles::ResolveSaveDestination(file);
+    if (!target) return;
+    wxFileName name(*target);
     if (!name.MakeAbsolute()) return;
     const auto parent = name.GetPath();
 #ifdef __WXMSW__
@@ -63,15 +69,27 @@ IniDirectoryUpdate::~IniDirectoryUpdate() {
 #endif
 }
 
-bool IniDirectoryUpdate::Load(IniDocument& document, const wxString& defaultText) const {
-    return *this && document.Load(defaultText);
+bool IniDirectoryUpdate::Load(IniDocument& document, const wxString& defaultText) {
+    if (!*this) return false;
+    const auto& path = document.Path();
+    versions_.erase(path);
+    const auto before = DocumentFiles::ReadVersion(path);
+    if (!before || !document.Load(defaultText) || DocumentFiles::ReadVersion(path) != before) return false;
+    versions_.emplace(path, *before);
+    return true;
 }
 
 bool IniDirectoryUpdate::Commit(const IniDocument& document) const {
-    if (!*this) return false;
+    const auto loaded = versions_.find(document.Path());
+    if (!*this || loaded == versions_.end()) return false;
     wxString text(wxUniChar(0xFEFF));
     for (const auto& line : document.lines_)
         text += line + "\r\n";
-    wxTempFile output(document.Path());
-    return output.IsOpened() && output.Write(text, wxMBConvUTF16LE()) && output.Commit();
+    const auto& wide = text.ToStdWstring();
+    if (!IsValidIniText(wide)) return false;
+    const auto bytes = EncodingConversion::FromWide(wxMBConvUTF16LE(), wide);
+    if (!bytes) return false;
+    using DocumentFiles::SaveDisposition;
+    const auto disposition = loaded->second.exists ? SaveDisposition::Replace : SaveDisposition::CreateNew;
+    return DocumentFiles::SaveTransaction().Commit(document.Path(), *bytes, disposition, loaded->second).empty();
 }

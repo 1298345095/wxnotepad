@@ -92,7 +92,6 @@ add_library(editor_runtime STATIC
     src/editor/platform/latex_input.cpp
     src/editor/caret_appearance.cpp
     src/editor/date_time.cpp
-    src/editor/character_information.cpp
     src/editor/title_excerpt.cpp
     src/editor/align_lines.cpp
     src/editor/whitespace_commands.cpp
@@ -109,6 +108,8 @@ add_library(editor_runtime STATIC
     src/editor/code_format.cpp
     src/editor/platform/native_encoding.cpp
     src/editor/native_byte_history.cpp
+    src/editor/native_columns.cpp
+    src/editor/native_word_deletion.cpp
     src/editor/sort_lines.cpp
     src/editor/indentation.cpp
     src/editor/line_reflow.cpp
@@ -158,6 +159,7 @@ if(WXNOTEPAD_ENABLE_DIAGNOSTICS)
 endif()
 
 add_library(editor_features STATIC
+    src/editor/character_information.cpp
     src/editor/completion_candidates.cpp
     src/editor/word_completion.cpp
     src/editor/completion_keywords.cpp
@@ -214,6 +216,7 @@ add_library(app_shell STATIC
     src/settings/settings_store.cpp
     src/settings/settings_history.cpp
     src/settings/view_preferences.cpp
+    src/settings/editing_preferences.cpp
     src/settings/auto_save_options.cpp
     src/settings/document_options_io.cpp
     src/settings/print_options.cpp

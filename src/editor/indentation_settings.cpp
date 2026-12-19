@@ -60,7 +60,10 @@ OriginalTabs IndentationSettings::Effective(SyntaxLanguage language) const {
     const auto& scheme = preferences_.TabsFor(language);
     OriginalTabs tabs = scheme.useGlobal ? preferences_.globalTabs : scheme;
     if (fileWidths_) {
-        tabs.tabWidth = fileWidths_->tabWidth;
+        // An indent-only directive also supplies the tab width. Zero is
+        // valid for indent, but SetTabWidth(0) retains the previous file's
+        // width, so leave the active scheme's tab width in effect.
+        if (fileWidths_->tabWidth > 0) tabs.tabWidth = fileWidths_->tabWidth;
         tabs.indentWidth = fileWidths_->indentWidth;
     }
     if (fileSpaces_.has_value()) tabs.tabsAsSpaces = *fileSpaces_;

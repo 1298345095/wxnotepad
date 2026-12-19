@@ -1,9 +1,27 @@
+#include "editor/editor_core.h"
 #include "native_completion_helpers.h"
+#include "encoded_file_helpers.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include <cstdio>
 #include <exception>
 #include <memory>
+
+struct EditorCoreObservation {
+    static std::string DragText(EditorControl& editor) {
+        auto& core = *editor.core_;
+        // Match the native drag threshold path, stopping before the platform drag loop.
+        core.CopySelectionRange(core.drag);
+        std::string repaired;
+        std::string text(core.DragOffer(repaired));
+        core.drag.Clear();
+        return text;
+    }
+    static void SetBytes(EditorControl& editor, std::string_view bytes, NativeByteRanges raw) {
+        editor.Send(Scintilla::Message::TargetWholeDocument);
+        editor.ReplaceTargetWithNativeBytes(bytes, std::move(raw));
+    }
+};
 
 namespace {
 using enum Scintilla::Message;
@@ -116,6 +134,7 @@ void CheckCopiedBytes(EditorFrame* frame) {
         const char* menu;
         intptr_t anchor, caret;
         std::string after;
+        bool wholeLines = false;
     };
     const Fixture fixtures[] = {
         {"Duplicate", 2, 4, "A\n" + raw + lineOnDisk + "\nB\nC"},
@@ -124,9 +143,11 @@ void CheckCopiedBytes(EditorFrame* frame) {
         {"Move Up", 9, 2, lineOnDisk + "\nB\nA\nC"},
         {"Move Down", 2, 9, "A\nC\n" + lineOnDisk + "\nB"},
         {nullptr, 0, 10, "C\nB\n" + lineOnDisk + "\nA"},
+        {"Duplicate", 7, 2, "A\n" + lineOnDisk + "\nB\n" + lineOnDisk + "\nB\nC", true},
     };
     for (const auto& fixture : fixtures) {
         editor->Send(SetSel, fixture.anchor, fixture.caret);
+        if (fixture.wholeLines) editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
         if (fixture.menu)
             NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", fixture.menu));
         else
@@ -140,6 +161,42 @@ void CheckCopiedBytes(EditorFrame* frame) {
     }
     Require(saved(before), "final undo restores the file");
     std::filesystem::remove_all(directory);
+}
+
+void CheckDragOffers(EditorFrame* frame) {
+    auto& editor = *frame->Editor();
+    const auto path = TestFiles::TemporaryDirectory("native-drag-offer.txt");
+    bool correct = true;
+    for (const auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+        TestFiles::OpenEmptyAnsi(frame, path, page);
+        const auto check = [&](std::string_view bytes, std::string_view expected) {
+            const auto end = static_cast<intptr_t>(1 + bytes.size());
+            const auto text = std::string("A").append(bytes).append("éZ");
+            EditorCoreObservation::SetBytes(editor, text, {{1, end}});
+            editor.Send(SetSel, end + 2, 1);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            const auto offer = EditorCoreObservation::DragText(editor);
+            if (offer != expected) {
+                std::fprintf(stderr, "Wrong drag text for %s, raw length %zu\n",
+                             page == FileEncoding::Gbk ? "GBK" : "CP1252", bytes.size());
+                correct = false;
+            }
+            Require(TestEditor::Text(&editor) == text && *editor.RawNativeBytes() == NativeByteRanges{{1, end}} &&
+                        !editor.Send(GetModify) && !editor.Send(CanUndo),
+                    "creating a Unicode offer leaves the source bytes and history intact");
+        };
+        check("\xc2\xa0", page == FileEncoding::Gbk ? "\u807dé" : "Â\u00a0é");
+        if (page == FileEncoding::Windows1252) check("\x80", "€é");
+        if (page == FileEncoding::Gbk) {
+            editor.Send(SetSel, 2, 1);
+            Require(EditorCoreObservation::DragText(editor) == "\u807d",
+                    "a partial GBK drag offers the whole character");
+            TestEditor::RequireSelection(&editor, 2, 1, "building an offer keeps the byte selection");
+        }
+    }
+    std::filesystem::remove(path);
+    Require(correct, "external drags decode native bytes separately from adjacent UTF-8");
 }
 
 class NativeByteLoadApp final : public wxApp {
@@ -156,6 +213,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "native compositor presents the byte load fixture");
+                CheckDragOffers(frame);
                 const auto native = NativeEncodingChoice();
                 if (native && native->encoding != FileEncoding::Utf8) {
                     CheckReload(frame, "gQ==", std::string(1, '\x81'));

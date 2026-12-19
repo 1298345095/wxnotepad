@@ -4,10 +4,13 @@
 #include "native_key_helpers.h"
 #include "escape_text_fixtures.h"
 #include "encoded_file_helpers.h"
+#include "native_transform_helpers.h"
+#include "editor/platform/custom_case.h"
 #include "settings/settings_store.h"
 #include "syntax/syntax_catalog.h"
 #include "syntax_menu_helpers.h"
 #include <array>
+#include <tuple>
 #include <wx/wx.h>
 
 namespace {
@@ -17,6 +20,23 @@ void Require(bool condition, const char* message) {
 }
 void EscapeC(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "a\r\\nX\\r\nb\r\\nY\\r\nc", 2, 7);
+    editor->Send(Message::AddSelection, 10, 15);
+    editor->Send(Message::CustomCaseMapping, CustomCaseCommand::UnescapeC);
+    const auto check = [&] {
+        Require(TestEditor::Text(editor) == "a\r\nX\r\nb\r\nY\r\nc" && editor->Send(Message::GetSelections) == 2 &&
+                    editor->Send(Message::GetSelectionNAnchor, 0) == 3 &&
+                    editor->Send(Message::GetSelectionNCaret, 0) == 4 &&
+                    editor->Send(Message::GetSelectionNAnchor, 1) == 10 &&
+                    editor->Send(Message::GetSelectionNCaret, 1) == 9,
+                "C unescaping excludes newly joined CRLFs from both directed selections");
+    };
+    check();
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "a\r\\nX\\r\nb\r\\nY\\r\nc" && !editor->Send(Message::CanUndo),
+            "one Undo restores all literal C escapes");
+    editor->Send(Message::Redo);
+    check();
     const int id = frame->GetMenuBar()->FindMenuItem("Edit", "Escape C Chars");
     Require(id != wxNOT_FOUND, "native Convert menu exposes Escape C Chars");
     TestEditor::ResetStream(editor, "a\t\"'\\\r\nb", 0, 9);
@@ -256,6 +276,26 @@ void SavedBytes(EditorFrame* frame) {
                     "escape conversion retains document encoding, BOM, EOL mode and saved state");
         }
     }
+#ifdef __WXMSW__
+    for (const auto [mapping, before, after] :
+         {std::tuple{CustomCaseCommand::EscapeC, "\t\xc2\x81\n",
+                     R"(\t)"
+                     "\xc2\x81"
+                     R"(\n)"},
+          std::tuple{CustomCaseCommand::UnescapeC,
+                     R"(\t)"
+                     "\xc2\x81"
+                     R"(\n)",
+                     "\t\xc2\x81\n"},
+          std::tuple{CustomCaseCommand::EscapeHtml, "<\xc2\x81>", "&lt;\xc2\x81&gt;"},
+          std::tuple{CustomCaseCommand::UnescapeHtml, "&lt;\xc2\x81&gt;", "<\xc2\x81>"}}) {
+        TestFiles::CheckNativeTransform(frame, directory / "native.txt", before, after,
+                                        [mapping](EditorControl& editor) {
+                                            editor.Send(Message::SelectAll);
+                                            editor.Send(Message::CustomCaseMapping, mapping);
+                                        });
+    }
+#endif
     std::filesystem::remove_all(directory);
     std::puts("PASS: all four escape commands save literal UTF-8, GBK and UTF-16 bytes through Undo/Redo");
 }

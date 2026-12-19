@@ -4,7 +4,9 @@
 #include "native_completion_helpers.h"
 #include "native_paint_helpers.h"
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include "native_renderer_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #ifdef __WXMSW__
@@ -13,6 +15,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <print>
 #include <stdexcept>
 #include <vector>
@@ -434,6 +437,9 @@ void CheckPreview(EditorFrame* frame, bool typingInteraction = true) {
     NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
 #endif
     const auto* focus = wxWindow::FindFocus();
+    constexpr auto style = std::to_underlying(Scintilla::StylesCommon::CallTip);
+    const auto background = editor->Send(StyleGetBack, style);
+    const auto foreground = editor->Send(StyleGetFore, style);
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
     editor->Send(SetSel, 0, 0);
     NativePaint::Complete(editor);
@@ -456,6 +462,8 @@ void CheckPreview(EditorFrame* frame, bool typingInteraction = true) {
     }
     Require(std::ranges::all_of(sample, [](const wxColour& color) { return color == wxColour(170, 187, 51); }),
             "the native popup paints the RGB independently observed in the original chooser");
+    Require(editor->Send(StyleGetBack, style) == background && editor->Send(StyleGetFore, style) == foreground,
+            "a color preview keeps the configured colors for subsequent notifications");
     const auto display = wxDisplay::GetFromWindow(frame);
     Require(display != wxNOT_FOUND && wxDisplay(display).GetClientArea().Contains(popup->GetScreenRect()),
             "the native popup fits the active monitor's work area");
@@ -537,6 +545,7 @@ public:
     int Enter(wxDialog* window) override {
         auto* dialog = wxDynamicCast(window, wxColourDialog);
         if (!dialog) return wxID_NONE;
+        if (onEnter) onEnter();
 #ifdef __WXMSW__
         active_ = this;
         timer_ = SetTimer(nullptr, 0, USER_TIMER_MINIMUM, DriveNativeDialog);
@@ -564,6 +573,7 @@ public:
         return wxID_NONE;
     }
 
+    std::function<void()> onEnter;
     bool matched = false;
     bool completed = false;
 
@@ -622,13 +632,17 @@ struct ColorEditCase {
     intptr_t end = 0;
     intptr_t caret = 0;
     ColorChoice choice = ColorChoice::Accept;
+    NativeByteRanges raw{};
 };
 
 void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& edit) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     NativeSearch::Command(frame, CallTipMenu(frame)->FindItem(edit.mode));
-    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(edit.source));
+    if (edit.raw.empty())
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(edit.source));
+    else
+        EditorCoreObservation::SetNativeText(*editor, edit.source, edit.raw);
     editor->Send(SetSel, 1, 3);
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
@@ -668,8 +682,12 @@ void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& e
     ClickCallTip(VisibleCallTip(editor));
     Require(WaitFor([&chooser] { return chooser.completed; }) && chooser.matched,
             "click opens the native chooser with the original computed RGB");
-    Require(NativeSearch::Text(editor) == edit.expected && bool(editor->Send(GetModify)) == changed &&
-                bool(editor->Send(CanUndo)) == changed && !editor->Send(CanRedo),
+    if (NativeSearch::Text(editor) != edit.expected)
+        std::println(stderr, "color edit case {}: length={} expected={}", caseIndex, editor->Send(GetLength),
+                     std::string_view(edit.expected).size());
+    Require(NativeSearch::Text(editor) == edit.expected && *editor->RawNativeBytes() == edit.raw &&
+                bool(editor->Send(GetModify)) == changed && bool(editor->Send(CanUndo)) == changed &&
+                !editor->Send(CanRedo),
             "closing the native chooser applies the original bytes and edit history");
     if (!changed) {
         NativeSearch::Selection(editor, 1, 3, "cancel or choosing the same color keeps the original selection");
@@ -678,13 +696,113 @@ void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& e
     NativeSearch::Selection(editor, edit.caret, edit.caret,
                             "choosing a color leaves the original caret at the replacement end");
     editor->Send(Undo);
-    Require(NativeSearch::Text(editor) == edit.source && !editor->Send(GetModify) && editor->Send(CanRedo),
+    Require(NativeSearch::Text(editor) == edit.source && *editor->RawNativeBytes() == edit.raw &&
+                !editor->Send(GetModify) && editor->Send(CanRedo),
             "one Undo restores the original bytes and clean save point");
     NativeSearch::Selection(editor, edit.start, edit.end, "Undo restores the original selected digit range");
     editor->Send(Redo);
-    Require(NativeSearch::Text(editor) == edit.expected && editor->Send(GetModify),
+    Require(NativeSearch::Text(editor) == edit.expected && *editor->RawNativeBytes() == edit.raw &&
+                editor->Send(GetModify),
             "one Redo restores the native color replacement");
     NativeSearch::Selection(editor, edit.caret, edit.caret, "Redo restores the replacement caret");
+}
+
+void CheckReplacedPreview(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    NativeSearch::Command(frame, CallTipMenu(frame)->FindItem("RGBA"));
+    struct RejectColorChooser final : wxModalDialogHook {
+        bool opened = false;
+        int Enter(wxDialog* dialog) override {
+            if (!wxDynamicCast(dialog, wxColourDialog)) return wxID_NONE;
+            opened = true;
+            return wxID_CANCEL;
+        }
+    } chooser;
+    chooser.Register();
+    for (const auto message : {ShowNotification, CallTipShow}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
+        editor->Send(SetSel, 1, 3);
+        NativePaint::Complete(editor);
+        Hover(editor, 5);
+        Require(WaitFor([editor] { return VisibleCallTip(editor); }), "show the original color preview");
+        editor->Send(message, 0, reinterpret_cast<intptr_t>("Invalid expression"));
+        auto* popup = VisibleCallTip(editor);
+        Require(popup && editor->Send(CallTipActive), "the new message replaces the color preview");
+        wxColour background;
+        background.SetRGB(editor->Send(StyleGetBack, std::to_underlying(Scintilla::StylesCommon::CallTip)));
+        const auto pixels = NativePaint::Read(popup, wxRect(3, 3, 2, 2));
+        Require(std::ranges::all_of(pixels, [&](const wxColour& color) { return color == background; }),
+                "the replacement popup paints its configured background");
+        ClickCallTip(popup);
+        wxTheApp->ProcessPendingEvents();
+        Require(!chooser.opened && !editor->Send(CallTipActive),
+                "clicking a replacement message cannot edit the previous color");
+    }
+}
+
+void CheckDeferredEdit(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    NativeSearch::Command(frame, CallTipMenu(frame)->FindItem("RGBA"));
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
+    editor->Send(SetSel, 1, 3);
+    NativePaint::Complete(editor);
+    Hover(editor, 5);
+    Require(WaitFor([editor] { return VisibleCallTip(editor); }), "show preview before a document change");
+    ChooseColor chooser({170, 187, 51}, false, {205, 171, 239}, false);
+    chooser.onEnter = [editor] {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("replacement document"));
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(SetSel, 3, 1);
+    };
+    ClickCallTip(VisibleCallTip(editor));
+    Require(WaitFor([&chooser] { return chooser.completed; }) && chooser.matched,
+            "approve original color after reload");
+    Require(NativeSearch::Text(editor) == "replacement document" && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "a chooser opened for an old document cannot replace text after a reload");
+    Require(editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 1,
+            "stale color acceptance retains the new reversed selection");
+}
+
+void CheckBlockedColorEdit(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    NativeSearch::Command(frame, CallTipMenu(frame)->FindItem("RGBA"));
+    TestEditor::ProtectedStyle style(editor);
+    for (const bool readOnly : {true, false}) {
+#ifdef __WXGTK__
+        // Finish the previous chooser's focus transition before starting another dwell.
+        wxString focusFile;
+        NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
+#endif
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
+        editor->Send(SetSel, 3, 1);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        NativePaint::Complete(editor);
+        DwellEvents events(editor);
+        Hover(editor, readOnly ? 6 : 4);
+        const bool preview = WaitFor([editor] { return VisibleCallTip(editor); });
+        if (!preview) events.Report();
+        Require(preview, readOnly ? "preview before enabling read-only" : "preview before protecting a digit");
+        ChooseColor chooser({170, 187, 51}, false, {205, 171, 239}, false);
+        chooser.onEnter = [&] {
+            if (readOnly)
+                editor->Send(SetReadOnly, 1);
+            else
+                style.Protect(6);
+        };
+        ClickCallTip(VisibleCallTip(editor));
+        Require(WaitFor([&chooser] { return chooser.completed; }) && chooser.matched,
+                "confirm the color after protection changes");
+        Require(NativeSearch::Text(editor) == "pre #aB3 and" && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                    editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 1,
+                readOnly ? "read-only color edits preserve the reversed selection, text and save point"
+                         : "protected color edits preserve the reversed selection, text and save point");
+        editor->Send(SetReadOnly, 0);
+    }
 }
 
 void CheckEdits(EditorFrame* frame) {
@@ -884,7 +1002,31 @@ public:
 #endif
                 CheckModes(frame);
                 CheckPreview(frame);
+                CheckReplacedPreview(frame);
+                CheckBlockedColorEdit(frame);
+                CheckColorEdit(frame, 8, {"RGBA", "pre 0x12a5ef中", 6, {18, 165, 239}, "pre 0xcdabef中", 6, 12, 12});
+                CheckColorEdit(frame, 9,
+                               {"RGBA", "pre 0x12a5ef\r\nnext", 6, {18, 165, 239}, "pre 0xcdabef\r\nnext", 6, 12, 12});
+                CheckColorEdit(frame, 10,
+                               {"RGBA",
+                                "pre 0x12a5ef\x81\\z",
+                                6,
+                                {18, 165, 239},
+                                "pre 0xcdabef\x81\\z",
+                                6,
+                                12,
+                                12,
+                                ColorChoice::Accept,
+                                {{12, 14}}});
+                CheckColorEdit(frame, 11,
+                               {"RGBA", "pre 0x12a5ef\nnext", 6, {18, 165, 239}, "pre 0xcdabef\nnext", 6, 12, 12});
+                CheckColorEdit(frame, 12,
+                               {"RGBA", "pre 0x12a5ef\rnext", 6, {18, 165, 239}, "pre 0xcdabef\rnext", 6, 12, 12});
+                CheckColorEdit(frame, 13, {"RGBA", "pre 0x12a5ef;", 6, {18, 165, 239}, "pre 0xcdabef;", 6, 12, 12});
+                CheckColorEdit(frame, 14,
+                               {"RGBA", "pre 0X12a5ef\tnext", 6, {18, 165, 239}, "pre 0Xcdabef\tnext", 6, 12, 12});
                 CheckEdits(frame);
+                CheckDeferredEdit(frame);
                 for (const auto* language :
                      {"CSS Style Sheet", "SCSS Style Sheet", "Less Style Sheet", "HSS Style Sheet", "SQL Query"}) {
                     TestSyntax::SelectScheme(frame, language, NativeSearch::Command);

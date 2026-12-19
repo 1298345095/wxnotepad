@@ -3,6 +3,7 @@
 #include "app/status_fields.h"
 #include "editor/editor_control.h"
 #include "editor/occurrence_marking.h"
+#include "editor/selection_scope.h"
 #include "syntax/syntax_scheme.h"
 #include <ScintillaStructures.h>
 #include <wx/statusbr.h>
@@ -59,6 +60,15 @@ StatusTextMetrics MeasureStatusText(PangoLayout* layout, const wxString& text) {
 class BaselineStatusBar final : public wxStatusBar {
 public:
     using wxStatusBar::wxStatusBar;
+
+    bool GetFieldRect(int field, wxRect& rect) const override {
+        if (!wxStatusBar::GetFieldRect(field, rect)) return false;
+        // wxStatusBarGeneric subtracts both borders even for hidden panes.
+        // Its text update passes this rectangle straight to GDK for repaint.
+        rect.width = std::max(0, rect.width);
+        rect.height = std::max(0, rect.height);
+        return true;
+    }
 
 protected:
     void DrawField(wxDC& dc, int field, int textHeight) override {
@@ -199,7 +209,9 @@ void SetField(wxStatusBar& status, int field, const wxString& text) {
 void EditorFrame::UpdateCaretStatus() {
     using enum Scintilla::Message;
     auto& status = *GetStatusBar();
-    const auto caret = editor_->Send(GetCurrentPos);
+    // The two counts must meet at a character boundary, even for a byte-based selection.
+    const auto position = editor_->Send(GetCurrentPos);
+    const auto caret = position < editor_->Send(GetLength) ? editor_->Send(PositionBefore, position + 1) : position;
     const auto line = editor_->Send(LineFromPosition, caret);
     const auto start = editor_->Send(PositionFromLine, line);
     Scintilla::TextToFindFull count{{start, caret}, nullptr, 0, {0, 0}};
@@ -230,7 +242,7 @@ void EditorFrame::UpdateCaretStatus() {
     const auto selectionStart = editor_->Send(GetSelectionStart);
     const auto selectionEnd = editor_->Send(GetSelectionEnd);
     const bool selected = selectionStart != selectionEnd;
-    const bool rectangle = editor_->Send(SelectionIsRectangle) != 0;
+    const bool rectangle = IsRectangularSelection(*editor_);
     const wxString characters = selected && rectangle ? wxString("--") : Number(editor_->SelectionCharacterCount());
     wxString bytes;
     if (selected && rectangle)
@@ -241,8 +253,9 @@ void EditorFrame::UpdateCaretStatus() {
     SetField(status, StatusField::Selection, wxString::Format(_("Sel %s / %s"), characters, bytes));
     const auto first = editor_->Send(LineFromPosition, selectionStart);
     const auto last = editor_->Send(LineFromPosition, selectionEnd);
-    const auto lines =
-        selected ? last - first + static_cast<intptr_t>(editor_->Send(PositionFromLine, last) != selectionEnd) : 0;
+    const bool includeLast =
+        selected ? !IsExclusiveLineStart(*editor_, selectionEnd, last) : IsWholeLineSelection(*editor_);
+    const auto lines = last - first + static_cast<intptr_t>(includeLast);
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; %s is the formatted number of selected logical lines.
     SetField(status, StatusField::SelectedLines, wxString::Format(_("SelLn %s"), Number(lines)));
     // Scintilla reports an overtype toggle as a selection update.
@@ -252,7 +265,9 @@ void EditorFrame::UpdateCaretStatus() {
 void EditorFrame::UpdatePositionStatus(std::optional<EditorStateChange> change) {
     using enum Scintilla::Message;
     auto& status = *GetStatusBar();
-    if (!change || change == EditorStateChange::Selection || change == EditorStateChange::Text) UpdateCaretStatus();
+    if (!change || change == EditorStateChange::Selection || change == EditorStateChange::Text ||
+        change == EditorStateChange::LineSettings)
+        UpdateCaretStatus();
     if (!change || change == EditorStateChange::Matches) {
         const auto& marking = editor_->Occurrences();
         const auto count = Number(static_cast<intptr_t>(marking.MatchCount()));
@@ -263,8 +278,9 @@ void EditorFrame::UpdatePositionStatus(std::optional<EditorStateChange> change) 
         // TRANSLATORS: IDS_STATUSITEM_FORMAT syntax-name suffix for a manually selected scheme, including its space.
         const auto suffix = document_.LanguageOverride() ? _(" (override)") : wxString{};
         SetField(status, StatusField::Scheme, LanguageName(document_.EffectiveLanguage()) + suffix);
-        SetField(status, StatusField::Eol, EolLabel(static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode))));
     }
+    if (!change || change == EditorStateChange::LineSettings)
+        SetField(status, StatusField::Eol, EolLabel(static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode))));
     if (!change || change == EditorStateChange::Zoom)
         SetField(status, StatusField::Zoom, wxString::Format("%lld%%", static_cast<long long>(editor_->Send(GetZoom))));
     if (!change || change == EditorStateChange::Text)

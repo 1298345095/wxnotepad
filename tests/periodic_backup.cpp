@@ -1,6 +1,8 @@
 #include "native_key_helpers.h"
 #include "diagnostics/print.h"
 #include "editor_test_helpers.h"
+#include "app/window_request.h"
+#include "app/dialogs/auto_save_settings_dialog.h"
 #include "file_helpers.h"
 #include "file_command_driver.h"
 #include "settings/settings_store.h"
@@ -10,15 +12,18 @@
 #include <wx/checkbox.h>
 #include <wx/dialog.h>
 #include <wx/modalhook.h>
+#include <wx/scopeguard.h>
 #include <wx/textctrl.h>
 #include <filesystem>
 #include <fstream>
 #include <cstdio>
+#include <clocale>
 #include <exception>
 #include <print>
 #include <functional>
 #include <algorithm>
 #include <vector>
+#include <limits>
 #include <stdexcept>
 #ifdef __WXMSW__
 #include <shlobj.h>
@@ -81,6 +86,55 @@ wxTextCtrl* Period(wxDialog* dialog) {
     Require(control, "native seconds field exists");
     return control;
 }
+void UnchangedIntervals(EditorFrame& frame) {
+    // 0.251 seconds truncates to 250 ms through float. The large signed INI
+    // values can round outside the accepted range even without a text edit.
+    bool preserved = true;
+    constexpr uint32_t maxSignedPeriod = std::numeric_limits<int32_t>::max();
+    constexpr uint32_t negativeOne = std::numeric_limits<uint32_t>::max();
+    for (const uint32_t period : {251U, maxSignedPeriod, negativeOne}) {
+        AutoSaveOptions options{AutoSaveOption::Default, period};
+        DialogDriver driver([](wxDialog* dialog) {
+            Click(Check(dialog, "Periodic backup"));
+            Click(dialog->FindWindow(wxID_OK));
+            if (dialog->GetReturnCode() != wxID_OK) dialog->EndModal(wxID_CANCEL);
+        });
+        const bool accepted = ShowAutoSaveSettingsDialog(&frame, options);
+        if (driver.failure) std::rethrow_exception(driver.failure);
+        if (!accepted || !(options.flags & AutoSaveOption::Periodic) || options.periodMilliseconds != period) {
+            std::println(stderr, "Unchanged period {} accepted={} saved={}", period, accepted,
+                         options.periodMilliseconds);
+            preserved = false;
+        }
+    }
+    Require(preserved, "changing a checkbox accepts and preserves an untouched backup period");
+}
+
+void RegionalIntervals(EditorFrame& frame) {
+    const std::string previous = std::setlocale(LC_NUMERIC, nullptr);
+    wxON_BLOCK_EXIT2(std::setlocale, LC_NUMERIC, previous.c_str());
+#ifdef __WXMSW__
+    std::setlocale(LC_NUMERIC, "Turkish_Turkey.1254");
+#else
+    std::setlocale(LC_NUMERIC, "tr_TR.UTF-8");
+#endif
+    const auto check = [&](const char* input) {
+        AutoSaveOptions options{AutoSaveOption::Periodic, AutoSaveOption::DefaultPeriodMilliseconds};
+        DialogDriver driver([&](wxDialog* dialog) {
+            Require(Period(dialog)->GetValue() == "5.0", "backup interval displays a decimal point");
+            Period(dialog)->SetValue(input);
+            Click(dialog->FindWindow(wxID_OK));
+            if (dialog->GetReturnCode() != wxID_OK) dialog->EndModal(wxID_CANCEL);
+        });
+        const bool accepted = ShowAutoSaveSettingsDialog(&frame, options);
+        if (driver.failure) std::rethrow_exception(driver.failure);
+        Require(accepted && options.periodMilliseconds == 125,
+                "editing fractional seconds must not disable backups in a comma-decimal locale");
+    };
+    check("0.125");
+    if (std::localeconv()->decimal_point[0] == ',') check("0,125");
+}
+
 void InitialSettings(EditorFrame& frame, SettingsStore& store, const fs::path& ini) {
     Settings(frame, [](wxDialog* dialog) {
         Require(!Check(dialog, "Periodic backup")->GetValue(), "periodic backups default off");
@@ -183,6 +237,63 @@ void Rotation(EditorFrame& frame, const fs::path& root) {
     Require(Backups(folder).size() == 1 && TestFiles::Bytes(Backups(folder).front()) == expected,
             "ordinary Save deletes managed entries while preserving manual Save Backup");
 }
+void OpenManagedBackup(EditorFrame& frame, const fs::path& root) {
+    for (const bool forwarded : {false, true}) {
+        for (const int choice : {wxID_NO, wxID_YES}) {
+            const auto folder = root / (std::string(forwarded ? "forward-" : "open-") + std::to_string(choice));
+            fs::create_directories(folder);
+            const auto source = folder / "source.txt";
+            TestFiles::WriteBytes(source, "seed");
+            Require(frame.Open(TestFiles::Filename(source)).status == OpenStatus::Opened, "open recovery fixture");
+            TestEditor::Append(&frame, "1");
+            Wait([&] { return Backups(folder).size() == 1; }, "first recovery point exists");
+            const auto recovery = Backups(folder).front();
+            TestEditor::Append(&frame, "2");
+            Wait([&] { return Backups(folder).size() == 2; }, "second recovery point exists");
+            WindowRequest request;
+            request.startup = TestFiles::Filename(recovery);
+            request.ordinaryFile = true;
+            request.quietCreate = true;
+            NativeDialogs::FileCommandDriver driver(NativeDialogs::FileDialogProfile::Open, choice);
+            const auto status = forwarded ? frame.ReceiveWindowRequest(request) : frame.Open(request.startup).status;
+            Require(status == OpenStatus::Opened && driver.prompts == 1 && frame.DocumentPath() == request.startup &&
+                        TestEditor::Text(frame.Editor()) == "seed1" && fs::exists(recovery) &&
+                        TestFiles::Bytes(recovery) == "seed1" && Backups(folder).size() == 1,
+                    "opening a managed backup keeps its backing file and cleans only the other recovery point");
+            Require(TestFiles::Bytes(source) == (choice == wxID_YES ? "seed12" : "seed"),
+                    "the original document respects the save decision");
+        }
+    }
+}
+void ReusedBackupPaths(EditorFrame& frame, const fs::path& root) {
+    const auto folder = root / "reused";
+    fs::create_directories(folder);
+    const auto source = folder / "source.txt";
+    TestFiles::WriteBytes(source, "seed");
+    Require(frame.Open(TestFiles::Filename(source)).status == OpenStatus::Opened, "open backup reuse fixture");
+    TestEditor::Append(&frame, "1");
+    Wait([&] { return Backups(folder).size() == 1; }, "first managed backup exists");
+    const auto modified = Backups(folder).front();
+    TestFiles::WriteBytes(modified, "edited independently");
+    TestEditor::Append(&frame, "2");
+    Wait([&] { return Backups(folder).size() == 2; }, "second managed backup exists");
+    const auto replaced = Backups(folder).back();
+    const auto time = fs::last_write_time(replaced);
+    fs::rename(replaced, folder / "moved.txt");
+    TestFiles::WriteBytes(replaced, "other!");
+    fs::last_write_time(replaced, time);
+    TestEditor::Append(&frame, "3");
+    Wait([&] { return Backups(folder).size() == 3; }, "third managed backup exists");
+    const auto destination = Backups(folder).back();
+    TestEditor::Append(&frame, "4");
+    Require(frame.SaveAs(TestFiles::Filename(destination)).status == SaveStatus::Saved && fs::exists(destination) &&
+                TestFiles::Bytes(destination) == "seed1234" && !frame.DocumentIsModified(),
+            "Save As to a managed backup retains the newly saved document");
+    Require(fs::exists(modified) && TestFiles::Bytes(modified) == "edited independently" && fs::exists(replaced) &&
+                TestFiles::Bytes(replaced) == "other!",
+            "cleanup preserves changed backups and same-size replacements with restored timestamps");
+}
+
 void SetOptions(EditorFrame& frame, bool enabled, bool retained, const char* seconds = "0.125") {
     Settings(frame, [enabled, retained, seconds](wxDialog* dialog) {
         auto* periodic = Check(dialog, "Periodic backup");
@@ -541,9 +652,13 @@ public:
         frame->Show();
         CallAfter([this, frame, ini] {
             try {
+                UnchangedIntervals(*frame);
+                RegionalIntervals(*frame);
                 InitialSettings(*frame, *store_, ini);
                 RealPeriodicTimer(*frame, ini.parent_path());
                 Rotation(*frame, ini.parent_path());
+                OpenManagedBackup(*frame, ini.parent_path());
+                ReusedBackupPaths(*frame, ini.parent_path());
                 IntervalReset(*frame, ini.parent_path());
                 RetentionAndBoundaries(*frame, *store_, ini.parent_path());
                 Lifecycle(*frame, ini.parent_path());

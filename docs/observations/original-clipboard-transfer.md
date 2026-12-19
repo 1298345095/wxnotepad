@@ -4,8 +4,32 @@ Issue #71 retains the clipboard decisions of Notepad4 revision
 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`, specifically
 `scintilla/win32/ScintillaWin.cxx` (`CopyToClipboard`, `Paste`) and
 `scintilla/src/Editor.cxx` (`CopySelectionRange`, `InsertPasteShape`).
-The original core still owns selection extraction, rectangle insertion, line
+The original core still owns general selection extraction, rectangle insertion, line
 insertion, EOL conversion, multiple selections and undo groups.
+
+For a single nonempty whole-line selection, wxnotepad includes the actual final
+line ending in Copy, Cut and Swap. The pinned core's displayed selection stops
+before that ending, while ClearSelection deletes it. Copying the deletion range
+preserves a trailing blank row when the user pastes the lines back. A final
+line without a terminator still has none on the clipboard. Explicit Cut Line
+uses the same physical rows as Copy Line in whole-line mode, without expanding
+the exclusive end into the following row.
+
+For a tagged Cut Line, the pinned core copies only the main range before
+clearing the selection. In a three-row rectangle containing `b`, `d` and
+`f`, this can put only `f` on the clipboard while removing all three
+characters. When additional ranges also lose text, wxnotepad publishes
+the complete rectangle or combined stream using the usual selection
+separator. Empty secondary carets and ranges filtered out before deletion
+leave the line tag intact.
+
+Clipboard callbacks can change which ranges participate without moving
+any endpoints. For example, enabling additional selection typing while
+publishing a tagged Cut Line could delete a second range absent from
+the offer. wxnotepad cancels a pending multi-range stream edit if that
+setting changes. A delayed Paste also checks that its Once/Each mode
+is unchanged. `system_clipboard` exercises both settings during native
+clipboard reads and ownership changes.
 
 Windows publishes `CF_UNICODETEXT` together with the original tags:
 
@@ -19,6 +43,9 @@ Rectangle meaning wins over line meaning. A line offer inserts at the current
 logical line start only when the selection is empty; a selected range consumes
 that offer as stream text. A line lacking its final EOL gains the document's EOL.
 The core's conversion and multi-paste settings continue to control insertion.
+At a line start the pinned core can collapse multiple carets to one or leave
+a secondary caret in the pasted text. wxnotepad keeps each retained caret
+on its original row, including virtual columns on blank rows.
 Failed publication does not delete a Cut or LineCut range. Read-only documents
 permit Copy and reject byte changes from Cut/Paste. Successful edits retain the original undo group.
 
@@ -30,6 +57,14 @@ Direct `SCI_PASTE` keeps the original command-level selection repair: a protecte
 reversed selection `(anchor=4, caret=1)` becomes `(1,1)`, while native Ctrl+V
 retains `(4,1)`. Independent original resource-accelerator capture includes a
 writable positive control that invokes the real original Paste command.
+
+The original `Editor::CanPaste` checks every selected range for protected text.
+With Paste Once and additional selection typing off, `ClearSelection` discards
+secondary ranges before editing a nonrectangular selection. wxnotepad checks
+only the main range in that case, both for menu availability and when pasting.
+Paste Each, additional selection typing and rectangles retain protection checks
+for all ranges that can be cleared. `original_editing_keys` covers the four
+combinations of paste mode and additional selection typing.
 
 GTK publishes ordinary native text targets. Rectangles use ScintillaGTK's existing
 UTF-8 convention: a final LF and a terminating NUL included in
@@ -89,10 +124,25 @@ anchor/caret direction determines the resulting selected endpoints, including
 rectangles and read-only endpoint clamping. Outgoing selection extraction and
 transfer-kind tags remain the delivered Cut rules.
 
-With an empty selection, Swap uses ordinary Paste, selects the old-to-resulting
-caret span, then clears every native clipboard format. This retains ordinary
-line/rectangle, multiple-caret, virtual-space and paste-convert behavior. A shaped
-paste can edit the document while leaving that selected span empty. Direct empty
+The pinned command computes the selection from the old endpoints. When a
+rectangle or earlier range is cut, those offsets can select unrelated text.
+For example, the forward three-row rectangle in the native test inserts
+`Q\r\nR` at bytes 11 through 14 but originally selected bytes 1 through 4.
+On writable documents wxnotepad uses the end of the actual insertion and
+its byte length, retaining the original direction. Read-only endpoint
+clamping is unchanged.
+
+With an empty selection, the original Swap uses ordinary Paste, selects the
+old-to-resulting caret span, then clears every native clipboard format.
+That span can include the original line prefix after a tagged line paste or
+text preceding a later caret with Paste Each. wxnotepad selects the newly
+inserted lines including their final separator, or the text inserted at
+the main stream caret. A virtual caret includes the padding before the
+pasted text. A tab that also represents existing indentation stays outside
+the selection. With an empty column, Paste Once selects the text inserted
+at the top and Paste Each selects the main row's insertion. A rectangular
+offer leaves the caret at the first insertion to avoid selecting the
+original text between the two corners. Direct empty
 commands clear non-text or read-only offers even when native availability disables
 the menu. Document Undo/Redo does not restore the earlier clipboard offer.
 

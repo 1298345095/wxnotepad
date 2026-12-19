@@ -1,6 +1,7 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/ascii_character.h"
-#include <algorithm>
+#include "editor/platform/native_encoding.h"
 #include <array>
 #include <charconv>
 #include <cstdio>
@@ -15,22 +16,29 @@ bool EditorControl::ModifyNumber(bool increase) {
     if (length == 0) return true;
     if (Send(SelectionIsRectangle)) return false;
     constexpr size_t NumberBufferSize = 32;
-    if (length >= static_cast<intptr_t>(NumberBufferSize)) return true;
-    std::array<char, NumberBufferSize> number{};
-    Send(GetSelText, 0, reinterpret_cast<intptr_t>(number.data()));
-    const char* start = number.data();
+    // The original measures both the limit and the padding width in buffer
+    // bytes. Each ANSI byte can occupy up to four bytes in the UTF-8 core.
+    constexpr intptr_t MaxCoreBytes = 4 * (NumberBufferSize - 1);
+    if (length > MaxCoreBytes) return true;
+    const auto [source, first, last] =
+        core_->ReadConversionSelection(Core::ConversionInput::Text, nativeBufferCodePage_);
+    const auto& selected = source.bytes;
+    if (selected.empty() || selected.size() >= NumberBufferSize) return true;
+    const char* start = selected.c_str();
     while (*start && std::strchr(" \t\n\r\f\v", *start))
         ++start;
     const bool negative = *start == '-';
     if (*start == '+' || negative) ++start;
-    const char* hexadecimal = std::strpbrk(number.data(), "xX");
+    // A native trail byte can look like x or X. Detect the marker in
+    // decoded text while retaining the original byte width for padding.
+    const auto characters =
+        nativeBufferCodePage_ ? NativeDefaultEncodingUnicode(selected, nativeBufferCodePage_) : selected;
+    const char* hexadecimal = std::strpbrk(characters.c_str(), "xX");
     const int radix = hexadecimal ? 16 : 10;
     if (hexadecimal && start[0] == '0' && (start[1] == 'x' || start[1] == 'X') && Ascii::HexDigit(start[2]) >= 0)
         start += 2;
     uint32_t value = 0;
-    const auto numberEnd = std::find(number.begin(), number.end(), '\0');
-    const auto numberLength = static_cast<size_t>(numberEnd - number.begin());
-    const auto parsed = std::from_chars(start, number.data() + numberLength, value, radix);
+    const auto parsed = std::from_chars(start, selected.data() + selected.size(), value, radix);
     if (parsed.ptr == start) return true;
     // Windows strtoul saturates before applying the sign on overflow. Its
     // unsigned long is 32 bits even on x64; Linux unsigned long is wider.
@@ -43,7 +51,8 @@ bool EditorControl::ModifyNumber(bool increase) {
         ++value;
     else if (!increase && value > 0)
         --value;
-    const int width = static_cast<int>(numberLength) - (hexadecimal ? 2 : 0);
+    std::array<char, NumberBufferSize> number{};
+    const int width = static_cast<int>(selected.size()) - (hexadecimal ? 2 : 0);
     int written = 0;
     if (!hexadecimal)
         written = std::snprintf(number.data(), number.size(), "%0*u", width, value);
@@ -51,7 +60,6 @@ bool EditorControl::ModifyNumber(bool increase) {
         written = std::snprintf(number.data(), number.size(), "%#0*X", width, value);
     else
         written = std::snprintf(number.data(), number.size(), "%#0*x", width, value);
-    ReplaceRangeAndSelect(Send(GetSelectionStart), Send(GetSelectionEnd),
-                          std::string_view(number.data(), static_cast<size_t>(written)));
+    ReplaceRangeAndSelect(first, last, std::string_view(number.data(), static_cast<size_t>(written)));
     return true;
 }

@@ -6,6 +6,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <cstdlib>
+#include <string_view>
 #ifdef __WXMSW__
 #include <windows.h>
 #else
@@ -38,16 +39,27 @@ private:
 
 #ifndef __WXMSW__
 void RemoveTimeSeparator(std::wstring& date) {
-    while (!date.empty() && std::wcschr(L" :./-", date.back()))
+    // Keep date punctuation such as the year-ending period in Croatian.
+    if (date.ends_with(L"%dT") || date.ends_with(L"%FT")) date.pop_back();
+    while (!date.empty() && std::wcschr(L" \t\u00a0,\u060c:/-", date.back()))
         date.pop_back();
 }
 
-std::wstring LongDateFormat(const std::wstring& format) {
+std::wstring LongDateFormat(std::wstring_view format, std::wstring_view clock) {
     std::wstring date;
     bool time = false;
     for (size_t index = 0; index < format.size();) {
+        // Match the whole clock first so literal prefixes such as Norwegian "kl." move with it.
+        if (!clock.empty() && format.substr(index).starts_with(clock)) {
+            RemoveTimeSeparator(date);
+            time = true;
+            index += clock.size();
+            continue;
+        }
         const size_t start = index++;
         if (format[start] == L'%' && index < format.size()) {
+            // Some ISO date/time patterns use a colon in the UTC offset (%:z).
+            if (format.substr(index).starts_with(L":z")) ++index;
             if ((format[index] == L'E' || format[index] == L'O') && index + 1 < format.size()) ++index;
             const auto specifier = format[index++];
             if (std::wcschr(L"HIklMpPrRsSTXzZ", specifier)) {
@@ -60,6 +72,9 @@ std::wstring LongDateFormat(const std::wstring& format) {
         }
         if (!time) date.append(format, start, index - start);
     }
+    // Persian and Iranian Azerbaijani wrap the entire pattern in a
+    // right-to-left embedding. Its terminator belongs to the date too.
+    if (time && date.starts_with(L'\u202b') && format.ends_with(L'\u202c')) date += L'\u202c';
     return date;
 }
 
@@ -70,6 +85,9 @@ size_t RemoveSeconds(std::wstring& format, size_t index, wchar_t specifier, loca
     const size_t end = index + (specifier == L'S' ? 1 : 2);
     // The separator immediately before seconds belongs to that field.
     size_t separator = start;
+    // Tibetan and Dzongkha put the unit before the number.
+    constexpr std::wstring_view secondsPrefix = L"སྐར་ཆ";
+    if (std::wstring_view(format).substr(0, start).ends_with(secondsPrefix)) separator -= secondsPrefix.size();
     while (separator && format[separator - 1] != L'%' && !iswalnum_l(format[separator - 1], locale))
         --separator;
     format.erase(separator, end - separator);
@@ -106,6 +124,8 @@ wxString LocalizedDateTime(const std::tm& time, bool shortDate, const wxString& 
     std::array<wchar_t, 256> output{};
 #ifdef __WXMSW__
     if (!format.empty()) {
+        // Custom insert and update formats share the thread-local CRT guard.
+        const TimestampFormatHandler handler;
         if (!std::wcsftime(output.data(), output.size(), format.wc_str(), &time)) return {};
     } else {
         const SYSTEMTIME local{static_cast<WORD>(time.tm_year + 1900), static_cast<WORD>(time.tm_mon + 1),
@@ -125,11 +145,10 @@ wxString LocalizedDateTime(const std::tm& time, bool shortDate, const wxString& 
     if (!locale) locale = newlocale(LC_TIME_MASK | LC_CTYPE_MASK, "C", nullptr);
     wxString pattern = format;
     if (pattern.empty()) {
-        const auto dateFormat = shortDate
-                                    ? wxString::FromUTF8(nl_langinfo_l(D_FMT, locale)).ToStdWstring()
-                                    : LongDateFormat(wxString::FromUTF8(nl_langinfo_l(D_T_FMT, locale)).ToStdWstring());
-        pattern = wxString(MinuteFormat(wxString::FromUTF8(nl_langinfo_l(T_FMT, locale)).ToStdWstring(), locale)) +
-                  " " + wxString(dateFormat);
+        const auto clock = wxString::FromUTF8(nl_langinfo_l(T_FMT, locale)).ToStdWstring();
+        const auto date = wxString::FromUTF8(nl_langinfo_l(shortDate ? D_FMT : D_T_FMT, locale)).ToStdWstring();
+        pattern =
+            wxString(MinuteFormat(clock, locale)) + " " + wxString(shortDate ? date : LongDateFormat(date, clock));
     }
     const auto length = wcsftime_l(output.data(), output.size(), pattern.wc_str(), &time, locale);
     freelocale(locale);
@@ -204,16 +223,13 @@ wxString FormatDateTimeInsertion(DateTimeInsertion command, const DateTimeInsert
 }
 
 wxString FormatTimestampUpdate(const wxString& format) {
-#ifdef __WXMSW__
-    // The original CRT terminates for malformed directives. Limit containment
-    // to this command, restoring the caller's thread handler even on exception.
-    const TimestampFormatHandler handler;
-#endif
     return FormatDateTimeInsertion(DateTimeInsertion::Short, DateTimeInsertionClock(), format);
 }
 
-void EditorControl::InsertDateTime(DateTimeInsertion command, const wxString& format) {
+bool EditorControl::InsertDateTime(DateTimeInsertion command, const wxString& format) {
     const auto bytes = FormatDateTimeInsertion(command, DateTimeInsertionClock(), format).ToStdString(wxConvUTF8);
+    if (bytes.empty()) return false;
     // Original Notepad4 calls SCI_REPLACESEL once, also for rectangles and multiple selections.
     Send(Scintilla::Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(bytes.c_str()));
+    return true;
 }

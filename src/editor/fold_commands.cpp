@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/fold_levels.h"
 #include "syntax/syntax_catalog.h"
 #include <wx/wupdlock.h>
 #include <algorithm>
@@ -19,8 +20,9 @@ struct FoldHeader {
     FoldLevel level;
 };
 
-std::optional<FoldHeader> CurrentFoldHeader(EditorControl& editor) {
+std::optional<FoldHeader> CurrentFoldHeader(EditorControl& editor, bool indentation) {
     auto line = editor.Send(LineFromPosition, editor.Send(GetCurrentPos));
+    EnsureFoldLevels(editor, line, indentation);
     auto level = static_cast<FoldLevel>(editor.Send(GetFoldLevel, line));
     if (!Scintilla::LevelIsHeader(level)) {
         line = editor.Send(GetFoldParent, line);
@@ -121,13 +123,14 @@ void EditorControl::ToggleFolds(FoldCommand command, const SyntaxOriginalMetadat
         ToggleAllFolds();
         break;
     case FoldCommand::CurrentBlock:
-        if (const auto header = CurrentFoldHeader(*this)) {
+        if (const auto header = CurrentFoldHeader(*this, indentation)) {
+            if (indentation && Send(GetEndStyled) < Send(GetLength)) LastFoldChild(*this, header->line, indentation);
             FoldToggleNode(*this, header->line, FoldAction::Toggle);
             FinishBatchFold();
         }
         break;
     case FoldCommand::CurrentLevel:
-        if (const auto header = CurrentFoldHeader(*this)) {
+        if (const auto header = CurrentFoldHeader(*this, indentation)) {
             FoldToggleLevel(*this, CurrentFoldDepth(*this, *header, indentation), indentation);
             FinishBatchFold();
         }

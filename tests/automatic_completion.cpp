@@ -102,6 +102,31 @@ void Frozen(EditorFrame* frame) {
     std::puts("PASS: frozen original automatic candidates, Enter/Tab/Space, suffix caret, Undo/Redo and deletion");
 }
 
+void CheckCompletionBraces(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
+    editor->SetCompletionSettings(WordCompletionSettings{});
+    for (const bool styled : {true, false}) {
+        for (const auto* prefix : {"// (\n", "/* ( */ ", "const char* s = \"(\"; ", "outer("}) {
+            const auto before = std::string(prefix) + "fo)";
+            const auto caret = static_cast<intptr_t>(before.size()) - 1;
+            TestEditor::ResetStream(editor, before.c_str(), caret, caret);
+            if (styled) editor->Send(Colourise, 0, -1);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("foo()"));
+            editor->Send(AutoCComplete);
+            const auto expected = std::string(prefix) + (std::string_view(prefix) == "outer(" ? "foo())" : "foo()");
+            if (TestEditor::Text(editor) != expected)
+                std::println(stderr, "styled={} expected=[{}] actual=[{}]", styled, expected, TestEditor::Text(editor));
+            Require(TestEditor::Text(editor) == expected,
+                    "completion ignores opening parentheses in comments and strings");
+            TestEditor::RequireSelection(editor, caret + 2, caret + 2, "completion leaves the caret inside the call");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "one Undo restores the prefix");
+        }
+    }
+}
+
 void Behavior(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto scheme = [&](const char* name) { TestSyntax::SelectScheme(frame, name, NativeSearch::Command); };
@@ -134,6 +159,15 @@ void Behavior(EditorFrame* frame) {
     Key(editor, 13);
     Require(TestEditor::Text(editor) == "alpha alpine alpine",
             "automatic native Down/Enter confirms selected document candidate");
+    reset("alpha alpine a");
+    Type(editor, 'l');
+    Type(editor, 'p');
+    Type(editor, 'h');
+    Key(editor, 8);
+    Require(editor->Send(Message::AutoCActive), "typing and deleting keep the list open at the live prefix");
+    Key(editor, 13);
+    Require(TestEditor::Text(editor) == "alpha alpine alpha",
+            "confirm the prefix extended by typing and shortened by Backspace");
     reset("alpha alpine a");
     Type(editor, 'l');
     auto* list = wxDynamicCast(wxWindow::FindWindowByName("Completion candidates"), wxVListBox);
@@ -178,6 +212,13 @@ void Behavior(EditorFrame* frame) {
     reset("\"pri");
     Type(editor, 'n');
     Require(!editor->Send(Message::AutoCActive), "string completion scope is honored");
+    TestEditor::ResetStream(editor, "// pri", 6, 6);
+    wxKeyEvent event(wxEVT_CHAR);
+    event.m_keyCode = event.m_uniChar = 'n';
+    event.SetEventObject(editor);
+    editor->GetEventHandler()->ProcessEvent(event);
+    Require(TestEditor::Text(editor) == "// prin" && !editor->Send(Message::AutoCActive),
+            "typing before paint still respects disabled completion in comments");
     settings.completeScope = 15;
     settings.scanWordScope = 8;
     settings.completeOption = WordCompletionOption::CompleteWord | WordCompletionOption::ScanWordsInDocument |
@@ -302,6 +343,7 @@ public:
                 Require(TestEditor::Text(editor) == "alpha alpine al", "typing does not auto-insert sole candidate");
                 std::puts("PASS: native typing opens original completion popup without inserting");
                 Frozen(frame);
+                CheckCompletionBraces(frame);
                 Behavior(frame);
                 SupplementaryLatex(frame);
             } catch (const std::exception& e) {

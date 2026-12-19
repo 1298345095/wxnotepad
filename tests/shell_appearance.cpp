@@ -234,6 +234,41 @@ void CheckDocumentStatus(EditorFrame* frame) {
         Require(frame->GetStatusBar()->GetStatusText(StatusField::DocumentSize) == size,
                 "document byte count uses singular only for one byte");
     }
+    TestEditor::RequireThinRectangleUnchanged(
+        editor,
+        [&] {
+            NativePaint::Complete(editor);
+            Require(editor->SelectionCharacterCount() == 0 && editor->SelectionByteCount() == 0,
+                    "empty column carets do not count intervening text");
+            Require(frame->GetStatusBar()->GetStatusText(StatusField::Selection) == "Sel -- / --" &&
+                        frame->GetStatusBar()->GetStatusText(StatusField::SelectedLines) == "SelLn 4",
+                    "thin rectangles retain rectangular counts and selected row extent");
+        },
+        "reading rectangular status does not change selection");
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a\n\nz"));
+    const auto selectedLines = [&] { return frame->GetStatusBar()->GetStatusText(StatusField::SelectedLines); };
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+    editor->Send(SetRectangularSelectionAnchor, 1);
+    editor->Send(SetRectangularSelectionCaret, 2);
+    NativePaint::Complete(editor);
+    Require(selectedLines() == "SelLn 2", "a rectangular selection includes its empty bottom row");
+    editor->Send(SetCurrentPos, 4);
+    NativePaint::Complete(editor);
+    Require(selectedLines() == "SelLn 3", "moving the rectangular caret refreshes the selected line count");
+    editor->Send(SetAnchor, 2);
+    NativePaint::Complete(editor);
+    Require(selectedLines() == "SelLn 2", "moving the rectangular anchor refreshes the selected line count");
+    for (const auto [anchor, caret] : {std::pair{2, 2}, std::pair{0, 2}, std::pair{2, 0}}) {
+        editor->Send(SetSel, anchor, caret);
+        NativePaint::Complete(editor);
+        Require(selectedLines() == (anchor == caret ? "SelLn 0" : "SelLn 1"),
+                "a stream selection stops before an empty line at its endpoint");
+        editor->SelectLines();
+        NativePaint::Complete(editor);
+        Require(selectedLines() == (anchor == caret ? "SelLn 1" : "SelLn 2"),
+                "line selection counts its final empty line even when the endpoints do not move");
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    }
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("one\r\n\t中😀"));
     editor->Send(SetTabWidth, 4);
     editor->Send(GotoPos, 13);
@@ -243,6 +278,23 @@ void CheckDocumentStatus(EditorFrame* frame) {
                 status->GetStatusText(2) == "Ch 4 / 3" && status->GetStatusText(3) == "Sel 0 / 0" &&
                 status->GetStatusText(4) == "SelLn 0" && status->GetStatusText(5) == "Fnd 0",
             "original line, column, scalar, selection and match fields follow tabs and Unicode");
+    editor->Send(SetTabWidth, 8);
+    NativePaint::Complete(editor);
+    const auto wide = status->GetStatusText(StatusField::Column);
+    editor->Send(SetTabWidth, 4);
+    NativePaint::Complete(editor);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    NativePaint::Complete(editor);
+    const auto lf = status->GetStatusText(StatusField::Eol);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Cr));
+    NativePaint::Complete(editor);
+    const auto cr = status->GetStatusText(StatusField::Eol);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    NativePaint::Complete(editor);
+    Require(wide == "Col 11 / 10" && status->GetStatusText(StatusField::Column) == "Col 7 / 6",
+            "changing the tab width updates the column without moving the caret");
+    Require(lf == "LF" && cr == "CR" && status->GetStatusText(StatusField::Eol) == "CR+LF",
+            "the EOL field follows mode changes without a document edit");
     editor->Send(SetSel, 0, 13);
     NativePaint::Complete(editor);
     Require(status->GetStatusText(3) == "Sel 8 / 13" && status->GetStatusText(4) == "SelLn 2",
@@ -610,11 +662,22 @@ void CheckMultipleSelectionStatus(const EditorFrame* frame) {
     Require(status->GetStatusText(3) == "Sel 1 / 6", "multiple selection combines selected bytes and CRLF "
                                                      "separator with original main-range scalar count");
     editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(" / "));
+    NativePaint::Complete(editor);
+    Require(status->GetStatusText(StatusField::Selection) == "Sel 1 / 7",
+            "changing only the copy separator refreshes the selected byte count");
     editor->Send(SetSelectionNCaret, 1, 13);
     NativePaint::Complete(editor);
     Require(status->GetStatusText(3) == "Sel 2 / 11",
             "multiple selection byte count follows the configured copy separator");
     editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(""));
+    NativePaint::Complete(editor);
+    Require(status->GetStatusText(StatusField::Selection) == "Sel 2 / 10",
+            "clearing the copy separator restores the document EOL byte count");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    NativePaint::Complete(editor);
+    Require(status->GetStatusText(StatusField::Selection) == "Sel 2 / 9",
+            "changing only the document EOL updates the default selection separator length");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
 }
 
 #ifdef __WXMSW__

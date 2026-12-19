@@ -40,8 +40,9 @@ The native mapping is an argv launcher, using the existing GLib exec-confirmed
 spawn operation. Unquoted whitespace separates arguments; single and double
 quotes group text, including empty arguments. Adjacent quoted/unquoted pieces
 form one argument. Backslash escapes the next character outside quotes; inside
-double quotes it escapes double quote, backslash, dollar, or newline. An escaped
-newline is removed. Single quotes retain their contents literally.
+double quotes it escapes double quote, backslash, dollar, or newline. LF, CRLF,
+and CR each count as one newline. An escaped newline is removed without
+creating an argument. Single quotes retain their contents literally.
 
 `$NAME` and `${NAME}` expand outside single quotes, including inside double
 quotes. Expansion produces text in the same argument, without word splitting.
@@ -66,9 +67,12 @@ When no wx width exists, settings choose the original entry for the current
 monitor dimensions. If those dimensions are absent on the new desktop, the first
 saved positive original width is used. The dialog converts that client width
 with `ConvertDialogToPixels`, using its native font and DPI, and enforces its
-native minimum size. Original entries remain intact.
+native minimum size. Both imported and wx widths are bounded by the current
+monitor work area when the native minimum fits. Original entries remain intact.
 
 After closing, wxnotepad remembers the native outer width in device-independent
-pixels as `[wxnotepad] RunDlgSizeX`; zero means the template width. This follows
+pixels as `[wxnotepad] RunDlgSizeX`. Resizing back to the template stores an
+explicit zero so the imported width stays inactive after reopening. Opening and
+closing at the template size leaves an absent key absent. This follows
 the shared SaveSettings/explicit-save lifecycle. Cancel still remembers a resize,
 as in the original. No new per-monitor settings schema or history is introduced.

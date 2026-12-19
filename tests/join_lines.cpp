@@ -2,6 +2,7 @@
 #include "app/editor_frame.h"
 #include <array>
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
@@ -46,7 +47,10 @@ void Fixtures(EditorFrame* frame) {
         bool modified = true;
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
-    const std::array<Fixture, 23> fixtures = {{
+    const std::array<Fixture, 25> fixtures = {{
+        // The normalized leading break must stay distinct from the preceding CR.
+        {true, "a\r\r\n\r\nB", 7, 2, "a\r\r\nB", 5, 2},
+        {true, "A\n中Z", 3, 0, "A 中Z", 5, 0},
         {false, "a\r\n  b\nc", 1, 8, "a   b c", 2, 7},
         {false, "ab\ncd\nef", 1, 4, "ab cd\nef", 1, 4},
         {false, "ab\ncd\nef", 4, 1, "ab cd\nef", 4, 1},
@@ -169,11 +173,289 @@ void PendingRedo(EditorControl* editor) {
     Require(!editor->Send(CanUndo) && editor->Send(CanRedo) && !editor->Send(GetModify),
             "fixture has pending redo at original save point");
 }
+void JoinEmptyRows(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const char preceding : {'\n', '\r'}) {
+        const std::string prefix{'p', preceding};
+        const auto before = prefix + "\r\n\nq";
+        for (const auto& [anchor, caret] : {std::pair{2, 4}, {4, 2}, {2, 3}, {4, 3}, {2, 5}}) {
+            const bool joinBoth = caret == 5;
+            Set(editor, before.c_str(), anchor, caret);
+            const auto empty = editor->Send(MarkerAdd, 1, 1);
+            const auto tail = editor->Send(MarkerAdd, 3, 1);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == prefix + (joinBoth ? " q" : " \nq"),
+                        "join inserts one space at the selected empty row");
+                const auto position = joinBoth ? 3 : 2;
+                Range(editor, position, position);
+                Require(editor->Send(MarkerLineFromHandle, empty) == 1 &&
+                            editor->Send(MarkerLineFromHandle, tail) == (joinBoth ? 1 : 2),
+                        "joining empty rows keeps bookmarks off the preceding row");
+            };
+            Join(frame, false);
+            check();
+            Require(editor->Send(GetTargetStart) == 2 && editor->Send(GetTargetEnd) == 3,
+                    "joined target includes the new space");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(MarkerLineFromHandle, empty) == 1,
+                    "Undo restores all three separators and the empty row bookmark");
+            Range(editor, anchor, caret);
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, empty);
+            editor->Send(MarkerDeleteHandle, tail);
+        }
+        TestEditor::ProtectedStyle style(editor);
+        Set(editor, before.c_str(), 2, 5);
+        style.Protect(4);
+        editor->JoinLines();
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                "a protected later break prevents the entire join");
+    }
+}
+void ParagraphBookmarks(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        const char* before;
+        const char* after;
+    };
+    const Fixture leadingBreaks[] = {
+        {"p\n\nq", "p\n q"},    {"p\r\r\nq", "p\r q"}, {"p\n\rq\nr", "p\n q r"},
+        {"p\n\n\nq", "p\n\nq"}, {"p\n\n\n", "p\n"},    {"p\r\r\n\nq", "p\r\r\nq"},
+    };
+    for (const bool backwards : {false, true}) {
+        for (const auto& [before, after] : leadingBreaks) {
+            const auto end = static_cast<intptr_t>(std::string_view(before).size());
+            Set(editor, before, backwards ? end : 2, backwards ? 2 : end);
+            const auto blank = editor->Send(MarkerAdd, 1, 0);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == after && editor->Send(MarkerLineFromHandle, blank) == 1,
+                        "joining from an empty row keeps its bookmark on the resulting row");
+            };
+            Join(frame, true);
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(MarkerLineFromHandle, blank) == 1,
+                    "Undo keeps the bookmark on the empty first row of a paragraph selection");
+            Range(editor, backwards ? end : 2, backwards ? 2 : end);
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, blank);
+        }
+    }
+    for (const bool normalized : {false, true}) {
+        const auto before = normalized ? "A\n\nB\n\nC" : "A\n\nB\nD\n\nC";
+        const auto after = normalized ? "A\n\nB\n\nC" : "A\n\nB D\n\nC";
+        const auto length = normalized ? 7 : 9;
+        Set(editor, before, length, 0);
+        const auto middle = editor->Send(MarkerAdd, 2, 0);
+        const auto last = editor->Send(MarkerAdd, normalized ? 4 : 5, 0);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == after && editor->Send(GetModify),
+                    "joining paragraphs records the original normalized result");
+            Require(editor->Send(MarkerLineFromHandle, middle) == 2 && editor->Send(MarkerLineFromHandle, last) == 4,
+                    "joining paragraphs retains bookmarks across normalized breaks");
+        };
+        Join(frame, true);
+        check();
+        Range(editor, length, 0);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(MarkerLineFromHandle, middle) == 2 &&
+                    editor->Send(MarkerLineFromHandle, last) == (normalized ? 4 : 5),
+                "one Undo restores paragraph bookmarks and the save point");
+        Range(editor, length, 0);
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, middle);
+        editor->Send(MarkerDeleteHandle, last);
+    }
+    for (const auto mode : {Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::Cr, Scintilla::EndOfLine::CrLf}) {
+        const std::string eol = mode == Scintilla::EndOfLine::Lf   ? "\n"
+                                : mode == Scintilla::EndOfLine::Cr ? "\r"
+                                                                   : "\r\n";
+        for (const auto* separators : {"\n\n\n", "\r\n\n", "\r\r\n\n", "\n\r", "\r\r"}) {
+            const auto before = "A" + std::string(separators) + "B\nC";
+            const auto after = "A" + eol + eol + "B C";
+            Set(editor, before.c_str(), 0, before.size(), mode);
+            const auto row = editor->Send(GetLineCount) - 2;
+            const auto blank = editor->Send(MarkerAdd, 1, 0);
+            const auto paragraph = editor->Send(MarkerAdd, row, 0);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == after && editor->Send(MarkerLineFromHandle, blank) == 1 &&
+                            editor->Send(MarkerLineFromHandle, paragraph) == 2,
+                        "normalizing a paragraph separator retains the blank row and following paragraph bookmarks");
+            };
+            Join(frame, true);
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(MarkerLineFromHandle, blank) == 1 &&
+                        editor->Send(MarkerLineFromHandle, paragraph) == row,
+                    "Undo restores the original paragraph break and bookmarks");
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, blank);
+            editor->Send(MarkerDeleteHandle, paragraph);
+        }
+    }
+}
+void ParagraphSelectionEnd(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool backwards : {false, true}) {
+        for (const auto* breaks : {"\r\n\n", "\r\n\r\n", "\r\r\n"}) {
+            for (const bool blank : {true, false}) {
+                const std::string prefix = "p\r";
+                const std::string suffix = blank ? "\nq" : "q";
+                const auto before = prefix + breaks + suffix;
+                const auto after = prefix + (blank ? "\n" : "") + suffix;
+                const auto end = static_cast<intptr_t>(before.size() - suffix.size());
+                Set(editor, before.c_str(), backwards ? end : 2, backwards ? 2 : end);
+                const auto outside = editor->Send(MarkerAdd, 3, 0);
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == after,
+                            "joining selected breaks preserves the first unselected row");
+                    Require(editor->Send(MarkerLineFromHandle, outside) == 1,
+                            "the bookmark follows the first unselected row");
+                    Range(editor, blank ? 3 : 2, blank ? 3 : 2);
+                };
+                editor->JoinParagraphs();
+                check();
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                            editor->Send(MarkerLineFromHandle, outside) == 3,
+                        "Undo restores the bookmark on the first unselected row");
+                Range(editor, backwards ? end : 2, backwards ? 2 : end);
+                editor->Send(Redo);
+                check();
+                editor->Send(MarkerDeleteHandle, outside);
+            }
+        }
+    }
+}
+void JoinBoundaries(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        Set(editor, "中a\nb文", reverse ? 7 : 1, reverse ? 1 : 7);
+        editor->JoinLines();
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "中a b文", "join only the selected break");
+            TestEditor::RequireSelection(editor, reverse ? 6 : 3, reverse ? 3 : 6,
+                                         "joined selection excludes partial UTF-8 characters");
+        };
+        check();
+        editor->Send(Undo);
+        Range(editor, reverse ? 7 : 1, reverse ? 1 : 7);
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "中文", "Delete after Join preserves both boundary characters");
+    }
+    Set(editor, "ABC\nDEF", 0, 0);
+    editor->Send(TargetWholeDocument);
+    editor->Send(DeleteRange, 3, 4);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(LinesJoin);
+    Require(TestEditor::Text(editor) == "ABC" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "a target left beyond EOF by deletion cannot append a spurious space");
+    Set(editor, "A\r\nB\nC", 0, 0);
+    editor->Send(TargetWholeDocument);
+    editor->Send(DeleteRange, 4, 2);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(LinesJoin);
+    Require(TestEditor::Text(editor) == "A B" && editor->Send(GetTargetEnd) == 3,
+            "Join only processes the remaining part of a shortened target");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "A\r\nB" && !editor->Send(CanUndo),
+            "one Undo restores the surviving separator");
+    Set(editor, "A \r\nB", 3, 3);
+    editor->JoinLines();
+    Require(TestEditor::Text(editor) == "A \r\nB" && !editor->Send(CanUndo) && editor->Send(GetTargetStart) == 3 &&
+                editor->Send(GetTargetEnd) == 3,
+            "an empty target inside CRLF cannot join unselected lines");
+    for (const bool startInside : {false, true}) {
+        Set(editor, "A \r\nB", startInside ? 5 : 2, 3);
+        editor->JoinLines();
+        Require(TestEditor::Text(editor) == "A B" && editor->Send(GetTargetStart) == 2 &&
+                    editor->Send(GetTargetEnd) == (startInside ? 3 : 2),
+                "Join Lines counts a partially selected CRLF once and keeps the target ordered");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "A \r\nB" && !editor->Send(CanUndo),
+                "one Undo restores a partially selected CRLF");
+        Range(editor, startInside ? 5 : 2, 3);
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "A B", "Redo restores the complete join");
+    }
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool reverse : {false, true}) {
+        Set(editor, "A \r\nBC", reverse ? 4 : 2, reverse ? 2 : 4);
+        editor->Send(AddSelection, 4, 4);
+        editor->Send(SetMainSelection, 0);
+        Require(editor->Send(GetSelections) == 2, "prepare a CRLF range and its trailing caret");
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "A BC" && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetCurrentPos) == 2 && editor->Send(GetSelectionEmpty),
+                    "Join Lines merges carets that meet after deleting a selected CRLF");
+        };
+        editor->JoinLines();
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "A \r\nBC" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetMainSelection) == 0 && editor->Send(GetAnchor) == (reverse ? 4 : 2) &&
+                    editor->Send(GetSelectionNCaret, 1) == 4,
+                "Undo restores both destinations before joining lines");
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "A C", "Delete after joining removes one character");
+    }
+    editor->Send(SetMultipleSelection, multiple);
+    for (const bool reverse : {false, true}) {
+        Set(editor, "ABC\nABC", 0, 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 6 : 1);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 6);
+        editor->Send(TargetWholeDocument);
+        editor->Send(LinesJoin);
+        const auto check = [&] {
+            Require(
+                TestEditor::Text(editor) == "ABC ABC" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNStart, reverse) == 1 && editor->Send(GetSelectionNEnd, reverse) == 2 &&
+                    editor->Send(GetSelectionNStart, !reverse) == 5 && editor->Send(GetSelectionNEnd, !reverse) == 6,
+                "Join and Redo keep the two original selections on the joined row");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABC\nABC" && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                "Undo restores the separate rows and rectangle");
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "AC AC", "Delete after Redo removes only the original columns");
+    }
+}
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     const int lineId = frame->GetMenuBar()->FindMenuItem("Edit", "Join Lines");
     const int paragraphId = frame->GetMenuBar()->FindMenuItem("Edit", "Join Paragraphs");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const bool startInside : {false, true}) {
+            Set(editor, "A\r\nB", startInside ? 4 : 0, 2);
+            style.Protect(startInside ? 1 : 2);
+            editor->JoinLines();
+            Require(TestEditor::Text(editor) == "A\r\nB" && !editor->Send(CanUndo),
+                    "Join Lines cannot consume the protected half of a partially selected CRLF");
+        }
+    }
     Set(editor, "A\nB", 1, 1);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(!frame->GetMenuBar()->IsEnabled(lineId) && !frame->GetMenuBar()->IsEnabled(paragraphId),
@@ -241,10 +523,12 @@ void SavedBytes(EditorFrame* frame) {
         std::string paragraphs;
     };
     using namespace std::string_literals;
-    const std::array<Fixture, 4> fixtures = {{
+    const std::array<Fixture, 5> fixtures = {{
         {"embedded-nul", FileEncoding::Utf8, "A\n\0B\n\n\0C\nD"s, "A \0B \0C D"s, "A \0B\n\n\0C D"s},
         {"utf8", FileEncoding::Utf8, "\x{ef}\x{bb}\x{bf}中\r\n\n尾", "\x{ef}\x{bb}\x{bf}中 尾",
          "\x{ef}\x{bb}\x{bf}中\n\n尾"},
+        {"gbk-leading", FileEncoding::Gbk, "\r\n\x{d6}\x{d0}\n\x{ce}\x{c4}", " \x{d6}\x{d0} \x{ce}\x{c4}",
+         " \x{d6}\x{d0} \x{ce}\x{c4}"},
         {"gbk", FileEncoding::Gbk, "\x{d6}\x{d0}\r\n\x{ce}\x{c4}", "\x{d6}\x{d0} \x{ce}\x{c4}",
          "\x{d6}\x{d0} \x{ce}\x{c4}"},
         {"utf16", FileEncoding::Utf16Le,
@@ -308,6 +592,10 @@ public:
                 std::puts("PASS: original native Join Paragraphs command");
                 Fixtures(frame);
                 Shortcuts(frame);
+                JoinEmptyRows(frame);
+                ParagraphBookmarks(frame);
+                ParagraphSelectionEnd(frame);
+                JoinBoundaries(frame);
                 Protection(frame);
                 SavedBytes(frame);
             } catch (const std::exception& error) {

@@ -3,6 +3,13 @@
 #include "settings/ini_document.h"
 #include <type_traits>
 
+// Multiple independent checkboxes can share one integer INI key. Apply
+// local changes to the latest value read under the settings lock.
+inline int MergePreferenceFlags(int current, int previous, int stored) {
+    const int changed = current ^ previous;
+    return (current & changed) | (stored & ~changed);
+}
+
 template <typename Group> struct IniPreferenceWriter {
     IniDocument& document;
     const Group& values;

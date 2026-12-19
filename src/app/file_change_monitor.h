@@ -1,9 +1,9 @@
 #pragma once
 
 #include "settings/file_watching_options.h"
+#include "document/document_file.h"
 #include <wx/fswatcher.h>
 #include <wx/timer.h>
-#include <filesystem>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -18,19 +18,15 @@ public:
     enum class Decision { Reloaded, Continue, Stop };
     FileChangeMonitor(wxWindow& owner, std::function<Decision()> decide);
     ~FileChangeMonitor() override;
-    void Refresh(const wxString& path, const FileWatchingOptions& options);
+    void Refresh(const wxString& path, const FileWatchingOptions& options,
+                 std::optional<DocumentFiles::FileVersion> sourceVersion = std::nullopt);
+    void Reconfigure(const wxString& path, const FileWatchingOptions& options);
+    void AcknowledgeCopy(const wxString& destination, const DocumentFiles::FileVersion& saved);
+    void AcknowledgeWriteTime(const DocumentFiles::WriteTimeUpdate& update);
     void Stop();
 
 private:
-    struct Identity {
-        bool exists = false;
-        uintmax_t device = 0;
-        uintmax_t file = 0;
-        uint64_t lastWrite = 0;
-        uintmax_t size = 0;
-        bool operator==(const Identity&) const = default;
-    };
-    Identity ReadIdentity() const;
+    using Identity = DocumentFiles::FileVersion;
     void Pause();
     void Resume(Identity baseline);
     void InstallWatch();
@@ -41,7 +37,7 @@ private:
     std::unique_ptr<wxFileSystemWatcher> watcher_;
     wxTimer checkTimer_;
     wxTimer reloadTimer_;
-    std::filesystem::path path_;
+    wxString path_;
     wxString directory_;
     FileWatchingOptions options_;
     Identity baseline_;

@@ -5,6 +5,9 @@
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
 #include "encoded_file_helpers.h"
+#include "native_transform_helpers.h"
+#include "editor/platform/custom_case.h"
+#include <SciLexer.h>
 #include "settings/settings_store.h"
 #include <wx/wx.h>
 #include <memory>
@@ -22,6 +25,151 @@ void Mapping(EditorFrame* frame) {
     editor->Send(Message::CustomCaseMapping, 1);
     Require(TestEditor::Text(editor) == "STRASSE FFI Ϊ́", "pinned Unicode mapping expands sharp s, ligature and Greek");
     TestEditor::RequireSelection(editor, 0, 18, "expansion preserves full selection");
+}
+void PartialCharacterMappings(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto command : {UpperCase, LowerCase, CustomCaseMapping}) {
+        const auto before = command == LowerCase ? "aÉb" : "aéb";
+        const auto after = command == LowerCase ? "aéb" : command == UpperCase ? "aÉb" : "a\\xE9b";
+        for (const int edge : {1, 3}) {
+            TestEditor::ResetStream(editor, before, 2, edge);
+            editor->Send(command, command == CustomCaseMapping ? CustomCaseCommand::CharacterToHex : 0);
+            Require(TestEditor::Text(editor) == after, "mapping a partial UTF-8 selection converts the entire letter");
+            const auto end = command == CustomCaseMapping ? 5 : 3;
+            TestEditor::RequireSelection(editor, edge == 1 ? end : 1, edge == 1 ? 1 : end,
+                                         "mapping preserves the direction of the full result");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                    "Undo restores the original UTF-8 letter");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo maps only the selected character");
+        }
+    }
+}
+void MappingBookmarks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    EditorCoreObservation::SetNativeText(*editor, "aΐ\xc3\xa9z", {{3, 5}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 6, 0);
+    const auto only = editor->Send(MarkerAdd, 0, 0);
+    const auto checkOnlyRow = [&] {
+        Require(TestEditor::Text(editor) == "AΪ́\xc3\xa9Z" && *editor->RawNativeBytes() == NativeByteRanges{{7, 9}},
+                "mapping a single line retains the opaque bytes after expansion");
+        Require(editor->Send(MarkerLineFromHandle, only) == 0, "mapping the only row retains its bookmark");
+        TestEditor::RequireSelection(editor, 10, 0, "expansion retains the reversed selection");
+    };
+    editor->Send(UpperCase);
+    checkOnlyRow();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "aΐ\xc3\xa9z" && *editor->RawNativeBytes() == NativeByteRanges{{3, 5}} &&
+                editor->Send(MarkerLineFromHandle, only) == 0 && !editor->Send(CanUndo),
+            "one Undo restores the original single row with its bookmark");
+    editor->Send(Redo);
+    checkOnlyRow();
+    editor->Send(MarkerDeleteHandle, only);
+    for (const auto command : {UpperCase, LowerCase, CustomCaseMapping}) {
+        const auto lower = command == LowerCase;
+        for (const bool single : {true, false}) {
+            const auto before = single ? "1\rb\n2" : "a\r123\nb";
+            const auto upper = single ? "1\rB\n2" : "A\r123\nB";
+            const auto input = lower ? upper : before;
+            const auto output = lower ? before : upper;
+            const auto start = single ? 2 : 0;
+            const auto end = single ? 3 : 7;
+            TestEditor::ResetStream(editor, input, end, start);
+            const auto middle = editor->Send(MarkerAdd, 1, 0);
+            const auto last = editor->Send(MarkerAdd, 2, 0);
+            const auto check = [&] {
+                Require(editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                            editor->Send(MarkerLineFromHandle, last) == 2,
+                        single ? "changing a full row between CR and LF keeps its bookmarks"
+                               : "changing case across rows preserves the untouched middle line's bookmark");
+                TestEditor::RequireSelection(editor, end, start, "mapping retains the reversed selection");
+            };
+            editor->Send(command, command == CustomCaseMapping ? CustomCaseCommand::Invert : 0);
+            Require(TestEditor::Text(editor) == output, "only the selected letters change case");
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "one Undo restores all letter cases");
+            check();
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == output, "Redo restores the converted letters");
+            check();
+            editor->Send(MarkerDeleteHandle, middle);
+            editor->Send(MarkerDeleteHandle, last);
+        }
+    }
+    TestEditor::ResetStream(editor, "ΐ\r123\nΐ", 9, 0);
+    const auto bookmark = editor->Send(MarkerAdd, 1, 0);
+    const auto checkExpansion = [&] {
+        Require(TestEditor::Text(editor) == "Ϊ́\r123\nΪ́" && editor->Send(MarkerLineFromHandle, bookmark) == 1,
+                "expanding both outer rows keeps the middle bookmark");
+        TestEditor::RequireSelection(editor, 17, 0, "both expansions count toward the reversed selection");
+    };
+    editor->Send(UpperCase);
+    checkExpansion();
+    editor->Send(Undo);
+    TestEditor::RequireSelection(editor, 9, 0, "Undo restores the shorter selection");
+    editor->Send(Redo);
+    checkExpansion();
+    editor->Send(MarkerDeleteHandle, bookmark);
+
+    EditorCoreObservation::SetNativeText(*editor, "a\rqΐ\xc3\xa9z\nb", {{5, 7}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SelectAll);
+    const auto nativeRow = editor->Send(MarkerAdd, 1, 0);
+    const auto checkNative = [&] {
+        Require(TestEditor::Text(editor) == "A\rQΪ́\xc3\xa9Z\nB" &&
+                    *editor->RawNativeBytes() == NativeByteRanges{{9, 11}} &&
+                    editor->Send(MarkerLineFromHandle, nativeRow) == 1,
+                "case expansion between mixed separators retains the opaque pair and its row");
+    };
+    editor->Send(UpperCase);
+    checkNative();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "a\rqΐ\xc3\xa9z\nb" && *editor->RawNativeBytes() == NativeByteRanges{{5, 7}} &&
+                editor->Send(MarkerLineFromHandle, nativeRow) == 1 && !editor->Send(CanUndo),
+            "one Undo restores native byte offsets and the original row");
+    editor->Send(Redo);
+    checkNative();
+    editor->Send(MarkerDeleteHandle, nativeRow);
+}
+void ProtectedMappings(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    editor->Send(SetMultipleSelection, 1);
+    bool preserved = true;
+    for (const auto command : {UpperCase, LowerCase, CustomCaseMapping}) {
+        for (const bool rectangle : {false, true}) {
+            TestEditor::ResetStream(editor, "aB\ncD", 2, 0);
+            if (rectangle) {
+                editor->Send(SetRectangularSelectionAnchor, 0);
+                editor->Send(SetRectangularSelectionCaret, 5);
+            } else {
+                editor->Send(AddSelection, 5, 3);
+            }
+            editor->Send(StartStyling, 3);
+            editor->Send(SetStyling, 2, locked);
+            Require(editor->Send(GetStyleIndexAt, 3) == locked, "protect the second mapping range");
+            editor->Send(command, command == CustomCaseMapping ? CustomCaseCommand::Invert : 0);
+            if (TestEditor::Text(editor) != "aB\ncD" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(GetSelections) != 2 || bool(editor->Send(SelectionIsRectangle)) != rectangle) {
+                std::println(stderr, "mapping {} rectangle={} changed protected ranges", std::to_underlying(command),
+                             rectangle);
+                preserved = false;
+            }
+        }
+    }
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    editor->Send(SetMultipleSelection, multiple);
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
+    Require(preserved, "mapping must not rewrite protected text or partially convert another range");
 }
 void Menus(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -85,6 +233,11 @@ void History(EditorFrame* frame) {
                     !editor->Send(GetModify),
                 "uncased selection preserves clean history and pending redo");
         TestEditor::RequireSelection(editor, 0, 9, "unchanged mapping retains selection");
+        editor->Send(SetSel, 6, 2);
+        editor->Send(mapping == CustomCaseCommand::Upper ? UpperCase : LowerCase);
+        TestEditor::RequireSelection(editor, 6, 2, "an unchanged mapping restores both partial character endpoints");
+        Require(!editor->Send(CanUndo) && editor->Send(CanRedo) && !editor->Send(GetModify),
+                "temporary character alignment leaves the pending redo intact");
         editor->Send(SetSel, 3, 3);
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
         Require(!frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Edit", "Upper Case")) &&
@@ -203,6 +356,36 @@ void SavedBytes(EditorFrame* frame) {
     }};
     const auto directory = TestFiles::TemporaryDirectory("case-conversion");
     std::filesystem::create_directory(directory);
+#ifdef __WXMSW__
+    for (const auto [command, before, after] :
+         {std::tuple{CustomCaseCommand::Upper, "a \xc2\x81 z", "A \xc2\x81 Z"},
+          std::tuple{CustomCaseCommand::Lower, "A \xc2\x81 Z", "a \xc2\x81 z"},
+          std::tuple{CustomCaseCommand::Invert, "a \xc2\x81 Z", "A \xc2\x81 z"}}) {
+        TestFiles::CheckNativeTransform(
+            frame, directory / "native.txt", before, after, [command](EditorControl& control) {
+                control.Send(Message::SetSel, control.Send(Message::GetLength), 0);
+                control.Send(Message::CustomCaseMapping, command);
+                TestEditor::RequireSelection(&control, 6, 0, "case conversion preserves a reversed native selection");
+            });
+    }
+    {
+        EditorControl control(frame);
+        // Raw C3 A9 must not be treated as an accented Unicode letter.
+        EditorCoreObservation::SetNativeText(control, "ΐ\xc3\xa9x abc", {{2, 4}});
+        control.Send(Message::EmptyUndoBuffer);
+        control.Send(Message::SetSel, 5, 0);
+        control.Send(Message::AddSelection, 9, 6);
+        control.Send(Message::UpperCase);
+        Require(
+            TestEditor::Text(&control) == "Ϊ́\xc3\xa9X ABC" && *control.RawNativeBytes() == NativeByteRanges{{6, 8}} &&
+                control.Send(Message::GetSelectionNAnchor, 0) == 9 && control.Send(Message::GetSelectionNCaret, 0) == 0,
+            "expansion beside a native pair keeps those bytes opaque and shifts the other selection");
+        control.Send(Message::Undo);
+        Require(TestEditor::Text(&control) == "ΐ\xc3\xa9x abc" && !control.Send(Message::CanUndo) &&
+                    *control.RawNativeBytes() == NativeByteRanges{{2, 4}},
+                "one Undo restores all mappings around the native pair");
+    }
+#endif
     for (const auto& fixture : fixtures) {
         using enum Scintilla::Message;
         const auto path = directory / fixture.file.name;
@@ -254,6 +437,9 @@ public:
             try {
                 Require(presented, "private compositor must present the owned editor before native scenarios");
                 Mapping(frame);
+                PartialCharacterMappings(frame->Editor());
+                MappingBookmarks(frame->Editor());
+                ProtectedMappings(frame->Editor());
                 Menus(frame);
                 Shortcuts(frame);
                 History(frame);

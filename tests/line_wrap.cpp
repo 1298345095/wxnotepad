@@ -2,6 +2,7 @@
 #include "app/editor_frame.h"
 #include <array>
 #include "editor_test_helpers.h"
+#include "protected_style.h"
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
 #include "encoded_file_helpers.h"
@@ -135,6 +136,7 @@ public:
                 auto* input = wxDynamicCast(wxWindow::FindWindowByName("Boundary", dialog), wxTextCtrl);
                 observed = input && input->GetValue() == expected_;
                 if (input) input->SetValue(chosen_);
+                if (beforeAction) beforeAction();
                 ApplyAction(dialog, input);
             } catch (const std::exception& error) {
                 failure = error.what();
@@ -151,6 +153,7 @@ public:
     }
     bool observed = false;
     std::string failure;
+    std::function<void()> beforeAction;
 
 private:
     void TraverseControls(wxDialog* dialog, wxTextCtrl* input) {
@@ -213,7 +216,44 @@ void ColumnFixture(EditorFrame* frame) {
     Require(driver.observed && TestEditor::Text(editor) == "one\ntwo", "native boundary wraps original words");
     TestEditor::RequireSelection(editor, 0, 7, "column wrap replacement endpoints");
 }
+void WrapBookmarks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    struct Fixture {
+        const char* before;
+        const char* after;
+        int firstWordLine;
+    };
+    const Fixture cases[] = {
+        {"one two three", "one\ntwo\nthree", 0},
+        {"  one two three ", "one\ntwo\nthree", 0},
+        {" longword end", "\nlongword\nend", 1},
+        {" longword ", "\nlongword", 1},
+        {"p\n  one two three \nq", "p\none\ntwo\nthree\nq", 1},
+    };
+    for (const auto& [before, after, row] : cases) {
+        const auto length = static_cast<intptr_t>(std::string_view(before).size());
+        TestEditor::ResetStream(editor, before, length, 0, Scintilla::EndOfLine::Lf);
+        const auto original = editor->Send(GetLineCount) == 1 ? 0 : 1;
+        const auto marker = editor->Send(MarkerAdd, original, 0);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == after, "column wrap splits the expected words");
+            Require(editor->Send(MarkerLineFromHandle, marker) == row, "the bookmark follows the first wrapped word");
+        };
+        Require(editor->WrapToColumn(5), "wrap the bookmarked row");
+        check();
+        TestEditor::RequireSelection(editor, std::string_view(after).size(), 0, "wrap retains the reversed selection");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, marker) == original,
+                "one Undo restores the original row and bookmark");
+        TestEditor::RequireSelection(editor, length, 0, "Undo restores the exact wrap selection");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+}
 void ColumnCases(EditorControl* editor) {
+    WrapBookmarks(editor);
     using enum Scintilla::Message;
     struct Fixture {
         const char* before;
@@ -228,7 +268,14 @@ void ColumnCases(EditorControl* editor) {
     };
     // Literal results from Edit.cpp::EditWrapToColumn (89b8b36), including
     // its bModified condition rather than a comparison of output bytes.
-    const std::array<Fixture, 22> fixtures = {{
+    const std::array<Fixture, 28> fixtures = {{
+        // A generated LF must not disappear into the preceding row's CR.
+        {"a\r word", 2, 7, 3, "a\r\r\nword", 2, 8},
+        {"a\r word", 7, 0, 3, "a\r\r\nword", 8, 0},
+        {"A 😀Z", 5, 0, 3, "A\n😀Z", 6, 0},
+        {"A\xe2\x82 B", 0, 5, 4, "A\xe2\x82 B", 0, 5, false},
+        {"A \xf0\x9f\x98", 5, 0, 3, "A \xf0\x9f\x98", 5, 0, false},
+        {"A  \xe2\x82 B", 7, 0, 3, "A \xe2\x82\nB", 6, 0},
         {"A\xff  B", 0, 5, 80, "A\xff B", 0, 4},
         {"one two three", 2, 13, 6, "one\ntwo\nthree", 0, 13},
         {"one two three", 13, 2, 6, "one\ntwo\nthree", 13, 0},
@@ -324,6 +371,16 @@ void DialogCases(EditorFrame* frame) {
     Dialog(frame, "12", wxString::FromUTF8("٢"), Accept);
     Dialog(frame, "2", wxString::FromUTF8("²"), Accept);
     Dialog(frame, "2", wxString::FromUTF8("𝟞"), Accept);
+    TestEditor::ResetStream(editor, "a  b\nc  d", 1, 4);
+    editor->Send(Message::AddSelection, 9, 6);
+    editor->Send(Message::SetMainSelection, 0);
+    WrapDriver driver("6", "6");
+    driver.beforeAction = [editor] { editor->Send(Message::SetSelectionNAnchor, 1, 5); };
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Column Wrap..."));
+    Require(driver.observed && driver.failure.empty() && TestEditor::Text(editor) == "a  b\nc  d" &&
+                !editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify) &&
+                editor->Send(Message::GetSelections) == 2 && editor->Send(Message::GetSelectionNAnchor, 1) == 5,
+            "Column Wrap preserves a changed secondary selection and does not reflow the main selection");
     std::puts("PASS: native OK/Return/Cancel/Esc/Tab, invalid refocus, unsigned conversion, bounds and recall");
 }
 void ProtectedSelections(EditorFrame* frame) {
@@ -404,6 +461,33 @@ void SplitCases(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     const auto width = editor->Send(TextWidth, BodyStyle, reinterpret_cast<intptr_t>("one two ")) + 1;
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "one two three\r\nTAIL", reverse ? 14 : 0, reverse ? 0 : 14,
+                                Scintilla::EndOfLine::Lf);
+        editor->Send(TargetFromSelection);
+        editor->Send(LinesSplit, width);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "one two \nthree\r\nTAIL", "split only the selected row");
+            TestEditor::RequireSelection(editor, reverse ? 14 : 0, reverse ? 0 : 14,
+                                         "Split excludes the partially selected CRLF");
+        };
+        check();
+        editor->Send(Undo);
+        TestEditor::RequireSelection(editor, reverse ? 14 : 0, reverse ? 0 : 14,
+                                     "Undo restores the original offset inside CRLF");
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "\r\nTAIL", "Delete after Split preserves the original line break");
+    }
+    TestEditor::ResetStream(editor, "one two three\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+    editor->Send(SetTargetRange, 14, 18);
+    editor->Send(DeleteRange, 13, 5);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(LinesSplit, width);
+    Require(TestEditor::Text(editor) == "one two three" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "a target entirely beyond the shortened document cannot split the last surviving row");
     editor->SetClientSize(static_cast<int>(width), 200);
     wxYield();
     TestEditor::ResetStream(editor, "one two three", 5, 1, Scintilla::EndOfLine::CrLf);
@@ -411,6 +495,18 @@ void SplitCases(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "one two \r\nthree",
             "split expands partial target to measured logical line using CRLF");
     TestEditor::RequireSelection(editor, 5, 1, "break beyond partial selection leaves reversed endpoints");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const auto& [anchor, caret] : {std::pair{5, 1}, std::pair{10, 13}}) {
+            TestEditor::ResetStream(editor, "one two three", anchor, caret);
+            style.Protect(7);
+            style.Protect(8);
+            Split(frame);
+            Require(TestEditor::Text(editor) == "one two three" && !editor->Send(CanUndo),
+                    "Split Lines cannot insert inside protected text beyond the selected portion of a row");
+            TestEditor::RequireSelection(editor, anchor, caret, "a blocked split keeps the partial selection");
+        }
+    }
     TestEditor::ResetStream(editor, "one two three\none two three", 0, 14, Scintilla::EndOfLine::Cr);
     Split(frame);
     Require(TestEditor::Text(editor) == "one two \rthree\none two \rthree",
@@ -434,6 +530,24 @@ void SplitCases(EditorFrame* frame) {
     TestEditor::ResetStream(editor, "one two three", 1, 1);
     editor->SplitLines();
     Require(TestEditor::Text(editor) == "one two \nthree", "direct empty-target core split processes caret line");
+    TestEditor::ResetStream(editor, "one two three\nsecond", 1, 1);
+    editor->Send(AddSelection, 20, 14);
+    editor->Send(SetMainSelection, 0);
+    NativeKeys::Shortcut(frame, 'I', true);
+    Require(TestEditor::Text(editor) == "one two three\nsecond" && !editor->Send(CanUndo) &&
+                editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 1) == 20,
+            "Ctrl+I cannot split the unselected caret line when only a secondary range contains text");
+    wxCommandEvent split(wxEVT_MENU, frame->GetMenuBar()->FindMenuItem("Edit", "Split Lines"));
+    frame->GetEventHandler()->ProcessEvent(split);
+    Require(TestEditor::Text(editor) == "one two three\nsecond" && !editor->Send(CanUndo),
+            "direct Split Lines command checks the current main range");
+    for (int main : {0, 1}) {
+        editor->Send(SetMainSelection, main);
+        frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        for (const auto* name : {"Split Lines", "Column Wrap...", "Join Lines", "Join Paragraphs"})
+            Require(frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Edit", name)) == (main == 1),
+                    "reflow menus follow the nonempty main range");
+    }
     TestEditor::ResetStream(editor, "one two three", 0, 13);
     NativeKeys::Shortcut(frame, 'I', true);
     Require(TestEditor::Text(editor) == "one two \nthree", "native Ctrl+I reaches Split Lines");
@@ -485,6 +599,27 @@ void SplitCases(EditorFrame* frame) {
             "rectangle split forwards main line target without warning");
     Require(editor->Send(GetRectangularSelectionAnchor) == 1 && editor->Send(GetRectangularSelectionCaret) == 19,
             "rectangle split retains endpoints before inserted break");
+    TestEditor::ResetStream(editor, "one two three\none two three", 0, 0, Scintilla::EndOfLine::Lf);
+    editor->Send(SetRectangularSelectionAnchor, 9);
+    editor->Send(SetRectangularSelectionCaret, 27);
+    Split(frame);
+    const auto checkSplit = [&] {
+        Require(TestEditor::Text(editor) == "one two three\none two \nthree" && !editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNAnchor, 0) == 9 &&
+                    editor->Send(GetSelectionNCaret, 0) == 13 && editor->Send(GetSelectionNAnchor, 1) == 24 &&
+                    editor->Send(GetSelectionNCaret, 1) == 28,
+                "Split and Redo retain the two selected fragments after a new line separates them");
+    };
+    checkSplit();
+    editor->Send(Undo);
+    Require(editor->Send(SelectionIsRectangle) && editor->Send(GetRectangularSelectionAnchor) == 9 &&
+                editor->Send(GetRectangularSelectionCaret) == 27 && !editor->Send(CanUndo),
+            "Undo restores both original rectangle corners before Split");
+    editor->Send(Redo);
+    checkSplit();
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "one two t\none two \nt",
+            "Delete after Redo leaves the intervening row intact");
     frame->SetClientSize(900, 600);
     std::puts("PASS: native Ctrl+I exact modifiers, rendered resizing/zoom, CRLF/CR, partial/end-at-line-start, "
               "multiple and read-only targets");

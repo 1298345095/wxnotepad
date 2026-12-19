@@ -1,5 +1,8 @@
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
+#include "native_transform_helpers.h"
+#include "protected_style.h"
+#include "document/document_session.h"
 #include <print>
 #include <array>
 #include <utility>
@@ -71,7 +74,7 @@ void Fixtures(EditorFrame* frame) {
     };
     // Literal outcomes follow Notepad4 89b8b36 Edit.cpp:3548-3617 and its
     // PositionAfter/PositionBefore operations, including independent combining marks.
-    const std::array<Fixture, 24> fixtures = {{
+    const std::array<Fixture, 28> fixtures = {{
         {"first caret uses current line", "abc\ndef", 2, 2, true, "bc\ndef", 1, 1},
         {"last caret uses current line", "abc\ndef", 1, 1, false, "ab\ndef", 1, 1},
         {"first single-line reversed selection", "abc\ndef", 3, 1, true, "bc\ndef", 2, 0},
@@ -96,6 +99,11 @@ void Fixtures(EditorFrame* frame) {
         {"last removes independent combining mark", "xe\u{0301}\n", 0, 5, false, "xe\n", 0, 3},
         {"first current line with supplementary caret", "😀x", 4, 4, true, "x", 0, 0},
         {"last current line with supplementary caret", "x😀", 5, 5, false, "x", 1, 1},
+        // Removing X joins CR and LF. The last selected line is still BC, never DEF.
+        {"first stays inside selection when EOLs join", "A\rX\nBC\nDEF", 0, 6, true, "\r\nC\nDEF", 0, 3},
+        {"last stays inside reverse selection when EOLs join", "A\rX\nBC\nDEF", 6, 0, false, "\r\nB\nDEF", 3, 0},
+        {"first moves caret past joined CRLF", "a\rX\nb", 2, 2, true, "a\r\nb", 3, 3},
+        {"last moves caret past joined CRLF", "a\rX\nb", 3, 3, false, "a\r\nb", 3, 3},
     }};
     for (const auto& fixture : fixtures) {
         using enum Scintilla::Message;
@@ -116,8 +124,7 @@ void Fixtures(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == fixture.after && editor->Send(GetModify),
                 "one Redo restores complete strip group");
     }
-    std::puts(
-        "PASS: 24 literal current-line/boundary/direction/EOL/Unicode fixtures with one-step Undo/Redo and save point");
+    std::puts("PASS: 28 current-line/boundary/direction/EOL/Unicode fixtures with one-step Undo/Redo and save point");
 }
 class RectangleFeedback final : public wxModalDialogHook {
 public:
@@ -128,10 +135,32 @@ public:
     }
     int count = 0;
 };
+void ProtectedCharacters(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    for (const bool first : {true, false}) {
+        const auto before = first ? "中A\nBC" : "A中\nBC";
+        const auto after = first ? "中A\nC" : "A中\nB";
+        TestEditor::ResetStream(editor, before, 7, 0);
+        style.Protect(2);
+        Require(first ? editor->StripFirstCharacter() : editor->StripLastCharacter(), "strip stream selection");
+        Require(TestEditor::Text(editor) == after, "a protected UTF-8 continuation byte preserves the whole character");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "one undo restores the editable row");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "redo only strips the editable row");
+    }
+}
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     for (const bool first : {true, false}) {
+        {
+            RectangleFeedback feedback;
+            TestEditor::RequireThinRectangleUnchanged(
+                editor, [&] { Strip(frame, first); }, "character deletion cannot span a cleared column");
+            Require(feedback.count == 1, "character deletion warns for a thin rectangle");
+        }
         const int id =
             frame->GetMenuBar()->FindMenuItem("Edit", first ? "Strip First Character" : "Strip Last Character");
         for (const auto& fixture : {std::pair{"", 0}, std::pair{"\r\n\n\r", 0}, std::pair{"abc\ndef", 3}}) {
@@ -190,10 +219,76 @@ void Protection(EditorFrame* frame) {
     std::puts(
         "PASS: empty/no-eligible scopes, enabled read-only menus, rectangle-first feedback and preserved redo/history");
 }
+void StripNativePairs(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a native GBK document for stripping");
+    // E4 B8 AD looks like a single UTF-8 character but straddles two GBK
+    // pairs at the start of the second line and the end of the third line.
+    const std::string input = "\x81\\\r\n\xe4\xb8\xad\\\n\x81\xe4\xb8\xad";
+    const NativeByteRanges raw{{0, 2}, {4, 8}, {9, 13}};
+    bool passed = true;
+    for (const bool first : {true, false}) {
+        EditorCoreObservation::SetNativeText(editor, input, raw);
+        editor.Send(SetSel, input.size(), 0);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const std::string expected = first ? "\r\n\xad\\\n\xb8\xad" : "\r\n\xe4\xb8\n\x81\xe4";
+        Require(first ? editor.StripFirstCharacter() : editor.StripLastCharacter(), "strip a native selection");
+        if (TestEditor::Text(&editor) != expected || *editor.RawNativeBytes() != NativeByteRanges{{2, 4}, {5, 7}}) {
+            std::println(stderr, "GBK strip first={} bytes={} expected={}", first, editor.Send(GetLength),
+                         expected.size());
+            passed = false;
+            continue;
+        }
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == raw && !editor.Send(GetModify) &&
+                    !editor.Send(CanUndo),
+                "one Undo restores all native pairs and mixed line endings");
+        editor.Send(Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                "Redo and Save retain complete native characters");
+    }
+    Require(passed, "strip exactly one GBK character at either end of each line");
+    {
+        TestEditor::ProtectedStyle style(&editor);
+        for (const bool first : {true, false}) {
+            EditorCoreObservation::SetNativeText(editor, "\x81\\", {{0, 2}});
+            editor.Send(SetSel, 2, 0);
+            editor.Send(EmptyUndoBuffer);
+            style.Protect(1);
+            Require(first ? editor.StripFirstCharacter() : editor.StripLastCharacter(), "strip a protected GBK pair");
+            Require(TestEditor::Text(&editor) == "\x81\\" && *editor.RawNativeBytes() == NativeByteRanges{{0, 2}} &&
+                        !editor.Send(CanUndo),
+                    "a protected trail byte keeps the entire GBK pair and its native range");
+            Range(&editor, 2, 0);
+        }
+    }
+
+    // In a single-byte document the two bytes of UTF-8 é are separate characters.
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), western}).status == OpenStatus::Opened,
+            "open a native single-byte document for stripping");
+    for (const bool first : {true, false}) {
+        EditorCoreObservation::SetNativeText(editor, "é", {{0, 2}});
+        editor.Send(SelectAll);
+        const std::string expected = first ? "\xa9" : "\xc3";
+        Require(first ? editor.StripFirstCharacter() : editor.StripLastCharacter(), "strip a single native byte");
+        Require(*editor.RawNativeBytes() == NativeByteRanges{{0, 1}} && document.Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == expected,
+                "strip one CP1252 byte when two marked bytes look like UTF-8");
+    }
+}
 void SavedBytes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("wxnotepad-strip-characters");
     std::filesystem::create_directory(directory);
+    StripNativePairs(frame, directory / "native-pairs.txt");
     struct Fixture {
         const char* name;
         FileEncoding encoding;
@@ -276,6 +371,7 @@ public:
                 std::puts("PASS: native Strip Last Character preserves original current-line scope");
                 Shortcuts(frame);
                 Fixtures(frame);
+                ProtectedCharacters(frame->Editor());
                 Protection(frame);
                 SavedBytes(frame);
                 result_ = 0;

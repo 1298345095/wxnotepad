@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include <array>
 #include "settings/settings_store.h"
@@ -152,6 +153,7 @@ void Policies(EditorFrame* frame, const std::filesystem::path& directory) {
     for (const auto& policy : policies) {
         CheckPolicy(frame, directory, source, policy);
     }
+    CheckPolicy(frame, directory, "a\r \t\nb \t\nc \t", {false, true, "a\r\nb\nc"});
     Options(frame, false, false);
     Options(frame, true, true, false);
     Load(editor, source);
@@ -192,6 +194,14 @@ void Policies(EditorFrame* frame, const std::filesystem::path& directory) {
                 Bytes(directory / "policy.txt") == source && !editor->Send(CanUndo),
             "original read-only save must bypass both cleanup policies");
     editor->Send(SetReadOnly, 0);
+    {
+        TestEditor::ProtectedStyle style(editor);
+        Load(editor, "a \r\nb \r\nc ");
+        style.Protect(2);
+        Require(frame->Save().status == SaveStatus::Saved && NativeSearch::Text(editor) == "a\r\nb\nc" &&
+                    Bytes(directory / "policy.txt") == "a\r\nb\nc",
+                "save cleanup retains protected CRLF and cleans editable whitespace and line endings");
+    }
     std::puts("PASS: native original options; independent/together policies, selection, undo order, final lines, no-op "
               "and read-only");
 }
@@ -225,8 +235,54 @@ void SelectionScopes(EditorFrame* frame, const std::filesystem::path& directory)
     }
     editor->Send(SetSelectionMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Stream)));
     Options(frame, true, true);
+    Load(editor, "a\rb\rc");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    editor->Send(SetSel, 2, 2);
+    editor->Send(AddSelection, 4, 4);
+    Require(frame->SaveAs(Filename(directory / "multiple.txt")).status == SaveStatus::Saved &&
+                NativeSearch::Text(editor) == "a\r\nb\r\nc" && editor->Send(GetSelections) == 2 &&
+                editor->Send(GetSelectionNCaret, 0) == 3 && editor->Send(GetSelectionNCaret, 1) == 6,
+            "save cleanup keeps secondary carets outside converted CRLF sequences");
+    Load(editor, "aX1 \rbX2 \rcX3 ");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    editor->Send(SetRectangularSelectionAnchor, 1);
+    editor->Send(SetRectangularSelectionCaret, 12);
+    editor->Send(Clear);
+    const auto file = directory / "column.txt";
+    Require(frame->SaveAs(Filename(file)).status == SaveStatus::Saved && Bytes(file) == "a1\r\nb2\r\nc3",
+            "save normalizes line endings and strips trailing spaces after a column edit");
+    Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                editor->Send(GetRectangularSelectionAnchor) == 1 && editor->Send(GetRectangularSelectionCaret) == 9 &&
+                editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 1) == 5,
+            "both cleanup passes leave the column carets in place");
 }
 
+#ifdef __WXMSW__
+void NativeBoundaries(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "\xe4\n\xb8\n\xad\n\x81\nx");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{Filename(path), gbk}).status == OpenStatus::Opened,
+            "open isolated GBK leads for save cleanup");
+    // The two joined GBK characters start with a valid three-byte UTF-8 sequence.
+    for (const auto position : {5, 3, 1})
+        editor.Send(DeleteRange, position, 1);
+    Require(*editor.RawNativeBytes() == NativeByteRanges{{0, 4}}, "join two native pairs");
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    document.SetSaveCleanup({.fixLineEndings = true});
+    editor.Send(SetSel, 4, 2);
+    Require(document.Save().status == SaveStatus::Saved && Bytes(path) == "\xe4\xb8\xad\x81\r\nx",
+            "save converts the line ending while preserving native bytes");
+    Require(editor.Send(GetAnchor) == 4 && editor.Send(GetCurrentPos) == 2,
+            "save preserves the boundary between GBK characters");
+    editor.Send(SetSel, 1, 3);
+    Require(document.Save().status == SaveStatus::Saved && editor.Send(GetAnchor) == 2 &&
+                editor.Send(GetCurrentPos) == 4,
+            "save moves split endpoints to the ends of their GBK characters");
+}
+#endif
 void Encodings(EditorFrame* frame, const std::filesystem::path& directory) {
     using namespace std::string_literals;
     struct Sample {
@@ -284,6 +340,20 @@ void Failures(EditorFrame* frame, const std::filesystem::path& directory) {
     Require(frame->SaveAs(Filename(blocked)).status == SaveStatus::Failed && NativeSearch::Text(editor) == source &&
                 Bytes(blocked / "sentinel") == "keep",
             "unopenable destination must not run cleanup");
+#ifndef __WXMSW__
+    const auto undecodable = directory / "invalid-\xff.txt";
+    const auto alias = directory / "destination-link";
+    std::ofstream(undecodable) << "keep";
+    std::filesystem::create_symlink(undecodable.filename(), alias);
+    bool prompted = false;
+    const auto result = frame->SaveAs(Filename(alias), [&] {
+        prompted = true;
+        return EncodingLossChoice::Cancel;
+    });
+    Require(result.status == SaveStatus::Failed && !prompted && NativeSearch::Text(editor) == source &&
+                !editor->Send(Message::CanUndo) && Bytes(undecodable) == "keep",
+            "an undecodable link target must fail before cleanup and encoding confirmation");
+#endif
     const auto output = directory / "lossy.txt";
     bool sawCleaned = false;
     Require(frame->SaveAs(
@@ -343,6 +413,9 @@ public:
                 std::filesystem::create_directory(directory);
                 Policies(frame, directory);
                 SelectionScopes(frame, directory);
+#ifdef __WXMSW__
+                NativeBoundaries(frame, directory / "native-gbk.txt");
+#endif
                 Encodings(frame, directory);
                 Failures(frame, directory);
                 Defaults(frame);

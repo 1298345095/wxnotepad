@@ -1,4 +1,5 @@
 #include "diagnostics/print.h"
+#include "editor/platform/custom_case.h"
 #include "native_key_helpers.h"
 #include "native_fold_helpers.h"
 #include "file_helpers.h"
@@ -197,6 +198,28 @@ void SelectionAccelerators(EditorFrame* frame, const int* commands) {
                     "selection menu labels retain original keys and exact modifiers");
     }
 }
+void DisableLineSelection(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto none = frame->GetMenuBar()->FindMenuItem("Settings", "None");
+    TestEditor::ResetStream(editor, "abc\ndef", 1, 1);
+    for (const auto position : {2, 3}) {
+        NativeSearch::Command(frame, none);
+        editor->Send(CharRight);
+        TestEditor::RequireSelection(editor, position, position, "choosing None must not make Right select text");
+    }
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Visual Studio"));
+    editor->SelectLines();
+    Require(editor->Send(GetMoveExtendsSelection), "Select Lines enables extending movement");
+    NativeSearch::Command(frame, none);
+    Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream) &&
+                !editor->Send(GetMoveExtendsSelection),
+            "leaving line selection must also stop extending it");
+    TestEditor::RequireSelection(editor, 0, 3, "disabling line selection retains the selected bytes");
+    editor->Send(CharRight);
+    TestEditor::RequireSelection(editor, 3, 3, "Right collapses the former line selection");
+    Require(!editor->Send(GetModify) && !editor->Send(CanUndo), "changing selection preferences preserves history");
+}
 void KeyboardCases(EditorFrame* frame, const int* commands) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -311,6 +334,111 @@ void FilePolicyCases(EditorFrame* frame, const int* commands) {
     std::puts("PASS: dirty state, both history directions and independent UTF-16LE/BOM disk bytes");
 }
 
+void CheckSelectionBytes(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "abcd\r\nabcd", 1, 1, Scintilla::EndOfLine::CrLf);
+    editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>("|"));
+    editor->Send(AddSelection, 7, 7);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty), "two empty carets");
+    const bool empty = editor->NativeSelectedBytes().empty() && editor->NativeSelectedBytes(false).empty();
+    if (!empty) std::println(stderr, "Empty carets emitted a native copy separator");
+
+    editor->Send(SetSelectionNCaret, 0, 2);
+    editor->Send(SetSelectionNCaret, 1, 8);
+    bool same = true;
+    for (const auto mode :
+         {Scintilla::SelectionMode::Stream, Scintilla::SelectionMode::Rectangle, Scintilla::SelectionMode::Thin}) {
+        editor->Send(SetSelectionMode, std::to_underlying(mode));
+        const auto expected = editor->SelectedBytes(std::nullopt, SelectionFormat::Binary);
+        Require(expected == (mode == Scintilla::SelectionMode::Rectangle ? "b\r\nb" : "b|b") &&
+                    expected.size() == editor->SelectionByteCount(),
+                "Scintilla selection bytes agree with the selection count");
+        if (editor->NativeSelectedBytes() != expected ||
+            editor->SelectedBytes(Scintilla::CpUtf8, SelectionFormat::Text) != expected) {
+            std::println(stderr, "Native copy separator mismatch in mode {}", std::to_underlying(mode));
+            same = false;
+        }
+    }
+    editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(""));
+    Require(empty && same, "native selection extraction follows Scintilla empty and separator rules");
+}
+
+void CheckInteriorWordSelection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool complete = true;
+    for (const std::string word : {"中文测试", "caféine", "πρόγραμμα"}) {
+        const auto before = "!" + word + "!";
+        const auto end = static_cast<intptr_t>(word.size()) + 1;
+        TestEditor::ResetStream(editor, before.c_str(), 1, 1);
+        for (intptr_t pos = 1; pos <= end; ++pos) {
+            editor->Send(SetSel, pos, pos);
+            editor->SelectWord();
+            if (editor->Send(GetAnchor) != 1 || editor->Send(GetCurrentPos) != end) {
+                std::println(stderr, "Word {} at byte {} selected {}..{}", word, pos, editor->Send(GetAnchor),
+                             editor->Send(GetCurrentPos));
+                complete = false;
+            }
+        }
+    }
+    Require(complete, "Select Word uses the complete UTF-8 word from any byte within it");
+    for (const std::string unit : {"😀", "。", "\r\n"}) {
+        const auto before = "abc" + unit + "def";
+        TestEditor::ResetStream(editor, before.c_str(), 4, 4);
+        editor->SelectWord();
+        TestEditor::RequireSelection(editor, 3, 3 + unit.size(), "a split nonword does not select adjacent words");
+    }
+}
+
+void CheckOverlappingTransforms(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    struct Transform {
+        Scintilla::Message command;
+        int mapping;
+        const char* before;
+        const char* after;
+        int selectionEnd;
+    };
+    struct Ranges {
+        int mainAnchor;
+        int mainCaret;
+        int otherCaret;
+    };
+    for (const auto& test :
+         {Transform{SelectionDuplicate, 0, "aBCDEFGHij", "aBCDEFGHBCDEFGHij", 8},
+          Transform{CustomCaseMapping, CustomCaseCommand::Invert, "aBCDEFGHij", "abcdefghij", 8},
+          Transform{CustomCaseMapping, CustomCaseCommand::EscapeHtml, "abc&efghij", "abc&amp;efghij", 12}}) {
+        for (const auto [mainAnchor, mainCaret, otherCaret] : {Ranges{5, 3, 8}, Ranges{8, 3, 6}, Ranges{8, 1, 8}}) {
+            TestEditor::ResetStream(editor, test.before, 5, 3);
+            editor->Send(AddSelection, 2, 1);
+            editor->Send(SetSelectionNAnchor, 0, mainAnchor);
+            editor->Send(SetSelectionNCaret, 0, mainCaret);
+            editor->Send(SetSelectionNCaret, 1, otherCaret);
+            editor->Send(SetMainSelection, 0);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0,
+                    "a reversed main selection overlaps the other range");
+            editor->Send(test.command, test.mapping);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == test.after, "overlapping text is transformed exactly once");
+                Require(editor->Send(GetSelections) == 1 && editor->Send(GetAnchor) == test.selectionEnd &&
+                            editor->Send(GetCurrentPos) == 1,
+                        "the merged range retains the main selection direction");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == test.before && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                        editor->Send(GetAnchor) == mainAnchor && editor->Send(GetCurrentPos) == mainCaret &&
+                        editor->Send(GetSelectionNCaret, 1) == otherCaret,
+                    "Undo restores both overlapping selections");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 class SelectionCommandsApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -324,6 +452,10 @@ public:
                     commands[index] = frame->GetMenuBar()->FindMenuItem(index == 0 ? "Edit" : "Search", names[index]);
                     Require(commands[index] != wxNOT_FOUND, "native menus expose every original selection command");
                 }
+                CheckSelectionBytes(frame->Editor());
+                CheckInteriorWordSelection(frame->Editor());
+                CheckOverlappingTransforms(frame->Editor());
+                DisableLineSelection(frame);
                 ReferenceCases(frame, commands.data());
                 KeyboardCases(frame, commands.data());
                 ViewportCases(frame, commands.data());

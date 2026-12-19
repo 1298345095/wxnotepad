@@ -4,6 +4,7 @@
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
 #include "character_information_fixtures.h"
+#include "editor/character_information.h"
 #include "encoded_file_helpers.h"
 #include <wx/wx.h>
 #include <wx/clipbrd.h>
@@ -196,10 +197,12 @@ void ShowHex(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "AB[41 42]", "Show Hex appends original selected byte representation");
     TestEditor::RequireSelection(editor, 2, 9, "Show Hex selects only appended representation");
     Require(editor->Send(GetModify), "Show Hex marks document modified");
+    editor->Send(GotoPos, 0);
     NativeSearch::Command(frame, wxID_UNDO);
     Require(TestEditor::Text(editor) == "AB" && !editor->Send(GetModify), "one Undo restores bytes and save point");
     NativeSearch::Command(frame, wxID_REDO);
     Require(TestEditor::Text(editor) == "AB[41 42]", "one Redo restores appended representation");
+    TestEditor::RequireSelection(editor, 2, 9, "Redo selects the appended byte representation");
 }
 void Reset(EditorControl* editor, std::string_view text, intptr_t anchor, intptr_t caret) {
     TestEditor::ResetStream(editor, "");
@@ -211,6 +214,17 @@ void Reset(EditorControl* editor, std::string_view text, intptr_t anchor, intptr
 void HexSamples(EditorFrame* frame) {
     const int id = frame->GetMenuBar()->FindMenuItem("Edit", "Show Hex Code");
     auto* editor = frame->Editor();
+    for (const auto edge : {1, 4}) {
+        Reset(editor, "x中y", 2, edge);
+        NativeSearch::Command(frame, id);
+        Require(TestEditor::Text(editor) == "x中[E4 B8 AD]y", "Show Hex appends after the complete selected character");
+        TestEditor::RequireSelection(editor, 4, 14, "Show Hex selects only the complete byte annotation");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "x中y" && !editor->Send(CanUndo), "Undo restores the original character");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "x中[E4 B8 AD]y", "Redo inserts after the final UTF-8 byte");
+        TestEditor::RequireSelection(editor, 4, 14, "Redo selects the complete UTF-8 byte annotation");
+    }
     for (const auto& fixture : ShowHexFixtures) {
         Reset(editor, fixture.before, fixture.anchor, fixture.caret);
         NativeSearch::Command(frame, id);
@@ -225,6 +239,8 @@ void HexSamples(EditorFrame* frame) {
         NativeSearch::Command(frame, wxID_REDO);
         Require(TestEditor::Text(editor) == fixture.after && editor->Send(GetModify),
                 "one native Redo restores captured output and modified state");
+        TestEditor::RequireSelection(editor, fixture.resultAnchor, fixture.resultCaret,
+                                     "Redo restores the same selection as the command");
     }
     TestEditor::ResetStream(editor, "AB CD", 0, 2, Scintilla::EndOfLine::CrLf);
     editor->Send(SetMultipleSelection, 1);
@@ -233,6 +249,12 @@ void HexSamples(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "AB CD[41 42 0D 0A 43 44]" && editor->Send(GetSelections) == 1,
             "multiple selections use original copied EOL separator and insert once at original end");
     TestEditor::RequireSelection(editor, 5, 24, "multiple selection result matches original range");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "AB CD" && editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+            "Undo restores both source ranges");
+    editor->Send(Redo);
+    Require(editor->Send(GetSelections) == 1, "Redo restores one annotation selection");
+    TestEditor::RequireSelection(editor, 5, 24, "Redo selects only the combined byte annotation");
     editor->Send(SetMultipleSelection, 0);
     TestEditor::ResetStream(editor, "A\nB", 0, 2);
     editor->Send(SetReadOnly, 1);
@@ -240,6 +262,10 @@ void HexSamples(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "A\nB" && !editor->Send(GetModify) && !editor->Send(CanUndo),
             "read-only Show Hex performs no edit and preserves history");
     TestEditor::RequireSelection(editor, 2, 3, "read-only command retains original clamped selection movement");
+    TestEditor::ResetStream(editor, "A123中", 0, 1);
+    editor->Send(SetReadOnly, 1);
+    NativeSearch::Command(frame, id);
+    TestEditor::RequireSelection(editor, 1, 4, "read-only Show Hex stops before a partial UTF-8 character");
     TestEditor::ResetStream(editor, "A", 1, 1);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(!frame->GetMenuBar()->IsEnabled(id), "Show Hex retains original empty-selection disablement");
@@ -404,6 +430,77 @@ void CharacterInfo(EditorFrame* frame, const CharacterInfoFixture& fixture, bool
                 bool(editor->Send(GetReadOnly)) == readonly,
             "Character Info remains available in original read-only and rectangular modes");
 }
+void NativeCharacterInfo(EditorFrame* frame) {
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "native-info.txt";
+    TestFiles::WriteBytes(path, "seed");
+    struct NativeCase {
+        FileEncoding encoding;
+        std::string_view bytes;
+        std::string_view expected;
+    };
+    constexpr NativeCase cases[]{
+        {FileEncoding::Windows1252, "\xc3\xa9", "Unicode: U+00C3\n"},
+        {FileEncoding::Windows1252, "\x80", "Unicode: U+20AC\n"},
+        {FileEncoding::Dos437, "\x82", "Unicode: U+00E9\n"},
+        {FileEncoding::Gbk, "\xa1@", "Unicode: U+E4C6\n"},
+        {FileEncoding::Big5, "\xa4\xa4", "Unicode: U+4E2D\n"},
+        {FileEncoding::Windows932, "\x82\xa0", "Unicode: U+3042\n"},
+        {FileEncoding::Windows949, "\xb0\xa1", "Unicode: U+AC00\n"},
+        {FileEncoding::Johab, "\x88\x61", "Unicode: U+AC00\n"},
+    };
+    bool correct = true;
+    for (const auto& item : cases) {
+        const EncodingChoice choice(item.encoding, false, true);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), choice}).status == OpenStatus::Opened,
+                "open a native document for character inspection");
+        editor.Send(TargetWholeDocument);
+        editor.ReplaceTargetWithNativeBytes(item.bytes, {{0, static_cast<intptr_t>(item.bytes.size())}});
+        editor.Send(SetSavePoint);
+        editor.Send(GotoPos, 0);
+        const auto actual = CharacterInformation(editor, document.NativeBufferCodePage());
+        if (!actual.starts_with(item.expected)) {
+            std::println(stderr, "CP{} got {} expected {}", *document.NativeBufferCodePage(),
+                         actual.substr(0, actual.find('\n')), item.expected);
+            correct = false;
+        }
+    }
+    Require(correct, "Character Info interprets the first marked character using the native document page");
+    for (const auto encoding : {FileEncoding::Gbk, FileEncoding::Gb18030}) {
+        const EncodingChoice choice(encoding, false, true);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), choice}).status == OpenStatus::Opened,
+                "open a native Chinese document for Character Info");
+        const auto info = [&](std::string_view text, intptr_t marked, intptr_t pos = 0) {
+            editor.Send(TargetWholeDocument);
+            editor.ReplaceTargetWithNativeBytes(text, {{0, marked}});
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(GotoPos, pos);
+            const auto result = CharacterInformation(editor, document.NativeBufferCodePage());
+            Require(editor.Send(GetCurrentPos) == pos && !editor.Send(GetModify) && !editor.Send(CanUndo),
+                    "Character Info preserves native byte offsets and edit history");
+            return result;
+        };
+        const auto isolated = info("\x81", 1);
+        Require(info("\x81@", 1) == isolated, "an isolated native lead cannot absorb a neighboring ASCII character");
+        Require(info("\xd6\xd0", 2, 1).starts_with("Unicode: U+4E2D\n"),
+                "Character Info resolves the marked pair at either byte");
+        Require(info("\x81@中", 2, 2).starts_with("Unicode: U+4E2D\n"),
+                "Unicode following a marked pair retains its own interpretation");
+        Require(info("éé", 2, 0).starts_with("Unicode: U+8305\n") && info("éé", 2, 2).starts_with("Unicode: U+00E9\n"),
+                "only marked C3 A9 uses the native page");
+        if (encoding == FileEncoding::Gb18030) {
+            Require(info("\xa8\xbc", 2).starts_with("Unicode: U+E7C7\n") &&
+                        info("\x81\x35\xf4\x37", 4).starts_with("Unicode: U+1E3F\n"),
+                    "Character Info shares the document codec's CP54936 compatibility mappings");
+            for (int pos = 0; pos < 4; ++pos)
+                Require(info("\x94\x39\xfc\x36", 4, pos).starts_with("Unicode: U+01F600\nUTF-16: D83D DE00\n"),
+                        "Character Info resolves all four offsets of a marked supplementary character");
+        }
+    }
+}
 void EncodedDocuments(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("character-information-encoding");
@@ -483,6 +580,29 @@ public:
             try {
                 Require(presented, "native frame presentation completed");
                 Progress("Show Hex fixtures");
+                NativeCharacterInfo(frame);
+                auto* editor = frame->Editor();
+                Reset(editor, "x中y", 3, 2);
+                Require(CharacterInformation(*editor).starts_with("Unicode: U+4E2D\n"),
+                        "Character Info reads the character containing the selection start");
+                TestEditor::RequireSelection(editor, 3, 2, "Character Info leaves split byte offsets unchanged");
+                Reset(editor, "x😀y", 3, 3);
+                Require(CharacterInformation(*editor).starts_with("Unicode: U+01F600\n"),
+                        "Character Info resolves a caret inside a supplementary character");
+                TestEditor::RequireSelection(editor, 3, 3, "reading the scalar leaves the caret unchanged");
+#ifdef __WXMSW__
+                constexpr unsigned gb18030 = 54936;
+                Reset(editor, "x中😀y", 1, 1);
+                Require(CharacterInformation(*editor, gb18030).starts_with("Unicode: U+4E2D\n"),
+                        "native GB18030 Character Info reads both bytes of a Chinese character");
+                editor->Send(SetSel, 4, 4);
+                Require(CharacterInformation(*editor, gb18030).starts_with("Unicode: U+01F600\nUTF-16: D83D DE00\n"),
+                        "native GB18030 Character Info reads a four-byte supplementary character");
+                TestEditor::RequireSelection(editor, 4, 4, "native character inspection leaves the caret unchanged");
+#endif
+                Reset(editor, "\r\n", 1, 2);
+                Require(CharacterInformation(*editor).starts_with("Unicode: U+000A\n"),
+                        "Character Info distinguishes the LF in a CRLF");
                 ShowHex(frame);
                 HexSamples(frame);
                 Progress("accept native rectangle warning");

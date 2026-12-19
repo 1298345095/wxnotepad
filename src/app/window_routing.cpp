@@ -2,6 +2,7 @@
 #include "app/window_routing.h"
 #include "app/window_request.h"
 #include "app/editor_frame.h"
+#include "document/document_file.h"
 #include "editor/editor_control.h"
 #include <wx/app.h>
 #include <wx/filename.h>
@@ -76,7 +77,9 @@ bool SameFile(const wxString& first, const wxString& second) {
     std::error_code error;
     const bool equivalent = std::filesystem::equivalent(nativePath(first), nativePath(second), error);
     if (!error) return equivalent;
-    return wxFileName(first).SameAs(wxFileName(second));
+    // A deleted file can still be open. Compare the absolute names literally:
+    // expanding variables here could suppress creation of a different file.
+    return DocumentFiles::ComparePathNames(first, second) == 0;
 }
 
 bool OpenAnotherWindow() {
@@ -336,8 +339,9 @@ struct WindowRouting::Impl final : wxEvtHandler {
         if (!activate && !request) return DeliveryReply::Unacknowledged;
         wxString startupId;
         if (activate) {
-            const auto decoded = wxBase64Decode(command.Mid(9));
-            startupId = wxString::FromUTF8(static_cast<const char*>(decoded.GetData()), decoded.GetDataLen());
+            const auto decoded = WindowRequestProtocol::DecodeText(command.Mid(9));
+            if (!decoded) return DeliveryReply::Unacknowledged;
+            startupId = *decoded;
         } else
             startupId = request->startupId;
         receiving = true;

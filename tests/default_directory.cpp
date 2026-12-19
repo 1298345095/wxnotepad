@@ -331,10 +331,21 @@ private:
                     Case(root / "empty", "", Filename(recent), recentFile);
                     Case(root / "caller", "", wxGetCwd());
 #ifndef __WXMSW__
+                    std::filesystem::create_directory(preferred / "child");
+                    std::filesystem::create_directory_symlink(preferred / "child", root / "alias");
+                    Case(root / "linked", Filename(root / "alias" / ".." / "."), Filename(preferred), recentFile);
                     const auto nativePosix = root / R"(native\directory)";
                     std::filesystem::create_directory(nativePosix);
                     Case(root / "native-posix", Filename(nativePosix), Filename(nativePosix), recentFile);
                     Case(root / "native-environment", "$WXNOTEPAD_DIR_362", Filename(preferred), recentFile);
+                    const auto literal = root / "literal-$WXNOTEPAD_CHILD";
+                    std::filesystem::create_directory(literal);
+                    std::filesystem::create_directory(root / "literal-expanded");
+                    wxSetEnv("WXNOTEPAD_CHILD", "expanded");
+                    wxSetEnv("WXNOTEPAD_PARENT", Filename(literal));
+                    Case(root / "literal-environment", "%WXNOTEPAD_PARENT%", Filename(literal), recentFile);
+                    wxUnsetEnv("WXNOTEPAD_PARENT");
+                    wxUnsetEnv("WXNOTEPAD_CHILD");
                     Case(root / "windows-drive", R"(C:\unmapped\directory)", Filename(recent), recentFile);
                     Case(root / "windows-unc", R"(\\server\share)", Filename(recent), recentFile);
 #endif

@@ -118,6 +118,65 @@ void MatchOptions(const FindControls& find) {
     Load(editor, "猫😀 x 猫😀");
     find.Select(wxString::FromUTF8("猫😀"), 2);
     Selections(editor, {{0, 7}, {10, 17}}, 1);
+    Load(editor, "\U00010400 \U00010428");
+    find.Select(wxString::FromUTF8("\U00010428"), 2);
+    Selections(editor, {{0, 4}, {5, 9}}, 1);
+    find.Toggle("Match case", true);
+    find.Select(wxString::FromUTF8("\U00010428"), 1);
+    Selections(editor, {{5, 9}}, 0);
+    find.Toggle("Match case", false);
+    Load(editor, "cat dog cat dog");
+    SearchSession search(*editor);
+    search.Configure({"cat"});
+    Require(search.FindAll(true).count == 2, "select matches before changing insertion mode");
+    editor->FlushPendingUIUpdate();
+    for (int i = 0; i < 2; ++i) {
+        editor->Send(Message::EditToggleOvertype);
+        editor->FlushPendingUIUpdate();
+        Require(search.MatchCount() == 2, "changing insertion mode retains Select All results");
+        Selections(editor, {{0, 3}, {8, 11}}, 1);
+    }
+    Require(search.FindAll(true).count == 2, "select both matches before the next UI update");
+    editor->Send(Message::SetSel, 4, 7);
+    editor->FlushPendingUIUpdate();
+    Require(!search.MatchCount() && editor->Send(Message::IndicatorValueAt, EditorIndicator::Occurrence, 12),
+            "a manual selection supersedes an unpainted Select All result");
+    Require(search.FindAll(true).count == 2, "select the matches again");
+    editor->Send(Message::DropSelectionN, 0);
+    editor->FlushPendingUIUpdate();
+    Require(!search.MatchCount() && editor->Send(Message::IndicatorValueAt, EditorIndicator::Occurrence, 0),
+            "dropping another selection keeps the main range but restores automatic marking");
+    Load(editor, "cat dog cat");
+    for (const auto message : {Message::SetSelectionNCaret, Message::SetSelectionNAnchor, Message::SetSelectionNStart,
+                               Message::SetSelectionNEnd, Message::SetSelectionNCaretVirtualSpace,
+                               Message::SetSelectionNAnchorVirtualSpace}) {
+        Require(search.FindAll(true).count == 2, "select two matches before editing an additional range");
+        Selections(editor, {{0, 3}, {8, 11}}, 1);
+        const auto revision = editor->SelectionRevision();
+        editor->Send(Message::SetSelectionNCaret, 0, 3);
+        Require(editor->SelectionRevision() == revision, "rewriting the same range preserves the selection revision");
+        editor->Send(message, 0, 1);
+        editor->FlushPendingUIUpdate();
+        Require(editor->SelectionRevision() != revision && !search.MatchCount(),
+                "editing an additional range supersedes the pending Select All count");
+    }
+    Require(search.FindAll(true).count == 2, "select a match at the end of the line");
+    const auto revision = editor->SelectionRevision();
+    editor->Send(Message::SetSelectionNCaretVirtualSpace, 1, 2);
+    editor->FlushPendingUIUpdate();
+    Require(editor->SelectionRevision() != revision && !search.MatchCount(),
+            "moving the main caret into virtual space supersedes Select All");
+    Load(editor, "cat dog cat", 4, 7);
+    editor->Send(Message::SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+    search.Configure({"absent"});
+    Require(!search.FindAll(true).count && editor->Send(Message::SelectionIsRectangle),
+            "no hits leave the previous rectangular selection alone");
+    search.Configure({"cat"});
+    Require(search.FindAll(true).count == 2, "select matches outside the original rectangle");
+    Selections(editor, {{0, 3}, {8, 11}}, 1);
+    Require(!editor->Send(Message::SelectionIsRectangle) && editor->Send(Message::GetSelectionStart) == 8 &&
+                editor->Send(Message::GetSelectionEnd) == 11,
+            "the main match replaces the old rectangular selection bounds");
     Load(editor, "aaa");
     find.Select("a", 3);
     Selections(editor, {{0, 1}, {1, 2}, {2, 3}}, 2);
@@ -132,11 +191,20 @@ void EmptyMatches(const FindControls& find) {
     Load(editor, "one one\none", 7, 4);
     find.Select("(?=one)", 3);
     Selections(editor, {{7, 4}}, 0);
+    editor->Send(Message::SetSel, 0, 3);
+    NativePaint::Complete(editor);
+    Require(editor->Send(Message::IndicatorValueAt, EditorIndicator::Occurrence, 8),
+            "zero-width Select All leaves the next manual selection free to mark occurrences");
     Load(editor, "a\nb\n", 2, 3);
     find.Select("^", 2);
     Selections(editor, {{2, 3}}, 0);
     find.Select("$", 3);
     Selections(editor, {{2, 3}}, 0);
+    Load(editor, "中", 3, 0);
+    find.Select(R"((?=.)|\z)", 2);
+    Selections(editor, {{3, 0}}, 0);
+    find.Select(R"(.|\z)", 1);
+    Selections(editor, {{0, 3}}, 0);
     Load(editor, "a b c Z", 6, 7);
     find.Select("a|(?=b)|c", 3);
     Selections(editor, {{0, 1}, {4, 5}}, 1);
@@ -241,6 +309,7 @@ void TypingAndHistory(EditorFrame* frame, const FindControls& find) {
     Require(NativeSearch::Text(editor) == "one one\nX", "disabled additional-selection typing edits only main");
     editor->Send(Message::Undo);
     Require(NativeSearch::Text(editor) == "one one\none", "main-only typing retains its normal Undo behavior");
+    Selections(editor, {{0, 3}, {4, 7}, {8, 11}}, 2);
     editor->Send(Message::SetAdditionalSelectionTyping, 1);
     NativeSearch::Command(frame, wxID_FIND);
     std::puts("PASS: unchanged multiselection preference, actual native typing and Undo/Redo selections");

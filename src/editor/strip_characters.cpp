@@ -1,11 +1,13 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
+#include "editor/selection_scope.h"
+#include "editor/target_edit.h"
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
 bool EditorControl::StripFirstCharacter() {
     using Scintilla::Message;
     // Notepad4 89b8b36 Edit.cpp::EditStripFirstCharacter.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     auto firstLine = Send(Message::LineFromPosition, start);
@@ -14,20 +16,25 @@ bool EditorControl::StripFirstCharacter() {
         if (start > Send(Message::PositionFromLine, firstLine)) ++firstLine;
         if (end <= Send(Message::PositionFromLine, lastLine)) --lastLine;
     }
-    Send(Message::BeginUndoAction);
-    for (auto line = firstLine; line <= lastLine; ++line) {
+    const TargetEditGroup group(*this);
+    const auto revision = DocumentRevision();
+    const auto lines = Send(Message::GetLineCount);
+    // Removing a lone character between CR and LF renumbers all later lines.
+    for (auto line = lastLine; line >= firstLine; --line) {
         const auto position = Send(Message::PositionFromLine, line);
-        if (Send(Message::GetLineEndPosition, line) > position)
-            Send(Message::DeleteRange, position, Send(Message::PositionAfter, position) - position);
+        if (Send(Message::GetLineEndPosition, line) <= position) continue;
+        const auto after = Send(Message::PositionAfter, position);
+        if (core_->RangeContainsProtected(position, after)) continue;
+        if (!DeleteTextRange(*this, position, after)) break;
     }
-    Send(Message::EndUndoAction);
+    core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     return true;
 }
 
 bool EditorControl::StripLastCharacter() {
     using Scintilla::Message;
     // Notepad4 89b8b36 Edit.cpp::EditStripLastCharacter.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     auto firstLine = Send(Message::LineFromPosition, start);
@@ -36,15 +43,19 @@ bool EditorControl::StripLastCharacter() {
         if (start >= Send(Message::GetLineEndPosition, firstLine)) ++firstLine;
         if (end < Send(Message::GetLineEndPosition, lastLine)) --lastLine;
     }
-    Send(Message::BeginUndoAction);
-    for (auto line = firstLine; line <= lastLine; ++line) {
+    const TargetEditGroup group(*this);
+    const auto revision = DocumentRevision();
+    const auto lines = Send(Message::GetLineCount);
+    // As above, keep unvisited line numbers stable when CR and LF join.
+    for (auto line = lastLine; line >= firstLine; --line) {
         const auto lineStart = Send(Message::PositionFromLine, line);
         const auto lineEnd = Send(Message::GetLineEndPosition, line);
         if (lineEnd > lineStart) {
             const auto position = Send(Message::PositionBefore, lineEnd);
-            Send(Message::DeleteRange, position, lineEnd - position);
+            if (core_->RangeContainsProtected(position, lineEnd)) continue;
+            if (!DeleteTextRange(*this, position, lineEnd)) break;
         }
     }
-    Send(Message::EndUndoAction);
+    core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     return true;
 }

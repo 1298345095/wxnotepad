@@ -2,6 +2,7 @@
 #include "file_helpers.h"
 #include "native_key_helpers.h"
 #include "native_paint_helpers.h"
+#include "native_original_reference/viewport_reference.h"
 #include "settings/settings_store.h"
 #include <array>
 #include <sstream>
@@ -56,8 +57,7 @@ auto OriginalReference(int dpi) {
     std::ifstream input{std::filesystem::path(filename.ToStdWstring())};
     Require(input.is_open(), "open the explicitly requested independent original GDI reference");
     std::string line;
-    Require(std::getline(input, line) &&
-                line == "notepad4-gdi-viewport-v1\t89b8b36e0ee2c23f73be922315f17261ccfbbe1a\t1048597\tConsolas\t24",
+    Require(std::getline(input, line) && line == OriginalViewportHeader,
             "independent original reference uses the pinned source and exact fixture/font scene");
     Require(std::getline(input, line) && line == "width\theight\tdpi\twrap\tfirst_visible\tline_height\tscreen_lines",
             "independent original reference has the expected columns");

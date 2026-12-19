@@ -5,6 +5,7 @@
 #include <array>
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
@@ -18,6 +19,7 @@
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -81,9 +83,54 @@ public:
     }
     int count = 0;
 };
+void ProtectedMarkers(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    for (const auto position : {0, 3, 4}) {
+        constexpr auto before = "  // \n// next";
+        TestEditor::ResetStream(editor, before, 12, 1);
+        style.Protect(position);
+        editor->ToggleLineComments("//", true);
+        Require(TestEditor::Text(editor) == "  // \nnext", "protect the entire marker removal and handle later rows");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo restores editable prefixes");
+    }
+    TestEditor::ResetStream(editor, "// word", 6, 3);
+    style.Protect(1);
+    editor->ToggleLineComments("//", true);
+    Require(TestEditor::Text(editor) == "// word" && !editor->Send(CanUndo), "a locked prefix stays intact");
+    Range(editor, 6, 3);
+    TestEditor::ResetStream(editor, "  word", 5, 2);
+    style.Protect(1);
+    style.Protect(2);
+    editor->ToggleLineComments("//", true);
+    Require(TestEditor::Text(editor) == "  word" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "a comment prefix cannot split protected indentation and text");
+    Range(editor, 5, 2);
+    for (const std::string row : {"  two", "    // two", " "}) {
+        const std::string before = "  one\n" + row + "\n  three";
+        TestEditor::ResetStream(editor, before.c_str(), before.size(), 0);
+        const auto position = row == " " ? 7 : 8;
+        style.Protect(position - 1);
+        style.Protect(position);
+        editor->ToggleLineComments("//", true);
+        const auto after = "  // one\n" + row + "\n  // three";
+        Require(TestEditor::Text(editor) == after, "skip a locked marker position but still comment editable lines");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo both editable prefixes together");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "redo skips the protected row");
+    }
+}
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    {
+        RectangleFeedback feedback;
+        TestEditor::RequireThinRectangleUnchanged(
+            editor, [&] { Toggle(frame); }, "line comments preserve thin rectangular carets");
+        Require(feedback.count == 1, "line comments warn for a thin rectangle");
+    }
     const int id = frame->GetMenuBar()->FindMenuItem("Edit", "Toggle Line Comment");
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     Choose(frame, "Plain Text");
@@ -164,6 +211,40 @@ void SavedBytes(EditorFrame* frame) {
     std::puts(
         "PASS: independent UTF-8 BOM, GBK, UTF-16LE BOM disk bytes, mixed EOLs, final newline, language and Undo/Redo");
 }
+void BlankLineComments(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "b\n\nq", 0, 2);
+    editor->SelectLines();
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "// b\n//\nq", "comment includes the last selected empty line");
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "b\n\nq", "uncomment restores both selected lines");
+    editor->Send(SetTabWidth, 4);
+    bool aligned = true;
+    const auto check = [&](const char* original, std::string_view expected, bool tabs) {
+        editor->Send(SetUseTabs, tabs);
+        TestEditor::ResetStream(editor, original);
+        editor->Send(SelectAll);
+        Toggle(frame);
+        const auto actual = TestEditor::Text(editor);
+        if (actual != expected) {
+            std::println(stderr, "Blank comment size: {} expected {} (tabs={})", actual.size(), expected.size(), tabs);
+            aligned = false;
+        }
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "one undo restores the exact blank lines");
+    };
+    check("\n\n", "//\n//\n", false);
+    check("  \r\n\t\n", "  //\r\n\t//\n", true);
+    check("    a\n  \n    b", "    // a\n    //\n    // b", false);
+    check("\t  a\n  \n\t  b", "\t  // a\n  \t  //\n\t  // b", true);
+    check("\t  a\n\t\n\t  b", "\t  // a\n\t  //\n\t  // b", true);
+    check("  a\n    \n  b", "  // a\n  //   \n  // b", false);
+    Require(aligned, "blank lines keep their own indentation or pad only to the shared comment column");
+}
+
 void Selections(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -180,6 +261,8 @@ void Selections(EditorFrame* frame) {
             "one Undo restores exact mixed EOL bytes and save point");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == commented, "one Redo restores whole comment group");
+    const auto redoCaret = editor->Send(PositionFromLine, 4);
+    Range(editor, redoCaret, redoCaret);
     editor->Send(SetSel, editor->Send(PositionFromLine, 4), 3);
     Toggle(frame);
     Require(TestEditor::Text(editor) == original, "uncomment reverses whole original multiline edit");
@@ -189,6 +272,24 @@ void Selections(EditorFrame* frame) {
     Toggle(frame);
     Require(TestEditor::Text(editor) == "  alpha\n  plain\n     deep\n\nend",
             "first commented line deletes only comments and one pad");
+    const char* joined = "// a\r//\n// b\n// outside";
+    TestEditor::ResetStream(editor, joined);
+    editor->Send(SetSel, editor->Send(PositionFromLine, 3), 0);
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "a\r\nb\n// outside",
+            "uncommenting a marker between CR and LF never removes a comment beyond the selection");
+    Range(editor, 5, 0);
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == joined && !editor->Send(CanUndo), "one Undo restores all selected markers");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "a\r\nb\n// outside", "Redo leaves the unselected marker intact");
+    TestEditor::ResetStream(editor, "a\r//\nb", 3, 3);
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "a\r\nb", "uncommenting a marker-only line joins its two line endings");
+    Range(editor, 3, 3);
+    editor->Send(Undo);
+    editor->Send(Redo);
+    Range(editor, 3, 3);
     TestEditor::ResetStream(editor, "  plain\n  // existing\n");
     editor->Send(SelectAll);
     Toggle(frame);
@@ -226,7 +327,11 @@ public:
                 Require(TestEditor::Text(editor) == (spaced ? "  // call();\r\nnext();" : "  //call();\r\nnext();"),
                         "current C++ line uses configured original prefix spacing");
                 std::puts("PASS: native Toggle Line Comment menu uses original C++ prefix and default spacing");
-                if (spaced) Selections(frame);
+                if (spaced) {
+                    BlankLineComments(frame);
+                    Selections(frame);
+                }
+                ProtectedMarkers(editor);
                 Protection(frame);
                 for (const auto* language : {"C/C++", "Python", "JSON"}) {
                     Choose(frame, language);

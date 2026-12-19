@@ -21,6 +21,12 @@ The original Windows unsigned long has 32 bits. An out-of-range magnitude become
 UINT32_MAX, including negative input. In-range negative input uses unsigned
 negation. Increase and decrease saturate at the corresponding unsigned boundary.
 
+The pinned command scans encoded bytes for the marker. wxnotepad checks
+decoded characters so the second byte of GBK `81 58` or `81 78` cannot
+select hexadecimal arithmetic or change the case of a later literal marker.
+Both bytes still count toward the width. Increasing `19` followed by either
+GBK pair therefore produces `0020`.
+
 Decimal minimum width is the complete selected string length, including signs,
 spaces and ignored suffixes. Hexadecimal minimum width subtracts two from that
 length, and includes the alternate-form prefix. Zero suppresses the hexadecimal

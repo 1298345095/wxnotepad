@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 import update_schemes
-from scheme_data import original_scheme, provenance, read_pinned
+from scheme_data import REVISION, original_scheme, provenance, read_pinned
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATOR_NAME = "style_profiles.py"
@@ -90,7 +90,7 @@ def main():
     (output_root / "resources/Notepad4 DarkTheme.NOTICE.txt").write_text(
         "Notepad4 dark style profile\n"
         "Source: https://github.com/zufuliu/notepad4\n"
-        "Revision: 89b8b36e0ee2c23f73be922315f17261ccfbbe1a\n"
+        f"Revision: {REVISION}\n"
         "Original path: doc/Notepad4 DarkTheme.ini\n"
         f"Original SHA-256: {hashlib.sha256(dark).hexdigest()}\n"
         "The original UTF-16LE file is distributed without modification.\n"

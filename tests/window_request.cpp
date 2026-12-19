@@ -1,10 +1,30 @@
 #include "app/window_request.h"
+#include "app/startup_options.h"
+#include "turkish_ctype.h"
+#include <wx/cmdargs.h>
+#include <array>
 #include <cstdio>
+#include <string_view>
 #include <type_traits>
 
 namespace {
 static_assert(!std::is_assignable_v<WindowRequest::SourceEncoding&, FileEncoding>);
 static_assert(!std::is_assignable_v<WindowRequest::SourceEncoding&, QuickReloadEncoding>);
+
+bool StartupFlags() {
+    const TurkishCtype locale;
+    for (const auto* flag : {L"-UTF8SIG", L"--UTF-8-SIGNATURE", L"-UNICODE"}) {
+        std::array args = {L"wxnotepad", flag, L"-I", L"-s", L"INI", L"FILE.INI"};
+        wxCmdLineArgsArray argv;
+        argv.Init(static_cast<int>(args.size()), args.data());
+        const auto options = ParseStartupOptions(static_cast<int>(args.size()), argv, false);
+        const auto format = std::wstring_view(flag) == L"-UNICODE" ? FileEncoding::Utf16Le : FileEncoding::Utf8;
+        if (!options.valid || !options.startInTray || options.request.currentEncoding != EncodingChoice(format, true) ||
+            options.schemeName != "INI" || options.request.startup != "FILE.INI")
+            return false;
+    }
+    return true;
+}
 
 bool ExplicitSource() {
     WindowRequest request;
@@ -52,6 +72,47 @@ bool FileRequest() {
            decoded->quietCreate && decoded->changeNotify == false && decoded->titleExcerpt == request.titleExcerpt;
 }
 
+bool LocationFields() {
+    WindowRequest request;
+    request.search = StartupSearch{"find"};
+    const auto accepted = [&] {
+        return WindowRequestProtocol::Decode(WindowRequestProtocol::Encode(request)).has_value();
+    };
+    for (unsigned type : {0U, 1U, 2U, 16U, 4096U}) {
+        request.initialLocation = InitialLocation{0, -1, type};
+        if (!accepted()) return false;
+    }
+    for (unsigned type : {3U, 17U, 4112U, 0xffffffffU}) {
+        request.initialLocation = InitialLocation{1, 2, type};
+        if (accepted()) return false;
+    }
+    request.initialLocation.reset();
+    request.line = 1;
+    if (accepted()) return false;
+    request.line = 0;
+    request.column = 1;
+    if (accepted()) return false;
+    request.line = -1;
+    return !accepted();
+}
+
+bool InvalidTextFields() {
+    WindowRequest request;
+    request.search = StartupSearch{"find"};
+    request.startupId = "id";
+    request.titleExcerpt = "title";
+    const auto packet = WindowRequestProtocol::Encode(request);
+    const auto rejected = [&](const wxString& oldText, const wxString& replacement) {
+        auto changed = packet;
+        return changed.Replace(oldText, replacement) == 1 && !WindowRequestProtocol::Decode(changed);
+    };
+    // A broken path must never turn an open-and-find request into a search
+    // of the receiver's current document. /w== decodes to an invalid UTF-8 byte.
+    return rejected("open\n\n", "open\n!\n") && rejected("open\n\n", "open\n/w==\n") && rejected("ZmluZA==", "ZmluZ") &&
+           rejected("ZmluZA==", "/w==") && rejected("aWQ=", "AA==") && rejected("aWQ=", "!") &&
+           rejected("dGl0bGU=", "dGl0bGU");
+}
+
 bool FilelessSearch() {
     WindowRequest request;
     request.search = StartupSearch{L"\u67e5\u627e\n", true, false, true};
@@ -66,12 +127,24 @@ bool FilelessSearch() {
 } // namespace
 
 int main() {
+    if (!StartupFlags()) {
+        std::fputs("Startup flags must use ASCII case rules without changing operands\n", stderr);
+        return 1;
+    }
     if (!ExplicitSource()) {
         std::fputs("Explicit source encoding differs from the existing window protocol\n", stderr);
         return 1;
     }
     if (!FileRequest()) {
         std::fputs("File request differs from the existing window protocol\n", stderr);
+        return 1;
+    }
+    if (!LocationFields()) {
+        std::fputs("Invalid jump mode or partial restart caret accepted by the window protocol\n", stderr);
+        return 1;
+    }
+    if (!InvalidTextFields()) {
+        std::fputs("Invalid text fields changed the meaning of a window request\n", stderr);
         return 1;
     }
     if (!FilelessSearch()) {

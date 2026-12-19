@@ -55,6 +55,24 @@ inline void ResetStream(EditorControl* editor, const char* text, intptr_t anchor
     editor->Send(SetSavePoint);
 }
 template <class Command>
+void RequireThinRectangleUnchanged(EditorControl* editor, Command command, const char* message) {
+    using enum Scintilla::Message;
+    constexpr auto thin = std::to_underlying(Scintilla::SelectionMode::Thin);
+    constexpr auto input = "xA  B\nx\nx\nxC  D";
+    ResetStream(editor, input);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+    editor->Send(SetRectangularSelectionAnchor, 0);
+    editor->Send(SetRectangularSelectionCaret, editor->Send(PositionFromLine, 3) + 1);
+    editor->Send(Clear);
+    if (Text(editor) != "A  B\n\n\nC  D" || editor->Send(GetSelectionMode) != thin || editor->Send(GetSelections) != 4)
+        throw Failure("clearing the first column leaves a thin rectangle");
+    command();
+    if (Text(editor) != "A  B\n\n\nC  D" || editor->Send(GetSelectionMode) != thin || editor->Send(GetSelections) != 4)
+        throw Failure(message);
+    editor->Send(Undo);
+    if (Text(editor) != input || editor->Send(CanUndo)) throw Failure("only the column deletion is undoable");
+}
+template <class Command>
 void RequireVirtualRectangleUnchanged(EditorControl* editor, Command command, const char* message) {
     using enum Scintilla::Message;
     ResetStream(editor, "a\nx");

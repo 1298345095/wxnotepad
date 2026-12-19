@@ -10,7 +10,7 @@
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/utils.h>
-#include <wx/filename.h>
+#include <clocale>
 #include <cmath>
 #include <cwchar>
 #include <limits>
@@ -47,9 +47,8 @@ bool ShowAutoSaveSettingsDialog(wxWindow* parent, AutoSaveOptions& options) {
     auto* folder = new wxButton(&dialog, wxID_ANY, _("Open &Folder"));
     folder->SetName("Open backup folder");
     folder->Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
-        const auto path = DocumentBackups::Directory();
-        if (wxDirExists(path) || wxFileName::Mkdir(path, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL))
-            wxLaunchDefaultApplication(path);
+        const auto path = DocumentBackups::EnsureDirectory();
+        if (!path.empty()) wxLaunchDefaultApplication(path);
     });
     auto footer = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
     footer->Add(folder, 0, wxRIGHT, dialog.FromDIP(10));
@@ -60,19 +59,27 @@ bool ShowAutoSaveSettingsDialog(wxWindow* parent, AutoSaveOptions& options) {
     dialog.CentreOnParent();
     dialog.Bind(
         wxEVT_BUTTON,
-        [&dialog, enabled, retain, input, &options](wxCommandEvent&) {
-            // Original StrToFloat/wcstof accepts a numeric prefix and converts using
-            // float precision before truncating milliseconds to a signed int.
-            const float seconds = std::wcstof(input->GetValue().wc_str(), nullptr);
-            const float milliseconds = seconds * 1000;
-            if (!std::isfinite(milliseconds) ||
-                static_cast<double>(milliseconds) < std::numeric_limits<int32_t>::min() ||
-                static_cast<double>(milliseconds) > std::numeric_limits<int32_t>::max()) {
-                input->SetFocus();
-                input->SelectAll();
-                return;
+        [&dialog, enabled, retain, input, text, &options](wxCommandEvent&) {
+            // Re-parsing displayed milliseconds can round down or reject a
+            // stored signed INI value when only a checkbox changed.
+            if (auto value = input->GetValue(); value != text) {
+                // The field displays a dot. Accept it alongside the decimal
+                // separator that wcstof expects from the current numeric locale.
+                const wxString decimal(std::localeconv()->decimal_point, wxConvLibc);
+                if (!decimal.empty() && decimal != ".") value.Replace(".", decimal);
+                // Original StrToFloat/wcstof accepts a numeric prefix and converts using
+                // float precision before truncating milliseconds to a signed int.
+                const float seconds = std::wcstof(value.wc_str(), nullptr);
+                const float milliseconds = seconds * 1000;
+                if (!std::isfinite(milliseconds) ||
+                    static_cast<double>(milliseconds) < std::numeric_limits<int32_t>::min() ||
+                    static_cast<double>(milliseconds) > std::numeric_limits<int32_t>::max()) {
+                    input->SetFocus();
+                    input->SelectAll();
+                    return;
+                }
+                options.periodMilliseconds = static_cast<uint32_t>(static_cast<int32_t>(milliseconds));
             }
-            options.periodMilliseconds = static_cast<uint32_t>(static_cast<int32_t>(milliseconds));
             options.flags &= ~(AutoSaveOption::Periodic | AutoSaveOption::ManuallyDelete);
             if (enabled->GetValue()) options.flags |= AutoSaveOption::Periodic;
             if (retain->GetValue()) options.flags |= AutoSaveOption::ManuallyDelete;

@@ -25,6 +25,67 @@ original core contract; opening or using the list retains editor keyboard focus.
 handling and fill-up keys. Its optional LaTeX lookup compiles the unchanged
 pinned algorithm and tables.
 
+## Local input and encoding rules
+
+When a single candidate is inserted directly, the adapter checks the
+range Scintilla will edit. Case-sensitive insertion appends just the
+suffix. Case-insensitive insertion replaces the typed prefix. Both paths
+respect protected text and reuse adjacent call delimiters as the popup
+does, while retaining direct insertion's original caret placement.
+For a single caret, completing `fo` in `fo 1)` with `foobar()` also
+reuses the closing parenthesis after the argument. The same brace
+match as popup confirmation leaves nested pairs and an outer call's
+closing parenthesis alone. Removing the redundant inserted delimiter
+and completing the name share one Undo action.
+
+The pinned core accepts a sole candidate in `AutoCompleteStart` without
+sending `AutoCSelection`. wxnotepad validates the prefix at `SCI_AUTOCSHOW`
+before that shortcut runs. In `SC_MULTIAUTOC_EACH` mode the core inserts
+at each range start, so every prefix must fit on its own line and respect
+character boundaries and protected text before any range is edited.
+When the core replaces the typed prefixes, overlapping ranges would let
+one deletion cut into a previous insertion. The adapter rejects the
+whole operation in that case. Adjacent prefixes remain valid.
+Both direct insertion and the popup strip only the final type suffix.
+An empty label dismisses completion without removing the typed prefix.
+Direct completion also leaves the save point and Redo history intact
+when the label already matches every targeted prefix. An exact match
+at the main caret alone does not suppress case changes at other carets.
+
+The collector skips a caret inside a character or CRLF before a single
+choice can insert a partial suffix. A caret in virtual space has no
+adjacent word prefix, even though its byte offset is at the line end.
+Moving there also invalidates a pending nonempty prefix.
+Popup confirmation checks both ends
+again because the caret can move while the list is open. Typing and
+Backspace update the end of the prefix. Confirmation dismisses a stale
+list if the caret moved independently, the range crosses a line ending,
+or another command edited text before the end of the prefix. Typing or
+pressing Backspace after such a change dismisses the old list before
+the key can update its prefix. An edit after the prefix leaves the list
+usable.
+
+Completion scope applies before special sources such as Doxygen commands
+can supply candidates. Retrying a shorter suffix of a hyphenated word
+keeps the Only words in document setting. For example, `site-backgro`
+can use a matching document word without offering built-in CSS properties.
+Document searches for the original prefix and its shorter suffixes share
+one scan timeout. The collector checks it between searches and styling
+chunks. An individual core search can still run past the deadline.
+
+Quote pairing and word completion count consecutive literal escape characters.
+An odd count escapes the next character. A backslash inside a native GBK pair
+cannot start a LaTeX command or escape a quote. Deleting the lead byte makes
+the remaining backslash available for both operations.
+
+The collector decodes native spans in document candidates before passing them
+to the UTF-8 popup. Candidates and typed prefixes cannot start inside a native
+character. Both manual and automatic completion accept standalone ASCII after
+a lead byte is deleted, but skip non-ASCII prefixes overlapping a marked native
+span. Scintilla uses one byte length to match and replace that prefix, and
+decoding can change its length and meaning.
+For example, GBK `C3 A9` represents 茅 while UTF-8 `C3 A9` represents é.
+
 ## Independent reference and tests
 
 `tests/reference_capture/capture_word_completion.py ORIGINAL_EXE OUTPUT_DIR`
@@ -88,6 +149,11 @@ editing text or selection. The original `LaTeXInputMethod` preference retains it
 existing import, Save Settings Now, Save Settings On Exit and restart lifecycle.
 English, Simplified Chinese and Traditional Chinese use the existing gettext
 catalogs and the original command captions.
+
+If Tab both accepts a candidate and converts the resulting LaTeX command,
+one Undo restores the prefix that was present before Tab. In virtual space,
+Tab keeps its normal indentation behavior and leaves the preceding command
+unchanged.
 
 `original_latex_input_method` covers native command typing, enabled LaTeX Tab
 conversion and disabled literal Tab, caret/selection, single Undo, ordinary word

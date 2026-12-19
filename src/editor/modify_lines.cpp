@@ -1,4 +1,6 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
+#include "editor/selection_scope.h"
+#include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
 #include <ScintillaTypes.h>
 
@@ -15,10 +17,12 @@ struct ModifyLinesText {
 
     ModifyLinesText(const wxString& text, intptr_t firstLine, intptr_t lastLine, Scintilla::EndOfLine mode) {
         prefix = text.ToStdString(wxConvUTF8);
-        prefix.resize(prefix.find('\0') == std::string::npos ? prefix.size() : prefix.find('\0'));
+        if (const auto nul = prefix.find('\0'); nul != prefix.npos) prefix.resize(nul);
         lineCount = ConvertWinEditLineEndings(prefix, mode);
         ParseSubstitution(firstLine, lastLine);
     }
+
+    bool Empty() const noexcept { return prefix.empty() && !substitution; }
 
     void ParseSubstitution(intptr_t firstLine, intptr_t lastLine) {
         size_t position = 0;
@@ -57,37 +61,44 @@ struct ModifyLinesText {
 bool EditorControl::ModifyLines(const wxString& before, const wxString& after, bool skipEmpty) {
     using Scintilla::Message;
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditModifyLines.
-    if (Send(Message::SelectionIsRectangle)) return false;
-    if (before.empty() && after.empty()) return true;
+    if (IsRectangularSelection(*this)) return false;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     const auto firstLine = Send(Message::LineFromPosition, start);
     auto lastLine = Send(Message::LineFromPosition, end);
-    if (end <= Send(Message::PositionFromLine, lastLine) && lastLine > firstLine) --lastLine;
+    if (lastLine > firstLine && IsExclusiveLineStart(*this, end, lastLine)) --lastLine;
+    // Use the same NUL-terminated fields for validation and insertion.
+    // A substitution alone still supplies text even with no literal prefix.
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
     ModifyLinesText prefix(before, firstLine, lastLine, mode);
     ModifyLinesText suffix(after, firstLine, lastLine, mode);
-    const auto insert = [this](ModifyLinesText& field, intptr_t line, intptr_t position) {
-        const auto text = field.InsertText(line);
-        Send(Message::SetTargetRange, position, position);
-        Send(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.c_str()));
-    };
-    Send(Message::BeginUndoAction);
-    for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
-        const auto lineStart = Send(Message::PositionFromLine, destination);
-        auto lineEnd = Send(Message::GetLineEndPosition, destination);
-        if (skipEmpty && lineStart == lineEnd) continue;
-        if (!before.empty()) {
-            destination += prefix.lineCount;
-            insert(prefix, line, lineStart);
-        }
-        if (!after.empty()) {
-            if (!before.empty()) lineEnd = Send(Message::GetLineEndPosition, destination);
-            destination += suffix.lineCount;
-            insert(suffix, line, lineEnd);
+    if (prefix.Empty() && suffix.Empty()) return true;
+    // Check all requested insertions before changing any row. Include
+    // line breaks so a protected empty line is checked as well.
+    if (RangeContainsProtected(Send(Message::PositionFromLine, firstLine),
+                               Send(Message::PositionFromLine, lastLine + 1))) {
+        for (auto line = firstLine; line <= lastLine; ++line) {
+            const auto left = Send(Message::PositionFromLine, line);
+            const auto right = Send(Message::GetLineEndPosition, line);
+            if (skipEmpty && left == right) continue;
+            if ((!prefix.Empty() && IsProtectedEdit(*this, left, left)) ||
+                (!suffix.Empty() && IsProtectedEdit(*this, right, right)))
+                return true;
         }
     }
-    Send(Message::EndUndoAction);
+    const TargetEditGroup group(*this);
+    const auto revision = DocumentRevision();
+    const bool multiline = prefix.lineCount || suffix.lineCount;
+    for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
+        const auto lineStart = Send(Message::PositionFromLine, destination);
+        const auto lineEnd = Send(Message::GetLineEndPosition, destination);
+        if (skipEmpty && lineStart == lineEnd) continue;
+        // A field's leading LF or trailing CR can join a document separator.
+        // Use the actual byte and line deltas, including rejected insertions.
+        const auto lines = multiline ? Send(Message::GetLineCount) : 0;
+        if (!group.Enclose(lineStart, lineEnd, prefix.InsertText(line), suffix.InsertText(line))) return true;
+        if (multiline) destination += Send(Message::GetLineCount) - lines;
+    }
     if (start != end) {
         const auto anchor = Send(Message::PositionFromLine, firstLine);
         const auto caret = Send(Message::PositionFromLine, lastLine + 1);
@@ -95,6 +106,8 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
             Send(Message::SetSel, caret, anchor);
         else
             Send(Message::SetSel, anchor, caret);
+    } else {
+        core_->RepairLineEditSelections(revision, multiline);
     }
     return true;
 }

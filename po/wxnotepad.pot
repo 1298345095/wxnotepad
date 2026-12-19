@@ -246,6 +246,11 @@ msgstr ""
 msgid "&Column sort (rectangular selection)."
 msgstr ""
 
+#. TRANSLATORS: Go To Line column field for an empty document, with no byte positions.
+#: src/app/dialogs/go_to_line_dialog.cpp
+msgid "&Column:"
+msgstr ""
+
 #. TRANSLATORS: IDD_RUN command input label; the field accepts a program and its arguments.
 #. TRANSLATORS: IDD_RUN command input accessible name, matching its visible label.
 #: src/app/run_command.cpp
@@ -1889,6 +1894,10 @@ msgstr ""
 msgid "Comments"
 msgstr ""
 
+#: src/document/document_session.cpp
+msgid "Commit or cancel the current IME input before saving."
+msgstr ""
+
 #. TRANSLATORS: IME mode cannot change while its current composition is active.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Commit or cancel the current IME input before switching modes."
@@ -2006,10 +2015,21 @@ msgstr ""
 msgid "Could not access %s"
 msgstr ""
 
+#. TRANSLATORS: Allocation or size limit failure while preparing the document for loading or saving.
+#: src/document/document_session.cpp
+msgid "Could not allocate enough memory for the document."
+msgstr ""
+
 #. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply failure; %s contains the detailed errors.
 #: src/app/windows_system_integration.cpp
 #, c-format
 msgid "Could not apply system integration settings: %s"
+msgstr ""
+
+#. TRANSLATORS: The file or clipboard text was loaded but the requested output encoding could not be applied.
+#: src/app/editor_frame.cpp src/app/new_window.cpp
+#: src/document/encoding/document_codec.cpp
+msgid "Could not apply the requested document encoding."
 msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp
@@ -2041,6 +2061,11 @@ msgstr ""
 
 #: src/document/document_file.cpp
 msgid "Could not close the completed temporary file."
+msgstr ""
+
+#. TRANSLATORS: A startup or forwarded request failed to change the document line endings.
+#: src/app/new_window.cpp
+msgid "Could not convert the line endings."
 msgstr ""
 
 #: src/document/document_file.cpp
@@ -2076,6 +2101,21 @@ msgstr ""
 
 #: src/app/dialogs/style_customization.cpp
 msgid "Could not export schemes"
+msgstr ""
+
+#. TRANSLATORS: Line ending conversion or trailing space removal failed before writing the document.
+#: src/document/document_session.cpp
+msgid "Could not finish cleaning up the document before saving."
+msgstr ""
+
+#. TRANSLATORS: Appending clipboard text failed, possibly after inserting part of it.
+#: src/app/main.cpp src/app/paste_board.cpp
+msgid "Could not finish inserting clipboard text."
+msgstr ""
+
+#. TRANSLATORS: The editor stopped during replacement. Earlier matches may already have changed.
+#: src/app/dialogs/selection_warning.h
+msgid "Could not finish replacing text. Check the document before continuing."
 msgstr ""
 
 #: src/app/dialogs/style_customization.cpp
@@ -2118,7 +2158,7 @@ msgstr ""
 msgid "Could not open the containing folder."
 msgstr ""
 
-#: src/document/document_file.cpp
+#: src/document/document_file.cpp src/document/document_session.cpp
 msgid "Could not open the destination for writing."
 msgstr ""
 
@@ -2151,7 +2191,6 @@ msgstr ""
 msgid "Could not print \"%s\"."
 msgstr ""
 
-#. TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
 #. TRANSLATORS: A continuous Paste Board native read failed; no edit was made.
 #: src/app/main.cpp src/app/paste_board.cpp
 msgid "Could not read clipboard text. The document was not changed."
@@ -2190,6 +2229,11 @@ msgstr ""
 
 #: src/app/editor_frame_commands.cpp
 msgid "Could not reload file"
+msgstr ""
+
+#. TRANSLATORS: The editor could not clear the previous document for Open or New.
+#: src/document/document_session.cpp
+msgid "Could not replace the current document."
 msgstr ""
 
 #: src/document/document_file.cpp
@@ -4794,19 +4838,10 @@ msgid "Save changes to %s before creating a new document?"
 msgstr ""
 
 #. TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-#: src/app/editor_frame.cpp src/app/new_window.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_favorites.cpp
+#: src/app/new_window.cpp
 #, c-format
 msgid "Save changes to %s before opening another file?"
-msgstr ""
-
-#: src/app/editor_frame_favorites.cpp
-#, c-format
-msgid "Save changes to %s before opening favorites?"
-msgstr ""
-
-#: src/app/editor_frame.cpp
-#, c-format
-msgid "Save changes to %s before opening recent files?"
 msgstr ""
 
 #: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp
@@ -4886,6 +4921,11 @@ msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Scroll Past &Last Line"
+msgstr ""
+
+#. TRANSLATORS: The search engine could not complete the requested search.
+#: src/app/dialogs/find_replace_dialog.cpp src/app/editor_frame.cpp
+msgid "Search failed"
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp

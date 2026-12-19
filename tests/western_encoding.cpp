@@ -2,6 +2,12 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include <array>
+#ifdef __WXMSW__
+#include <chrono>
+#include <future>
+#include <memory>
+#include <thread>
+#endif
 #include "editor_test_helpers.h"
 #include "encoding_dialog_helpers.h"
 #include "file_helpers.h"
@@ -124,6 +130,69 @@ void ChangedDuringLossDecision(EditorFrame* frame) {
     Require(frame->Open(TestFiles::Filename(path), FileEncoding::Windows1252).status == OpenStatus::Opened,
             "loss decision fixture opens");
     TestEditor::Append(frame, "中");
+    const auto other = TestFiles::TemporaryDirectory("western-appeared-during-save.txt");
+    const auto appeared = frame->SaveAs(TestFiles::Filename(other), [&] {
+        TestFiles::WriteBytes(other, "created elsewhere");
+        return EncodingLossChoice::Replace;
+    });
+    Require(appeared.status == SaveStatus::Failed && TestFiles::Bytes(other) == "created elsewhere" &&
+                frame->DocumentPath() == TestFiles::Filename(path) && frame->DocumentIsModified(),
+            "Save As cannot overwrite a file created while the loss warning was open");
+#ifdef __WXMSW__
+    // The native writer allows opening the file but holds off replacement
+    // until it has published a change after the warning was accepted.
+    std::future<void> writer;
+    const auto delayed = frame->Save([&] {
+        const auto handle = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Require(handle != INVALID_HANDLE_VALUE, "open an independent writer during confirmation");
+        writer = std::async(
+            std::launch::async, [file = std::unique_ptr<void, decltype(&CloseHandle)>(handle, CloseHandle)]() mutable {
+                constexpr auto delay = std::chrono::milliseconds(150);
+                std::this_thread::sleep_for(delay);
+                constexpr std::string_view later = "later writer";
+                DWORD written = 0;
+                Require(WriteFile(file.get(), later.data(), static_cast<DWORD>(later.size()), &written, nullptr) &&
+                            written == later.size(),
+                        "publish a change during the replacement retry");
+                file.reset();
+            });
+        return EncodingLossChoice::Replace;
+    });
+    writer.get();
+    Require(delayed.status == SaveStatus::Failed && TestFiles::Bytes(path) == "later writer" &&
+                frame->DocumentIsModified(),
+            "a replacement retry must recheck the version approved for lossy save");
+    TestFiles::WriteBytes(path, "seed");
+#else
+    // Both endpoints are absent, so a version comparison alone cannot detect
+    // that the selected link now names a different file.
+    const auto link = TestFiles::TemporaryDirectory("western-destination-link");
+    const auto firstTarget = TestFiles::TemporaryDirectory("western-first-missing.txt");
+    const auto nextTarget = TestFiles::TemporaryDirectory("western-next-missing.txt");
+    std::filesystem::create_symlink(firstTarget, link);
+    const auto redirectedLink = frame->SaveAs(TestFiles::Filename(link), [&] {
+        std::filesystem::remove(link);
+        std::filesystem::create_symlink(nextTarget, link);
+        return EncodingLossChoice::Replace;
+    });
+    Require(redirectedLink.status == SaveStatus::Failed && !std::filesystem::exists(firstTarget) &&
+                !std::filesystem::exists(nextTarget) && frame->DocumentIsModified(),
+            "an accepted loss warning cannot be reused for a different link destination");
+#endif
+    const auto previous = TestFiles::TemporaryDirectory("western-previous.txt");
+    const auto replaced = frame->Save([&] {
+        const auto modified = std::filesystem::last_write_time(path);
+        std::filesystem::rename(path, previous);
+        TestFiles::WriteBytes(path, "peer");
+        std::filesystem::last_write_time(path, modified);
+        return EncodingLossChoice::Replace;
+    });
+    Require(replaced.status == SaveStatus::Failed && TestFiles::Bytes(path) == "peer" &&
+                TestFiles::Bytes(previous) == "seed" && frame->DocumentIsModified() &&
+                TestEditor::Text(frame) == "seed中",
+            "Save detects a replacement with the same byte count and modification time");
+    TestFiles::WriteBytes(path, "seed");
     const auto edited = frame->Save([frame] {
         TestEditor::Append(frame, "!");
         return EncodingLossChoice::Replace;

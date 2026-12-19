@@ -5,7 +5,9 @@
 #include "app/editor_frame.h"
 #include "file_helpers.h"
 #include "native_key_helpers.h"
+#include "native_paint_helpers.h"
 #include "native_scroll_helpers.h"
+#include "native_search_helpers.h"
 #include <string_view>
 #include <wx/wx.h>
 #include <wx/filename.h>
@@ -119,6 +121,45 @@ void ReopenDecisions(DocumentSession& document, EditorControl* editor, const wxS
     std::puts("PASS: cancelled/failed reopen, Discard and Save retain original transaction semantics");
 }
 
+void ReopenWrappedView(EditorFrame* frame, const wxString& path) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    Write(path, "def example():\n    a = 1\n    b = 2\n    return a + b\n" + Text(*editor));
+    Require(frame->Open(path).status == OpenStatus::Opened, "the fold fixture must open");
+    const int wrap = frame->GetMenuBar()->FindMenuItem("View", "Word Wrap");
+    Require(wrap != wxNOT_FOUND, "the reopen fixture requires the Word Wrap command");
+    NativeSearch::Command(frame, wrap);
+    editor->Send(Colourise, 0, -1);
+    editor->Send(FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
+    NativePaint::Complete(editor);
+    Require(!editor->Send(GetLineVisible, 1), "the preceding function must be folded");
+    constexpr intptr_t topLine = 20;
+    Require(editor->Send(WrapCount, topLine) > 1, "the saved top line must wrap");
+    editor->Send(SetSel, 7, 2);
+    const auto top = editor->Send(VisibleFromDocLine, topLine) + 1;
+    editor->Send(SetFirstVisibleLine, top);
+    NativePaint::Complete(editor);
+    Require(editor->Send(GetFirstVisibleLine) == top && editor->Send(DocLineFromVisible, top) == topLine,
+            "the viewport starts on the second row of the saved line");
+    Require(frame->Open(path).status == OpenStatus::Opened, "the wrapped document must reopen");
+    NativePaint::Complete(editor);
+    const auto restored = editor->Send(GetFirstVisibleLine);
+    Require(editor->Send(DocLineFromVisible, restored) == topLine &&
+                restored == editor->Send(VisibleFromDocLine, topLine) + 1 && editor->Send(GetAnchor) == 7 &&
+                editor->Send(GetCurrentPos) == 2 && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "reopening must preserve the wrapped row and offscreen reversed selection after layout");
+    NativeSearch::Command(frame, wrap);
+    NativePaint::Complete(editor);
+    editor->Send(FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
+    editor->Send(SetFirstVisibleLine, editor->Send(VisibleFromDocLine, topLine));
+    Require(!editor->Send(GetLineVisible, 1) && editor->Send(GetFirstVisibleLine) < topLine,
+            "folding shifts the unwrapped line up");
+    Require(frame->Open(path).status == OpenStatus::Opened, "the unwrapped document must reopen");
+    NativePaint::Complete(editor);
+    Require(editor->Send(DocLineFromVisible, editor->Send(GetFirstVisibleLine)) == topLine,
+            "reopening must preserve the top document line when earlier folds expand");
+}
+
 class ReopenApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -208,6 +249,18 @@ public:
                                 static_cast<intptr_t>(std::to_underlying(Scintilla::EndOfLine::Lf)),
                         "frame reopen must preserve an offscreen selection and both viewport offsets");
                 std::puts("PASS: frame reopen preserves offscreen caret, anchor, view and document state");
+                Write(path, "# truncate-lines: nil\n" + bytes);
+                Require(frame->Open(path).status == OpenStatus::Opened && editor->Send(GetWrapMode),
+                        "a changed file variable must enable wrapping on reopen");
+                const auto initialOffset = editor->Send(GetXOffset);
+                NativePaint::Complete(editor);
+                Require(initialOffset == 0 && editor->Send(GetXOffset) == 0 &&
+                            editor->Send(DocLineFromVisible, editor->Send(GetFirstVisibleLine)) == 25,
+                        "a wrapped reload must discard the old horizontal offset and retain the top document line");
+                Write(path, bytes);
+                Require(frame->Open(path).status == OpenStatus::Opened && !editor->Send(GetWrapMode),
+                        "removing the wrap override restores the unwrapped view");
+                ReopenWrappedView(frame, path);
                 const std::string header = "# tab-width: 8; indent-tabs-mode: true\n";
                 std::string tabbed = header;
                 for (int index = 0; index < 100; ++index)

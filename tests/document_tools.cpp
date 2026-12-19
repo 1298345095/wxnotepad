@@ -24,6 +24,7 @@
 #endif
 #ifdef __WXGTK__
 #include <gio/gdesktopappinfo.h>
+#include <sys/stat.h>
 #endif
 
 namespace {
@@ -131,6 +132,8 @@ public:
         Start(50);
     }
     int choosers = 0;
+    EditorFrame* switchFrame = nullptr;
+    wxString nextPath;
     void Notify() override {
         for (auto* window : wxTopLevelWindows) {
             auto* dialog = wxDynamicCast(window, wxDialog);
@@ -145,6 +148,9 @@ public:
                 list->SetSelection(index);
                 wxCommandEvent selection(wxEVT_LISTBOX, list->GetId());
                 list->GetEventHandler()->ProcessEvent(selection);
+                if (switchFrame)
+                    Require(switchFrame->Open(nextPath).status == OpenStatus::Opened,
+                            "switch files while the program chooser is open");
             }
             wxCommandEvent click(wxEVT_BUTTON, cancel_ ? wxID_CANCEL : wxID_OK);
             if (cancel_) Phase("program chooser Cancel response enter");
@@ -163,6 +169,9 @@ class DirectoryDriver final : public wxTimer {
 public:
     explicit DirectoryDriver(wxString directory) : directory_(std::move(directory)) { Start(50); }
     bool changed = false;
+#ifndef __WXMSW__
+    wxArrayString listedPrograms;
+#endif
     void Notify() override {
         if (!dialog_) {
             for (auto* window : wxTopLevelWindows) {
@@ -187,8 +196,8 @@ public:
         if (path && path->GetValue() == directory_) {
 #ifndef __WXMSW__
             const auto* programs = wxDynamicCast(dialog_->FindWindowByName("open-with-programs", dialog_), wxListBox);
-            Require(programs && programs->FindString("Windows.EXE") == wxNOT_FOUND,
-                    "Linux excludes imported Windows programs even with executable permission");
+            Require(programs != nullptr, "chooser exposes its program list");
+            listedPrograms = programs->GetStrings();
 #endif
             changed = true;
             Stop();
@@ -412,6 +421,10 @@ void Actions(EditorFrame* frame, SettingsStore& settings) {
     const auto windowsProgram = changedDirectory / "Windows.EXE";
     TestFiles::WriteBytes(windowsProgram, "Windows program placeholder");
     std::filesystem::permissions(windowsProgram, std::filesystem::perms::owner_all);
+    Require(mkfifo((changedDirectory / "pipe.desktop").c_str(), 0600) == 0, "create a named pipe without opening it");
+    std::filesystem::create_symlink("absent", changedDirectory / "missing.desktop");
+    std::filesystem::create_symlink(Root() / "data" / "applications" / "handler.desktop",
+                                    changedDirectory / "valid.desktop");
 #endif
     {
         Phase("directory Browse and Cancel command enter");
@@ -420,6 +433,16 @@ void Actions(EditorFrame* frame, SettingsStore& settings) {
         Phase("directory Browse and Cancel command returned");
         Require(directory.changed && settings.values.openWithDirectory == Name(changedDirectory),
                 "native directory selection immediately updates OpenWithDir, including after Cancel");
+#ifndef __WXMSW__
+        Require(directory.listedPrograms.Index("Windows.EXE") == wxNOT_FOUND,
+                "Linux excludes imported Windows programs even with executable permission");
+        Require(directory.listedPrograms.Index("pipe.desktop") == wxNOT_FOUND,
+                "Open With excludes named pipes with desktop entry names");
+        Require(directory.listedPrograms.Index("missing.desktop") == wxNOT_FOUND,
+                "Open With excludes broken desktop entry symlinks");
+        Require(directory.listedPrograms.Index("valid.desktop") != wxNOT_FOUND,
+                "Open With retains symlinks to regular desktop entries");
+#endif
     }
     Require(!std::filesystem::exists(Root() / "record.txt"), "directory change and Cancel launch no child");
     std::println(stderr, "phase: save policy");
@@ -532,6 +555,18 @@ Exec=/missing-wxnotepad-owned-program-244 %f
                 !std::filesystem::exists(Root() / "record.txt"),
             "failed launch retains the current document and reports one recoverable error");
     settings.values.openWithDirectory = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
+    {
+        const auto next = Root() / "other-document.txt";
+        TestFiles::WriteBytes(next, "other bytes");
+        ProgramDriver chooser(program);
+        chooser.switchFrame = frame;
+        chooser.nextPath = Name(next);
+        const bool launched = frame->OpenDocumentWith();
+        if (launched) WaitForChild("other bytes", Name(next), Name(Root()));
+        Require(!launched && chooser.choosers == 1 && frame->DocumentPath() == Name(next) &&
+                    launchErrors.errors == errorsBefore + 1,
+                "a program chosen for the old file cannot receive the new document");
+    }
     std::println(stderr, "phase: untitled");
     std::fflush(stderr);
     Require(frame->NewDocument(), "clean named document becomes untitled");

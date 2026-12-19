@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <string_view>
 
-int main(int argc, char**) {
+int main(int argc, char** argv) {
     wxInitializer initialize;
     if (!initialize) return 1;
     // 2024-01-02 03:04:05.1234567Z; local UTC-8 rolls into the previous day.
@@ -35,7 +35,23 @@ int main(int argc, char**) {
     ok &= check(DateTimeInsertion::UnixNanoseconds, ticks, "1704164645123456700");
     ok &= check(DateTimeInsertion::Short, ticks, "日期 2024年01月01日 19:04:05",
                 wxString::FromUTF8("日期 %Y年%m月%d日 %H:%M:%S"));
-    if (argc > 1) {
+    const std::string_view fixture = argc > 1 ? argv[1] : "";
+    if (fixture == "--persian") {
+        ok &= check(DateTimeInsertion::Long, ticks, "۱۹:۰۴ \u202bدوشنبه ۰۱ ژانویه ۲۴\u202c");
+    } else if (fixture == "--tibetan") {
+        for (const auto command : {DateTimeInsertion::Short, DateTimeInsertion::Long})
+            ok &= check(command, ticks, "ཆུ་ཚོད19སྐར་མ04 སྤྱི་ལོ24ཟླ01ཚེས01");
+    } else if (fixture == "--norwegian") {
+        ok &= check(DateTimeInsertion::Long, ticks, "kl. 19.04 +0000 ma. 01. jan. 2024");
+    } else if (fixture == "--italian") {
+        ok &= check(DateTimeInsertion::Long, ticks, "19:04 lun 1 gen 2024");
+    } else if (fixture == "--croatian") {
+        ok &= check(DateTimeInsertion::Long, ticks, "19:04 ponedjeljak, 01. siječnja 2024.");
+    } else if (fixture == "--czech") {
+        ok &= check(DateTimeInsertion::Long, ticks, "19:04 po\u00a01.\u00a0ledna\u00a02024");
+    } else if (fixture == "--iso-date") {
+        ok &= check(DateTimeInsertion::Long, ticks, "19:04 2024-01-01");
+    } else if (fixture == "--chinese") {
         ok &= check(DateTimeInsertion::Short, ticks, "19时04分 2024年01月01日");
         ok &= check(DateTimeInsertion::Long, ticks, "19时04分 2024年01月01日 星期一");
         ok &= check(DateTimeInsertion::Long, ticks, "星期一 一月", "%A %B");
@@ -47,6 +63,19 @@ int main(int argc, char**) {
 #endif
     }
     ok &= check(DateTimeInsertion::UtcDateTime, 0, "1970-01-01T00:00:00Z");
+#ifdef __WXMSW__
+    static bool called = false;
+    const _invalid_parameter_handler observer = [](const wchar_t*, const wchar_t*, const wchar_t*, unsigned,
+                                                   uintptr_t) { called = true; };
+    const auto previous = _set_thread_local_invalid_parameter_handler(observer);
+    ok &= check(DateTimeInsertion::Short, ticks, "", "%Q");
+    ok &= check(DateTimeInsertion::Long, ticks, "", "%");
+    const auto restored = _set_thread_local_invalid_parameter_handler(previous);
+    if (called || restored != observer) {
+        std::fputs("Invalid time formats must be contained without changing the caller's CRT handler.\n", stderr);
+        ok = false;
+    }
+#endif
     if (ok) std::puts("PASS: pinned insertion formats, local rollover, Unicode templates and 100ns precision");
     return ok ? 0 : 1;
 }

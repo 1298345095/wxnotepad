@@ -7,6 +7,7 @@
 #include "editor/print_font.h"
 #include "print_surface.h"
 #include "text_measurement.h"
+#include "utf8_scalar.h"
 #include "native_drawing_error.h"
 #include "popup_placement.h"
 #include "diagnostics/print.h"
@@ -21,6 +22,7 @@
 #endif
 #include <wx/display.h>
 #include <wx/popupwin.h>
+#include <wx/scopeguard.h>
 #include <wx/vlbox.h>
 #include <wx/sizer.h>
 #include <wx/renderer.h>
@@ -30,11 +32,13 @@
 #include <cstdio>
 #include <new>
 #include <stdexcept>
+#include <string_view>
 
 #ifdef _WIN32
 HANDLE g_hDefaultHeap = GetProcessHeap();
 #endif
-unsigned int dwUrlThreshold = 0;
+// Notepad4's UrlThreshold default, in MiB. Scintilla skips larger documents.
+unsigned int dwUrlThreshold = 256;
 namespace Scintilla::Internal {
 static wxWindow* Host(WindowID id) {
     return static_cast<wxWindow*>(id);
@@ -108,9 +112,6 @@ class WxSurface final : public Surface {
             printerFont_ = FontForPrinter(font, *dc_);
         }
         dc_->SetFont(printerFont_);
-    }
-    wxString String(std::string_view s) const {
-        return utf8_ ? wxString::FromUTF8(s.data(), s.size()) : wxString::From8BitData(s.data(), s.size());
     }
     void StrokeSet(Stroke s) {
         dc_->SetPen(wxPen(Color(s.colour), std::max(1, static_cast<int>(std::lround(s.width)))));
@@ -333,17 +334,25 @@ public:
     }
     void SCICALL DrawTextTransparent(PRectangle r, const Font* f, XYPOSITION base, std::string_view text,
                                      ColourRGBA fore) override {
+        DrawEncodedText(r, f, base, text, fore, utf8_);
+    }
+    void DrawEncodedText(PRectangle r, const Font* f, XYPOSITION base, std::string_view text, ColourRGBA fore,
+                         bool utf8) {
         FontSet(f);
         dc_->SetTextForeground(Color(fore));
         dc_->SetBackgroundMode(wxBRUSHSTYLE_TRANSPARENT);
 #ifdef __WXGTK__
         if (const auto* font = static_cast<const WxFont*>(f); font->languageSpecific) {
-            measurement_->DrawText(*dc_, font->measurement, text, utf8_, static_cast<int>(r.left),
+            measurement_->DrawText(*dc_, font->measurement, text, utf8, static_cast<int>(r.left),
                                    static_cast<int>(base - Metrics(f).ascent));
             return;
         }
 #endif
-        dc_->DrawText(String(text), r.left, base - Metrics(f).ascent);
+        auto characters =
+            utf8 ? wxString::FromUTF8(text.data(), text.size()) : wxString::From8BitData(text.data(), text.size());
+        if (utf8 && characters.empty() && !text.empty())
+            characters = wxString::FromUTF8(WindowsUtf8::ReplaceInvalid(text));
+        dc_->DrawText(characters, r.left, base - Metrics(f).ascent);
     }
     void SCICALL DrawTextNoClip(PRectangle r, const Font* f, XYPOSITION base, std::string_view text, ColourRGBA fore,
                                 ColourRGBA back) override {
@@ -364,18 +373,17 @@ public:
     }
     void SCICALL DrawTextNoClipUTF8(PRectangle r, const Font* f, XYPOSITION y, std::string_view t, ColourRGBA a,
                                     ColourRGBA b) override {
-        utf8_ = true;
-        DrawTextNoClip(r, f, y, t, a, b);
+        FillRectangle(r, Fill(b));
+        DrawEncodedText(r, f, y, t, a, true);
     }
     void SCICALL DrawTextClippedUTF8(PRectangle r, const Font* f, XYPOSITION y, std::string_view t, ColourRGBA a,
                                      ColourRGBA b) override {
-        utf8_ = true;
-        DrawTextClipped(r, f, y, t, a, b);
+        wxDCClipper clip(*dc_, Rect(r));
+        DrawTextNoClipUTF8(r, f, y, t, a, b);
     }
     void SCICALL DrawTextTransparentUTF8(PRectangle r, const Font* f, XYPOSITION y, std::string_view t,
                                          ColourRGBA a) override {
-        utf8_ = true;
-        DrawTextTransparent(r, f, y, t, a);
+        DrawEncodedText(r, f, y, t, a, true);
     }
     void SCICALL MeasureWidthsUTF8(const Font* f, std::string_view t, XYPOSITION* p) override {
         measurement_->MeasureWidths(static_cast<const WxFont*>(f)->measurement, t, true, p);
@@ -596,9 +604,16 @@ public:
     void SetDelegate(IListBoxDelegate* delegate) noexcept override { list_->delegate = delegate; }
     void SetList(const char* value, char separator, char typeSeparator) override {
         Clear();
-        for (auto label : wxSplit(wxString::FromUTF8(value), separator)) {
-            if (const auto type = label.find(typeSeparator); type != wxString::npos) label.Truncate(type);
-            list_->labels.push_back(label);
+        // ListBoxX::SetList uses literal separators and the final type marker.
+        // A backslash at the end of a path cannot escape the next separator.
+        std::string_view items(value ? value : "");
+        for (;;) {
+            const auto end = items.find(separator);
+            const auto item = items.substr(0, end);
+            const auto label = AutoComplete::ItemLabel(item, typeSeparator);
+            list_->labels.push_back(wxString::FromUTF8(label.data(), label.size()));
+            if (end == items.npos) break;
+            items.remove_prefix(end + 1);
         }
         list_->SetItemCount(list_->labels.size());
         list_->Measure();
@@ -669,7 +684,9 @@ int DefaultFontSize() noexcept {
     return 12;
 }
 unsigned int DoubleClickTime() noexcept {
-    return 500;
+    constexpr unsigned int fallbackMilliseconds = 500;
+    const int interval = wxSystemSettings::GetMetric(wxSYS_DCLICK_MSEC);
+    return interval > 0 ? static_cast<unsigned int>(interval) : fallbackMilliseconds;
 }
 void DebugDisplay(const char* s) noexcept {
     std::fputs(s, stderr);
@@ -715,7 +732,16 @@ private:
             if (!surface->Initialised())
                 throw Scintilla::Internal::NativeDrawingError("CallTip drawing target unavailable");
             surface->SetMode({Scintilla::CpUtf8});
-            core_->ct.PaintCT(surface.get());
+            auto& tip = core_->ct;
+            wxON_BLOCK_EXIT_OBJ2(tip, Scintilla::Internal::CallTip::SetForeBack, tip.colourUnSel, tip.colourBG);
+            if (const auto& preview = core_->window_.colorCallTip_) {
+                // CallTipSetBack and CallTipSetFore also overwrite the
+                // editor's CallTip style. Only this paint uses the swatch.
+                using Scintilla::Internal::ColourRGBA;
+                const intptr_t color = preview->color;
+                tip.SetForeBack(ColourRGBA::FromIpRGB(~color), ColourRGBA::FromIpRGB(color));
+            }
+            tip.PaintCT(surface.get());
 #ifdef __WXMSW__
             if (core_->technology == Scintilla::Technology::DirectWrite &&
                 !Scintilla::Internal::FinishDirectWriteDrawing(*surface))

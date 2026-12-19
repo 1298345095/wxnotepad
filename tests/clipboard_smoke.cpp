@@ -1,16 +1,22 @@
 #include "editor/editor_control.h"
+#include "editor/platform/clipboard.h"
+#include "completion_allocation_fault.h"
+#include <new>
 #include "diagnostics/print.h"
 #include <string_view>
 #include <SciLexer.h>
 #include <array>
 #include "app/editor_frame.h"
+#include "app/paste_board.h"
 #include "editor_test_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "clipboard_peer_response.h"
 #include "clipboard_peer_observation.h"
 #include "native_focus_helpers.h"
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
+#include "native_transform_helpers.h"
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
 #include "windows_failure_capture.h"
@@ -27,10 +33,13 @@
 #include <chrono>
 #include <exception>
 #include <stdexcept>
+#include <functional>
+#include <memory>
 #include <vector>
 #include <utility>
 #ifdef __WXMSW__
 #include <windows.h>
+#include <wx/dnd.h>
 #endif
 #ifdef __WXGTK__
 #include <gtk/gtk.h>
@@ -382,12 +391,44 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     SettleClipboard();
     Require(peer.Request("shape-read") == "rectangle", "rectangle Cut publishes native rectangle meaning");
     undo("A\t中文Z\nB\t日本Q");
+    for (const bool board : {false, true}) {
+        const auto append = [&] {
+            const auto result = board ? editor->CapturePasteBoardClipboard() : editor->ImportStartupClipboard();
+            Require(result == StartupClipboardResult::Imported, "append the peer clipboard");
+        };
+        load("seed\r", 1, 1);
+        peer.OfferText("text");
+        append();
+        Require(Text(editor) == "seed\r\r\ntext\n", "the leading separator stays distinct from an existing CR");
+        undo("seed\r");
+        load("seed", 1, 1);
+        Require(peer.Request("shape-rectangle") == "ready", "offer a rectangle for clipboard append");
+        append();
+        const std::string expected = "seed\n中文\tX\n日本\tY\n";
+        Require(Text(editor) == expected, "append the final newline after all clipboard rectangle rows");
+        Require(editor->Send(Message::GetCurrentPos) == editor->Send(Message::GetLength),
+                "a clipboard append leaves the caret at document end");
+        undo("seed");
+        Require(Text(editor) == expected, "Redo restores the complete rectangular append");
+        Require(peer.Request("shape-line") == "ready", "offer copied lines without a final newline");
+        for (const auto end : {1, 3}) {
+            load("seed", 1, end);
+            append();
+            Require(Text(editor) == (board ? "seed\n中文\tX\n日本\tY\n" : "seed\n中文\tX\n日本\tY\n\n"),
+                    "append honors the line marker independently of the previous selection");
+            undo("seed");
+        }
+    }
     load("ab12\ncd34", 2, 2);
     paste("shape-rectangle");
     Require(Text(editor) == "ab中文\tX12\ncd日本\tY34", "rectangle inserts each Unicode/tab row at the same column");
     undo("ab12\ncd34");
     const auto saved = wxFileName::GetCwd() + "/clipboard-shape-editor.txt";
-    Require(frame->SaveAs(saved).status == SaveStatus::Saved, "save actual rectangle edit result");
+    const auto saveResult = frame->SaveAs(saved);
+    if (saveResult.status != SaveStatus::Saved)
+        std::println(stderr, "Rectangle Save As failed (status {}, path {}): {}", std::to_underlying(saveResult.status),
+                     saved.utf8_string(), saveResult.error.utf8_string());
+    Require(saveResult.status == SaveStatus::Saved, "save actual rectangle edit result");
     {
         wxFFile file(saved, "rb");
         std::string bytes(static_cast<size_t>(file.Length()), '\0');
@@ -397,6 +438,99 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     load("ab12\ncd34", 2, 2);
     paste("shape-both");
     Require(Text(editor) == "ab中文\tX12\ncd日本\tY34", "rectangle wins over line metadata");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        bool retained = true;
+        for (const bool rectangle : {false, true}) {
+            constexpr auto input = "ab12\nab34";
+            const auto caret = rectangle ? 2 : 7;
+            const auto insertion = rectangle ? 7 : 5;
+            load(input, caret, caret);
+            style.Protect(insertion - 1);
+            style.Protect(insertion);
+            paste(rectangle ? "shape-rectangle" : "shape-line");
+            editor->SwapClipboard();
+            if (Text(editor) != input || editor->Send(Message::CanUndo) || editor->Send(Message::GetModify) ||
+                editor->Send(Message::GetCurrentPos) != caret || !EditorClipboard::HasText()) {
+                std::println(stderr, "Protected {} paste produced <{}>", rectangle ? "rectangle" : "line",
+                             Text(editor));
+                retained = false;
+            }
+            load(input, caret, caret);
+            style.Protect(insertion);
+            style.Protect(insertion + 1);
+            editor->Send(Message::Paste);
+            Require(Text(editor) == (rectangle ? "ab中文\tX12\nab日本\tY34" : "ab12\n中文\tX\n日本\tY\nab34"),
+                    "shaped paste may insert just before a protected span");
+            undo(input);
+        }
+        Require(retained, "a protected line start or subsequent column blocks the entire shaped paste");
+        constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+        for (const auto input : {std::string_view("A\nB\nC"), std::string_view("A\r\nB\nC")}) {
+            load(input.data(), 0, 1);
+            editor->Send(Message::SetSelectionMode, lines);
+            style.Protect(input.size() - 2);
+            style.Protect(input.size() - 1);
+            paste("shape-rectangle");
+            Require(Text(editor) == input && !editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify) &&
+                        editor->Send(Message::GetSelectionMode) == lines,
+                    "removing a whole row must not shift a rectangle paste into a protected later row");
+            TestEditor::RequireSelection(editor, 0, 1, "blocked rectangular paste keeps the whole line selected");
+            editor->Send(Message::ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            Require(Text(editor) == input && !editor->Send(Message::CanUndo) &&
+                        editor->Send(Message::GetSelectionMode) == lines,
+                    "direct rectangular replacement also checks the row after the removed line ending");
+            load(input.data(), 0, 1);
+            editor->Send(Message::SetSelectionMode, lines);
+            style.Protect(input.size() - 1);
+            editor->Send(Message::Paste);
+            Require(Text(editor) == "中文\tXB\n日本\tYC", "a rectangle may start its second row at a protected edge");
+            undo(input.data());
+        }
+        using enum Scintilla::Message;
+        constexpr auto input = "abc\nabc\nabc";
+        for (const bool reverse : {false, true}) {
+            load(input, 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 2);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 5);
+            style.Protect(8);
+            style.Protect(9);
+            editor->Send(ReplaceRectangular, 5, reinterpret_cast<intptr_t>("X\nY\nZ"));
+            Require(Text(editor) == input && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 2) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 2 : 5),
+                    "rectangle replacement projects the top row's left edge beyond the selected rows");
+        }
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        for (const bool direct : {false, true}) {
+            load(input, 1, 2);
+            editor->Send(AddSelection, 8, 4);
+            editor->Send(SetMainSelection, 0);
+            style.Protect(8);
+            style.Protect(9);
+            if (direct)
+                editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            else
+                paste("shape-rectangle");
+            Require(Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0,
+                    "a removed secondary row shifts the protected destination for rectangular paste");
+        }
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+        Require(Text(editor) == "aXc\naYbc\nabc", "discarded secondary selections do not shift projected rows");
+        undo(input);
+        load(input, 1, 2);
+        editor->Send(AddSelection, 4, 8);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+        style.Protect(9);
+        style.Protect(10);
+        paste("shape-rectangle");
+        Require(Text(editor) == "a中文\tXc\na日本\tYbc", "paste after removing a row may touch a protected edge");
+        undo(input);
+    }
     for (const char* offer : {"shape-line", "shape-vsline"}) {
         load("ab12\ncd34", 2, 2);
         paste(offer);
@@ -420,6 +554,23 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     Require(Text(editor) == "cd34" && peer.Request("shape-read") == "line" && peer.SavedText() == "ab12\n",
             "LineCut preserves line tags and removes copied line");
     undo("ab12\ncd34");
+    for (const bool tagged : {false, true}) {
+        load("a\nbb\ncc\nlast", 6, 3);
+        constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+        editor->Send(Message::SetSelectionMode, lines);
+        Gesture(editor);
+        editor->Send(Message::LineCut, tagged);
+        Require(Text(editor) == "a\nlast", "direct LineCut stops before the first unselected row");
+        Require(peer.Request("shape-read") == (tagged ? "line" : "stream") && peer.SavedText() == "bb\ncc\n",
+                "direct LineCut honors the caller's tag and includes exactly the selected rows");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == "a\nbb\ncc\nlast" && editor->Send(Message::GetSelectionMode) == lines &&
+                    !editor->Send(Message::CanUndo),
+                "one Undo restores the whole-line selection before direct LineCut");
+        TestEditor::RequireSelection(editor, 7, 2, "direct LineCut undo restores the reversed endpoints");
+        editor->Send(Message::Redo);
+        Require(Text(editor) == "a\nlast", "direct LineCut redo preserves the next line");
+    }
     load("ab12\ncd34", 1, 3);
     editor->Send(Message::SetReadOnly, 1);
     paste("shape-line");
@@ -575,6 +726,71 @@ void LineCommandModes(EditorControl* editor, Peer& peer) {
 }
 void LineCommandSelections(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
+    editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    for (const bool cut : {true, false}) {
+        using enum Scintilla::Message;
+        TestEditor::ResetStream(editor, "a\nbb\n\nlast", cut ? 3 : 5, cut ? 5 : 3, Scintilla::EndOfLine::Lf);
+        editor->SelectLines(false);
+        Gesture(editor);
+        if (cut)
+            editor->Cut();
+        else
+            editor->Copy();
+        Require(Text(editor) == (cut ? "a\nlast" : "a\nbb\n\nlast"), "only Cut removes the two selected rows");
+        Require(peer.Request("shape-read") == "line" && peer.SavedText() == "bb\n\n",
+                "ordinary Cut and Copy preserve the final selected blank row");
+        if (cut) {
+            editor->Send(Paste);
+            Require(Text(editor) == "a\nbb\n\nlast", "pasting cut lines restores the blank row");
+        }
+    }
+    for (const bool reverse : {false, true}) {
+        using enum Scintilla::Message;
+        constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+        TestEditor::ResetStream(editor, "aa\nbb\ncc\ndd", reverse ? 7 : 4, reverse ? 4 : 7, Scintilla::EndOfLine::Lf);
+        editor->Send(SetSelectionMode, lines);
+        Gesture(editor);
+        editor->CopyLine();
+        Require(peer.Request("shape-read") == "line" && peer.SavedText() == "bb\ncc\n",
+                "copy line uses exactly the rows selected in whole-line mode");
+        Gesture(editor);
+        editor->CutLine();
+        Require(Text(editor) == "aa\ndd" && peer.Request("shape-read") == "line" && peer.SavedText() == "bb\ncc\n",
+                "cut line removes and publishes the same rows as copy line in whole-line mode");
+        editor->Send(Undo);
+        Require(Text(editor) == "aa\nbb\ncc\ndd" && editor->Send(GetSelectionMode) == lines && !editor->Send(CanUndo),
+                "one Undo restores the original whole-line selection");
+        editor->Send(Redo);
+        Require(Text(editor) == "aa\ndd", "redo does not cut an adjacent line");
+    }
+    for (const bool explicitLine : {true, false}) {
+        const auto input = explicitLine ? "a\rB\n\nq" : "a\rB\r\n\nq";
+        TestEditor::ResetStream(editor, input, 2, explicitLine ? 3 : 2, Scintilla::EndOfLine::Lf);
+        Gesture(editor);
+        if (explicitLine)
+            editor->CutLine();
+        else
+            editor->Cut();
+        Require(Text(editor) == "a\r\n\nq", "cutting the caret row preserves the following LF row");
+        Require(peer.Request("shape-read") == "line" && peer.SavedText() == (explicitLine ? "B\n" : "B\r\n"),
+                "the clipboard still receives the entire row with its separator");
+        TestEditor::RequireSelection(editor, 3, 3, "Cut leaves caret at the start of the remaining line");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == input && !editor->Send(Message::CanUndo), "Undo restores the cut row");
+        TestEditor::RequireSelection(editor, 2, explicitLine ? 3 : 2, "Undo restores the original Cut range");
+        editor->Send(Message::Redo);
+        Require(Text(editor) == "a\r\n\nq", "Redo retains the adjacent empty row");
+        TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the Cut caret outside CRLF");
+    }
+    TestEditor::ResetStream(editor, "a\rB\nq", 2, 3, Scintilla::EndOfLine::Lf);
+    Gesture(editor);
+    editor->Cut();
+    Require(Text(editor) == "a\r\nq", "ordinary stream Cut removes only the selected bytes between CR and LF");
+    TestEditor::RequireSelection(editor, 3, 3, "Cut keeps the caret outside CRLF");
+    editor->Send(Message::Undo);
+    TestEditor::RequireSelection(editor, 2, 3, "Undo restores the original stream selection");
+    editor->Send(Message::Redo);
+    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the Cut caret outside CRLF");
     struct Fixture {
         const char* before;
         intptr_t anchor;
@@ -614,6 +830,8 @@ void LineCommandSelections(EditorControl* editor, Peer& peer) {
         editor->Send(Undo);
         Require(Text(editor) == fixture.before && !editor->Send(CanUndo) && !editor->Send(GetModify),
                 "one Undo restores inclusive selected-line Cut");
+        TestEditor::RequireSelection(editor, fixture.anchor, fixture.caret,
+                                     "Cut Line Undo restores original endpoints");
         editor->Send(Redo);
         Require(Text(editor) == fixture.cut && !editor->Send(CanRedo), "Redo restores selected-line Cut");
     }
@@ -664,16 +882,14 @@ void LineCommandShapes(EditorControl* editor, Peer& peer) {
         Gesture(editor);
         editor->CutLine();
         Require(Text(editor) == "a12\nc34\ne56", "rectangle Cut Line retains the original rectangle deletion");
-        Require(peer.Request("shape-read") == (line ? "line" : "rectangle"),
-                "rectangle Cut Line's mode argument retains original line-versus-rectangle publication");
+        Require(peer.Request("shape-read") == "rectangle", "Cut Line publishes the shape of the deleted column");
         const auto rectangleBytes =
 #ifdef __WXGTK__
             "b\nd\nf\n";
 #else
             "b\nd\nf";
 #endif
-        Require(peer.SavedText() == (line ? "f" : rectangleBytes),
-                "rectangle Cut Line publishes the original main-range or complete rectangle text");
+        Require(peer.SavedText() == rectangleBytes, "Cut Line publishes every deleted row of the rectangle");
         editor->Send(Message::Undo);
         Require(Text(editor) == "ab12\ncd34\nef56" && !editor->Send(Message::GetModify),
                 "one Undo restores rectangle Cut Line");
@@ -704,9 +920,8 @@ void LineCommandShapes(EditorControl* editor, Peer& peer) {
         editor->CutLine();
         Require(Text(editor) == "bb\ncc\nd" && editor->Send(Message::GetSelections) == 2,
                 "Cut Line retains original additional-selection typing deletion");
-        Require(peer.Request("shape-read") == (line ? "line" : "stream") &&
-                    peer.SavedText() == (line ? "aa\n" : "aa\n\nd"),
-                "multiple-selection Cut Line's mode argument controls main-line versus combined-stream publication");
+        Require(peer.Request("shape-read") == "stream" && peer.SavedText() == "aa\n\nd",
+                "Cut Line publishes the main row and the text removed from the secondary range");
         editor->Send(Message::Undo);
         Require(Text(editor) == "aa\nbb\ncc\ndd" && !editor->Send(Message::GetModify),
                 "one Undo restores multiple-selection Cut Line");
@@ -717,6 +932,14 @@ void LineCommandShapes(EditorControl* editor, Peer& peer) {
     editor->CutLine();
     Require(Text(editor) == "bb\ncc\ndd" && editor->Send(Message::GetSelections) == 1,
             "Cut Line drops additional selections when original additional typing is disabled");
+    Require(peer.Request("shape-read") == "line" && peer.SavedText() == "aa\n",
+            "filtering the secondary selection keeps the line tag and omits undeleted text");
+    multiple(true);
+    editor->Send(Message::SetSelectionNCaret, 1, 9);
+    Gesture(editor);
+    editor->CutLine();
+    Require(Text(editor) == "bb\ncc\ndd" && peer.Request("shape-read") == "line" && peer.SavedText() == "aa\n",
+            "an empty secondary caret does not turn a line cut into a stream");
     multiple(true);
     editor->DeleteLine();
     Require(Text(editor) == "bb\ncc\ndd" && editor->Send(Message::GetSelections) == 2,
@@ -928,8 +1151,11 @@ void CurrentLineEnabledMode(EditorControl* editor, EditorControl* other, Peer& p
     editor->Send(Undo);
     Require(Text(editor) == "first\nmiddle\nlast" && !editor->Send(CanUndo) && !editor->Send(GetModify),
             "one Undo restores Cut and save point in every enabled mode");
+    TestEditor::RequireSelection(editor, 8, 8, "Undo restores the original column before current-line Cut");
     editor->Send(Redo);
     Require(Text(editor) == "first\nlast", "Redo restores each mode's Cut bytes");
+    const intptr_t position = mode == LineSelectionMode::OldVisualStudio ? 2 : 8;
+    TestEditor::RequireSelection(editor, position, position, "Redo restores the current-line Cut column");
 }
 void LoadCurrentLine(EditorControl* editor, const char* text, intptr_t position,
                      Scintilla::EndOfLine eol = Scintilla::EndOfLine::Lf) {
@@ -1081,12 +1307,28 @@ void UtilityBytes(EditorControl* editor, std::string_view text, intptr_t anchor,
 
 void UtilityTextBoundaries(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
+    const std::string malformed = "A\x{ff}中\x{e2}\x{82}Z";
+    UtilityBytes(editor, malformed, 0, static_cast<intptr_t>(malformed.size()));
+    for (bool cut : {true, false}) {
+        Gesture(editor);
+        editor->Send(cut ? Message::Cut : Message::Copy);
+        Require(peer.Request("utility-read") == "stream" && peer.SavedText() == "A\u{fffd}中\u{fffd}Z",
+                "Copy and Cut preserve valid text surrounding malformed UTF-8");
+        if (cut) {
+            Require(Text(editor).empty(), "Cut removes the published text");
+            editor->Send(Message::Undo);
+        }
+        Require(Text(editor) == malformed && !editor->Send(Message::GetModify),
+                "Copy and undone Cut preserve original malformed document bytes");
+    }
     struct AppendCase {
         std::string old, added, expected;
         bool whole = false;
     };
-    const std::array<AppendCase, 8> cases = {{
+    const std::array<AppendCase, 10> cases = {{
         {"", "alpha", "\r\n\r\nalpha"},
+        {"old", "A\x{ff}中", "old\r\n\r\nA\u{fffd}中"},
+        {"old", "中\x{e2}\x{82}Z", "old\r\n\r\n中\u{fffd}Z", true},
         {"X\nY\rZ", "中文😀\r\nB\nC\r", "X\nY\rZ\r\n\r\n中文😀\r\nB\nC\r"},
         {std::string("old\0suffix", 10), "new", "old\r\n\r\nnew"},
         {"old", std::string("A\0B", 3), "old\r\n\r\nA B"},
@@ -1389,6 +1631,45 @@ void Utilities(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     UtilityTextBoundaries(frame, editor, peer);
     UtilityFallbacks(frame, editor, peer);
     UtilitySavedState(frame, editor, peer);
+#ifdef __WXMSW__
+    // Adjacent raw C2 A0 bytes are valid UTF-8 for NBSP, but in the native
+    // document they represent two CP1252 characters or one GBK character.
+    for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+        const auto path = TestFiles::TemporaryDirectory("clipboard-native.txt");
+        TestFiles::OpenEmptyAnsi(frame, path, page);
+        const std::string before = "A\xc2\xa0éZ";
+        const std::string selected = page == FileEncoding::Gbk ? "\u807dé" : "Â\u00a0é";
+        EditorCoreObservation::SetNativeText(*editor, before, {{1, 3}});
+        editor->Send(SetSel, 5, 1);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(Copy);
+        Require(peer.Request("utility-read") == "stream" && peer.SavedText() == selected,
+                "Copy decodes native runs separately from ordinary UTF-8 using the document page");
+        editor->Send(CopyRange, 0, before.size());
+        Require(peer.Request("utility-read") == "stream" && peer.SavedText() == "A" + selected + "Z",
+                "Copy All includes native runs outside the main selection");
+        editor->Send(LineCopy, 1);
+        Require(peer.Request("shape-read") == "line" && peer.SavedText() == "A" + selected + "Z",
+                "Line Copy keeps the original clipboard tag and native text");
+        peer.OfferText("old");
+        Require(editor->CopyAdd() && peer.Request("utility-read") == "stream" &&
+                    peer.SavedText() == "old\r\n\r\n" + selected,
+                "Copy Add appends the decoded native selection");
+        editor->Send(Cut);
+        Require(peer.Request("utility-read") == "stream" && peer.SavedText() == selected && Text(editor) == "AZ",
+                "Cut publishes the same native selection as Copy");
+        editor->Send(Undo);
+        Require(Text(editor) == before && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}},
+                "Undo restores the original native bytes after Cut");
+        editor->Send(SetSel, 0, 0);
+        peer.OfferText("old");
+        Require(editor->CopyAdd() && peer.Request("utility-read") == "stream" &&
+                    peer.SavedText() == "old\r\n\r\nA" + selected + "Z",
+                "whole-document Copy Add decodes the same native bytes");
+        std::filesystem::remove(path);
+    }
+#endif
 }
 
 void PathTextCopies(EditorFrame* frame, EditorControl* editor, Peer& peer) {
@@ -1580,6 +1861,73 @@ void SwapNow(EditorControl* editor) {
     editor->SwapClipboard();
 }
 
+void SwapCharacterBoundaries(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    for (const auto* unit : {"中", "😀", "\r\n"}) {
+        const std::string original = std::string("a") + unit + "b";
+        const auto start = static_cast<intptr_t>(original.size() - 1);
+        TestEditor::ResetStream(editor, original.c_str(), 2, 2);
+        peer.OfferText("Q");
+        SwapNow(editor);
+        Require(Text(editor) == std::string("a") + unit + "Qb", "caret Swap pastes after the complete character");
+        TestEditor::RequireSelection(editor, start, start + 1, "caret Swap selects only the inserted text");
+        editor->Send(Undo);
+        Require(Text(editor) == original && !editor->Send(CanUndo), "one Undo removes the pasted text");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, start, start + 1, "Redo excludes the original character from Swap");
+        editor->Send(Clear);
+        Require(Text(editor) == original, "deleting the swapped text preserves the adjacent character");
+    }
+    for (const bool empty : {false, true}) {
+        TestEditor::ResetStream(editor, empty ? "a\rb" : "a\roldb", empty ? 2 : 5, 2, Scintilla::EndOfLine::Lf);
+        editor->Send(SetPasteConvertEndings, 1);
+        peer.OfferText("\nQ");
+        SwapNow(editor);
+        Require(Text(editor) == "a\r\nQb", "the inserted LF joins the original CR");
+        TestEditor::RequireSelection(editor, empty ? 3 : 4, empty ? 4 : 3, "Swap excludes the original CR");
+        editor->Send(Clear);
+        Require(Text(editor) == "a\r\nb", "deleting the swapped text preserves the joined line break");
+        TestEditor::ResetStream(editor, empty ? "a\nb" : "aold\nb", 1, empty ? 1 : 4, Scintilla::EndOfLine::Cr);
+        peer.OfferText("Q\r");
+        SwapNow(editor);
+        Require(Text(editor) == "aQ\r\nb", "the inserted CR joins the original LF");
+        TestEditor::RequireSelection(editor, 1, 2, "Swap excludes the original LF");
+        editor->Send(Clear);
+        Require(Text(editor) == "a\r\nb", "clearing a swapped suffix preserves the joined line break");
+    }
+    TestEditor::ResetStream(editor, "Aold中", 4, 1);
+    editor->Send(SetReadOnly, 1);
+    peer.OfferText("1234");
+    SwapNow(editor);
+    editor->Send(SetReadOnly, 0);
+    TestEditor::RequireSelection(editor, 4, 1, "protected Swap avoids splitting an adjacent character");
+    editor->Send(Clear);
+    Require(Text(editor) == "A中", "deleting after unlock preserves the adjacent character");
+
+    TestEditor::ResetStream(editor, "abcd efgh", 1, 3);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(AddSelection, 8, 6);
+    editor->Send(SetMainSelection, 1);
+    peer.OfferText("中");
+    SwapNow(editor);
+    Require(Text(editor) == "ad e中h", "Swap inserts at the shifted main selection");
+    TestEditor::RequireSelection(editor, 4, 7, "a shifted Swap selects the whole inserted character");
+    editor->Send(Undo);
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 4, 7, "Redo restores the safe Swap range");
+    editor->Send(SetMultipleSelection, 0);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+
+    TestEditor::ResetStream(editor, "AoldZ", 2, 2, Scintilla::EndOfLine::CrLf);
+    peer.OfferText("中", "utility-offer-line");
+    SwapNow(editor);
+    Require(Text(editor) == "中\r\nAoldZ", "line Swap inserts the Unicode offer before the caret line");
+    TestEditor::RequireSelection(editor, 0, 5, "line Swap selects the character and generated CRLF only");
+    editor->Send(Clear);
+    Require(Text(editor) == "AoldZ", "Delete after line Swap preserves the original line prefix");
+}
+
 void SwapBoundaries(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
     // Literal original Windows results at Notepad4 89b8b36; see original-clipboard-transfer.md.
@@ -1614,6 +1962,11 @@ void SwapBoundaries(EditorControl* editor, Peer& peer) {
                     "empty-selection Swap preserves the ordinary paste-convert setting");
             TestEditor::RequireSelection(editor, 2, convert ? fixture.pastedEnd : 10,
                                          "ordinary Paste determines the exact selected span");
+            editor->Send(Message::Undo);
+            TestEditor::RequireSelection(editor, 2, 2, "Undo restores the caret before Swap");
+            editor->Send(Message::Redo);
+            TestEditor::RequireSelection(editor, 2, convert ? fixture.pastedEnd : 10,
+                                         "Redo selects the same pasted span as Swap");
             Require(peer.Request("utility-formats") == "empty",
                     "mixed-EOL caret Swap independently clears native data");
         }
@@ -1624,8 +1977,8 @@ void SwapBoundaries(EditorControl* editor, Peer& peer) {
         TestEditor::ResetStream(editor, "AoldZ", 1, 4);
         peer.OfferText(offer);
         SwapNow(editor);
-        Require(Text(editor) == (inserts ? "AXZ" : "AoldZ") && editor->Send(Message::GetModify) == inserts &&
-                    editor->Send(Message::CanUndo) == inserts,
+        Require(Text(editor) == (inserts ? "AXZ" : "AoldZ") && (editor->Send(Message::GetModify) != 0) == inserts &&
+                    (editor->Send(Message::CanUndo) != 0) == inserts,
                 "selected Swap uses the native C-string boundary and leaves empty text unchanged");
         TestEditor::RequireSelection(editor, 1, inserts ? 2 : 4,
                                      "selected C-string boundary retains original endpoints");
@@ -1726,6 +2079,51 @@ void RequireRectangleRanges(EditorControl* editor, bool reverse) {
                 "native rectangular ranges match independent original byte positions");
     }
 }
+void SwapColumnCarets(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    const auto savedMode = editor->Send(GetMultiPaste);
+    for (const bool reverse : {false, true}) {
+        const auto reset = [&] {
+            TestEditor::ResetStream(editor, "ab\r\nab", 0, 0, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 5);
+            Require(editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 2,
+                    "column Swap starts at two empty carets");
+        };
+        for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
+            reset();
+            editor->Send(SetMultiPaste, std::to_underlying(mode));
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
+            SwapNow(editor);
+            const bool each = mode == Scintilla::MultiPaste::Each;
+            const auto start = each && !reverse ? 6 : 1;
+            Require(Text(editor) == (each ? "aQb\r\naQb" : "aQb\r\nab"), "column Swap follows Once and Each");
+            TestEditor::RequireSelection(editor, start, start + 1, "column Swap selects just the main insertion");
+            editor->Send(Undo);
+            Require(Text(editor) == "ab\r\nab" && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                    "Undo restores the empty column");
+            editor->Send(Redo);
+            TestEditor::RequireSelection(editor, start, start + 1, "Redo selects the main column insertion");
+            editor->Send(Clear);
+            Require(Text(editor) == (!each     ? "ab\r\nab"
+                                     : reverse ? "ab\r\naQb"
+                                               : "aQb\r\nab"),
+                    "clearing a column Swap leaves adjacent text and line endings intact");
+        }
+        reset();
+        peer.OfferText("X\r\nY\r\n", "utility-offer-rectangle");
+        SwapNow(editor);
+        Require(Text(editor) == "aXb\r\naYb", "rectangle offer inserts at the top of the empty column");
+        TestEditor::RequireSelection(editor, 1, 1, "rectangle Swap does not select the text between the corners");
+        editor->Send(Undo);
+        Require(Text(editor) == "ab\r\nab" && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 1) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 5),
+                "Undo restores both corners after a rectangular offer");
+    }
+    editor->Send(SetMultiPaste, savedMode);
+}
+
 void SwapSelectedRectangles(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
     for (const bool reverse : {false, true}) {
@@ -1743,8 +2141,11 @@ void SwapSelectedRectangles(EditorControl* editor, Peer& peer) {
         SwapNow(editor);
         Require(Text(editor) == (reverse ? "aQ\r\nRcd\r\nacd\r\nacd" : "acd\r\nacd\r\naQ\r\nRcd"),
                 "selected rectangle Swap retains original main-range insertion site");
-        TestEditor::RequireSelection(editor, reverse ? 5 : 1, reverse ? 1 : 5,
-                                     "rectangle Swap uses original rectangle endpoint direction and becomes stream");
+        const auto check = [&] {
+            TestEditor::RequireSelection(editor, reverse ? 5 : 11, reverse ? 1 : 15,
+                                         "rectangle Swap selects the actual replacement in the original direction");
+        };
+        check();
         Require(!editor->Send(SelectionIsRectangle) && peer.Request("utility-read") == "rectangle",
                 "selected rectangle Swap independently publishes original rectangular Cut metadata");
 #ifdef __WXGTK__
@@ -1753,6 +2154,13 @@ void SwapSelectedRectangles(EditorControl* editor, Peer& peer) {
         Require(peer.SavedText() == "b\r\nb\r\nb", "Windows native rectangle retains original cut text bytes");
 #endif
         peer.PreserveSavedText("clipboard-swap-rectangle-peer.txt");
+        editor->Send(Undo);
+        Require(Text(editor) == "abcd\r\nabcd\r\nabcd" && !editor->Send(CanUndo),
+                "one Undo restores the rectangle before Swap");
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(Text(editor) == "acd\r\nacd\r\nacd", "Delete after rectangle Swap only removes the replacement");
     }
 }
 void SwapRectanglePlainText(EditorControl* editor) {
@@ -1775,14 +2183,31 @@ void SwapRectanglePlainText(EditorControl* editor) {
 }
 void SwapShapes(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
+    TestEditor::ResetStream(editor, "a\r\nbb\r\n\r\nlast", 7, 4, Scintilla::EndOfLine::CrLf);
+    editor->Send(Message::SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+    peer.OfferText("X\r\n");
+    SwapNow(editor);
+    Require(Text(editor) == "a\r\nX\r\nlast", "Swap replaces precisely the two selected rows");
+    Require(peer.Request("utility-read") == "line" && peer.SavedText() == "bb\r\n\r\n",
+            "Swap publishes the final selected blank row with its CRLF");
+    editor->Send(Message::Undo);
+    Require(Text(editor) == "a\r\nbb\r\n\r\nlast" && !editor->Send(Message::CanUndo),
+            "one Undo restores the swapped lines");
     for (const char* marker : {"utility-offer-line", "utility-offer-vsline"}) {
         TestEditor::ResetStream(editor, "AoldZ", 2, 2, Scintilla::EndOfLine::CrLf);
         peer.OfferText("X\r\nY", marker);
         SwapNow(editor);
         Require(Text(editor) == "X\r\nY\r\nAoldZ", "caret Swap uses original tagged line insertion at line start");
-        TestEditor::RequireSelection(editor, 2, 8, "line Swap selects the actual old/new caret span");
+        TestEditor::RequireSelection(editor, 0, 6, "line Swap selects the inserted rows and their final separator");
         Require(peer.Request("utility-formats") == "empty",
                 "tagged line Swap independently clears every native format");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == "AoldZ" && !editor->Send(Message::CanUndo), "Undo removes both inserted rows");
+        TestEditor::RequireSelection(editor, 2, 2, "Undo restores the column before line Swap");
+        editor->Send(Message::Redo);
+        TestEditor::RequireSelection(editor, 0, 6, "Redo selects the inserted lines above the caret");
+        editor->Send(Message::Clear);
+        Require(Text(editor) == "AoldZ", "clearing a line Swap leaves the original text intact");
     }
     for (const char* marker : {"utility-offer-rectangle", "utility-offer-both"}) {
         TestEditor::ResetStream(editor, "AA\r\nAA", 1, 1, Scintilla::EndOfLine::CrLf);
@@ -1807,6 +2232,25 @@ void SwapShapes(EditorControl* editor, Peer& peer) {
 
 void SwapMultiple(EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
+    for (const std::string unit : {"中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "bcd";
+        const auto end = static_cast<intptr_t>(unit.size() + 1);
+        for (const bool additional : {false, true}) {
+            TestEditor::ResetStream(editor, before.c_str(), end + 1, end + 2, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, additional);
+            editor->Send(AddSelection, 2, 2);
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
+            SwapNow(editor);
+            const auto expected = "a" + unit + (additional ? "Qbd" : "Qbcd");
+            Require(Text(editor) == expected, "Swap with secondary text inserts after the whole main character");
+            TestEditor::RequireSelection(editor, end + 1, end, "Swap selects only the insertion at the main caret");
+            editor->Send(Undo);
+            Require(Text(editor) == before && !editor->Send(CanUndo), "one Undo restores the mixed Swap");
+            editor->Send(Redo);
+            Require(Text(editor) == expected, "Redo restores the complete character and mixed Swap");
+        }
+    }
     for (const bool additional : {false, true}) {
         TestEditor::ResetStream(editor, "abcd efgh ijkl", 1, 3, Scintilla::EndOfLine::CrLf);
         editor->Send(SetMultipleSelection, 1);
@@ -1817,10 +2261,18 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
         SwapNow(editor);
         Require(Text(editor) == (additional ? "ad eQQQh ijkl" : "abcd eQQQh ijkl"),
                 "Swap retains original selected-range filtering and main insertion");
-        TestEditor::RequireSelection(editor, 6, 9, "multiple-selection Swap retains recorded original endpoints");
+        const auto start = additional ? 4 : 6;
+        TestEditor::RequireSelection(editor, start, start + 3, "Swap follows the main range after earlier deletions");
         Require(editor->Send(GetSelections) == 1 && peer.Request("utility-read") == "stream" &&
                     peer.SavedText() == "bc\r\nfg",
                 "Cut extracts every original range before selection filtering");
+        editor->Send(Undo);
+        Require(Text(editor) == "abcd efgh ijkl" && !editor->Send(CanUndo), "one Undo restores both swapped ranges");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, start, start + 3, "Redo selects the shifted ASCII replacement");
+        editor->Send(Clear);
+        Require(Text(editor) == (additional ? "ad eh ijkl" : "abcd eh ijkl"),
+                "Delete after Swap keeps all neighboring ASCII characters");
     }
     for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
         TestEditor::ResetStream(editor, "abcd efgh", 1, 1);
@@ -1833,9 +2285,16 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
         SwapNow(editor);
         Require(Text(editor) == (mode == Scintilla::MultiPaste::Once ? "abcd eQfgh" : "aQbcd eQfgh"),
                 "caret Swap retains original Once/Each multi-paste behavior");
-        TestEditor::RequireSelection(editor, 6, mode == Scintilla::MultiPaste::Once ? 7 : 8,
-                                     "multi-caret Swap selects the recorded old/new main caret span");
+        const auto start = mode == Scintilla::MultiPaste::Once ? 6 : 7;
+        TestEditor::RequireSelection(editor, start, start + 1, "multi-caret Swap selects just the main insertion");
         Require(peer.Request("utility-formats") == "empty", "multi-caret Swap clears independent native ownership");
+        editor->Send(Undo);
+        Require(Text(editor) == "abcd efgh" && !editor->Send(CanUndo), "Undo removes all caret insertions");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, start, start + 1, "Redo follows the shifted main insertion");
+        editor->Send(Clear);
+        Require(Text(editor) == (mode == Scintilla::MultiPaste::Once ? "abcd efgh" : "aQbcd efgh"),
+                "clearing the main insertion leaves the preceding original character intact");
     }
     editor->Send(SetMultipleSelection, 0);
     editor->Send(SetAdditionalSelectionTyping, 0);
@@ -1850,6 +2309,43 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
     TestEditor::RequireSelection(editor, 1, 4, "virtual caret Swap selects padding and inserted text together");
     editor->Send(Undo);
     Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2, "Undo restores the original virtual caret state");
+    TestEditor::ResetStream(editor, "ab\r\ncd", 1, 1, Scintilla::EndOfLine::CrLf);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+    editor->Send(AddSelection, 6, 6);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 1, 2);
+    editor->Send(SetSelectionNCaretVirtualSpace, 1, 2);
+    peer.OfferText("Q");
+    SwapNow(editor);
+    Require(Text(editor) == "aQb\r\ncd  Q", "Swap realizes the main virtual caret after an earlier paste");
+    TestEditor::RequireSelection(editor, 7, 10, "only the main padding and pasted bytes are selected");
+    editor->Send(Undo);
+    Require(Text(editor) == "ab\r\ncd" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 1) == 2,
+            "Undo restores both carets including virtual space");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 7, 10, "Redo selects the shifted virtual paste");
+    editor->Send(Clear);
+    Require(Text(editor) == "aQb\r\ncd", "clearing the virtual paste leaves preceding text alone");
+    editor->Send(SetMultipleSelection, 0);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    TestEditor::ResetStream(editor, "   \r\nZ", 3, 3, Scintilla::EndOfLine::CrLf);
+    const auto useTabs = editor->Send(GetUseTabs);
+    const auto tabWidth = editor->Send(GetTabWidth);
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabWidth, 4);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 1);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 1);
+    peer.OfferText("Q");
+    SwapNow(editor);
+    Require(Text(editor) == "\tQ\r\nZ", "Swap expands the virtual caret using the configured tab stop");
+    TestEditor::RequireSelection(editor, 1, 2, "a tab covering pre-existing indentation stays outside the selection");
+    editor->Send(Clear);
+    Require(Text(editor) == "\t\r\nZ", "clearing the swapped text retains indentation and the next row");
+    editor->Send(SetUseTabs, useTabs);
+    editor->Send(SetTabWidth, tabWidth);
     TestEditor::ResetStream(editor, "a\r\nb", 0, 0, Scintilla::EndOfLine::CrLf);
     editor->Send(SetSelectionMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Rectangle)));
     editor->Send(SetRectangularSelectionAnchor, 1);
@@ -1860,7 +2356,7 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
     SwapNow(editor);
     Require(Text(editor) == "a\r\nbQ" && peer.Request("utility-read") == "rectangle" && peer.SavedText() == "\r\n",
             "selected virtual rectangle Swap retains original empty-row Cut payload and insertion");
-    TestEditor::RequireSelection(editor, 1, 2, "selected virtual rectangle Swap becomes the original stream span");
+    TestEditor::RequireSelection(editor, 4, 5, "virtual rectangle Swap selects Q instead of half the CRLF");
     std::puts("PASS: multiple selections, Once/Each carets and original virtual space");
 }
 
@@ -2165,6 +2661,8 @@ void Swap(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     Require(Text(editor) == "AoXldZ" && peer.Request("utility-formats") == "empty",
             "empty-selection Redo retains independently observed clipboard emptiness");
     std::puts("PASS: empty-selection Paste, selected span and independent Clear Clipboard history");
+    SwapColumnCarets(editor, peer);
+    SwapCharacterBoundaries(editor, peer);
     SwapBoundaries(editor, peer);
     SwapAvailability(frame, editor, peer);
     SwapShapes(editor, peer);
@@ -2219,6 +2717,700 @@ void UnchangedToolbarClipboard(EditorFrame* frame) {
             "unchanged toolbar UpdateUI leaves the async clipboard sink available to an independent requester");
 }
 #endif
+
+// Render an owned offer on demand inside the platform clipboard read.
+class DeferredText final : public wxTextDataObject {
+public:
+    explicit DeferredText(std::shared_ptr<std::function<void()>> callback, bool onRelease = false)
+        : wxTextDataObject("offer"), callback_(std::move(callback)), onRelease_(onRelease) {}
+    ~DeferredText() override {
+        if (onRelease_) Dispatch();
+    }
+    wxString GetText() const override {
+        if (!onRelease_) Dispatch();
+        return wxTextDataObject::GetText();
+    }
+
+private:
+    void Dispatch() const {
+        if (auto callback = std::exchange(*callback_, {})) callback();
+    }
+    std::shared_ptr<std::function<void()>> callback_;
+    bool onRelease_;
+};
+
+#ifdef __WXMSW__
+void CheckComposingClipboard(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    peer.OfferText("offer");
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    const auto check = [&](int anchor, auto transfer) {
+        TestEditor::ResetStream(editor, "draft", anchor, 0);
+        SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
+        const bool canPaste = editor->CanPasteText(true);
+        transfer();
+        SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+        Require(!canPaste && Text(editor) == "draft" && !editor->Send(CanUndo) &&
+                    EditorClipboard::ReadPlainText(*editor) == "offer",
+                "clipboard transfers cannot change either side during composition");
+        TestEditor::RequireSelection(editor, anchor, 0, "a blocked transfer keeps the IME target");
+    };
+    check(0, [&] { editor->SwapClipboard(); });
+    check(3, [&] { editor->SwapClipboard(); });
+    check(3, [&] { editor->Send(Paste); });
+    check(3, [&] { editor->Send(Cut); });
+    check(3, [&] { editor->Send(LineCut); });
+    check(0, [&] { editor->Send(CutAllowLine); });
+    editor->SwapClipboard();
+    Require(Text(editor) == "offerdraft", "a caret swap works again after composition");
+}
+
+void CheckDeferredOleDrop(EditorControl* editor) {
+    using enum Scintilla::Message;
+    auto* target = editor->GetDropTarget();
+    bool retained = true;
+    for (const bool protect : {false, true}) {
+        TestEditor::ResetStream(editor, "left right");
+        auto callback = std::make_shared<std::function<void()>>();
+        DeferredText data(callback);
+        bool rendered = false;
+        *callback = [&] {
+            rendered = true;
+            if (protect)
+                editor->Send(SetReadOnly, 1);
+            else
+                TestEditor::ResetStream(editor, "next draft");
+        };
+        // Supply the same IDataObject that wxIDropTarget passes to OnData.
+        target->MSWSetDataSource(data.GetInterface());
+        const auto action = target->OnData(50, 5, wxDragMove);
+        target->MSWSetDataSource(nullptr);
+        Require(rendered, "OLE requested delayed text for the drop");
+        if (action != wxDragNone || Text(editor) != (protect ? "left right" : "next draft") || editor->Send(CanUndo) ||
+            editor->Send(GetModify)) {
+            std::println(stderr, "OLE drop on {} target: <{}> action={}", protect ? "protected" : "replaced",
+                         Text(editor), static_cast<int>(action));
+            retained = false;
+        }
+        editor->Send(SetReadOnly, 0);
+    }
+    Require(retained, "a rejected OLE drop cannot request deletion of the source text");
+
+    TestEditor::ResetStream(editor, "draft", 3, 0);
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    auto compose =
+        std::make_shared<std::function<void()>>([window] { SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0); });
+    DeferredText late(compose);
+    target->MSWSetDataSource(late.GetInterface());
+    const auto move = target->OnData(50, 5, wxDragMove);
+    target->MSWSetDataSource(nullptr);
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(!*compose && move == wxDragNone && Text(editor) == "draft" && !editor->Send(CanUndo),
+            "an IME session started during OLE rendering owns the destination");
+
+    std::string contents = "left right";
+    for (int i = 0; i < 100; ++i)
+        contents.append("\nlower line");
+    TestEditor::ResetStream(editor, contents.c_str());
+    editor->Send(SetFirstVisibleLine, 0);
+    const auto x = static_cast<int>(editor->Send(PointXFromPosition, 0, 5));
+    const auto y = static_cast<int>(editor->Send(PointYFromPosition, 0, 5)) + 5;
+    bool scrolled = false;
+    auto scroll = std::make_shared<std::function<void()>>([&] {
+        editor->Send(SetFirstVisibleLine, 10);
+        scrolled = editor->Send(GetFirstVisibleLine) == 10;
+    });
+    DeferredText data(scroll);
+    target->MSWSetDataSource(data.GetInterface());
+    const auto action = target->OnData(x, y, wxDragMove);
+    target->MSWSetDataSource(nullptr);
+    Require(scrolled && action == wxDragMove, "OLE move completes after the viewport scrolls");
+    const auto offset = Text(editor).find("offer");
+    if (offset != 5) std::println(stderr, "OLE dropped at byte {} instead of 5", offset);
+    contents.insert(5, "offer");
+    Require(Text(editor) == contents, "scrolling during OLE rendering keeps the drop at the original byte position");
+}
+#endif
+
+void CheckDeferredReads(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool swap : {false, true}) {
+        for (const bool caret : {false, true}) {
+            TestEditor::ResetStream(editor, "one two", 0, caret ? 0 : 3);
+            auto callback = std::make_shared<std::function<void()>>();
+            {
+                wxClipboardLocker lock;
+                Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish deferred native text");
+            }
+            bool rendered = false;
+            *callback = [&] {
+                rendered = true;
+                if (caret)
+                    TestEditor::ResetStream(editor, "new doc", 0, 0);
+                else
+                    editor->Send(SetSel, 4, 7);
+            };
+            if (swap)
+                editor->SwapClipboard();
+            else
+                editor->Send(Paste);
+            *callback = {};
+            Require(rendered, "clipboard text was rendered during the command");
+            Require(EditorClipboard::ReadPlainText(*editor) == "offer",
+                    "abandoned clipboard commands leave the delayed offer available");
+            if (Text(editor) != (caret ? "new doc" : "one two") || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(GetAnchor) != (caret ? 0 : 4) || editor->Send(GetCurrentPos) != (caret ? 0 : 7)) {
+                std::println(stderr, "{} changed a new {}: {}", swap ? "Swap" : "Paste",
+                             caret ? "document" : "selection", Text(editor));
+                retained = false;
+            }
+        }
+    }
+    Require(retained, "clipboard reads cannot replace a new document or selection");
+}
+
+void CheckDeferredProtection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool initiallyReadOnly : {false, true}) {
+        for (const bool swap : {false, true}) {
+            for (const bool caret : {false, true}) {
+                const auto end = caret ? 0 : 3;
+                TestEditor::ResetStream(editor, "one two", 0, end);
+                editor->Send(SetReadOnly, initiallyReadOnly);
+                auto callback = std::make_shared<std::function<void()>>();
+                {
+                    wxClipboardLocker lock;
+                    Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish delayed offer");
+                }
+                bool rendered = false;
+                *callback = [&] {
+                    rendered = true;
+                    editor->Send(SetReadOnly, !initiallyReadOnly);
+                };
+                if (swap)
+                    editor->SwapClipboard();
+                else
+                    editor->Send(Paste);
+                *callback = {};
+                Require(rendered && editor->Send(GetReadOnly) == !initiallyReadOnly,
+                        "the delayed clipboard read changed write access");
+                editor->Send(SetReadOnly, 0);
+                if (Text(editor) != "one two" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                    editor->Send(GetAnchor) != 0 || editor->Send(GetCurrentPos) != end ||
+                    EditorClipboard::ReadPlainText(*editor) != "offer") {
+                    std::println(stderr, "Stale {}: readOnly={}, caret={}, result={}", swap ? "Swap" : "Paste",
+                                 initiallyReadOnly, caret, Text(editor));
+                    retained = false;
+                }
+            }
+        }
+    }
+    Require(retained, "Paste and Swap abandon delayed offers when write access changes");
+}
+
+auto OfferWithReleaseCallback() {
+    auto callback = std::make_shared<std::function<void()>>();
+    wxClipboardLocker lock;
+    Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, true)),
+            "publish an owned offer with an ownership-loss callback");
+    return callback;
+}
+
+void CheckPartialNativeCut(EditorFrame* frame, EditorControl* editor, [[maybe_unused]] Peer& peer) {
+    using enum Scintilla::Message;
+    editor->Send(SetReadOnly, 0);
+    editor->Send(SetSavePoint);
+    const auto path = TestFiles::TemporaryDirectory("partial-cut.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open a native GBK buffer for failed clipboard transfers");
+    const std::string before = "a\x81]b";
+    const NativeByteRanges raw{{1, 3}};
+    EditorCoreObservation::SetNativeText(*editor, before, raw);
+    editor->Send(SetSel, 2, 1);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+#ifdef __WXMSW__
+    Require(peer.Request("hold") == "held", "hold clipboard during a partial native Cut");
+    editor->Send(Cut);
+    Require(peer.Request("release") == "released", "release clipboard after failed native Cut");
+#else
+    {
+        wxClipboardLocker lock;
+        Require(!!lock, "hold clipboard during a partial native Cut");
+        editor->Send(Cut);
+    }
+#endif
+    Require(Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo) &&
+                editor->Send(GetAnchor) == 2 && editor->Send(GetCurrentPos) == 1,
+            "a failed Cut retains the exact original partial selection");
+    auto callback = OfferWithReleaseCallback();
+    *callback = [&] { editor->Send(SetSel, 3, 4); };
+    editor->Send(Cut);
+    *callback = {};
+    Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 3 &&
+                editor->Send(GetCurrentPos) == 4,
+            "a delayed Cut keeps the new selection made by a clipboard callback");
+}
+
+void CheckDeferredRectangle(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const std::string_view command : {"Paste", "Cut", "Swap"}) {
+        constexpr auto original = "abcd\r\nabcd\r\nabcd";
+        TestEditor::ResetStream(editor, original, 0, 0, Scintilla::EndOfLine::CrLf);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+        editor->Send(SetRectangularSelectionAnchor, 1);
+        editor->Send(SetRectangularSelectionCaret, 14);
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNEnd, 1) == 8,
+                "rectangle starts with three one-character rows");
+        const bool cut = command == "Cut";
+        auto callback = std::make_shared<std::function<void()>>();
+        {
+            wxClipboardLocker lock;
+            Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, cut)), "publish rectangle fixture");
+        }
+        bool changed = false;
+        *callback = [&] {
+            editor->Send(SetSelectionNEnd, 1, 9);
+            changed = editor->Send(GetSelectionNEnd, 1) == 9 && editor->Send(GetRectangularSelectionAnchor) == 1 &&
+                      editor->Send(GetRectangularSelectionCaret) == 14;
+        };
+        if (cut)
+            editor->Send(Cut);
+        else if (command == "Paste")
+            editor->Send(Paste);
+        else
+            editor->SwapClipboard();
+        *callback = {};
+        Require(changed, "clipboard callback changed just the middle row of the rectangle");
+        if (Text(editor) != original || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            editor->Send(GetSelections) != 3 || editor->Send(GetSelectionNEnd, 1) != 9 ||
+            (!cut && EditorClipboard::ReadPlainText(*editor) != "offer")) {
+            std::println(stderr, "{} edited a changed rectangle: {}", command, Text(editor));
+            retained = false;
+        }
+    }
+    Require(retained, "clipboard edits must retain every row of the original rectangle");
+}
+
+void CheckClipboardRelease(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool swap : {false, true}) {
+        TestEditor::ResetStream(editor, "one two", 0, 3);
+        auto callback = OfferWithReleaseCallback();
+        bool released = false;
+        *callback = [&] {
+            released = true;
+            editor->Send(SetSel, 4, 7);
+        };
+        if (swap)
+            editor->SwapClipboard();
+        else
+            editor->Send(Cut);
+        *callback = {};
+        Require(released, "the previous offer was released during clipboard publication");
+        Require(EditorClipboard::ReadPlainText(*editor) == "one", "the clipboard received the original selection");
+        if (Text(editor) != "one two" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            editor->Send(GetAnchor) != 4 || editor->Send(GetCurrentPos) != 7) {
+            std::println(stderr, "{} edited the new selection on clipboard release: {}", swap ? "Swap" : "Cut",
+                         Text(editor));
+            retained = false;
+        }
+    }
+    Require(retained, "clipboard ownership changes cannot redirect Cut or Swap to another selection");
+}
+
+void CheckDeferredMultiSelection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    const auto mode = editor->Send(GetMultiPaste);
+    editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    bool retained = true;
+    for (const std::string_view command : {"Cut Line", "Swap", "Paste", "Paste Each"}) {
+        TestEditor::ResetStream(editor, "one\ntwo", 0, 3, Scintilla::EndOfLine::Lf);
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+        editor->Send(AddSelection, 7, 4);
+        editor->Send(SetMainSelection, 0);
+        const bool cut = command == "Cut Line";
+        auto callback = std::make_shared<std::function<void()>>();
+        {
+            wxClipboardLocker lock;
+            Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, cut)), "offer multi-range text");
+        }
+        bool changed = false;
+        *callback = [&] {
+            changed = true;
+            if (command == "Paste Each")
+                editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+            else
+                editor->Send(SetAdditionalSelectionTyping, 1);
+        };
+        if (cut)
+            editor->CutLine();
+        else if (command == "Swap")
+            editor->SwapClipboard();
+        else
+            editor->Send(Paste);
+        *callback = {};
+        Require(changed, "clipboard callback enabled editing additional ranges");
+        const auto offer = EditorClipboard::ReadPlainText(*editor);
+        if (Text(editor) != "one\ntwo" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            editor->Send(GetSelections) != 2 || offer != (cut ? "one\n" : "offer")) {
+            std::println(stderr, "{} changed multi-selection targets: text=<{}> offer=<{}>", command, Text(editor),
+                         offer.value_or(""));
+            retained = false;
+        }
+    }
+    editor->Send(SetMultiPaste, mode);
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+    Require(retained, "clipboard callbacks cannot extend an edit to previously excluded selections");
+}
+
+void CheckLineCutRelease(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    bool retained = true;
+    for (const bool explicitLine : {false, true}) {
+        for (const bool edit : {false, true}) {
+            TestEditor::ResetStream(editor, "one\ntwo", 1, explicitLine ? 2 : 1);
+            auto callback = OfferWithReleaseCallback();
+            bool released = false;
+            *callback = [&] {
+                released = true;
+                editor->Send(SetSel, 4, 7);
+                if (edit) editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("other"));
+            };
+            if (explicitLine)
+                editor->CutLine();
+            else
+                editor->Cut();
+            *callback = {};
+            Require(released, "line cut released the previous offer");
+            if (edit) {
+                Require(Text(editor) == "one\nother" && editor->Send(CanUndo), "only the nested edit was applied");
+                editor->Send(Undo);
+            }
+            if (Text(editor) != "one\ntwo" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(GetAnchor) != 4 || editor->Send(GetCurrentPos) != 7) {
+                std::println(stderr, "{} changed the nested selection {}: {} -> {}", explicitLine ? "Cut Line" : "Cut",
+                             edit ? "on Undo" : "on release", editor->Send(GetAnchor), editor->Send(GetCurrentPos));
+                retained = false;
+            }
+        }
+    }
+    Require(retained, "line cuts leave the new selection and nested undo history intact");
+}
+
+void CheckAllowLine(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "one\ntwo", 1, 1, Scintilla::EndOfLine::Lf);
+#ifdef __WXMSW__
+    Require(peer.Request("hold") == "held", "peer holds clipboard before CutAllowLine");
+    editor->Send(CutAllowLine);
+    Require(peer.Request("release") == "released", "peer releases clipboard after CutAllowLine");
+    Require(Text(editor) == "one\ntwo" && !editor->Send(CanUndo),
+            "failed CutAllowLine publication must not delete the line");
+#endif
+    auto callback = OfferWithReleaseCallback();
+    bool released = false;
+    *callback = [&] {
+        released = true;
+        editor->Send(SetSel, 5, 5);
+    };
+    editor->Send(CutAllowLine);
+    *callback = {};
+    Require(released && EditorClipboard::ReadPlainText(*editor) == "one\n",
+            "CutAllowLine offers the original line including the document EOL");
+    Require(Text(editor) == "one\ntwo" && editor->Send(GetCurrentPos) == 5 && !editor->Send(GetModify) &&
+                !editor->Send(CanUndo),
+            "CutAllowLine does not delete the new caret line after a clipboard callback");
+    Gesture(editor);
+    editor->Send(CopyAllowLine);
+    SettleClipboard();
+    Require(peer.Request("shape-read") == "line" && peer.SavedText() == "two\n",
+            "CopyAllowLine appends a line ending to an unterminated last line");
+    Gesture(editor);
+    editor->Send(CutAllowLine);
+    SettleClipboard();
+    Require(Text(editor) == "one\n" && peer.Request("shape-read") == "line" && peer.SavedText() == "two\n",
+            "CutAllowLine deletes the line after successful publication");
+    editor->Send(Undo);
+    Require(Text(editor) == "one\ntwo" && !editor->Send(CanUndo), "one Undo restores the last line");
+    TestEditor::ResetStream(editor, "a\rB\n\nq", 2, 2, Scintilla::EndOfLine::Lf);
+    Gesture(editor);
+    editor->Send(CutAllowLine);
+    SettleClipboard();
+    Require(Text(editor) == "a\r\n\nq" && peer.Request("shape-read") == "line" && peer.SavedText() == "B\n",
+            "CutAllowLine copies the full line without consuming the following empty row");
+    TestEditor::RequireSelection(editor, 3, 3, "CutAllowLine leaves the caret outside CRLF");
+    editor->Send(Undo);
+    Require(Text(editor) == "a\rB\n\nq" && !editor->Send(CanUndo), "Undo restores the cut row");
+    editor->Send(Redo);
+    Require(Text(editor) == "a\r\n\nq", "Redo preserves the following empty row");
+    TestEditor::RequireSelection(editor, 3, 3, "Redo leaves the caret outside CRLF");
+}
+
+void CheckProtectedClipboardRanges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    constexpr int protectedStyle = 60;
+    bool applied = true;
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    const auto protect = [&](int start, int length) {
+        editor->Send(StartStyling, start);
+        editor->Send(SetStyling, length, protectedStyle);
+        applied &= editor->Send(GetStyleIndexAt, start) == protectedStyle;
+    };
+    bool retained = true;
+    for (const bool onRelease : {false, true}) {
+        TestEditor::ResetStream(editor, "one\r\ntwo", 1, 1, Scintilla::EndOfLine::CrLf);
+        auto callback = OfferWithReleaseCallback();
+        bool released = false;
+        *callback = [&] {
+            released = true;
+            if (onRelease) protect(4, 1);
+        };
+        if (!onRelease) protect(3, 1);
+        editor->Send(CutAllowLine);
+        *callback = {};
+        if (released != onRelease || Text(editor) != "one\r\ntwo" || editor->Send(GetModify) || editor->Send(CanUndo) ||
+            editor->Send(GetCurrentPos) != 1) {
+            std::println(stderr, "CutAllowLine ignored protected CRLF: onRelease={}, text={}", onRelease, Text(editor));
+            retained = false;
+        }
+    }
+    const auto mode = editor->Send(GetMultiPaste);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    const auto checkLine = [&](bool paste, bool secondary) {
+        TestEditor::ResetStream(editor, "one\r\ntwo", 1, 1, Scintilla::EndOfLine::CrLf);
+        if (secondary) {
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 0);
+            editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+            editor->Send(AddSelection, 6, 6);
+            editor->Send(SetMainSelection, 0);
+        }
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        const auto count = secondary ? 2 : 1;
+        Require(editor->Send(GetSelections) == count, "expected line selection count before filtering");
+        OfferWithReleaseCallback();
+        protect(4, 1);
+        const bool canPaste = editor->CanPasteText(true) || editor->Send(CanPaste);
+        editor->Send(paste ? Paste : Cut);
+        if (canPaste || Text(editor) != "one\r\ntwo" || editor->Send(GetModify) || editor->Send(CanUndo) ||
+            editor->Send(GetSelections) != count || EditorClipboard::ReadPlainText(*editor) != "offer") {
+            std::println(stderr, "Line selection {} ignored protected LF with {} ranges: {}", paste ? "Paste" : "Cut",
+                         count, Text(editor));
+            retained = false;
+        }
+    };
+    for (const bool secondary : {false, true}) {
+        checkLine(false, secondary);
+        checkLine(true, secondary);
+    }
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+    Require(editor->CanPasteText(true) && editor->Send(CanPaste), "paste into both ranges leaves the LF outside them");
+    editor->Send(Paste);
+    Require(Text(editor) == "offer\r\ntofferwo", "paste into each range retains the protected CRLF");
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+    TestEditor::ResetStream(editor, "one two", 0, 3);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    auto callback = std::make_shared<std::function<void()>>();
+    {
+        wxClipboardLocker lock;
+        Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish delayed paste");
+    }
+    bool rendered = false;
+    *callback = [&] {
+        rendered = true;
+        protect(1, 1);
+    };
+    editor->Send(Paste);
+    *callback = {};
+    Require(rendered, "Paste read the delayed offer");
+    if (Text(editor) != "one two" || editor->Send(GetModify) || editor->Send(CanUndo) || editor->Send(GetAnchor) != 0 ||
+        editor->Send(GetCurrentPos) != 3) {
+        std::println(stderr, "Paste ignored newly protected selection: {}", Text(editor));
+        retained = false;
+    }
+    editor->Send(SetMultiPaste, mode);
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
+    editor->Send(TextHeight);
+    editor->Send(SetLexer, lexer);
+    Require(applied, "protected style applied");
+    Require(retained, "clipboard edits respect protected ranges before and after native callbacks");
+}
+
+void CheckPendingPasteBoard(EditorFrame* frame, EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    SettleClipboard();
+    peer.OfferText("external");
+    PasteBoard board(*frame);
+    if (!board.Error().empty()) return; // Continuous capture is unavailable on Wayland.
+    // Model the external notification immediately followed by our own copy,
+    // before the 200 ms settle period expires.
+    TestEditor::ResetStream(editor, "one two", 0, 3);
+    Require(!EditorClipboard::IsOwnedBy(*frame), "external offer precedes the editor copy");
+    board.Changed();
+    editor->Send(Copy);
+    Require(EditorClipboard::IsOwnedBy(*frame), "editor supersedes the external clipboard offer");
+    board.Changed();
+    // Cover the settle period and at least one subsequent timer tick.
+    SettleClipboard();
+    SettleClipboard();
+    Require(Text(editor) == "one two" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "a pending external offer must not make Paste Board import its own copy");
+#ifdef __WXMSW__
+    const auto mode = editor->Send(GetEOLMode);
+    TestEditor::ResetStream(editor, "one two", 3, 0, Scintilla::EndOfLine::Lf);
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
+    peer.OfferText("earlier");
+    board.Changed();
+    SettleClipboard();
+    SettleClipboard();
+    peer.OfferText("external");
+    board.Changed();
+    SettleClipboard();
+    SettleClipboard();
+    const bool untouched = Text(editor) == "one two" && editor->Send(GetAnchor) == 3 &&
+                           editor->Send(GetCurrentPos) == 0 && !editor->Send(CanUndo);
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(untouched, "Paste Board must not move the IME target or append inside a composition");
+    SettleClipboard();
+    SettleClipboard();
+    Require(Text(editor) == "one two\nexternal\n", "Paste Board resumes with one pending append after IME input");
+    editor->Send(Undo);
+    Require(Text(editor) == "one two" && !editor->Send(CanUndo), "the deferred append has its own undo step");
+    editor->Send(SetEOLMode, mode);
+#endif
+}
+
+#ifdef __WXGTK__
+void CheckUnreadableSwap(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "seed", 2, 2);
+    Gesture(editor);
+    auto* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+    char format[] = "UTF8_STRING";
+    const GtkTargetEntry target{format, 0, 0};
+    // Advertise text but fail to render it. A forced Swap with only
+    // non-text formats has different, intentional clearing behavior.
+    Require(gtk_clipboard_set_with_data(
+                clipboard, &target, 1, [](GtkClipboard*, GtkSelectionData*, guint, gpointer) {}, nullptr, nullptr),
+            "publish unreadable text");
+    Require(EditorClipboard::HasText() && !EditorClipboard::ReadPlainText(*editor), "text rendering failed");
+    editor->SwapClipboard();
+    Require(EditorClipboard::HasText() && Text(editor) == "seed" && !editor->Send(CanUndo),
+            "failed caret Swap keeps the unreadable offer available for retry");
+    gtk_clipboard_clear(clipboard);
+}
+#endif
+
+void CheckClipboardReadFailures(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string offer(2047, 'x');
+    Gesture(editor);
+    TestEditor::ResetStream(editor, offer.c_str(), 0, offer.size());
+    editor->Send(Copy);
+    Require(EditorClipboard::ReadPlainText(*editor) == offer, "read the complete offer before injecting failures");
+    const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(offer.capacity() + 1);
+    bool retained = true;
+    for (const std::string_view operation : {"startup", "board", "swap", "caret", "copy add"}) {
+        const auto anchor = operation == "caret" ? 0 : 3;
+        TestEditor::ResetStream(editor, "one two", anchor, 0);
+        editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        bool handled = true;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            try {
+                if (operation == "startup")
+                    handled = editor->ImportStartupClipboard() == StartupClipboardResult::Failed;
+                else if (operation == "board")
+                    handled = editor->CapturePasteBoardClipboard() == StartupClipboardResult::Failed;
+                else if (operation == "copy add")
+                    editor->CopyAdd();
+                else
+                    editor->SwapClipboard();
+            } catch (const std::bad_alloc&) {
+                handled = false;
+            }
+            injected = failure.Injected();
+        }
+        if (!handled || !injected || Text(editor) != "one two" || editor->Send(GetAnchor) != anchor ||
+            editor->Send(GetCurrentPos) != 0 || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            EditorClipboard::ReadPlainText(*editor) != offer) {
+            std::println(stderr, "Clipboard {}: injected={} handled={}", operation, injected, handled);
+            retained = false;
+        }
+    }
+    Require(retained, "failed reads retain the clipboard offer, editor selection and history for retry");
+    editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+}
+
+void CheckDeferredImports(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool board : {false, true}) {
+        for (const bool protect : {false, true}) {
+            TestEditor::ResetStream(editor, "one two", 0, 3);
+            auto callback = std::make_shared<std::function<void()>>();
+            {
+                wxClipboardLocker lock;
+                Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish deferred import text");
+            }
+            bool rendered = false;
+            *callback = [&] {
+                rendered = true;
+                if (protect)
+                    editor->Send(SetReadOnly, 1);
+                else
+                    TestEditor::ResetStream(editor, "new doc", 0, 3);
+            };
+            const auto result = board ? editor->CapturePasteBoardClipboard() : editor->ImportStartupClipboard();
+            *callback = {};
+            Require(rendered, "native text is rendered during clipboard import");
+            if (result != StartupClipboardResult::Skipped || Text(editor) != (protect ? "one two" : "new doc") ||
+                editor->Send(CanUndo) || editor->Send(GetModify) || editor->Send(GetAnchor) != 0 ||
+                editor->Send(GetCurrentPos) != 3) {
+                std::println(stderr, "{} targeted a {} document: {}", board ? "Paste Board" : "Startup import",
+                             protect ? "protected" : "replacement", Text(editor));
+                retained = false;
+            }
+            editor->Send(SetReadOnly, 0);
+        }
+    }
+    Require(retained, "clipboard imports skip replaced or newly protected documents without moving the caret");
+#ifdef __WXMSW__
+    TestEditor::ResetStream(editor, "one two", 0, 3);
+    auto callback = std::make_shared<std::function<void()>>();
+    {
+        wxClipboardLocker lock;
+        Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish delayed text before IME");
+    }
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    *callback = [window] { SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0); };
+    const auto result = editor->CapturePasteBoardClipboard();
+    *callback = {};
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(result == StartupClipboardResult::Deferred && Text(editor) == "one two" && !editor->Send(CanUndo),
+            "Paste Board rechecks composition started during delayed rendering");
+#endif
+}
 
 void ClipboardRoundtrip(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
@@ -2458,7 +3650,7 @@ void RichTextCopy(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     }();
     const auto copy = [&](std::string_view fixture, bool enabled) {
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-        Require(rich->IsEnabled() == enabled, "original rich-text enablement for selection shape");
+        Require(rich->IsEnabled() == enabled, "rich-text copy requires a nonempty export range");
         const auto bytes = Text(editor);
         const auto state = RtfSelectionState(editor);
         Gesture(editor);
@@ -2484,8 +3676,13 @@ void RichTextCopy(EditorFrame* frame, EditorControl* editor, Peer& peer) {
         TestEditor::ResetStream(editor, rows, 1, 2, Scintilla::EndOfLine::Lf);
         editor->Send(SetMultipleSelection, 1);
         editor->Send(AddSelection, emptyMain ? 10 : 12, 10);
-        copy(emptyMain ? "multiple-empty-main" : "multiple", true);
+        // An empty main range leaves the preceding selection's RTF untouched.
+        copy("multiple", !emptyMain);
     }
+    // The original empty-main capture contains the whole file. Only a
+    // direct command with no selection at all may produce those bytes.
+    TestEditor::ResetStream(editor, rows, 0, 0, Scintilla::EndOfLine::Lf);
+    copy("multiple-empty-main", false);
     TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::Lf);
     copy("multiple-empty-main", false);
     TestEditor::ResetStream(editor, "x\tY\tZ", 0, 5, Scintilla::EndOfLine::Lf);
@@ -2539,6 +3736,18 @@ void RichTextCopy(EditorFrame* frame, EditorControl* editor, Peer& peer) {
         RtfFont(editor, "Microsoft YaHei UI");
         copy("ansi", true);
     }
+    for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+        TestFiles::OpenEmptyAnsi(frame, TestFiles::TemporaryDirectory("rtf-page.txt"), page);
+        TestEditor::ResetStream(editor, "AéZ", 0, 4);
+        Gesture(editor);
+        Menu(frame, item);
+        Require(peer.Request("rtf-read") == "rtf", "independent peer receives native ANSI RTF");
+        const auto bytes = peer.SavedText();
+        const bool gbk = page == FileEncoding::Gbk;
+        Require(bytes.contains(gbk ? R"(\ansicpg936)" : R"(\ansicpg1252)") &&
+                    bytes.contains(gbk ? "A\xa8\xa6Z" : "A\xe9Z"),
+                "RTF header and text use the same document ANSI code page");
+    }
 #endif
 }
 
@@ -2564,6 +3773,23 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             SwapDefaultCaretEncoding(frame, editor, peer);
         else if (shapes == "swap-encoding") {
             SwapDefaultEncoding(frame, editor, peer);
+#ifdef __WXMSW__
+            for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+                const auto path = TestFiles::TemporaryDirectory("swap-ansi-page.txt");
+                TestFiles::OpenEmptyAnsi(frame, path, page);
+                for (const bool selected : {false, true}) {
+                    TestEditor::ResetStream(editor, selected ? "AoldZ" : "AZ", 1, selected ? 4 : 1);
+                    peer.OfferText("中");
+                    Gesture(editor);
+                    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Swap"));
+                    Require(Text(editor) == (page == FileEncoding::Gbk ? "A中Z" : "A?Z"),
+                            "Swap at the caret and over a selection uses the document ANSI code page");
+                    Require(frame->Save([] { return EncodingLossChoice::Cancel; }).status == SaveStatus::Saved &&
+                                TestFiles::Bytes(path) == (page == FileEncoding::Gbk ? "A\xd6\xd0Z" : "A?Z"),
+                            "Swap saves the converted bytes without another loss prompt");
+                }
+            }
+#endif
             SwapDefaultCaretEncoding(frame, editor, peer);
             SwapExplicitGbk(frame, editor, peer);
             SwapDefaultReadOnly(frame, editor, peer);
@@ -2589,6 +3815,25 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             OfferArrival(frame, editor, peer);
         } else {
             ClipboardRoundtrip(frame, editor, peer);
+            CheckDeferredReads(editor);
+            CheckDeferredProtection(editor);
+            CheckClipboardRelease(editor);
+            CheckDeferredRectangle(editor);
+            CheckDeferredMultiSelection(editor);
+            CheckLineCutRelease(editor);
+            CheckAllowLine(editor, peer);
+            CheckProtectedClipboardRanges(editor);
+            CheckPendingPasteBoard(frame, editor, peer);
+            CheckDeferredImports(editor);
+            CheckClipboardReadFailures(editor);
+#ifdef __WXGTK__
+            CheckUnreadableSwap(editor);
+#endif
+#ifdef __WXMSW__
+            CheckDeferredOleDrop(editor);
+            CheckComposingClipboard(editor, peer);
+#endif
+            CheckPartialNativeCut(frame, editor, peer);
         }
     }
 }

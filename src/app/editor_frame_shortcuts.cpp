@@ -4,6 +4,7 @@
 #include "app/dialogs/insert_tag_dialog.h"
 #include "editor/editor_control.h"
 #include "editor/editor_ids.h"
+#include "editor/selection_scope.h"
 #include "settings/settings_store.h"
 #include <utility>
 #include <wx/menu.h>
@@ -80,7 +81,7 @@ bool EditorFrame::HandleEditingCommandKey(const wxKeyEvent& event) {
     if (event.GetKeyCode() == 'I' && event.ControlDown() && !event.AltDown()) {
         if (event.ShiftDown() && !event.MetaDown())
             editor_->SetCurrentLineHighlightMode(LineHighlightMode::BackgroundColor);
-        else if (!event.ShiftDown() && !event.MetaDown() && !editor_->Send(Scintilla::Message::GetSelectionEmpty))
+        else if (!event.ShiftDown() && !event.MetaDown() && HasMainSelectionText(*editor_))
             editor_->SplitLines();
         return true;
     }
@@ -117,7 +118,7 @@ bool EditorFrame::HandleInsertionKey(const wxKeyEvent& event) {
     }
     if (event.GetKeyCode() == 'X' && event.AltDown() && !event.ControlDown() && !event.ShiftDown() &&
         !event.MetaDown()) {
-        ShowInsertTagDialog(this, *editor_);
+        ShowInsertTagDialog(this, *editor_, document_.Language());
         return true;
     }
     return HandleDateTimeKey(event);

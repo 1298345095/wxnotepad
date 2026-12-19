@@ -273,6 +273,7 @@ void ProcessObserver::PublishNow() {
     lastDirty_ = frame_->Editor()->Send(GetModify) != 0;
     lastActive_ = frame_->IsActive();
     lastShown_ = frame_->IsShown() && !frame_->IsIconized();
+    lastDocumentRevision_ = frame_->Editor()->DocumentRevision();
     lastSelectionRevision_ = frame_->Editor()->SelectionRevision();
     lastReadOnly_ = frame_->Editor()->Send(GetReadOnly) != 0;
     lastPositionStatus_ = ObservePosition(frame_);
@@ -504,7 +505,10 @@ void ProcessObserver::Observe() {
     } else {
         using enum Scintilla::Message;
         commandPending_ = false;
-        if (publishPending_ || (frame_->Editor()->Send(GetModify) != 0) != lastDirty_ ||
+        // Automatic reloads can preserve the caret, clean save point and
+        // even byte length while changing the document and its metadata.
+        if (publishPending_ || frame_->Editor()->DocumentRevision() != lastDocumentRevision_ ||
+            (frame_->Editor()->Send(GetModify) != 0) != lastDirty_ ||
             frame_->Editor()->SelectionRevision() != lastSelectionRevision_ ||
             (frame_->Editor()->Send(GetReadOnly) != 0) != lastReadOnly_ ||
             ObservePosition(frame_) != lastPositionStatus_ || frame_->IsActive() != lastActive_ ||

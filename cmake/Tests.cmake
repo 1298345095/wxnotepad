@@ -68,7 +68,7 @@ if(WIN32)
 endif()
 
 add_gui_program(bug_report_editing tests/bug_report_editing.cpp app_shell)
-foreach(scenario case rtf-tabs rtf-background colours)
+foreach(scenario case rtf-tabs rtf-background rtf-text colours)
     add_test(NAME native_bug_regression_${scenario} COMMAND bug_report_editing ${scenario})
     set_tests_properties(native_bug_regression_${scenario} PROPERTIES TIMEOUT 30)
 endforeach()

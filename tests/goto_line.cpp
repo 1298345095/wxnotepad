@@ -2,6 +2,8 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "editor/go_to_location.h"
+#include <limits>
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
@@ -138,6 +140,16 @@ void LogicalLineNavigation(EditorFrame* frame) {
     });
     NativeSearch::Selection(editor, 8, 8, "columns must count Unicode characters, not UTF-8 bytes");
     std::puts("PASS: original two-field numeric prefixes and Unicode columns");
+    editor->Send(Message::GotoPos, 0);
+    editor->Send(Message::HideLines, 1, 2);
+    Dialog(frame, id, [](wxDialog* dialog, wxTextCtrl* input) {
+        input->SetValue("2");
+        NativeSearch::Click(dialog, wxID_OK);
+    });
+    NativeSearch::Selection(editor, 5, 5, "Go To Line lands on the hidden logical line");
+    Require(editor->Send(Message::GetLineVisible, 1) && !editor->Send(Message::GetLineVisible, 2),
+            "Go To Line reveals only the destination without a fold parent");
+    editor->Send(Message::ShowLines, 1, 2);
     editor->Send(Message::GotoPos, 12);
     Dialog(frame, id, [editor](wxDialog* dialog, wxTextCtrl* input) {
         for (const auto* invalid : {"", " ", "0", "-1", "4", "999999999999999999999999999"}) {
@@ -152,6 +164,16 @@ void LogicalLineNavigation(EditorFrame* frame) {
         input->SetValue("3");
         NativeSearch::Click(dialog, wxID_OK);
         Require(dialog->IsModal(), "submission must reject a line removed after dialog opening");
+        auto* lines = wxDynamicCast(wxWindow::FindWindowByName("Go to line range", dialog), wxStaticText);
+        auto* bytes = wxDynamicCast(wxWindow::FindWindowByName("Go to column range", dialog), wxStaticText);
+        Require(lines && bytes && lines->GetLabelText().Contains("1 - 1") && bytes->GetLabelText().Contains("1 - 5"),
+                "rejected coordinates must display the updated logical line and byte limits");
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>("longer\ntext"));
+        Require(WaitFor([&] {
+                    return lines->GetLabelText().Contains("1 - 2") && bytes->GetLabelText().Contains("1 - 11");
+                }) &&
+                    input->GetValue() == "3",
+                "limits follow subsequent document growth without resetting the entered line");
         input->SetValue("1");
         NativeSearch::Click(dialog, wxID_OK);
     });
@@ -181,6 +203,8 @@ void LogicalLineNavigation(EditorFrame* frame) {
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(""));
     Dialog(frame, id, [](wxDialog* dialog, wxTextCtrl* input) {
         Require(input->GetValue() == "1", "empty document must start at line one");
+        auto* bytes = wxDynamicCast(wxWindow::FindWindowByName("Go to column range", dialog), wxStaticText);
+        Require(bytes && bytes->GetLabelText() == "Column:", "empty documents have no byte range to advertise");
         NativeSearch::Click(dialog, wxID_OK);
     });
     NativeSearch::Selection(editor, 0, 0, "empty document must accept line one");
@@ -197,6 +221,11 @@ void ColumnAndPositionNavigation(EditorFrame* frame) {
         const char* column;
         intptr_t position;
     };
+    const auto maximum = std::numeric_limits<intptr_t>::max();
+    GoToInitialLocation(*editor, {2, maximum, std::to_underlying(Scintilla::ColumnType::Byte)});
+    NativeSearch::Selection(editor, 16, 16, "a saturated byte column on the second line clamps to its end");
+    GoToInitialLocation(*editor, {2, -maximum - 1, std::to_underlying(Scintilla::ColumnType::Default)});
+    NativeSearch::Selection(editor, 16, 16, "a saturated negative column counts characters without overflow");
     for (const Destination target : {Destination{"1", "", 0},
                                      {"1", "0", 0},
                                      {"1", "2", 0},

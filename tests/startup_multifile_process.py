@@ -241,6 +241,14 @@ def single_and_duplicates(executable, root):
     with launch_list(executable, root / "switch-list", root, ["+", switch.name, target.name], 2) as apps:
         assert {Path(app.state["document_path"]) for app in apps} == {switch, target}
         assert all(app.state["read_only"] == "0" for app in apps)
+    for index, title in enumerate(("folder name\\", "--observe", r"prefix\"quoted\"")):
+        with launch_list(
+            executable, root / f"literal-{index}", root, ["-t", title, "-n", "+", switch.name, target.name], 2
+        ) as apps:
+            assert {Path(app.state["document_path"]) for app in apps} == {switch, target}
+            assert all(app.state["title"] == f'"{title}" - wxnotepad' for app in apps), [
+                app.state["title"] for app in apps
+            ]
     assert config.read_bytes() == before_config
     print(
         "PASS: one-target normal routing, independent duplicates, -/-- joined tails and option-like list paths",

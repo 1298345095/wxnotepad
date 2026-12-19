@@ -1,13 +1,16 @@
 #include "app/startup_options.h"
+#include "text/ascii_case.h"
 #ifdef __WXMSW__
 #include "app/windows_system_integration.h"
 #endif
 #include "app/editor_frame.h"
+#include "app/status_fields.h"
 #include "app/editor_printing.h"
 #include "app/dialogs/document_dialogs.h"
 #include <utility>
 #include "app/localization.h"
 #include "editor/editor_control.h"
+#include "document/document_file.h"
 #include "editor/title_excerpt.h"
 #include "editor/go_to_location.h"
 #include "app/process_observer.h"
@@ -35,15 +38,16 @@ namespace {
 std::optional<SyntaxLanguage> StartupScheme(const wxString& name, const SyntaxExtensions& extensions) {
     // Original Style_SetLexerFromName: extension first, then a scheme-name
     // prefix of at least three characters. An unmatched name keeps detection.
+    const auto lowerName = LowerAscii(name);
     for (const auto& definition : SyntaxCatalog()) {
         if (definition.language != SyntaxSettingsLanguage(definition.language)) continue;
         for (const auto& extension : SyntaxExtensionList(definition.language, extensions)) {
-            if (extension.CmpNoCase(name) == 0) return definition.language;
+            if (LowerAscii(extension).CmpNoCase(lowerName) == 0) return definition.language;
         }
     }
     if (name.length() >= 3) {
         for (const auto& definition : SyntaxCatalog()) {
-            if (wxString::FromUTF8(SyntaxSettingsSection(definition.language)).Lower().StartsWith(name.Lower()))
+            if (LowerAscii(wxString::FromUTF8(SyntaxSettingsSection(definition.language))).StartsWith(lowerName))
                 return SyntaxSettingsLanguage(definition.language);
         }
     }
@@ -190,7 +194,8 @@ class NotepadApp final : public wxApp {
         // argv spawning preserves the caller's cwd and never adds a shell.
         std::vector<wxString> arguments{wxStandardPaths::Get().GetExecutablePath()};
         for (int i = 1; i < options.fileArgumentsBegin; ++i) {
-            if (wxString(argv[i]) == "--observe") {
+            // A title or search operand can itself be the literal "--observe".
+            if (std::ranges::contains(options.observationSwitches, i)) {
                 ++i; // Each child uses the inherited observation root.
                 continue;
             }
@@ -298,6 +303,8 @@ class NotepadApp final : public wxApp {
             !(options.publicWindowPosition ? ApplyPublicWindowPosition(*frame, *options.windowPosition)
                                            : ApplyInitialWindowPosition(*frame, *options.windowPosition)))
             return false;
+        const auto startupFeedback =
+            frame->GetStatusBar() ? frame->GetStatusBar()->GetStatusText(StatusField::Feedback) : wxString{};
         const auto load = PrepareStartupFile(*frame, options);
         if (!CheckStartupClipboardCapture(frame)) return false;
         if (load == StartupLoad::Cancelled) return true;
@@ -321,6 +328,11 @@ class NotepadApp final : public wxApp {
 #endif
             }
         }
+        // Opening the initial startup document clears stale document feedback;
+        // retain startup placement feedback until a later search or user load.
+        if (opened && !startupFeedback.empty() && frame->GetStatusBar() &&
+            frame->GetStatusBar()->GetStatusText(StatusField::Feedback).empty())
+            frame->SetStatusText(startupFeedback, StatusField::Feedback);
         if (!opened && options.request.scheme)
             frame->OpenRestartDocument({}, std::nullopt, options.request.scheme, false, 0, 0);
         if (options.request.titleExcerpt) frame->SetStartupTitleExcerpt(*options.request.titleExcerpt);
@@ -378,9 +390,11 @@ class NotepadApp final : public wxApp {
         if (!AcquireStartupClipboardCapture(frame)) return false;
         const auto clipboard =
             importClipboard ? frame->Editor()->ImportStartupClipboard() : StartupClipboardResult::Skipped;
-        if (clipboard == StartupClipboardResult::Failed) {
-            // TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
-            wxMessageBox(_("Could not read clipboard text. The document was not changed."),
+        if (clipboard == StartupClipboardResult::Failed || clipboard == StartupClipboardResult::EditFailed) {
+            const auto message = clipboard == StartupClipboardResult::EditFailed
+                                     ? _("Could not finish inserting clipboard text.")
+                                     : _("Could not read clipboard text. The document was not changed.");
+            wxMessageBox(message,
                          // TRANSLATORS: Title for a failed one-shot startup clipboard import.
                          _("Clipboard Error"), wxOK | wxICON_ERROR, frame);
             startupExitCode_ = 2;
@@ -389,7 +403,13 @@ class NotepadApp final : public wxApp {
         const bool imported = clipboard == StartupClipboardResult::Imported;
         if (options.request.initialLocation && (opened || imported))
             GoToInitialLocation(*frame->Editor(), *options.request.initialLocation);
-        frame->ApplyStartupFormat(options.request);
+        if (const auto error = frame->ApplyStartupFormat(options.request); !error.empty()) {
+            wxMessageBox(error, _("Command Line Error"), wxOK | wxICON_ERROR, frame);
+#ifdef __WXMSW__
+            // Never print or acknowledge an elevated handoff with the wrong format.
+            if (options.startupPrint || !options.elevationReady.empty()) return false;
+#endif
+        }
         if (options.startInTray)
             frame->ShowWithoutActivating();
         else {
@@ -455,7 +475,13 @@ public:
         auto options = ParseStartupOptions(argc, argv, false);
         if (options.configuration) {
             wxFileName configuration(*options.configuration);
+#ifdef __WXMSW__
             configuration.MakeAbsolute();
+#else
+            configuration.Normalize(wxPATH_NORM_TILDE | wxPATH_NORM_ABSOLUTE);
+            configuration.Assign(DocumentFiles::AbsoluteDocumentPath(configuration.GetFullPath()));
+            if (!configuration.IsAbsolute()) return false;
+#endif
             settings_ = std::make_unique<SettingsStore>(configuration.GetFullPath());
         } else
             settings_ = std::make_unique<SettingsStore>();
@@ -486,9 +512,9 @@ public:
         desktopStartupId_.clear();
         waylandActivationToken_.clear();
         if (!options.request.startup.empty()) {
-            wxFileName path(options.request.startup);
-            path.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG | wxPATH_NORM_SHORTCUT);
-            options.request.startup = path.GetFullPath();
+            const auto path = DocumentFiles::AbsoluteDocumentPath(options.request.startup);
+            if (path.empty()) return false;
+            options.request.startup = path;
         }
         if (!options.schemeName.empty())
             options.request.scheme = StartupScheme(options.schemeName, settings_->values.schemeExtensions);

@@ -242,6 +242,46 @@ void SavedBytes(EditorFrame* frame) {
                                          "Undo and Save restore original encoded bytes",
                                          "Redo and Save restore incremented encoded bytes"});
     }
+#ifdef __WXMSW__
+    const auto native = directory / "native.txt";
+    TestFiles::OpenEmptyAnsi(frame, native, FileEncoding::Gbk);
+    Reset(editor, "7中", 0, 4);
+    Require(editor->ModifyNumber(false) && TestEditor::Text(editor) == "006",
+            "an ignored GBK suffix contributes two bytes to the decimal width");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "7中" && !editor->Send(GetModify), "Undo restores the GBK source");
+    // GBK 81 58 and 81 78 contain X and x only as trail bytes.
+    for (const std::string suffix : {"\u4e46", "\u4e81"}) {
+        const auto source = "19" + suffix;
+        Reset(editor, source, source.size(), 0);
+        Require(editor->ModifyNumber(true), "increase decimal before a GBK suffix");
+        if (TestEditor::Text(editor) != "0020")
+            std::println(stderr, "GBK decimal increase: actual={}", TestEditor::Text(editor));
+        Require(TestEditor::Text(editor) == "0020", "a native trail cannot select hexadecimal arithmetic");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && !editor->Send(GetModify), "Undo restores the native suffix");
+        Reset(editor, source, 0, source.size());
+        Require(editor->ModifyNumber(false) && TestEditor::Text(editor) == "0018",
+                "a native trail cannot select hexadecimal decrement");
+    }
+    Reset(editor, "19\u4e46x", 0, 6);
+    Require(editor->ModifyNumber(true) && TestEditor::Text(editor) == "0x1a",
+            "a real lowercase x after a native character still selects lowercase hexadecimal");
+    TestFiles::OpenEmptyAnsi(frame, native, FileEncoding::Windows1252);
+    std::string input = "1";
+    for (int i = 0; i < 30; ++i)
+        input += "é";
+    Reset(editor, input, input.size(), 0);
+    Require(editor->ModifyNumber(true) && TestEditor::Text(editor) == std::string(30, '0') + "2",
+            "31 CP1252 bytes are still eligible even when the UTF-8 selection exceeds the buffer");
+    TestEditor::RequireSelection(editor, 31, 0, "native width determines the reversed output selection");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == input && !editor->Send(GetModify), "Undo restores the complete native suffix");
+    input += "é";
+    Reset(editor, input, 0, input.size());
+    Require(editor->ModifyNumber(true) && TestEditor::Text(editor) == input && !editor->Send(CanUndo),
+            "32 CP1252 bytes still exceed the original input limit");
+#endif
     std::filesystem::remove_all(directory);
     std::puts("PASS: all delivered encoding kinds retain exact saved bytes and mixed EOLs through Undo/Redo");
 }
@@ -267,6 +307,12 @@ public:
                 NativeKeys::Shortcut(frame, '=', true, true);
                 Require(TestEditor::Text(editor) == "010", "Ctrl+Alt+OEM plus increases selected decimal with width");
                 if (language == 1033) {
+                    Reset(editor, "x12éy", 1, 4);
+                    Require(editor->ModifyNumber(true) && TestEditor::Text(editor) == "x0013y",
+                            "number padding and replacement both include the full UTF-8 suffix");
+                    editor->Send(Scintilla::Message::Undo);
+                    Require(TestEditor::Text(editor) == "x12éy" && !editor->Send(Scintilla::Message::CanUndo),
+                            "Undo restores the full number and suffix");
                     OriginalFixtures(editor);
                     SelectionAndHistory(editor);
                     NativeShortcuts(frame);

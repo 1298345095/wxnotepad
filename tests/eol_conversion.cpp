@@ -1,8 +1,10 @@
 #include "syntax_menu_helpers.h"
+#include "app/window_request.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include <print>
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <array>
 #include "native_fold_helpers.h"
 #include "native_key_helpers.h"
@@ -12,6 +14,7 @@
 #include <fstream>
 #include "settings/settings_store.h"
 #include <memory>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -49,9 +52,354 @@ void Enter(EditorControl* editor) {
 #endif
     wxYield();
 }
+void ReadOnlyConversions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    auto* editor = frame->Editor();
+    for (const auto mode : {Cr, Lf}) {
+        const char* source = mode == Cr ? "one\ntwo" : "one\rtwo";
+        Load(editor, source);
+        editor->Send(SetEOLMode, std::to_underlying(CrLf));
+        editor->Send(SetSel, 0, 2);
+        editor->Send(AddSelection, 7, 5);
+        editor->Send(SetReadOnly, 1);
+        if (mode == Cr) {
+            Convert(frame, "CR");
+        } else {
+            WindowRequest request;
+            request.eol = mode;
+            frame->ApplyStartupFormat(request);
+        }
+        Require(editor->Send(GetReadOnly) && editor->Send(GetSelections) == 2 && !editor->Send(CanUndo) &&
+                    NativeSearch::Text(editor) == source && editor->Send(GetEOLMode) == std::to_underlying(mode),
+                "protected CR/LF conversion changes only the preferred insertion mode");
+        editor->Send(SetReadOnly, 0);
+    }
+}
+
+void ProtectedEndings(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ProtectedStyle style(editor);
+    for (const auto& [source, locked, mode, expected] : std::array{
+             std::tuple{"A\r\nB\r\nC\rD", 1, "LF", "A\r\nB\nC\nD"},
+             std::tuple{"A\r\nB\r\nC\nD", 2, "CR", "A\r\nB\rC\rD"},
+             std::tuple{"A\nB\rC\nD", 3, "CRLF", "A\r\nB\rC\r\nD"},
+             std::tuple{"A\r\rB\rC", 1, "LF", "A\r\rB\nC"},
+             std::tuple{"A\n\nB\nC", 2, "CR", "A\n\nB\rC"},
+         }) {
+        Load(editor, source);
+        style.Protect(locked);
+        const auto lines = editor->Send(GetLineCount);
+        Convert(frame, mode);
+        Require(NativeSearch::Text(editor) == expected && editor->Send(GetLineCount) == lines,
+                "conversion skips protected separators without merging adjacent empty rows");
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == source && !editor->Send(CanUndo),
+                "one Undo restores all converted editable separators");
+        editor->Send(Redo);
+        Require(NativeSearch::Text(editor) == expected, "Redo preserves protected separators");
+    }
+}
+
+void ColumnConversions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        for (const bool expand : {false, true}) {
+            Load(editor, expand ? "aX1\nbX2\ncX3" : "aX1\r\nbX2\r\ncX3");
+            const int bottom = expand ? 10 : 12;
+            editor->Send(SetRectangularSelectionAnchor, reverse ? bottom : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : bottom);
+            editor->Send(Clear);
+            const auto check = [&](bool wide) {
+                const int last = wide ? 9 : 7;
+                Require(NativeSearch::Text(editor) == (wide ? "a1\r\nb2\r\nc3" : "a1\nb2\nc3") &&
+                            editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+                        "line ending conversion retains three column carets");
+                Require(editor->Send(GetRectangularSelectionAnchor) == (reverse ? last : 1) &&
+                            editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : last) &&
+                            editor->Send(GetSelectionNCaret, 1) == (wide ? 5 : 4),
+                        "column endpoints follow their original rows across EOL conversion");
+            };
+            check(!expand);
+            Convert(frame, expand ? "CRLF" : "LF");
+            check(expand);
+            editor->Send(Undo);
+            check(!expand);
+            editor->Send(Redo);
+            check(expand);
+        }
+    }
+}
+void ShortRows(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const int width : {0, 1}) {
+        for (const auto* mode : {"CR", "CRLF"}) {
+            Load(editor, "    \n \n    ");
+            editor->Send(SetRectangularSelectionAnchor, 2);
+            editor->Send(SetRectangularSelectionCaret, 9 + width);
+            const auto check = [&](int middleEnd) {
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNAnchor, 1) == middleEnd &&
+                            editor->Send(GetSelectionNCaret, 1) == middleEnd &&
+                            editor->Send(GetSelectionNAnchorVirtualSpace, 1) == 1 &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 1) == 1 + width,
+                        "a short middle row keeps its virtual columns when converting line endings");
+            };
+            check(6);
+            Convert(frame, mode);
+            const int end = wxString(mode) == "CR" ? 6 : 7;
+            check(end);
+            editor->Send(Undo);
+            check(6);
+            editor->Send(Redo);
+            check(end);
+        }
+    }
+}
+void EmptyLineConversions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const char* source : {"a\r\rb", "a\r"}) {
+        Load(editor, source);
+        editor->Send(SetSel, 2, 2);
+        editor->SelectLines();
+        const auto check = [&](int position) {
+            Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines) &&
+                        editor->Send(GetAnchor) == position && editor->Send(GetCurrentPos) == position,
+                    "the selected empty line must not move onto the preceding text");
+        };
+        check(2);
+        Convert(frame, "CRLF");
+        check(3);
+        editor->Send(Undo);
+        check(2);
+        editor->Send(Redo);
+        check(3);
+        editor->Send(Clear);
+        Require(NativeSearch::Text(editor) == (source[2] ? "a\r\nb" : "a\r\n"),
+                "deleting the converted empty line preserves adjacent text");
+    }
+    for (const bool backwards : {false, true}) {
+        Load(editor, "a\rb\r");
+        editor->Send(SetSel, backwards ? 4 : 2, backwards ? 2 : 4);
+        editor->SelectLines();
+        Convert(frame, "CRLF");
+        Require(editor->Send(GetAnchor) == (backwards ? 6 : 3) && editor->Send(GetCurrentPos) == (backwards ? 3 : 6),
+                "a whole-line selection still includes the empty last row in both directions");
+    }
+}
+void ConversionAfterSearchError(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    constexpr auto warning = std::to_underlying(Scintilla::Status::RegEx);
+    for (const auto& [mode, after] : {std::pair{Cr, "a\r\rb"}, std::pair{CrLf, "a\r\n\r\nb"}}) {
+        Load(editor, "a\n\nb");
+        editor->Send(SetSel, 1, 2);
+        editor->Send(SetStatus, warning);
+        editor->Send(ConvertEOLs, std::to_underlying(mode));
+        Require(editor->Send(GetStatus) == warning, "successful conversion leaves the prior regex warning available");
+        editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        const auto check = [&] {
+            Require(NativeSearch::Text(editor) == after && editor->Send(GetAnchor) == 1 &&
+                        editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 1),
+                    "a previous search warning cannot collapse the selected line ending");
+        };
+        check();
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "a\n\nb" && editor->Send(GetAnchor) == 1 &&
+                    editor->Send(GetCurrentPos) == 2 && !editor->Send(CanUndo),
+                "one Undo restores the original selected LF");
+        editor->Send(Redo);
+        check();
+    }
+}
+void BookmarkRows(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    for (const auto& [mode, separator] : {std::pair{Cr, "\r"}, std::pair{Lf, "\n"}, std::pair{CrLf, "\r\n"}}) {
+        for (const std::string source :
+             {"a\n\nb", "a\n\rb", "a\n\r\nb", "a\r\rb", "a\r\r\nb", "a\r\n\nb", "a\r\n\rb", "a\r\n\r\nb"}) {
+            const auto converted = std::string("a") + separator + separator + "b";
+            if (source == converted) continue;
+            Load(editor, source.c_str());
+            editor->Send(MarkerDeleteAll, 0);
+            const auto blank = editor->Send(MarkerAdd, 1, 0);
+            const auto last = editor->Send(MarkerAdd, 2, 0);
+            const auto caret = editor->Send(PositionFromLine, 2);
+            editor->Send(SetSel, caret, caret);
+            const auto check = [&](const std::string& expected, const char* phase) {
+                const auto middle = editor->Send(MarkerLineFromHandle, blank);
+                const auto bottom = editor->Send(MarkerLineFromHandle, last);
+                if (middle != 1 || bottom != 2)
+                    std::println(stderr, "{} mode={} source={:?} rows={}/{}", phase, std::to_underlying(mode), source,
+                                 middle, bottom);
+                Require(NativeSearch::Text(editor) == expected && middle == 1 && bottom == 2,
+                        "line ending conversion keeps bookmarks on their original rows");
+                Require(editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 2),
+                        "the caret remains at the start of the bookmarked last line");
+            };
+            editor->Send(ConvertEOLs, std::to_underlying(mode));
+            check(converted, "conversion");
+            editor->Send(Undo);
+            check(source, "undo");
+            editor->Send(Redo);
+            check(converted, "redo");
+        }
+    }
+    editor->Send(MarkerDeleteAll, 0);
+}
+void PartialSelections(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    struct Fixture {
+        const char* before;
+        const char* after;
+        Scintilla::EndOfLine mode;
+        int start;
+        int end;
+        int newStart;
+        int newEnd;
+    };
+    const Fixture cases[] = {
+        {"a\r\nb", "a\rb", Cr, 0, 2, 0, 1},
+        {"a\r\nb", "a\nb", Lf, 0, 2, 0, 1},
+        {"a\r\nb", "a\rb", Cr, 2, 4, 2, 3},
+        {"a\r\nb", "a\nb", Lf, 2, 4, 2, 3},
+        {"a\r\nb\nc", "a\r\nb\r\nc", CrLf, 0, 2, 0, 1},
+        {"a\rb", "a\r\nb", CrLf, 0, 2, 0, 3},
+        // Save cleanup also calls ConvertEOLs. Keep its forward snap for
+        // text characters, even when every line ending is already correct.
+        {"中x文\n", "中x文\r\n", CrLf, 1, 5, 3, 7},
+        {"中x文\n", "中x文\n", Lf, 1, 5, 3, 7},
+    };
+    for (const auto& item : cases) {
+        for (const bool reverse : {false, true}) {
+            Load(editor, item.before);
+            editor->Send(SetSel, reverse ? item.end : item.start, reverse ? item.start : item.end);
+            editor->Send(ConvertEOLs, std::to_underlying(item.mode));
+            const auto check = [&] {
+                Require(NativeSearch::Text(editor) == item.after, "convert only line endings");
+                TestEditor::RequireSelection(editor, reverse ? item.newEnd : item.newStart,
+                                             reverse ? item.newStart : item.newEnd,
+                                             "conversion keeps complete separators and restores text boundaries");
+            };
+            check();
+            if (std::string_view(item.before) == item.after) {
+                Require(!editor->Send(CanUndo), "boundary repair alone creates no history");
+                continue;
+            }
+            editor->Send(Undo);
+            TestEditor::RequireSelection(editor, reverse ? item.end : item.start, reverse ? item.start : item.end,
+                                         "Undo restores the original partial byte range");
+            editor->Send(Redo);
+            check();
+        }
+    }
+}
+void MergedCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const auto mode : {Cr, Lf}) {
+        Load(editor, "a\r\nb");
+        const auto edge = mode == Cr ? 3 : 1;
+        editor->Send(SetSel, edge, edge);
+        editor->Send(AddSelection, 2, 2);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 2,
+                "two carets straddle one byte of CRLF");
+        editor->Send(ConvertEOLs, std::to_underlying(mode));
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'X';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        Require(NativeSearch::Text(editor) == (mode == Cr ? "a\rXb" : "aX\nb"),
+                "typing inserts once when two carets meet during line ending conversion");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (mode == Cr ? 2 : 1),
+                "undoing typing restores one caret");
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "a\r\nb" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == edge && editor->Send(GetCurrentPos) == 2 &&
+                    !editor->Send(CanUndo),
+                "undoing conversion restores the two distinct byte positions");
+        editor->Send(Redo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (mode == Cr ? 2 : 1),
+                "redoing conversion restores the merged caret");
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
 void History(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    Load(editor, "a\rb\rc");
+    editor->Send(SetSel, 2, 2);
+    editor->Send(AddSelection, 4, 4);
+    Convert(frame, "CRLF");
+    const auto checkStarts = [&] {
+        Require(NativeSearch::Text(editor) == "a\r\nb\r\nc" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == 3 && editor->Send(GetSelectionNCaret, 0) == 3 &&
+                    editor->Send(GetSelectionNAnchor, 1) == 6 && editor->Send(GetSelectionNCaret, 1) == 6,
+                "CRLF conversion keeps both carets at the starts of their lines");
+    };
+    checkStarts();
+    editor->Send(Undo);
+    Require(NativeSearch::Text(editor) == "a\rb\rc" && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                editor->Send(GetSelectionNCaret, 1) == 4,
+            "undoing conversion restores both original carets");
+    editor->Send(Redo);
+    checkStarts();
+    for (const auto& [before, after, mode] : {std::tuple{"\n", "\r\n", "CRLF"},
+                                              {"\r", "\r\n", "CRLF"},
+                                              {"\n", "\r", "CR"},
+                                              {"\r", "\n", "LF"},
+                                              {"\r\n", "\n", "LF"},
+                                              {"\r\n", "\r", "CR"}}) {
+        for (const bool backwards : {false, true}) {
+            const auto original = std::string("a") + before + "b";
+            const auto converted = std::string("a") + after + "b";
+            Load(editor, original.c_str());
+            const auto end = static_cast<intptr_t>(original.size() - 1);
+            editor->Send(SetSel, backwards ? end : 1, backwards ? 1 : end);
+            Convert(frame, mode);
+            const auto newEnd = static_cast<intptr_t>(converted.size() - 1);
+            Require(NativeSearch::Text(editor) == converted && editor->Send(GetAnchor) == (backwards ? newEnd : 1) &&
+                        editor->Send(GetCurrentPos) == (backwards ? 1 : newEnd),
+                    "conversion preserves selection of the complete line ending in either direction");
+        }
+    }
+    Load(editor, "a\nb");
+    editor->Send(SetSel, 1, 1);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+    Convert(frame, "CRLF");
+    Require(editor->Send(GetAnchor) == 1 && editor->Send(GetCurrentPos) == 1 &&
+                editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "conversion keeps a virtual caret relative to its original line end");
+    Load(editor, "a\r");
+    editor->Send(SetSel, 2, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+    Convert(frame, "CRLF");
+    const auto checkFinal = [&] {
+        Require(NativeSearch::Text(editor) == "a\r\n" && editor->Send(GetCurrentPos) == 3 &&
+                    editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+                "appending LF to the final CR must not consume a virtual column on the empty last row");
+    };
+    checkFinal();
+    editor->Send(Undo);
+    Require(editor->Send(GetCurrentPos) == 2 && editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "Undo restores the final virtual column");
+    editor->Send(Redo);
+    checkFinal();
     const std::string source = "中文\r\nsecond\nthird\rlast";
     Load(editor, source.c_str());
     Convert(frame, "LF");
@@ -268,7 +616,16 @@ public:
                             "native Enter must insert each chosen line ending");
                     std::println("PASS: native {} conversion, insertion mode and status", mode.label);
                 }
+                ReadOnlyConversions(frame);
+                ProtectedEndings(frame);
+                BookmarkRows(editor);
+                ConversionAfterSearchError(editor);
+                PartialSelections(editor);
+                MergedCarets(editor);
                 History(frame);
+                ColumnConversions(frame);
+                ShortRows(frame);
+                EmptyLineConversions(frame);
                 FoldedSelection(frame);
                 Files(frame, directory);
                 SearchRevalidation(frame);

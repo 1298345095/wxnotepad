@@ -1,10 +1,12 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "app/window_request.h"
 #include <print>
 #include <array>
 #include "editor/editor_control.h"
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
+#include "file_command_driver.h"
 #include "settings/settings_store.h"
 #include "native_dialog_helpers.h"
 #include "native_search_helpers.h"
@@ -517,6 +519,26 @@ void CheckWriteDuringReload(EditorFrame* frame, const std::filesystem::path& dir
     std::puts("PASS: a later write during reload is not acknowledged before its bytes are displayed");
 }
 
+void CheckRequestedWatchDuringOpen(EditorFrame* frame, const std::filesystem::path& directory) {
+    for (const bool forwarded : {false, true}) {
+        const auto path = directory / (forwarded ? "forwarded-watch.txt" : "startup-watch.txt");
+        TestFiles::WriteBytes(path, FirstReloadText);
+        frame->SetFileWatchingOptions({forwarded ? FileWatchingMode::ShowMessage : FileWatchingMode::None, 20, 50,
+                                       FileWatchingOption_LogFile, forwarded});
+        WindowRequest request;
+        request.startup = TestFiles::Filename(path);
+        request.changeNotify = true;
+        WriteDuringReload writer(*frame, path);
+        const auto status = forwarded ? frame->ReceiveWindowRequest(request)
+                                      : frame->OpenRequestedDocument(request, request.startup, false).status;
+        Require(status == OpenStatus::Opened && TestFiles::Bytes(path) == LatestReloadText &&
+                    frame->FileWatching().mode == FileWatchingMode::AutoReload && frame->FileWatching().resetOnNewFile,
+                "a requested watch is active after an independent write during Open");
+        Wait([frame] { return TestEditor::Text(frame) == LatestReloadText; });
+        Require(!frame->DocumentIsModified(), "requested monitoring reloads the independent write cleanly");
+    }
+}
+
 void CheckContinuousLogAndShutdown(EditorFrame*& frame, const std::filesystem::path& directory,
                                    ChangeDecision& decision, FileWatchingOptions& options) {
     const auto stream = directory / "stream.txt";
@@ -579,6 +601,145 @@ void CheckContinuousLogAndShutdown(EditorFrame*& frame, const std::filesystem::p
     std::puts("PASS: first save installs monitoring; disable and close cancel delayed changes");
 }
 
+void CheckRecreatedDuringPrompt(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
+    const auto path = directory / "recreated.txt";
+    TestFiles::WriteBytes(path, "previous\n");
+    frame->SetFileWatchingOptions({FileWatchingMode::ShowMessage, 20, 50});
+    Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open recreation fixture");
+    const auto prompts = decision.prompts;
+    decision.choice = wxID_YES;
+    decision.beforeChoice = [&] { Peer(TestFiles::Filename(path), "independent recreation\n"); };
+    Peer(TestFiles::Filename(path), "", "remove");
+    Wait([&] { return decision.prompts >= prompts + 1; });
+    Require(TestFiles::Bytes(path) == "independent recreation\n",
+            "accepting a deletion prompt must not overwrite a file recreated during the prompt");
+    Wait([&] { return TestEditor::Text(frame->Editor()) == "independent recreation\n"; });
+    Require(decision.prompts == prompts + 2, "the recreated file gets its own reload decision");
+}
+
+void CheckEditsDuringPrompt(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
+    const auto path = directory / "pending-edits.txt";
+    TestFiles::WriteBytes(path, "draft");
+    frame->SetFileWatchingOptions({FileWatchingMode::ShowMessage, 20, 50, FileWatchingOption_LogFile});
+    Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open pending edits fixture");
+    const auto initial = decision.prompts;
+    decision.choice = wxID_YES;
+    decision.beforeChoice = [frame] { TestEditor::Append(frame, " late"); };
+    TestFiles::WriteBytes(path, "external");
+    Wait([&] { return decision.prompts > initial; });
+    Require(TestEditor::Text(frame) == "draft late" && frame->DocumentIsModified() &&
+                frame->Editor()->Send(Scintilla::Message::CanUndo) && TestFiles::Bytes(path) == "external",
+            "accepting a stale reload prompt must preserve later edits and external bytes");
+
+    decision.beforeChoice = [frame] { TestEditor::Append(frame, " newer"); };
+    std::filesystem::remove(path);
+    Wait([&] { return decision.prompts > initial + 1; });
+    Require(TestEditor::Text(frame) == "draft late newer" && frame->DocumentIsModified() &&
+                !std::filesystem::exists(path),
+            "a stale deletion prompt must not recreate a file with unconfirmed edits");
+    TestFiles::WriteBytes(path, "replacement after both prompts");
+    Wait([&] { return TestEditor::Text(frame) == "replacement after both prompts"; });
+    Require(decision.prompts == initial + 3 && !frame->DocumentIsModified(),
+            "monitoring continues and a fresh reload can still be accepted");
+
+    const auto other = directory / "new-watch.txt";
+    TestFiles::WriteBytes(other, "second document");
+    decision.choice = wxID_CANCEL;
+    decision.beforeChoice = [&] { frame->Open(TestFiles::Filename(other)); };
+    std::filesystem::remove(path);
+    Wait([&] { return decision.prompts > initial + 3; });
+    Require(frame->DocumentPath() == TestFiles::Filename(other), "switch files during a deletion prompt");
+    decision.choice = wxID_YES;
+    TestFiles::WriteBytes(other, "updated second document");
+    Wait([&] { return TestEditor::Text(frame) == "updated second document"; });
+    Require(decision.prompts == initial + 5, "Cancel for the old file cannot stop monitoring the new file");
+}
+
+void CheckReadVersion(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
+    const auto path = directory / "confirmation-write.txt";
+    TestFiles::WriteBytes(path, "before prompt");
+    frame->SetFileWatchingOptions({FileWatchingMode::ShowMessage, 20, 50, FileWatchingOption_LogFile});
+    TestEditor::Append(frame, " unsaved");
+    decision.choice = wxID_NO;
+    const auto initial = decision.prompts;
+    {
+        NativeDialogs::FileCommandDriver discard(NativeDialogs::FileDialogProfile::Open, wxID_NO, {},
+                                                 [&](std::string_view phase) {
+                                                     if (phase == "confirmation response begin")
+                                                         TestFiles::WriteBytes(path, "during discard confirmation");
+                                                 });
+        Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened && discard.prompts == 1 &&
+                    TestEditor::Text(frame) == "before prompt" &&
+                    TestFiles::Bytes(path) == "during discard confirmation",
+                "Open keeps its pre-read candidate when the user discards the prior document");
+    }
+    Wait([&] { return decision.prompts > initial; });
+    const auto afterOpen = decision.prompts;
+    decision.choice = wxID_YES;
+    decision.beforeChoice = [&] { TestFiles::WriteBytes(path, "latest version during reload prompt"); };
+    TestFiles::WriteBytes(path, "trigger reload");
+    Wait([&] { return TestEditor::Text(frame) == "latest version during reload prompt"; });
+    Pause(NoChangeObservationMs);
+    Require(afterOpen == initial + 1, "a write during discard confirmation still needs a notification after Open");
+    Require(decision.prompts == afterOpen + 1, "accepting the latest version must not trigger a duplicate prompt");
+}
+
+void CheckWatchBaseline(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
+    const auto path = directory / "watch-copy.txt";
+    const auto name = TestFiles::Filename(path);
+    TestFiles::WriteBytes(path, "original");
+    FileWatchingOptions options{FileWatchingMode::ShowMessage, 20, 50, FileWatchingOption_LogFile};
+    frame->SetFileWatchingOptions(options);
+    Require(frame->Open(name).status == OpenStatus::Opened, "open the watch baseline fixture");
+    decision.choice = wxID_NO;
+    const auto initial = decision.prompts;
+    TestEditor::Append(frame, " edits");
+    Require(frame->SaveCopy(name).status == SaveStatus::Saved && frame->DocumentIsModified() &&
+                TestFiles::Bytes(path) == "original edits",
+            "copying onto the watched file writes the bytes without setting a save point");
+    Pause(NoChangeObservationMs);
+    Require(initial == decision.prompts, "Save Copy onto the watched file must not trigger a self-change prompt");
+#ifndef __WXMSW__
+    const auto alias = directory / "watch-copy-alias.txt";
+    std::filesystem::create_symlink(path, alias);
+    TestEditor::Append(frame, " more");
+    Require(frame->SaveCopy(TestFiles::Filename(alias)).status == SaveStatus::Saved &&
+                TestFiles::Bytes(path) == "original edits more",
+            "save a copy through a symbolic link to the watched file");
+    Pause(NoChangeObservationMs);
+    Require(initial == decision.prompts, "a copy through an alias must not trigger a self-change prompt");
+#endif
+    // Do not dispatch timer checks between the external write and the options change.
+    TestFiles::WriteBytes(path, "independent writer");
+    options.flags |= FileWatchingOption_KeepAtEnd;
+    frame->SetFileWatchingOptions(options);
+    Wait([&] { return decision.prompts > initial; });
+    Require(decision.prompts == initial + 1, "changing watch options reports an unseen external version once");
+    TestFiles::WriteBytes(path, "another external version");
+    Require(frame->SaveCopy(TestFiles::Filename(directory / "other-copy.txt")).status == SaveStatus::Saved,
+            "write an unrelated copy while a change is pending");
+    Wait([&] { return decision.prompts > initial + 1; });
+    Require(decision.prompts == initial + 2, "an unrelated copy preserves the pending external notification");
+    Require(frame->Save().status == SaveStatus::Saved, "finish the watch baseline fixture");
+
+    // Write without pumping events. Updating metadata must not acknowledge
+    // contents that the editor has never read.
+    TestFiles::WriteBytes(path, "new external contents before timestamp update");
+    Require(frame->UpdateFileTime(), "timestamp update after an independent write");
+    Wait([&] { return decision.prompts > initial + 2; });
+    Require(decision.prompts == initial + 3 &&
+                TestFiles::Bytes(path) == "new external contents before timestamp update",
+            "timestamp updates keep an unseen content change pending");
+    Require(frame->UpdateFileTime(), "repeat timestamp update after declining the reload");
+    Pause(NoChangeObservationMs);
+    Require(decision.prompts == initial + 3, "only the external write requires a decision");
+    std::filesystem::remove(path);
+    Require(frame->UpdateFileTime(), "timestamp command recreates the missing file");
+    Pause(NoChangeObservationMs);
+    Require(decision.prompts == initial + 3 && TestFiles::Bytes(path).empty(),
+            "the command's own recreation is not an external reload");
+}
+
 void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& directory) {
     Require(frame->FileWatching().mode == FileWatchingMode::AutoReload && frame->FileWatching().checkInterval == 1000 &&
                 frame->FileWatching().autoReloadDelay == 1000,
@@ -601,7 +762,12 @@ void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& 
     CheckNativeOptionsAndReloadFailures(frame, savedAs, decision, options);
     const auto firstSave = CheckFirstSaveAndLogTail(frame, directory, options);
     CheckResetTransitions(frame, directory, firstSave, decision, options);
+    CheckRecreatedDuringPrompt(frame, directory, decision);
     CheckWriteDuringReload(frame, directory);
+    CheckRequestedWatchDuringOpen(frame, directory);
+    CheckWatchBaseline(frame, directory, decision);
+    CheckReadVersion(frame, directory, decision);
+    CheckEditsDuringPrompt(frame, directory, decision);
     CheckContinuousLogAndShutdown(frame, directory, decision, options);
 }
 

@@ -85,6 +85,15 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
         event.Skip();
     });
     Bind(wxEVT_SHOW, [this](wxShowEvent& event) {
+#ifdef __WXGTK__
+        // A queued map event can arrive after Close. wxGTK's
+        // GTKHandleMapped then sets IsShown even though GTK kept the
+        // dialog hidden. Present must open a new draft on the next Find.
+        if (event.IsShown() && event.GetEventObject() == this && !gtk_widget_get_visible(GTK_WIDGET(GetHandle()))) {
+            Hide();
+            return;
+        }
+#endif
         if (event.IsShown()) ApplyAppearanceTransparency(true);
         event.Skip();
     });
@@ -203,6 +212,10 @@ void FindReplaceDialog::CaptureAppearanceWidth() {
     const int width = ConvertPixelsToDialog(wxSize(GetClientSize().x, 0)).x;
     const int minimum = ConvertPixelsToDialog(wxSize(GetMinSize().x - (GetSize().x - GetClientSize().x), 0)).x;
     const int savedWidth = width > minimum ? width : 0;
+    // An intervening settings save can import a peer's width while this
+    // dialog is open. Only a local resize should supersede it.
+    if (savedWidth == lastWidthDialogUnits_) return;
+    lastWidthDialogUnits_ = savedWidth;
     if (appearanceStore_)
         appearanceStore_->CaptureFindReplaceWidth(wxDisplay(GetParent()).GetGeometry().GetSize(), savedWidth);
     else
@@ -221,6 +234,7 @@ void FindReplaceDialog::ConstrainAppearancePosition(wxPoint position) {
 
 void FindReplaceDialog::RestoreAppearancePosition() {
     const auto saved = AppearancePosition();
+    lastWidthDialogUnits_ = saved.clientWidthDialogUnits;
     const auto work = wxDisplay(GetParent()).GetClientArea();
     if (saved.clientWidthDialogUnits > 0) {
         // Clamp before conversion so malformed imported widths cannot overflow

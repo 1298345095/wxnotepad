@@ -1,9 +1,32 @@
 #include "editor/go_to_location.h"
 #include <utility>
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
 #include <cwchar>
+
+namespace {
+intptr_t ColumnPosition(EditorControl& editor, intptr_t line, intptr_t column, unsigned type) {
+    using Scintilla::ColumnType;
+    using Scintilla::Message;
+    if (column < 0) {
+        type = std::to_underlying(ColumnType::Character);
+        column = -(column + 1);
+    } else {
+        --column;
+    }
+    // FindColumn adds the line start to byte and character offsets before
+    // clamping. Keep saturated input out of that addition on later lines.
+    if (column > 0 &&
+        (type == std::to_underlying(ColumnType::Byte) || type == std::to_underlying(ColumnType::Character))) {
+        const auto end = editor.Send(Message::GetLineEndPosition, line);
+        if (column >= end - editor.Send(Message::PositionFromLine, line)) return end;
+    }
+    const Scintilla::CharacterRangeFull range{line, column};
+    return editor.Send(Message::FindColumnEx, type, reinterpret_cast<intptr_t>(&range));
+}
+} // namespace
 
 // Adapted from Notepad4 EditLineNumDlgProc, EditJumpTo and EditSelectEx at
 // 89b8b36e0ee2c23f73be922315f17261ccfbbe1a; see licenses/Notepad4.txt.
@@ -31,20 +54,11 @@ GoToResult GoToLocation(EditorControl& editor, const wxString& line, const wxStr
     intptr_t position;
     if (translatedColumn && !translatedLine) {
         if (newColumn <= 0 || newColumn > editor.Send(Message::GetLength)) return GoToResult::InvalidColumn;
-        position = editor.Send(Message::PositionBefore, newColumn);
+        position = SnapToCharacterBoundary(editor, newColumn - 1, BoundaryDirection::Backward);
     } else {
         if (newLine <= 0 || newLine > editor.Send(Message::GetLineCount))
             return newColumn > 0 ? GoToResult::InvalidLine : GoToResult::InvalidColumn;
-        auto type = Scintilla::ColumnType::Default;
-        if (newColumn < 0) {
-            type = Scintilla::ColumnType::Character;
-            newColumn = -(newColumn + 1);
-        } else {
-            --newColumn;
-        }
-        const Scintilla::CharacterRangeFull range{newLine - 1, newColumn};
-        position = editor.Send(Message::FindColumnEx, static_cast<uintptr_t>(std::to_underlying(type)),
-                               reinterpret_cast<intptr_t>(&range));
+        position = ColumnPosition(editor, newLine - 1, newColumn, std::to_underlying(Scintilla::ColumnType::Default));
     }
 
     editor.JumpToPosition(position);
@@ -61,14 +75,7 @@ void GoToInitialLocation(EditorControl& editor, InitialLocation location) {
     if (location.line < 0 || location.line > editor.Send(Message::GetLineCount)) {
         position = editor.Send(Message::GetLength);
     } else {
-        if (location.column < 0) {
-            location.columnType = std::to_underlying(Scintilla::ColumnType::Character);
-            location.column = -(location.column + 1);
-        } else {
-            --location.column;
-        }
-        const Scintilla::CharacterRangeFull range{location.line ? location.line - 1 : 0, location.column};
-        position = editor.Send(Message::FindColumnEx, location.columnType, reinterpret_cast<intptr_t>(&range));
+        position = ColumnPosition(editor, location.line ? location.line - 1 : 0, location.column, location.columnType);
     }
     editor.JumpToInitialPosition(position);
 }

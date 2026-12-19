@@ -6,6 +6,7 @@
 #include "visual_brace_fixtures.h"
 #include "encoded_file_helpers.h"
 #include <array>
+#include <chrono>
 #include <utility>
 #include <fstream>
 #include <wx/dcclient.h>
@@ -54,6 +55,75 @@ void Reference(EditorFrame* frame) {
         ++language;
     }
     std::puts("PASS: 72 captured original adjacency, UTF-8, selection, nested and lexer-style cases");
+}
+void OffscreenBrace(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
+    const auto idle = editor->Send(GetIdleStyling);
+    // Keep the tail pending while the first two paint events complete.
+    editor->Send(SetIdleStyling, std::to_underlying(Scintilla::IdleStyling::None));
+    std::string before = "  [\n";
+    for (int i = 0; i < 180; ++i)
+        before += "  1,\n";
+    std::string tail;
+    for (int i = 0; i < 8192; ++i)
+        tail += "int value;\n";
+    for (const auto* content : {"// ]\n", "\"[\"\n", "/* ] */\n"}) {
+        const auto prefix = before + content + "  ";
+        const auto text = prefix + "]\n" + tail;
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text.c_str()));
+        editor->Send(GotoPos, 2);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        Expect(editor, 2, prefix.size(), 34, 2);
+        Require(editor->Send(GetEndStyled) < editor->Send(GetLength) && !editor->Send(GetModify) &&
+                    !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 2,
+                "automatic matching leaves the remaining tail and caret alone");
+        editor->MatchBrace(false);
+        Require(editor->Send(GetCurrentPos) == static_cast<intptr_t>(prefix.size()),
+                "Ctrl+B agrees with the visual brace");
+    }
+    editor->Send(SetIdleStyling, idle);
+}
+void IdleBrace(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto idle = editor->Send(GetIdleStyling);
+    const auto caretPeriod = editor->Send(GetCaretPeriod);
+    std::string prefix = "  [\n";
+    for (int i = 0; i < 8192; ++i)
+        prefix += "  1,\n";
+    editor->Send(SetCaretPeriod, 0);
+    for (const auto* content : {"// ]\n  ", "\"[\"\n  "}) {
+        editor->Send(SetIdleStyling, std::to_underlying(Scintilla::IdleStyling::None));
+        const auto input = prefix + content + "]\n";
+        const auto target = static_cast<intptr_t>(input.rfind(']'));
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+        editor->Send(GotoPos, 2);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        Paint(editor);
+        const auto pending = EditorCoreObservation::Braces(*editor);
+        Require(pending[0] == -1 && pending[1] == -1 && editor->Send(GetHighlightGuide) == 0,
+                "defer distant matches and mismatches until their syntax is known");
+        editor->Send(SetIdleStyling, idle);
+        editor->Refresh(false);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < deadline) {
+            wxYield();
+            if (editor->Send(GetEndStyled) > target && EditorCoreObservation::Braces(*editor)[1] == target) break;
+            wxMilliSleep(1);
+        }
+        const auto actual = EditorCoreObservation::Braces(*editor);
+        Require(editor->Send(GetEndStyled) > target, "idle styling reaches the distant closer");
+        Require(actual == std::array<intptr_t, 3>{2, target, 34} && editor->Send(GetHighlightGuide) == 2 &&
+                    editor->Send(GetCurrentPos) == 2,
+                "idle styling refreshes a stationary distant match");
+    }
+    editor->Send(SetCaretPeriod, caretPeriod);
 }
 std::function<wxColour(int, int)> PixelReader(EditorControl* editor) {
 #ifdef __WXGTK__
@@ -200,6 +270,26 @@ void SavedState(EditorFrame* frame, int toggle) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("wxnotepad-visual-brace");
     std::filesystem::create_directory(directory);
+    const auto nativePath = directory / "native.txt";
+    TestFiles::WriteBytes(nativePath, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(nativePath), gbk, {}, false, 0, 0).status ==
+                OpenStatus::Opened,
+            "open native GBK brace fixture");
+    editor->Send(Message::TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("[\x81]x]", {{1, 3}});
+    editor->Send(Message::GotoPos, 0);
+    Expect(editor, 0, 4, 34, 0);
+    editor->Send(Message::GotoPos, 3);
+    Expect(editor, -1, -1, 34, 0);
+    editor->Send(Message::DeleteRange, 1, 1);
+    editor->Send(Message::GotoPos, 0);
+    Expect(editor, 0, 1, 34, 0);
+    editor->Send(Message::Undo);
+    editor->Send(Message::GotoPos, 4);
+    Expect(editor, 4, 0, 34, 0);
+    Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(nativePath) == "[\x81]x]",
+            "undo restores the native pair on disk after visual matching");
     const std::array<TestFiles::EncodedFixture, 3> fixtures = {
         {{"utf8", FileEncoding::Utf8, "(x)", "(x)!"},
          {"utf16", FileEncoding::Utf16Le, std::string("\x{FF}\x{FE}(\0x\0)\0", 8),
@@ -283,6 +373,8 @@ public:
                 frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
                 Require(frame->GetMenuBar()->IsChecked(toggle), "native checked state follows enabled feedback");
                 std::puts("PASS: native checked menu and Ctrl+Shift+V clear and refresh stationary caret");
+                OffscreenBrace(frame);
+                IdleBrace(frame);
                 Reference(frame);
                 BraceAppearance(frame, toggle);
                 Lifecycle(frame, toggle);

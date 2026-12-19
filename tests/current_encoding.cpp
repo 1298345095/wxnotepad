@@ -360,6 +360,43 @@ void AnsiTransitionAfterModalEdit(EditorFrame* frame) {
     }
     std::puts("PASS: real modal encoding confirmation applies the replacement text and current document state");
 }
+void EncodingAfterFileSwitch(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    const auto path = TestFiles::TemporaryDirectory("different-document.txt");
+    TestFiles::WriteBytes(path, "other text");
+    auto* editor = frame->Editor();
+    const auto switchFile = [&] {
+        Require(frame->Open(TestFiles::Filename(path), FileEncoding::Utf8).status == OpenStatus::Opened,
+                "open a different document during the encoding dialog");
+        TestEditor::Append(frame, "!");
+        editor->Send(Undo);
+    };
+    const auto unchanged = [&] {
+        return frame->DocumentPath() == TestFiles::Filename(path) && frame->DocumentEncoding() == FileEncoding::Utf8 &&
+               !frame->DocumentIsModified() && TestEditor::Text(frame) == "other text" && editor->Send(CanRedo);
+    };
+    {
+        auto driver = EncodingDialogs::Picker::Current("UTF-16LE");
+        driver.onPrompt = switchFile;
+        Command(frame, "More...");
+        driver.Stop();
+        Require(driver.shown == 1 && driver.found && unchanged(),
+                "a previous file's encoding picker cannot change the newly opened document");
+    }
+    if (const auto native = NativeEncodingChoice()) {
+        const auto first = TestFiles::TemporaryDirectory("before-conversion.txt");
+        TestFiles::WriteBytes(first, "first");
+        Require(frame->Open(TestFiles::Filename(first), FileEncoding::Utf8).status == OpenStatus::Opened,
+                "open the source of the ANSI conversion prompt");
+        ConversionPrompt driver;
+        driver.accept = true;
+        driver.onPrompt = switchFile;
+        const bool changed = frame->SelectEncoding(*native);
+        driver.Stop();
+        Require(driver.shown == 1 && !changed && unchanged(),
+                "an ANSI warning for a different file cannot convert the new document or clear its history");
+    }
+}
 void SaveVariants(EditorFrame* frame) {
     const auto source = TestFiles::TemporaryDirectory("save-source.txt");
     const auto copy = TestFiles::TemporaryDirectory("save-copy.txt");
@@ -429,6 +466,20 @@ void EmptyRules(EditorFrame* frame) {
     }
     Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == "\x{ff}\x{fe}",
             "empty named Save writes the BOM alone");
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Be, true));
+    Require(frame->DocumentIsModified() && frame->GetMenuBar()->IsEnabled(wxID_SAVE),
+            "a different byte order changes the saved BOM even with no text");
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Le, true));
+    Require(!frame->DocumentIsModified(), "returning to the saved BOM restores the clean state");
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Le));
+    Require(frame->DocumentIsModified(), "removing the only bytes in a file needs saving");
+    TestSyntax::SelectScheme(frame, "Python");
+    Require(frame->DocumentIsModified() && !frame->DocumentHasBom() && TestFiles::Bytes(path) == "\x{ff}\x{fe}",
+            "switching schemes cannot acknowledge an unsaved BOM removal");
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Be, true));
+    Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == "\x{fe}\x{ff}" &&
+                !frame->DocumentIsModified(),
+            "saving the empty document commits the new BOM bytes");
     TestEditor::Append(frame, "x");
     frame->Editor()->Send(Message::SelectAll);
     frame->Editor()->Send(Message::Clear);
@@ -470,6 +521,12 @@ void FormatOnlyDecisions(EditorFrame* frame) {
                 "cancelled Open and Close retain the format-only modification");
     }
     FileWatchingOptions options{FileWatchingMode::AutoReload};
+    frame->Editor()->Send(Scintilla::Message::SelectAll);
+    frame->Editor()->Send(Scintilla::Message::Clear);
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Le));
+    frame->Editor()->Send(Scintilla::Message::Undo);
+    Require(frame->DocumentIsModified() && !frame->Editor()->Send(Scintilla::Message::GetModify),
+            "Undo restores the original text while the changed encoding still needs saving");
     options.checkInterval = 20;
     options.autoReloadDelay = 20;
     frame->SetFileWatchingOptions(options);
@@ -483,7 +540,8 @@ void FormatOnlyDecisions(EditorFrame* frame) {
     }
     driver.Stop();
     frame->SetFileWatchingOptions({FileWatchingMode::None});
-    Require(driver.shown == 1 && TestEditor::Text(frame) == "kept live" && frame->DocumentHasBom() &&
+    Require(driver.shown == 1 && TestEditor::Text(frame) == "kept live" &&
+                frame->DocumentEncoding() == FileEncoding::Utf16Le && !frame->DocumentHasBom() &&
                 frame->DocumentIsModified() && !frame->Editor()->Send(Scintilla::Message::GetModify),
             "automatic watcher prompts and retains pending format when external reload is declined");
     frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Le, true));
@@ -517,6 +575,7 @@ public:
                 BigEndian(frame, native);
                 AnsiTransition(frame);
                 AnsiTransitionAfterModalEdit(frame);
+                EncodingAfterFileSwitch(frame);
                 SaveVariants(frame);
                 EmptyRules(frame);
                 FormatOnlyDecisions(frame);

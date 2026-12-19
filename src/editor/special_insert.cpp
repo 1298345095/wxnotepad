@@ -1,4 +1,7 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
+#include "editor/stream_carets.h"
+#include <algorithm>
 #include <utility>
 #include "syntax/syntax_catalog.h"
 #include "ScintillaTypes.h"
@@ -45,6 +48,28 @@ void EditorControl::InsertEncodingIdentifier(std::string_view name, const Syntax
     Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
 }
 
+bool EditorControl::Core::HeaderFollowedByLF() {
+    // ReplaceSel at the document start clears a whole selected line through
+    // its EOL, or all contiguous ranges retained by ClearSelection.
+    const bool mainOnly = !additionalSelectionTyping && !sel.IsRectangular();
+    if (const auto lines = ReplacementLineRange(mainOnly)) return pdoc->CharAt(lines->End().Position()) == '\n';
+    // Use the same character boundaries as ReplaceSel on each retained row.
+    const bool align = HasStreamRanges() || sel.IsRectangular();
+    if (sel.Count() == 1 || mainOnly) {
+        const auto end = sel.RangeMain().End().Position();
+        return pdoc->CharAt(align ? CharacterBoundary(end, 1) : end) == '\n';
+    }
+    Sci::Position end = 0;
+    for (const auto* selected : OrderedSelectionRanges(sel, SelectionOrder::Start)) {
+        if (!selected->Length()) continue;
+        auto range = *selected;
+        if (align) AlignCharacterRange(range);
+        if (range.Start().Position() > end) break;
+        end = std::max(end, range.End().Position());
+    }
+    return pdoc->CharAt(end) == '\n';
+}
+
 void EditorControl::InsertScriptShebangLine(const SyntaxDefinition& syntax) {
     using Scintilla::Message;
     std::string text = syntax.scriptInterpreter && syntax.scriptInterpreter[0] == '/' ? "#!" : "#!/usr/bin/env ";
@@ -52,7 +77,11 @@ void EditorControl::InsertScriptShebangLine(const SyntaxDefinition& syntax) {
         text += syntax.scriptInterpreter;
         if (Send(Message::GetCurrentPos) == 0) {
             const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
-            text += mode == Scintilla::EndOfLine::Cr ? "\r" : mode == Scintilla::EndOfLine::Lf ? "\n" : "\r\n";
+            // Keep the generated header on its own line even if a leading
+            // LF survives the replacement of a backward selection.
+            text += mode == Scintilla::EndOfLine::Cr && !core_->HeaderFollowedByLF() ? "\r"
+                    : mode == Scintilla::EndOfLine::Lf                               ? "\n"
+                                                                                     : "\r\n";
         }
     }
     Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));

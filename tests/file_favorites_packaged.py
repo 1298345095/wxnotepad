@@ -600,36 +600,37 @@ def exercise(app, dialogs, favorite_directory, target, other, evidence):
             favorite_directory.chmod(0o755)
     assert len(list(favorite_directory.iterdir())) == 1
 
-    # Save question is first, and Cancel prevents the Favorites chooser.
+    # Browsing favorites never commits a save or discards pending edits.
     app.send("open", str(other))
     native_edit(app.process, app.state)
     app.state = wait_state(app.folder, app.process, lambda state: state["dirty"] == "1")
     app.begin("menu", str(open_favorites))
-    question = dialogs.wait(app.process, "Save changes?")
-    dialogs.answer(app.process, "cancel", window=question)
-    app.finish()
-    assert Path(app.state["document_path"]) == other and app.state["dirty"] == "1", app.state
-    assert not any(dialogs.title(window) == "Favorites" for window in dialogs.windows(app.process))
-
-    # Save takes effect even when the subsequent Favorites picker is cancelled.
-    app.begin("menu", str(open_favorites))
-    question = dialogs.wait(app.process, "Save changes?")
-    dialogs.answer(app.process, "yes", window=question)
     window = dialogs.wait(app.process, "Favorites")
     cancel_dialog(dialogs, window)
     app.finish()
-    assert other.read_bytes() == b"Xsecondary document\n", other.read_bytes()
-    assert app.state["dirty"] == "0" and Path(app.state["document_path"]) == other, app.state
+    assert Path(app.state["document_path"]) == other and app.state["dirty"] == "1", app.state
+    assert other.read_bytes() == b"secondary document\n"
 
-    # Discard and load use the normal file pipeline without a second save question.
+    def choose_with_edits(choice, index=0):
+        app.begin("menu", str(open_favorites))
+        window = dialogs.wait(app.process, "Favorites")
+        select_favorite(dialogs, app, window, index)
+        question = dialogs.wait(app.process, "Save changes?")
+        dialogs.answer(app.process, choice, window=question)
+        app.finish()
+
+    choose_with_edits("cancel")
+    assert Path(app.state["document_path"]) == other and app.state["dirty"] == "1", app.state
+    assert other.read_bytes() == b"secondary document\n"
+
+    choose_with_edits("yes")
+    assert other.read_bytes() == b"Xsecondary document\n", other.read_bytes()
+    check_document(app, target)
+
+    app.send("open", str(other))
     native_edit(app.process, app.state)
     app.state = wait_state(app.folder, app.process, lambda state: state["dirty"] == "1")
-    app.begin("menu", str(open_favorites))
-    question = dialogs.wait(app.process, "Save changes?")
-    dialogs.answer(app.process, "no", window=question)
-    window = dialogs.wait(app.process, "Favorites")
-    select_favorite(dialogs, app, window)
-    app.finish()
+    choose_with_edits("no")
     check_document(app, target)
     assert other.read_bytes() == b"Xsecondary document\n"
 
@@ -667,6 +668,13 @@ def exercise(app, dialogs, favorite_directory, target, other, evidence):
         shortcut(broken, alias / ".." / missing.name)
     else:
         shortcut(broken, missing)
+    native_edit(app.process, app.state)
+    app.state = wait_state(app.folder, app.process, lambda state: state["dirty"] == "1")
+    edited = app.state["document_path"]
+    choose_with_edits("cancel", 1)
+    assert app.state["document_path"] == edited and app.state["dirty"] == "1" and not missing.exists()
+    choose_with_edits("no", 2)
+    check_document(app, target)
     before_missing = dict(app.state)
     history_before_missing = recent_paths()
     for choice in ("no", "cancel", "yes"):
@@ -717,7 +725,7 @@ def exercise(app, dialogs, favorite_directory, target, other, evidence):
                 "link": str(link),
                 "target": shortcut(link),
                 "directory_target": shortcut(directory_link),
-                "save_before_chooser": True,
+                "save_after_selection": True,
                 "duplicate_preserved": True,
                 "missing_target_no_cancel_preserved_document": True,
                 "missing_target_yes_created_empty": True,

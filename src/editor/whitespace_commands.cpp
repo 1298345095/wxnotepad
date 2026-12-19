@@ -1,55 +1,107 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
+#include "editor/character_boundary.h"
+#include "editor/selection_scope.h"
+#include "editor/target_edit.h"
 #include "editor/whitespace_edit.h"
 #include <ScintillaTypes.h>
-#include <ScintillaStructures.h>
+#include <algorithm>
 #include <string_view>
 #include <utility>
+#include <wx/scopeguard.h>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
 namespace {
-void StripTrailingLineBlanks(EditorControl& editor, intptr_t line, intptr_t start) {
-    using enum Scintilla::Message;
-    const auto end = editor.Send(GetLineEndPosition, line);
+intptr_t TrailingBlanksStart(const Scintilla::Internal::Document& document, intptr_t start, intptr_t end) {
     auto position = end;
-    while (position >= start) {
-        const auto ch = editor.Send(GetCharAt, --position);
+    while (position > start) {
+        const auto ch = document.CharAt(position - 1);
         if (ch != ' ' && ch != '\t') break;
+        --position;
     }
-    if (++position < end) editor.Send(DeleteRange, position, end - position);
+    return position;
 }
-void StripSelectedBlanks(EditorControl& editor, bool leading) {
+} // namespace
+
+bool EditorControl::Core::NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement) {
+    using enum Scintilla::EndOfLine;
+    auto& doc = *pdoc;
+    if (replacement.empty()) {
+        // At EOF the first blank row survives. Otherwise these are whole
+        // rows before an unselected suffix. Undo must insert them ahead
+        // of that suffix so its markers follow it back down.
+        if (end == doc.LengthNoExcept()) return DeleteFollowingRows(start, end);
+        return doc.DeleteChars(start, LineDeletionEnd(window_, start, end) - start);
+    }
+    if (replacement.front() != '\r' && replacement.front() != '\n') {
+        // Undo must restore the break after the joining space, before
+        // removing that space, so the first row keeps its markers.
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        return InsertBeforeRemoving(start, end, replacement, ReplacementRange::Target) != 0;
+    }
+    const auto mode = replacement.starts_with("\r\n") ? CrLf : replacement.front() == '\r' ? Cr : Lf;
+    const bool keepBlank = replacement.size() > (mode == CrLf ? 2u : 1u);
+    const auto first = doc.SciLineFromPosition(start);
+    const auto last = doc.SciLineFromPosition(end) - 1;
+    // Keep the separator immediately before the next paragraph. Removing
+    // that line start would merge its markers into the preceding paragraph.
+    const auto from = keepBlank ? doc.LineStart(first + 1) : start;
+    const auto to = doc.LineEnd(last);
+    if (from < to) {
+        if (from && doc.CharAt(from - 1) == '\r' && doc.CharAt(to) == '\n' && !ConvertLineEnding(last, CrLf))
+            return false;
+        if (!DeleteFollowingRows(from, to)) return false;
+    }
+    if (!keepBlank) return ConvertLineEnding(first, mode);
+    // Convert the neighbour which could absorb a new CR or LF first.
+    return ConvertLineEnding(first + (mode == Cr), mode) && ConvertLineEnding(first + (mode != Cr), mode);
+}
+
+void EditorControl::WhitespaceEdit::ApplyChanges() {
+    if (IsProtectedEdit(editor_, start_, start_ + static_cast<intptr_t>(bytes_.size()))) return;
+    editor_.core_->ApplyLineChanges(start_, output_, ranges_, changes_);
+}
+
+void EditorControl::Core::StripSelectedBlanks(bool leading) {
     using enum Scintilla::Message;
-    // EditReplaceAllInSelection searches through EOF with real line anchors,
-    // accepting only complete matches inside the live selection endpoint.
-    const std::string_view pattern = leading ? "^[ \t]+" : "[ \t]+$";
-    Scintilla::TextToFindFull find{{editor.Send(GetSelectionStart), editor.Send(GetLength)},
-                                   pattern.data(),
-                                   static_cast<Scintilla::Position>(pattern.size()),
-                                   {0, 0}};
+    auto& editor = window_;
+    // Preserve the original line anchors without overwriting regex captures
+    // or scanning the document beyond the selected lines.
+    const auto first = editor.Send(GetSelectionStart);
+    const auto lines = pdoc->LinesTotal();
+    const auto initialRevision = editor.DocumentRevision();
     bool editing = false;
-    while (editor.Send(FindTextFull, static_cast<uintptr_t>(std::to_underlying(Scintilla::FindOption::RegExp)),
-                       reinterpret_cast<intptr_t>(&find)) >= 0 &&
-           find.chrgText.cpMax <= editor.Send(GetSelectionEnd)) {
+    for (auto line = pdoc->SciLineFromPosition(first); line < pdoc->LinesTotal(); ++line) {
+        const auto lineStart = pdoc->LineStart(line);
+        const auto limit = editor.Send(GetSelectionEnd);
+        if (lineStart >= limit) break;
+        if (leading && lineStart < first) continue;
+        const auto end = leading ? pdoc->GetLineIndentPosition(line) : pdoc->LineEnd(line);
+        if (end > limit) break;
+        const auto start = leading ? lineStart : TrailingBlanksStart(*pdoc, std::max(first, lineStart), end);
+        if (start >= end || RangeContainsProtected(start, end)) continue;
         if (!editing) {
             editor.Send(BeginUndoAction);
             editing = true;
         }
-        editor.Send(SetTargetStart, find.chrgText.cpMin);
-        editor.Send(SetTargetEnd, find.chrgText.cpMax);
-        const auto inserted = editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
-        find.chrg.cpMin = find.chrgText.cpMin + inserted;
-        find.chrg.cpMax += find.chrg.cpMin - find.chrgText.cpMax;
-        if (leading && find.chrg.cpMin != find.chrg.cpMax) {
-            if (const auto line = editor.Send(LineFromPosition, find.chrg.cpMin);
-                editor.Send(PositionFromLine, line) == find.chrg.cpMin)
-                find.chrg.cpMin = editor.Send(PositionFromLine, line + 1);
+        editor.Send(SetTargetStart, start);
+        editor.Send(SetTargetEnd, end);
+        const auto revision = editor.DocumentRevision();
+        editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
+        // Both a rejected edit and a successful deletion return zero.
+        if (editor.DocumentRevision() == revision) {
+            RepairLineEditSelections(initialRevision, pdoc->LinesTotal() < lines);
+            editor.Send(EndUndoAction);
+            return;
         }
-        if (find.chrg.cpMin == find.chrg.cpMax) break;
+        // Removing the blanks between CR and LF can join two lines.
+        line = pdoc->SciLineFromPosition(start);
     }
     if (editing) {
+        RepairLineEditSelections(initialRevision, pdoc->LinesTotal() < lines);
         editor.Send(EndUndoAction);
-        const auto end = editor.Send(GetTargetEnd);
+        // The old deletion target may now be between the joined CR and LF.
+        const auto end = SnapToCharacterBoundary(editor, editor.Send(GetTargetEnd), BoundaryDirection::Backward);
         if (editor.Send(GetSelectionEnd) < end) {
             const auto anchor = editor.Send(GetAnchor);
             const auto caret = editor.Send(GetCurrentPos);
@@ -58,45 +110,61 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
     }
 }
 
-void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false) {
+void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
     using enum Scintilla::Message;
+    auto& editor = window_;
     // Notepad4 89b8b36 EditStripLeadingBlanks / EditStripTrailingBlanks.
-    if (!wholeDocument && !editor.Send(GetSelectionEmpty) && !editor.Send(SelectionIsRectangle)) {
-        StripSelectedBlanks(editor, leading);
-        return;
-    }
-    editor.Send(BeginUndoAction);
-    const auto lines = editor.Send(GetLineCount);
-    for (intptr_t line = 0; line < lines; ++line) {
-        const auto start = editor.Send(PositionFromLine, line);
-        if (leading) {
-            const auto end = editor.Send(GetLineIndentPosition, line);
-            if (end > start) editor.Send(DeleteRange, start, end - start);
-        } else {
-            StripTrailingLineBlanks(editor, line, start);
+    if (!wholeDocument && !editor.Send(SelectionIsRectangle)) {
+        if (!editor.Send(GetSelectionEmpty)) {
+            StripSelectedBlanks(leading);
+            return;
         }
+        if (IsWholeLineSelection(editor)) return;
+    }
+    const auto revision = editor.DocumentRevision();
+    editor.Send(BeginUndoAction);
+    // Keep the save cleanup order. Clearing a whitespace-only line can join
+    // CR and LF, shifting every remaining line up by one.
+    const auto lines = editor.Send(GetLineCount);
+    for (auto remaining = lines; remaining > 0; --remaining) {
+        const auto line = editor.Send(GetLineCount) - remaining;
+        const auto lineStart = editor.Send(PositionFromLine, line);
+        const auto end = editor.Send(leading ? GetLineIndentPosition : GetLineEndPosition, line);
+        const auto start = leading ? lineStart : TrailingBlanksStart(*pdoc, lineStart, end);
+        if (!RangeContainsProtected(start, end) && !DeleteTextRange(editor, start, end)) break;
+    }
+    const bool joined = editor.Send(GetLineCount) < lines;
+    RepairLineEditSelections(revision, joined);
+    if (sel.IsRectangular() && editor.DocumentRevision() != revision) {
+        SyncEditedColumn();
+        // The first repair only sees the corners. A removed interior row
+        // can leave a separate caret between CR and LF after conversion.
+        if (joined && !sel.IsRectangular()) RepairJoinedCharacters(editor);
     }
     editor.Send(EndUndoAction);
 }
-} // namespace
 
 bool EditorControl::RemoveBlankLines(bool merge) {
     using Scintilla::Message;
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditRemoveBlankLines.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
 
     auto selectionStart = Send(Message::GetSelectionStart);
     auto selectionEnd = Send(Message::GetSelectionEnd);
-    if (selectionStart == selectionEnd) {
+    const bool wholeLines = IsWholeLineSelection(*this);
+    const bool reversed = wholeLines && Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
+    if (selectionStart == selectionEnd && !wholeLines) {
+        if (!Send(Message::GetSelectionEmpty)) return true;
         selectionStart = 0;
         selectionEnd = Send(Message::GetLength);
     }
     auto firstLine = Send(Message::LineFromPosition, selectionStart);
     auto lastLine = Send(Message::LineFromPosition, selectionEnd);
     if (selectionStart > Send(Message::PositionFromLine, firstLine)) ++firstLine;
-    if (selectionEnd <= Send(Message::PositionFromLine, lastLine) && lastLine != Send(Message::GetLineCount) - 1)
-        --lastLine;
+    if (lastLine != Send(Message::GetLineCount) - 1 && IsExclusiveLineStart(*this, selectionEnd, lastLine)) --lastLine;
 
+    const auto lines = Send(Message::GetLineCount);
+    const auto revision = DocumentRevision();
     Send(Message::BeginUndoAction);
     for (auto line = firstLine; line <= lastLine;) {
         intptr_t blanks = 0;
@@ -106,14 +174,33 @@ bool EditorControl::RemoveBlankLines(bool merge) {
         if (blanks == 0 || (blanks == 1 && merge)) {
             line += blanks + 1;
         } else {
-            if (merge) --blanks;
+            const auto deleted = merge ? blanks - 1 : blanks;
             const auto start = Send(Message::PositionFromLine, line);
-            const auto end = Send(Message::PositionFromLine, line + blanks);
-            Send(Message::DeleteRange, start, end - start);
+            const auto end = LineDeletionEnd(*this, start, Send(Message::PositionFromLine, line + deleted));
+            if (core_->RangeContainsProtected(start, end)) {
+                line += blanks;
+                continue;
+            }
+            if (!DeleteTextRange(*this, start, end)) break;
             if (merge) ++line;
-            lastLine -= blanks;
+            lastLine -= deleted;
         }
     }
+    if (wholeLines && DocumentRevision() != revision) {
+        // Deleting a trailing run moves its endpoint to the first unselected
+        // row. Line mode includes that row even at column zero. Rebuild the
+        // main range from the surviving rows, preserving any other ranges.
+        const auto first = Send(Message::PositionFromLine, firstLine);
+        const auto main = Send(Message::GetMainSelection);
+        if (lastLine < firstLine) {
+            Send(Message::ChangeSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+            Send(Message::SetMoveExtendsSelection, 0);
+        }
+        const auto last = lastLine < firstLine ? first : Send(Message::GetLineEndPosition, lastLine);
+        Send(Message::SetSelectionNAnchor, main, reversed ? last : first);
+        Send(Message::SetSelectionNCaret, main, reversed ? first : last);
+    }
+    core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     Send(Message::EndUndoAction);
     return true;
 }
@@ -121,15 +208,15 @@ bool EditorControl::RemoveBlankLines(bool merge) {
 // Adapted from Notepad4 89b8b36 Edit.cpp::EditCompressSpaces and EditReplaceRange.
 bool EditorControl::CompressWhitespace() {
     using Scintilla::Message;
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
 
     auto start = Send(Message::GetSelectionStart);
     auto end = Send(Message::GetSelectionEnd);
     const auto length = Send(Message::GetLength);
     char previous = '\n';
     char next = '\n';
-    const bool wholeDocument = start == end;
-    if (wholeDocument) {
+    if (start == end) {
+        if (IsWholeLineSelection(*this) || !Send(Message::GetSelectionEmpty)) return true;
         start = 0;
         end = length;
     } else {
@@ -154,9 +241,9 @@ bool EditorControl::CompressWhitespace() {
 }
 
 void EditorControl::StripLeadingBlanks() {
-    StripBlanks(*this, true);
+    core_->StripBlanks(true);
 }
 
 void EditorControl::StripTrailingBlanks(bool wholeDocument) {
-    StripBlanks(*this, false, wholeDocument);
+    core_->StripBlanks(false, wholeDocument);
 }

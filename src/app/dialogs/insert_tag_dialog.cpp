@@ -4,6 +4,8 @@
 #include "app/dialogs/win_edit_input.h"
 #include <wx/translation.h>
 #include "editor/editor_control.h"
+#include "editor/html_tag.h"
+#include "syntax/syntax_catalog.h"
 #include <wx/dialog.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
@@ -12,32 +14,42 @@
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 namespace {
-bool TagCharacter(wxUniChar ch) {
-    const auto value = ch.GetValue();
-    return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') ||
-           value == ':' || value == '_' || value == '-' || value == '.';
+bool NeedsClosingTag(const wxString& text, size_t start, size_t current, SyntaxLanguage language) {
+    using enum SyntaxLanguage;
+    // Keep EditInsertTagDlgProc's first-'>' rule outside markup schemes.
+    if (language != Xml && language != Html && language != Php) {
+        const auto end = text.find('>', current);
+        return end != wxString::npos && text[end - 1] != '/';
+    }
+    if (current == text.length() || !HtmlTag::CanCloseAfterName(text[current].GetValue())) return false;
+    if (language == Php && text.find("<?", current) != wxString::npos)
+        return HtmlTag::HasPairedPhpOpeningTag(text.Mid(start).utf8_string());
+    while ((current = text.find_first_of("<>\"'", current)) != wxString::npos) {
+        if (text[current] == '<') return false;
+        if (text[current] == '>') return text[current - 1] != '/';
+        current = text.find(text[current], current + 1);
+        if (current == wxString::npos) break;
+        ++current;
+    }
+    return false;
 }
-wxString ClosingTag(const wxString& text) {
-    // Original EditInsertTagDlgProc scans the first '<' and first following '>'.
+
+wxString ClosingTag(const wxString& text, SyntaxLanguage language) {
     if (text.length() < 3) return {};
     const auto start = text.find('<');
     if (start == wxString::npos) return {};
     auto current = start + 1;
-    while (current < text.length() && TagCharacter(text[current]))
+    while (current < text.length() && HtmlTag::IsNameCharacter(text[current].GetValue()))
         ++current;
     const auto name = text.Mid(start + 1, current - start - 1);
-    const auto end = text.find('>', current);
-    if (name.empty() || end == wxString::npos || text[end - 1] == '/') return {};
-    // All currently delivered language contexts take the original non-XML path.
-    // The one-letter <p> deliberately bypasses the void-element check.
-    const wxString voidTags = " area base basefont br col command embed frame hr img input isindex keygen link meta p "
-                              "param source track wbr ";
-    if (name.length() > 1 && name.length() < 13 && voidTags.Contains(" " + name.Lower() + " ")) return {};
+    if (name.empty() || !NeedsClosingTag(text, start, current, language)) return {};
+    if (language != SyntaxLanguage::Xml && name.length() < 13 && HtmlTag::IsVoid(name.utf8_string())) return {};
     return "</" + name + ">";
 }
 } // namespace
 
-void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor) {
+void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor, SyntaxLanguage language) {
+    const auto targetIsCurrent = editor.CaptureEditTargetCheck();
     // Original Notepad4 89b8b36 Edit.cpp::EditInsertTagDlgProc and IDD_INSERTTAG.
     wxDialog dialog(parent, wxID_ANY, _("Insert HTML/XML Tag"), wxDefaultPosition, wxDefaultSize,
                     wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
@@ -50,25 +62,23 @@ void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor) {
     auto* opening = AddWinEditInput(dialog, *fields, _("&Opening tag (with attributes):"), "Opening tag", "<tag>");
     auto* closing = AddWinEditInput(dialog, *fields, _("&Closing tag (can be edited):"), "Closing tag", "</tag>");
     contents->Add(fields.release(), 1, wxEXPAND);
-    opening->Bind(wxEVT_TEXT, [opening, closing](wxCommandEvent&) {
+    const auto scheme = SyntaxSettingsLanguage(language);
+    opening->Bind(wxEVT_TEXT, [opening, closing, scheme](wxCommandEvent&) {
         // A new opening edit overwrites even an explicitly edited closing tag.
-        closing->ChangeValue(ClosingTag(opening->GetValue()));
+        closing->ChangeValue(ClosingTag(opening->GetValue(), scheme));
     });
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, dialog.FromDIP(10));
     DialogLayout::Fit(dialog, contents, DialogLayout::Resize::Both);
-    const auto accept = [opening, closing, &editor, &dialog] {
-        auto before = opening->GetValue();
-        auto after = closing->GetValue();
-        before.Replace("\n", "\r\n");
-        after.Replace("\n", "\r\n");
-        if (!editor.EncloseSelection(before, after)) ShowRectangularSelectionWarning(&dialog);
+    const auto accept = [opening, closing, &editor, &dialog, &targetIsCurrent] {
+        if (targetIsCurrent() && !editor.EncloseSelection(ReadWinEditInput(*opening), ReadWinEditInput(*closing)))
+            ShowRectangularSelectionWarning(&dialog);
         dialog.EndModal(wxID_OK);
     };
     dialog.Bind(wxEVT_BUTTON, [accept](wxCommandEvent&) { accept(); }, wxID_OK);
     for (auto* input : {opening, closing}) {
         input->Bind(wxEVT_KEY_DOWN, [accept](wxKeyEvent& event) {
             // Original MultilineEditProc accepts Enter; Shift+Enter inserts a line break.
-            if (event.GetKeyCode() == WXK_RETURN && !event.ShiftDown())
+            if ((event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER) && !event.ShiftDown())
                 accept();
             else
                 event.Skip();

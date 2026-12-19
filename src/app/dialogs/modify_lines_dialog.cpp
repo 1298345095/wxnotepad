@@ -14,6 +14,7 @@
 
 void ShowModifyLinesDialog(wxWindow* parent, EditorControl& editor, wxString& before, wxString& after,
                            bool& skipEmpty) {
+    const auto targetIsCurrent = editor.CaptureEditTargetCheck();
     // Original Edit.cpp::EditModifyLinesDlgProc and IDD_MODIFYLINES.
     wxDialog dialog(parent, wxID_ANY, _("Modify Lines"), wxDefaultPosition, wxDefaultSize,
                     wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
@@ -75,11 +76,12 @@ void ShowModifyLinesDialog(wxWindow* parent, EditorControl& editor, wxString& be
     dialog.CentreOnParent();
     dialog.Bind(
         wxEVT_BUTTON,
-        [prefix, suffix, skip, &before, &after, &skipEmpty, &editor, &dialog](wxCommandEvent&) {
+        [prefix, suffix, skip, &before, &after, &skipEmpty, &editor, &dialog, &targetIsCurrent](wxCommandEvent&) {
             before = ReadWinEditInput(*prefix);
             after = ReadWinEditInput(*suffix);
             skipEmpty = skip->GetValue();
-            if (!editor.ModifyLines(before, after, skipEmpty)) ShowRectangularSelectionWarning(&dialog);
+            if (targetIsCurrent() && !editor.ModifyLines(before, after, skipEmpty))
+                ShowRectangularSelectionWarning(&dialog);
             dialog.EndModal(wxID_OK);
         },
         wxID_OK);

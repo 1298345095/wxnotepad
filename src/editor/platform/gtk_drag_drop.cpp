@@ -4,11 +4,15 @@
 #include <wx/window.h>
 #include <wx/utils.h>
 #include <gtk/gtk.h>
+#include <gdk/gdkwayland.h>
+#include <new>
 #include <array>
 #include <string>
 #include <utility>
 
 namespace {
+constexpr auto DropPositionKey = "wxnotepad-drop-position";
+
 GdkAtom FileTarget() {
     return gdk_atom_intern_static_string("text/uri-list");
 }
@@ -74,50 +78,65 @@ GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
                          static_cast<GtkTextDragDrop*>(value)->callbacks_.clearFeedback();
                      }),
                      this);
-    g_signal_connect(
-        widget, "drag-drop",
-        G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context, gint, gint, guint time, gpointer value) -> gboolean {
-            auto& editor = *static_cast<GtkTextDragDrop*>(value);
-            const auto target = Target(widget, context);
-            if (!DragAction(context, editor.callbacks_.readOnly()) || target == GDK_NONE) {
-                editor.callbacks_.clearFeedback();
-                gtk_drag_finish(context, FALSE, FALSE, time);
-                return TRUE;
-            }
-            gtk_drag_get_data(widget, context, target, time);
-            return TRUE;
-        }),
-        this);
-    g_signal_connect(widget, "drag-data-received",
-                     G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gint x, gint y, GtkSelectionData* data, guint,
-                                    guint time, gpointer value) {
+    g_signal_connect(widget, "drag-drop",
+                     G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context, gint x, gint y, guint time,
+                                    gpointer value) -> gboolean {
                          auto& editor = *static_cast<GtkTextDragDrop*>(value);
-                         editor.callbacks_.clearFeedback();
-                         if (gtk_selection_data_get_target(data) == FileTarget()) {
-                             auto** uris = gtk_selection_data_get_uris(data);
-                             auto* filename =
-                                 uris && uris[0] ? g_filename_from_uri(uris[0], nullptr, nullptr) : nullptr;
-                             const bool accepted = filename != nullptr;
-                             if (accepted) editor.callbacks_.dropFile(wxConvFileName->cMB2WX(filename));
-                             g_free(filename);
-                             g_strfreev(uris);
-                             gtk_drag_finish(context, accepted, FALSE, time);
-                             return;
+                         const auto target = Target(widget, context);
+                         if (!DragAction(context, editor.callbacks_.readOnly()) || target == GDK_NONE) {
+                             editor.callbacks_.clearFeedback();
+                             gtk_drag_finish(context, FALSE, FALSE, time);
+                             return TRUE;
                          }
-                         auto* text = gtk_selection_data_get_text(data);
-                         const auto action = gdk_drag_context_get_selected_action(context);
-                         bool accepted = text && *text && !editor.callbacks_.readOnly() &&
-                                         (action == GDK_ACTION_COPY || action == GDK_ACTION_MOVE);
-                         if (accepted) {
-                             accepted = editor.callbacks_.dropText(x, y, reinterpret_cast<const char*>(text),
-                                                                   action == GDK_ACTION_MOVE);
+                         // Keep the release position with its own transfer, even if
+                         // another drop starts before delivery.
+                         if (target != FileTarget()) {
+                             const auto position = editor.callbacks_.captureDrop(x, y);
+                             auto* saved = position ? new (std::nothrow) TextDropPosition(*position) : nullptr;
+                             if (!saved) {
+                                 editor.callbacks_.clearFeedback();
+                                 gtk_drag_finish(context, FALSE, FALSE, time);
+                                 return TRUE;
+                             }
+                             g_object_set_data_full(
+                                 G_OBJECT(context), DropPositionKey, saved,
+                                 +[](gpointer value) { delete static_cast<TextDropPosition*>(value); });
                          }
-                         g_free(text);
-                         // Native GTK peers rely on the delete request after a successful
-                         // move; the original core handles deletion for our own source.
-                         gtk_drag_finish(context, accepted, accepted && action == GDK_ACTION_MOVE, time);
+                         gtk_drag_get_data(widget, context, target, time);
+                         return TRUE;
                      }),
                      this);
+    g_signal_connect(
+        widget, "drag-data-received",
+        G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gint, gint, GtkSelectionData* data, guint, guint time,
+                       gpointer value) {
+            auto& editor = *static_cast<GtkTextDragDrop*>(value);
+            editor.callbacks_.clearFeedback();
+            if (gtk_selection_data_get_target(data) == FileTarget()) {
+                auto** uris = gtk_selection_data_get_uris(data);
+                auto* filename = uris && uris[0] ? g_filename_from_uri(uris[0], nullptr, nullptr) : nullptr;
+                const bool accepted = filename != nullptr;
+                if (accepted) editor.callbacks_.dropFile(wxConvFileName->cMB2WX(filename));
+                g_free(filename);
+                g_strfreev(uris);
+                gtk_drag_finish(context, accepted, FALSE, time);
+                return;
+            }
+            auto* text = gtk_selection_data_get_text(data);
+            const auto action = gdk_drag_context_get_selected_action(context);
+            const auto* position =
+                static_cast<const TextDropPosition*>(g_object_get_data(G_OBJECT(context), DropPositionKey));
+            bool accepted = text && *text && position && (action == GDK_ACTION_COPY || action == GDK_ACTION_MOVE);
+            if (accepted) {
+                accepted = editor.callbacks_.dropText(*position, reinterpret_cast<const char*>(text),
+                                                      action == GDK_ACTION_MOVE);
+            }
+            g_free(text);
+            // Native GTK peers rely on the delete request after a successful
+            // move; the original core handles deletion for our own source.
+            gtk_drag_finish(context, accepted, accepted && action == GDK_ACTION_MOVE, time);
+        }),
+        this);
 }
 
 GtkTextDragDrop::~GtkTextDragDrop() {
@@ -143,7 +162,11 @@ wxDragResult GtkTextDragDrop::Start(std::string_view text) {
     const auto endHandler =
         g_signal_connect(widget, "drag-end", G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gpointer value) {
                              auto& transfer = *static_cast<Transfer*>(value);
-                             if (!transfer.failed) {
+                             // X11 can finish a rejected Move without drag-failed.
+                             // Wayland reports rejection via drag-failed and does not
+                             // set the X11 drop-success flag even for successful moves.
+                             if (!transfer.failed && (GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()) ||
+                                                      gdk_drag_drop_succeeded(context))) {
                                  const auto action = transfer.operation ? transfer.operation
                                                                         : gdk_drag_context_get_selected_action(context);
                                  if (action == GDK_ACTION_MOVE)

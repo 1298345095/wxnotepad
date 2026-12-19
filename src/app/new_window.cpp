@@ -62,17 +62,19 @@ bool EditorFrame::NewWindow() {
 void EditorFrame::ApplyStartupSearch(const StartupSearch& request, bool jumped) {
     using Scintilla::Message;
     if (request.query.empty() || editor_->Send(Message::GetLength) == 0) return;
-    auto search = search_.Request();
-    search.query = request.query;
-    search.options.regularExpression = request.regularExpression;
-    if (request.regularExpression)
-        search.options.boostRegex = search.preferBoostRegex;
-    else {
-        search.options.dotAll = false;
-        if (request.transformBackslashes) search.options.transformBackslashes = true;
+    auto options = search_.Request().options;
+    options.regularExpression = request.regularExpression;
+    if (request.regularExpression) {
+        // Like checking Regular expression in Find, -mr passes the
+        // pattern directly to the selected engine.
+        options.wildcardSearch = false;
+        options.transformBackslashes = false;
+        options.boostRegex = search_.Request().preferBoostRegex;
+    } else {
+        options.dotAll = false;
+        if (request.transformBackslashes) options.transformBackslashes = true;
     }
-    search_.Configure(std::move(search));
-    search_.SeedFindText(request.query);
+    search_.SeedFindText(request.query, options);
     if (!jumped) editor_->Send(Message::GotoPos, request.backward ? editor_->Send(Message::GetLength) : 0);
     auto result = search_.Find(request.backward ? SearchDirection::Backward : SearchDirection::Forward);
     // Original startup EditFindNext/Prev reports an invalid expression through
@@ -99,6 +101,8 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
         dialog.SetDirectory(path);
         path = dialog.Choose().value_or(wxString{});
     }
+    // Forwarded requests ask before Load, so the source needs protection here too.
+    const auto sourceGuard = document_.ProtectLoadSource(path);
     // TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
     if (!path.empty() && ConfirmDiscardChanges(_("Save changes to %s before opening another file?")))
         status = OpenWindowRequest(request, path);
@@ -115,15 +119,21 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
 OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wxString& path) {
     bool newlyCreated = false;
     if (request.ordinaryFile && !wxFileExists(path) && !wxDirExists(path)) {
+        const auto target = document_.CapturePromptTarget();
         const auto creation = ConfirmCreateMissingFile(this, path, request.quietCreate);
         if (creation != MissingFileResult::Created)
             return creation == MissingFileResult::Failed ? OpenStatus::Failed : OpenStatus::Cancelled;
+        // The earlier discard decision cannot cover edits made in the create dialog.
+        if (target != document_.CapturePromptTarget()) return OpenStatus::Cancelled;
         newlyCreated = true;
     }
-    const auto result = OpenRequestedDocument(request, path, newlyCreated);
+    auto result = OpenRequestedDocument(request, path, newlyCreated);
     if (result.status == OpenStatus::Opened) {
-        ApplyStartupFormat(request);
-        if (request.titleExcerpt && !request.titleExcerpt->empty()) SetStartupTitleExcerpt(*request.titleExcerpt);
+        result.error = ApplyStartupFormat(request);
+        if (!result.error.empty())
+            result.status = OpenStatus::Failed;
+        else if (request.titleExcerpt && !request.titleExcerpt->empty())
+            SetStartupTitleExcerpt(*request.titleExcerpt);
     }
     if (result.status == OpenStatus::Failed)
         // TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
@@ -131,17 +141,25 @@ OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wx
     return result.status;
 }
 
-void EditorFrame::ApplyStartupFormat(const WindowRequest& request) {
-    // Pinned startup/WM_COPYDATA passes flagSetEncoding as EditSetNewEncoding's
-    // bNoUI argument; manual menu selection retains its confirmation callback.
-    if (request.currentEncoding) document_.SelectEncoding(*request.currentEncoding);
-    if (request.eol) {
-        const auto mode = static_cast<uintptr_t>(std::to_underlying(*request.eol));
-        editor_->Send(Scintilla::Message::ConvertEOLs, mode);
-        editor_->Send(Scintilla::Message::SetEOLMode, mode);
-    }
+namespace {
+wxString ApplyRequestedEncoding(DocumentSession& document, EncodingChoice encoding) {
+    // Startup uses no confirmation callback. SelectEncoding also returns
+    // false when the requested format is already active.
+    if (document.CurrentEncoding() == encoding || document.SelectEncoding(encoding)) return {};
+    // TRANSLATORS: The file or clipboard text was loaded but the requested output encoding could not be applied.
+    return _("Could not apply the requested document encoding.");
+}
+} // namespace
+
+wxString EditorFrame::ApplyStartupFormat(const WindowRequest& request) {
+    wxString error;
+    if (request.currentEncoding) error = ApplyRequestedEncoding(document_, *request.currentEncoding);
+    if (error.empty() && request.eol && !ConvertLineEndings(*request.eol))
+        // TRANSLATORS: A startup or forwarded request failed to change the document line endings.
+        error = _("Could not convert the line endings.");
     UpdateDocumentState();
     UpdateWindowUI(wxUPDATE_UI_RECURSE);
+    return error;
 }
 
 bool EditorFrame::OpenInNewWindow() {
@@ -211,24 +229,26 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
                                                   : !selectAfterLoad && encoding
                                                       ? DocumentLoad::SourceDecoding(*encoding)
                                                       : DocumentLoad::SourceDecoding{};
-    const auto result =
-        path.empty() ? OpenResult{OpenStatus::Opened, {}} : LoadFile(DocumentLoad::Open{path, decoding});
+    const auto result = path.empty() ? OpenResult{OpenStatus::Opened, {}}
+                                     : LoadFile(DocumentLoad::Open{path, decoding}, options.changeNotify);
     if (result.status != OpenStatus::Opened) return result;
-    if (!path.empty() && options.changeNotify.has_value()) {
-        // Pinned InitInstance/WM_COPYDATA override only a successfully loaded
-        // file, retaining watch options and resetting the mode on the next file.
-        auto watching = fileWatchingOptions_;
-        watching.mode = *options.changeNotify ? FileWatchingMode::AutoReload : FileWatchingMode::None;
-        watching.resetOnNewFile = true;
-        SetFileWatchingOptions(watching);
-    }
-    if (selectAfterLoad) document_.SelectEncoding(*encoding);
     // Original GetRelaunchParameters also emits -s for CSV, so public named
     // selection, IPC replacement and internal restart all use named sniffing.
-    if (options.schemeAlias && previousLanguage == *options.schemeAlias)
-        ChooseLanguage(*options.schemeAlias);
-    else if (language)
-        ChooseLanguage(*language, true);
+    const auto restoreScheme = [&] {
+        if (options.schemeAlias && previousLanguage == *options.schemeAlias)
+            ChooseLanguage(*options.schemeAlias);
+        else if (language)
+            ChooseLanguage(*language, true);
+    };
+    // An empty file's scheme can set a default encoding. Apply that default
+    // before restoring a Save format passed separately from the disk source.
+    const bool schemeFirst = explicitSource && encoding && !editor_->Send(Scintilla::Message::GetLength);
+    if (schemeFirst) restoreScheme();
+    if (selectAfterLoad) {
+        const auto error = ApplyRequestedEncoding(document_, *encoding);
+        if (!error.empty()) return {OpenStatus::Failed, error};
+    }
+    if (!schemeFirst) restoreScheme();
     if (line > 0 && column > 0) {
         const auto position =
             editor_->Send(Scintilla::Message::FindColumn, static_cast<uintptr_t>(line - 1), column - 1);

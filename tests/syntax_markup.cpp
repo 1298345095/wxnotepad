@@ -10,6 +10,7 @@
 #include "file_command_driver.h"
 #include "native_key_helpers.h"
 #include "syntax_test_helpers.h"
+#include "syntax/syntax_scheme.h"
 #include "tab_settings_helpers.h"
 #include "settings/settings_store.h"
 #include <memory>
@@ -31,6 +32,229 @@ namespace {
 using Scintilla::Message;
 void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
+}
+void CheckFinalLink(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    constexpr std::string_view input = "https://host/path,tail";
+    constexpr auto comma = input.find(',');
+    TestEditor::ResetStream(editor, input.data());
+    const auto linked = [&](size_t pos) {
+        editor->Send(Colourise, 0, -1);
+        return editor->Send(IndicatorValueAt, link, pos) != 0;
+    };
+    Require(linked(comma), "the comma inside a URL is part of the link");
+    editor->Send(DeleteRange, comma + 1, input.size() - comma - 1);
+    Require(!linked(comma) && linked(comma - 1), "deleting the suffix excludes trailing punctuation");
+    editor->Send(Undo);
+    Require(linked(comma), "Undo includes the internal comma again");
+    editor->Send(Redo);
+    Require(!linked(comma) && linked(comma - 1), "Redo restyles the surviving end of the document");
+    TestEditor::ResetStream(editor, "see https://example.org/");
+    constexpr int mark = 37;
+    editor->Send(SetIndicatorCurrent, EditorIndicator::Occurrence);
+    editor->Send(SetIndicatorValue, mark);
+    editor->Send(Colourise, 0, -1);
+    editor->Send(IndicatorFillRange, 0, 3);
+    Require(editor->Send(GetIndicatorCurrent) == EditorIndicator::Occurrence &&
+                editor->Send(GetIndicatorValue) == mark &&
+                editor->Send(IndicatorValueAt, EditorIndicator::Occurrence, 0) == mark &&
+                !editor->Send(IndicatorValueAt, link, 0) && editor->Send(IndicatorValueAt, link, 4),
+            "colouring a link preserves the caller's indicator and value for the next fill");
+    constexpr std::string_view prefix = "See ";
+    constexpr auto first = std::ssize(prefix);
+    for (const std::string_view host : {"www", "wwW", "wWw", "wWW", "Www", "WwW", "WWw", "WWW"}) {
+        for (const auto suffix : {".x", ".example.invalid/Next?url=https://other.invalid/Page"}) {
+            const auto text = std::string(prefix) + std::string(host) + suffix;
+            TestEditor::ResetStream(editor, text.c_str());
+            editor->Send(Colourise, 0, -1);
+            Require(editor->Send(IndicatorValueAt, link, first) && editor->Send(IndicatorStart, link, first) == first &&
+                        editor->Send(IndicatorEnd, link, first) == std::ssize(text),
+                    "all cases of a www prefix keep the entire outer link");
+        }
+    }
+    TestEditor::ResetStream(editor, "aWwW.example.invalid/path");
+    Require(!linked(1), "a mixed-case www inside an identifier does not start a link");
+    for (const std::string_view address : {"https://[::1]", "https://[2001:db8::1]:8443/path", "https://host/x[1]",
+                                           "https://host/path(one)", "https://host/part"}) {
+        for (const auto suffix : {"", " ", "].", "]next", ")."}) {
+            const auto text = "[" + std::string(address) + suffix;
+            TestEditor::ResetStream(editor, text.c_str());
+            editor->Send(Colourise, 0, -1);
+            const auto end = editor->Send(IndicatorEnd, link, 1);
+            if (end != 1 + std::ssize(address))
+                std::println(stderr, "URL in '{}' ends at {} instead of {}", text, end, 1 + address.size());
+            Require(editor->Send(IndicatorValueAt, link, 1) && end == 1 + std::ssize(address),
+                    "URL includes paired brackets but excludes the surrounding prose");
+        }
+    }
+}
+void MarkupValues(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr std::string_view input = "<input switch width=123>";
+    for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml}) {
+        ApplySyntaxLanguage(*editor, language);
+        TestEditor::ResetStream(editor, input.data(), 0, 0);
+        editor->Send(Colourise, 0, -1);
+        Require(editor->Send(GetStyleIndexAt, input.find("switch")) == SCE_H_ATTRIBUTE,
+                "the current attribute list recognizes switch");
+        Require(editor->Send(GetStyleIndexAt, input.find("123")) == SCE_H_VALUE &&
+                    editor->Send(StyleGetFore, SCE_H_NUMBER) == editor->Send(StyleGetFore, SCE_H_VALUE),
+                "numeric attributes share the value style in HTML and XML");
+    }
+}
+void EmbeddedScriptOperators(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr std::string_view input = "<script>\nlet a = i++ / 2; let b = j-- / 3; const pattern = /abc/;\n</script>";
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Html);
+    TestEditor::ResetStream(editor, input.data(), 0, 0);
+    for (const auto start : {size_t{0}, input.find("/ 2")}) {
+        editor->Send(Colourise, start, -1);
+        Require(editor->Send(GetStyleIndexAt, input.find("/ 2")) == js_style(SCE_JS_OPERATOR) &&
+                    editor->Send(GetStyleIndexAt, input.find("/ 3")) == js_style(SCE_JS_OPERATOR),
+                "postfix increment and decrement allow division in an embedded script");
+        Require(editor->Send(GetStyleIndexAt, input.find("/abc/")) == js_style(SCE_JS_REGEX),
+                "a regular expression after assignment retains its own style");
+    }
+}
+void EmbeddedClosingTags(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr std::string_view script =
+        "<script>\nconst hit = x</scripture/.test(s);\nconst n = 123;\n</ScRiPt >\n<div>after</div>";
+    constexpr std::string_view style =
+        "<style>\n.box { --fragment: </style-preview>;\nz-index: 123; }\n</StYlE\t>\n<div>after</div>";
+    for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Php}) {
+        ApplySyntaxLanguage(*editor, language);
+        for (const auto input : {script, style}) {
+            TestEditor::ResetStream(editor, input.data(), 0, 0);
+            const auto number = input == script ? js_style(SCE_JS_NUMBER) : css_style(SCE_CSS_NUMBER);
+            const auto check = [&](size_t start) {
+                editor->Send(Colourise, start, -1);
+                Require(editor->Send(GetStyleIndexAt, input.find("123")) == number,
+                        "a longer tag name cannot end embedded JavaScript or CSS");
+                Require(editor->Send(GetStyleIndexAt, input.find("div")) == SCE_H_TAG,
+                        "mixed-case closing tags with whitespace restore markup styles");
+            };
+            for (const auto start : {size_t{0}, input.find("</"), input.find("123")})
+                check(start);
+            const auto end = input.find(input == script ? "ure/" : "-preview");
+            const auto checkClosed = [&] {
+                editor->Send(Colourise, end, -1);
+                Require(editor->Send(GetStyleIndexAt, input.find("123") + 1) == SCE_H_DEFAULT,
+                        "completing the earlier end tag returns the next line to markup");
+            };
+            editor->Send(InsertText, end, reinterpret_cast<intptr_t>(">"));
+            checkClosed();
+            editor->Send(Undo);
+            check(end);
+            editor->Send(Redo);
+            checkClosed();
+        }
+    }
+}
+void AnchorAttributes(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml, SyntaxLanguage::Php}) {
+        ApplySyntaxLanguage(*editor, language);
+        const std::string source = "#target\n<!-- <a name='target'> -->\n"
+                                   "<div title=\"prefix name='target' suffix\"></div>\n"
+                                   "<script>const s = \" name='target' \";</script>\n";
+        for (const auto styled : {false, true}) {
+            const auto check = [&](const std::string& text, const char* attribute) {
+                TestEditor::ResetStream(editor, text.c_str(), 0, 7);
+                if (styled) editor->Send(Message::Colourise, 0, -1);
+                Require(frame->OpenSelection(true), "resolve a local markup fragment");
+                if (attribute) {
+                    TestEditor::RequireSelection(editor, text.rfind(attribute), text.size() - 1,
+                                                 "only real attributes participate in name-before-id navigation");
+                } else {
+                    TestEditor::RequireSelection(editor, 0, 7, "ignore anchors in comments, strings and tag content");
+                }
+            };
+            check(source, nullptr);
+            check(source + "<i id='target'>", "id=");
+            check(source + "<i id='target'>\n<a NAME='target'>", "NAME=");
+            for (const std::string attribute : {"name", "id"}) {
+                const auto text =
+                    "#target\n<!-- " + attribute + "='unfinished --><i " + attribute + "=\"target\"><!-- ' -->";
+                TestEditor::ResetStream(editor, text.c_str(), 0, 7);
+                if (styled) editor->Send(Message::Colourise, 0, -1);
+                Require(frame->OpenSelection(true), "resolve a target between two commented quotes");
+                const auto first = text.rfind(attribute + "=");
+                TestEditor::RequireSelection(editor, first, text.find('>', first),
+                                             "comment text cannot hide a later anchor attribute");
+            }
+            const std::string overlapping =
+                "<!-- href='#unfinished --><a href='#part;two'>go</a>\n<i id='part'>\n<i id='part;two'>";
+            const auto part = overlapping.find("part");
+            TestEditor::ResetStream(editor, overlapping.c_str(), part, part);
+            if (styled) editor->Send(Message::Colourise, 0, -1);
+            Require(frame->OpenSelection(true), "resolve a local href after a commented example");
+            TestEditor::RequireSelection(editor, overlapping.rfind("id="), overlapping.size() - 1,
+                                         "a commented quote cannot truncate a later local href");
+            if (language != SyntaxLanguage::Xml) {
+                for (const auto eol : {"\n", "\r", "\r\n"}) {
+                    const auto text = std::string("<a href=#part;") + eol + " title='go'>go</a>\n<i id=part>";
+                    const auto hash = text.find('#');
+                    const auto end = text.find(';') + 1;
+                    for (const auto& [anchor, caret] :
+                         {std::pair{end, end}, std::pair{hash, end}, std::pair{end, hash}}) {
+                        TestEditor::ResetStream(editor, text.c_str(), anchor, caret);
+                        if (styled) editor->Send(Message::Colourise, 0, -1);
+                        Require(frame->OpenSelection(true), "resolve a local href ending at a line break");
+                        TestEditor::RequireSelection(editor, anchor, caret,
+                                                     "a line break cannot shorten a selected fragment to another ID");
+                    }
+                }
+                for (const std::string href : {"href=#part;two", "HREF = #part,two"}) {
+                    const auto fragment = href.substr(href.find('#') + 1);
+                    const auto text = "<a " + href + ">go</a>\n<i id=part>\n<i id=" + fragment + ">";
+                    for (const auto caret : {text.find("part"), text.find("two"), text.find('>')}) {
+                        TestEditor::ResetStream(editor, text.c_str(), caret, caret);
+                        if (styled) editor->Send(Message::Colourise, 0, -1);
+                        Require(frame->OpenSelection(true), "resolve an unquoted local href");
+                        TestEditor::RequireSelection(editor, text.rfind("id="), text.size() - 1,
+                                                     "an unquoted href preserves its full fragment");
+                    }
+                }
+            }
+            for (const auto& [href, name] :
+                 {std::pair{"href='#part;two'", "part;two"}, std::pair{"HREF = \"#part,two\"", "part,two"},
+                  std::pair{"href='#part two'", "part two"}}) {
+                const auto text = std::string("<a ") + href + ">go</a>\n<i id='part'>\n<i id='" + name + "'>";
+                for (const auto caret : {text.find("part"), text.find("two")}) {
+                    TestEditor::ResetStream(editor, text.c_str(), caret, caret);
+                    if (styled) editor->Send(Message::Colourise, 0, -1);
+                    Require(frame->OpenSelection(true), "resolve a local href from either side of its punctuation");
+                    TestEditor::RequireSelection(editor, text.rfind("id="), text.size() - 1,
+                                                 "a quoted href retains the entire local fragment");
+                }
+            }
+            for (const std::string text : {"<a href='#part;two'>go</a>\n<i id='part'>\n<i id\r\n = 'part;two'>",
+                                           "<a href=\n  '#part;two'>go</a>\n<i id='part'>\n<i id='part;two'>",
+                                           "<a href\r\n =\n '#part;two'>go</a>\n<i id='part'>\n<i id='part;two'>",
+                                           "<a href='#part;two'>go</a>\n<i id='part'>\n<i id=\n  'part;two'>"}) {
+                const auto caret = text.find("part");
+                TestEditor::ResetStream(editor, text.c_str(), caret, caret);
+                if (styled) editor->Send(Message::Colourise, 0, -1);
+                Require(frame->OpenSelection(true), "resolve a local href across attribute whitespace");
+                TestEditor::RequireSelection(editor, text.rfind("id"), text.size() - 1,
+                                             "line breaks around an equals sign preserve the complete attribute");
+            }
+            const std::string missing = "<a href='#part;'>go</a>\n<i id='part'>";
+            const auto first = missing.find('#');
+            const auto last = missing.find(';') + 1;
+            TestEditor::ResetStream(editor, missing.c_str(), last, first);
+            if (styled) editor->Send(Message::Colourise, 0, -1);
+            Require(frame->OpenSelection(true), "resolve an explicitly selected local href");
+            TestEditor::RequireSelection(editor, last, first, "an unmatched href cannot fall back to a shorter ID");
+            editor->Send(Message::SetSel, first, last - 1);
+            Require(frame->OpenSelection(true), "resolve a partial selection inside a local href");
+            TestEditor::RequireSelection(editor, missing.find("id="), missing.size() - 1,
+                                         "a partial selection still requests the selected fragment only");
+        }
+    }
 }
 void Detection(EditorFrame* frame) {
     using enum SyntaxLanguage;
@@ -362,6 +586,38 @@ void Commands(EditorFrame* frame) {
         TestSyntax::Command(frame, wxID_UNDO);
         Require(TestEditor::Text(editor) == fixture.before, "embedded line comment is one Undo action");
     }
+    struct Boundary {
+        const char* scheme;
+        const char* before;
+        std::string_view selection;
+        const char* after;
+        bool block;
+    };
+    for (const auto& fixture : {
+             Boundary{"Web Source Code", "<script>run()</script>", "run()", "<script>/*run()*/</script>", true},
+             Boundary{"Web Source Code", "<style>p{}</style>", "p{}", "<style>/*p{}*/</style>", true},
+             Boundary{"Web Source Code", "<script>\nrun()\n</script>", "run()\n", "<script>\n// run()\n</script>",
+                      false},
+             Boundary{"Web Source Code", "<style>\r\np{}\r\n</style>", "p{}\r\n", "<style>\r\n/*p{}*/\r\n</style>",
+                      false},
+             Boundary{"ASP VBScript", "<%\nvalue = 1\n%>", "value = 1\n", "<%\n' value = 1\n%>", false},
+         }) {
+        TestSyntax::SelectScheme(frame, fixture.scheme, TestSyntax::Command);
+        const auto start = std::string_view(fixture.before).find(fixture.selection);
+        const auto end = start + fixture.selection.size();
+        const auto command = fixture.block ? "Toggle Block Comment" : "Toggle Line Comment";
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, fixture.before, reverse ? end : start, reverse ? start : end);
+            editor->Send(Colourise, 0, -1);
+            TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", command));
+            if (TestEditor::Text(editor) != fixture.after)
+                std::println(stderr, "Unexpected {} at embedded boundary: {}", command, TestEditor::Text(editor));
+            Require(TestEditor::Text(editor) == fixture.after,
+                    "the closing tag cannot determine the comment style for selected code");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == fixture.before, "Undo restores the embedded text and markup");
+        }
+    }
     const std::string braces = "<script>\nconst value = (1);\n</script>\n";
     TestEditor::ResetStream(editor, braces.c_str(), 0, 0);
     TestSyntax::SelectScheme(frame, "Web Source Code", TestSyntax::Command);
@@ -614,6 +870,11 @@ public:
                 AutomaticSniffedFamilies(families);
                 ManualCanonicalMarkup(families);
                 ManualMarkupFamilies(families);
+                CheckFinalLink(families->Editor());
+                MarkupValues(families->Editor());
+                EmbeddedScriptOperators(families->Editor());
+                EmbeddedClosingTags(families->Editor());
+                AnchorAttributes(families);
                 families->Destroy();
                 result_ = 0;
                 std::puts("PASS: original markup document association");

@@ -1,4 +1,5 @@
 // Host the untouched pinned Win32 Scintilla control independently of wxnotepad.
+#include "viewport_reference.h"
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 
 HANDLE g_hDefaultHeap = GetProcessHeap();
 UINT g_uSystemDPI = USER_DEFAULT_SCREEN_DPI;
+UINT g_DarkModeStatus = 0; // DarkModeStatus_None in the original light-theme host.
 unsigned int dwUrlThreshold = 0;
 WCHAR defaultTextFontName[LF_FACESIZE] = L"Consolas";
 // The application-supplied case-conversion callback is outside this scene.
@@ -312,7 +314,7 @@ int wmain(int count, wchar_t** arguments) {
         std::ofstream output{std::filesystem::path(arguments[1])};
         Require(static_cast<bool>(output), "open original reference output");
         // Version identifies this fixed native scene; the CLI verifies the archive hash.
-        output << "notepad4-gdi-viewport-v1\t89b8b36e0ee2c23f73be922315f17261ccfbbe1a\t1048597\tConsolas\t24\n";
+        output << OriginalViewportHeader << '\n';
         output << "width\theight\tdpi\twrap\tfirst_visible\tline_height\tscreen_lines\n";
         Resize(frame, Widths.front(), true);
         Send(Message::GotoPos, FixtureBytes - 1);

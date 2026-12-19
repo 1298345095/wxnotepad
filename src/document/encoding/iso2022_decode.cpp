@@ -8,6 +8,7 @@
 #include <array>
 #include <wx/strconv.h>
 #ifdef __WXMSW__
+#include <climits>
 #include <windows.h>
 #endif
 
@@ -130,13 +131,14 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page, 
     if (raw) raw->clear();
     if (bytes.empty()) return std::string{};
 #ifdef __WXMSW__
+    if (bytes.size() > INT_MAX) return std::nullopt;
     const auto count = static_cast<int>(bytes.size());
     const int size = MultiByteToWideChar(page, 0, bytes.data(), count, nullptr, 0);
     // The original successfully opens an empty buffer when NLS produces zero
     // characters (including designation-only and certain embedded-NUL inputs).
     if (!size) return std::string{};
     std::wstring text(static_cast<size_t>(size), L'\0');
-    MultiByteToWideChar(page, 0, bytes.data(), count, text.data(), size);
+    if (MultiByteToWideChar(page, 0, bytes.data(), count, text.data(), size) != size) return std::nullopt;
     return EncodingConversion::FromWide(wxMBConvUTF8(), text);
 #else
     (void)page;

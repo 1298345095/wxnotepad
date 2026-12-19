@@ -236,7 +236,8 @@ void NativeFonts(wxWindow& window) {
             surface->SetMode({Scintilla::CpUtf8});
             const auto font = core::Font::Allocate(core::FontParameters(
                 "Consolas", 12, emphasis ? Scintilla::FontWeight::Bold : Scintilla::FontWeight::Normal,
-                Scintilla::FontStretch::Normal, emphasis, static_cast<Scintilla::FontQuality>(quality)));
+                Scintilla::FontStretch::Normal, emphasis, static_cast<Scintilla::FontQuality>(quality),
+                Scintilla::Technology::Default, Scintilla::CharacterSet::Default));
             surface->FillRectangle(core::PRectangle(0, 0, 640, 100), core::Fill(core::ColourRGBA(255, 255, 255)));
             surface->DrawTextTransparentUTF8(core::PRectangle(0, 0, 640, 100), font.get(), 40, "English 中文 Café 😀",
                                              core::ColourRGBA(0, 0, 0));

@@ -31,10 +31,14 @@ struct CommandParts {
     wxString program;
     wxString arguments;
 };
+wxString TrimSpaces(const wxString& text) {
+    const auto first = text.find_first_not_of(' ');
+    return first == wxString::npos ? wxString{} : text.Mid(first, text.find_last_not_of(' ') - first + 1);
+}
 CommandParts SplitProgram(wxString command) {
     // Notepad4 89b8b36 Helpers.cpp::ExtractFirstArgument; see licenses/Notepad4.txt.
     // Original trimming and unquoted separation use ASCII spaces, not tabs.
-    command = command.Strip(wxString::both);
+    command = TrimSpaces(command);
     if (command.empty()) return {};
     bool quoted = command[0] == '"';
     size_t start = quoted ? 1 : 0;
@@ -48,10 +52,9 @@ CommandParts SplitProgram(wxString command) {
         }
     }
     const auto end = command.find(quoted ? '"' : ' ', start);
-    if (end == wxString::npos) return {command.Mid(command[0] == '"' ? 1 : 0).Strip(wxString::both), {}};
     const auto programStart = command[0] == '"' ? 1 : 0;
-    return {command.Mid(programStart, end - programStart).Strip(wxString::both),
-            command.Mid(end + 1).Strip(wxString::both)};
+    if (end == wxString::npos) return {TrimSpaces(command.Mid(programStart)), {}};
+    return {TrimSpaces(command.Mid(programStart, end - programStart)), TrimSpaces(command.Mid(end + 1))};
 }
 #ifndef __WXMSW__
 struct NativeCommand {
@@ -71,9 +74,14 @@ bool ConsumeEscape(const wxString& command, wxUniChar quote, size_t& index, Nati
         return true;
     }
     const auto next = command[index + 1];
-    if (quote && next != '"' && next != '\\' && next != '$' && next != '\n') return false;
+    if (next == '\r' || next == '\n') {
+        ++index;
+        if (next == '\r' && index + 1 < command.length() && command[index + 1] == '\n') ++index;
+        return true;
+    }
+    if (quote && next != '"' && next != '\\' && next != '$') return false;
     ++index;
-    if (next != '\n') argument += next;
+    argument += next;
     return true;
 }
 bool ExpandVariable(const wxString& command, wxUniChar quote, size_t& index, wxString& argument) {
@@ -103,9 +111,16 @@ NativeCommand ParseNativeCommand(const wxString& command) {
     bool started = false;
     for (size_t index = 0; index < command.length(); ++index) {
         const auto ch = command[index];
-        if (!quote && (ch == ' ' || ch == '\t' || ch == '\n')) {
+        if (!quote && (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')) {
             if (started) FinishArgument(result, argument, index);
             started = false;
+            continue;
+        }
+        if (ConsumeEscape(command, quote, index, result, argument)) {
+            if (!result.error.empty()) return result;
+            // Removing a continued newline cannot start a new argument.
+            // Preserve a word or an explicit empty quote already in progress.
+            if (!argument.empty()) started = true;
             continue;
         }
         started = true;
@@ -115,10 +130,6 @@ NativeCommand ParseNativeCommand(const wxString& command) {
         }
         if (!quote && (ch == '\'' || ch == '"')) {
             quote = ch;
-            continue;
-        }
-        if (ConsumeEscape(command, quote, index, result, argument)) {
-            if (!result.error.empty()) return result;
             continue;
         }
         if (ExpandVariable(command, quote, index, argument)) continue;
@@ -142,18 +153,21 @@ wxString QuoteProgram(wxString program) {
 }
 void BrowseCommand(wxDialog& parent, wxTextCtrl& input) {
     wxString program;
-    wxString arguments;
+    wxString suffix;
 #ifdef __WXMSW__
     const auto parts = SplitProgram(input.GetValue());
     program = ExpandWindowsEnvironment(parts.program);
-    arguments = ExpandWindowsEnvironment(parts.arguments);
+    const auto arguments = ExpandWindowsEnvironment(parts.arguments);
+    if (!arguments.empty()) suffix = " " + arguments;
     // TRANSLATORS: IDD_RUN program browser filter; preserve wildcard patterns and vertical-bar separators.
     const wxString filter = _("Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*");
 #else
-    const auto parsed = ParseNativeCommand(input.GetValue());
+    const auto command = input.GetValue();
+    const auto parsed = ParseNativeCommand(command);
     if (!parsed.arguments.empty()) program = parsed.arguments.front();
-    if (parsed.programEnd != wxString::npos)
-        arguments = input.GetValue().Mid(parsed.programEnd).Strip(wxString::leading);
+    // Keep the delimiter and everything after it. Other whitespace such as
+    // form feed can be part of the next argument.
+    if (parsed.programEnd != wxString::npos) suffix = command.Mid(parsed.programEnd);
     // TRANSLATORS: Linux IDD_RUN program browser filter; preserve the wildcard and vertical-bar separator.
     const wxString filter = _("All files (*)|*");
 #endif
@@ -161,19 +175,18 @@ void BrowseCommand(wxDialog& parent, wxTextCtrl& input) {
     // TRANSLATORS: IDD_RUN Browse action; title of the native executable chooser.
     wxFileDialog browser(&parent, _("Choose program"), initial.GetPath(), initial.GetFullName(), filter,
                          wxFD_OPEN | wxFD_FILE_MUST_EXIST);
-    if (browser.ShowModal() == wxID_OK) {
-        auto command = QuoteProgram(browser.GetPath());
-        if (!arguments.empty()) command += " " + arguments;
-        input.SetValue(command);
-    }
+    if (browser.ShowModal() == wxID_OK) input.SetValue(QuoteProgram(browser.GetPath()) + suffix);
     input.SetFocus();
 }
-bool HasProgram(const wxString& command) {
+bool CanSubmitCommand(const wxString& command) {
 #ifdef __WXMSW__
     return !SplitProgram(command).program.empty();
 #else
     const auto parsed = ParseNativeCommand(command);
-    return !parsed.arguments.empty() && !parsed.arguments.front().empty();
+    // An unfinished first token still needs the same error feedback as
+    // later arguments. LaunchCommand reports it before accessing argv.
+    if (parsed.arguments.empty()) return !parsed.error.empty();
+    return !parsed.arguments.front().empty();
 #endif
 }
 bool IsSelfAlias(const wxString& program) {
@@ -281,23 +294,32 @@ void EditorFrame::ShowRunCommand() {
     auto* feedback = new wxStaticText(&dialog, wxID_ANY, "");
     feedback->SetName("Run command feedback");
     contents->Insert(2, feedback, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, dialog.FromDIP(10));
-    const auto update = [input, run] { run->Enable(HasProgram(input->GetValue())); };
-    input->Bind(wxEVT_TEXT, [update](wxCommandEvent&) { update(); });
+    const auto update = [input, run] { run->Enable(CanSubmitCommand(input->GetValue())); };
+    input->Bind(wxEVT_TEXT, [update, feedback, &dialog](wxCommandEvent&) {
+        if (!feedback->GetLabel().empty()) {
+            feedback->SetLabel("");
+            DialogLayout::Fit(dialog, dialog.GetSizer(), DialogLayout::Resize::Horizontal, true);
+        }
+        update();
+    });
     update();
     DialogLayout::Fit(dialog, contents, DialogLayout::Resize::Horizontal);
     const auto minimum = dialog.GetSize();
-    if (preferences.runCommandWidthDIP > 0)
-        dialog.SetSize(wxSize(std::max(minimum.x, dialog.FromDIP(preferences.runCommandWidthDIP)), minimum.y));
-    else if (settings_) {
-        const int displayIndex = wxDisplay::GetFromWindow(this);
-        const auto screen =
-            wxDisplay(displayIndex == wxNOT_FOUND ? 0 : static_cast<unsigned>(displayIndex)).GetGeometry().GetSize();
+    const wxDisplay display(this);
+    const int maximum = std::max(minimum.x, display.GetClientArea().width);
+    if (preferences.runCommandWidthDIP) {
+        const int width = std::min(*preferences.runCommandWidthDIP, dialog.ToDIP(maximum));
+        dialog.SetSize(wxSize(std::clamp(dialog.FromDIP(width), minimum.x, maximum), minimum.y));
+    } else if (settings_) {
+        const auto screen = display.GetGeometry().GetSize();
         const int original = settings_->OriginalRunCommandWidth(screen.x, screen.y);
         if (original > 0) {
-            // ResizeDlg_InitEx/WM_DESTROY stores client width in dialog units
-            // (MapDialogRect({4,8})); convert with the native dialog font/DPI.
-            const int nativeClient = dialog.ConvertDialogToPixels(wxSize(original, 0)).x;
-            dialog.SetClientSize(wxSize(std::max(dialog.GetClientSize().x, nativeClient), dialog.GetClientSize().y));
+            // ResizeDlg_InitEx/WM_DESTROY stores client width in dialog units.
+            // Bound the input before native font/DPI conversion, then allow for the frame.
+            const int units = std::min(original, dialog.ConvertPixelsToDialog(wxSize(maximum, 0)).x);
+            const int nativeClient = dialog.ConvertDialogToPixels(wxSize(units, 0)).x;
+            const int decoration = minimum.x - dialog.GetClientSize().x;
+            dialog.SetSize(wxSize(std::clamp(nativeClient + decoration, minimum.x, maximum), minimum.y));
         }
     }
     input->SetSelection(-1, -1);
@@ -307,7 +329,7 @@ void EditorFrame::ShowRunCommand() {
     dialog.Bind(
         wxEVT_BUTTON,
         [&dialog, input, feedback, directory](wxCommandEvent&) {
-            if (!HasProgram(input->GetValue())) return;
+            if (!CanSubmitCommand(input->GetValue())) return;
             wxString error;
             if (LaunchCommand(dialog, input->GetValue(), directory, error)) {
                 if (dialog.IsShown()) dialog.EndModal(wxID_OK);
@@ -319,7 +341,11 @@ void EditorFrame::ShowRunCommand() {
             }
         },
         wxID_OK);
+    const int initialWidth = dialog.GetSize().x;
     dialog.ShowModal();
-    preferences.runCommandWidthDIP = dialog.GetSize().x > minimum.x ? dialog.ToDIP(dialog.GetSize().x) : 0;
+    if (dialog.GetSize().x > minimum.x)
+        preferences.runCommandWidthDIP = dialog.ToDIP(dialog.GetSize().x);
+    else if (initialWidth > minimum.x)
+        preferences.runCommandWidthDIP = 0;
     editor_->SetFocus();
 }

@@ -61,6 +61,23 @@ void InitialCommand(EditorFrame* frame) {
         Require(run && !run->IsEnabled(), "empty first argument disables Run");
         input->SetValue("   \"\"   ignored");
         Require(!run->IsEnabled(), "an empty quoted program disables Run even with remaining text");
+#ifndef __WXMSW__
+        input->SetValue("\\\n  program");
+        Require(run->IsEnabled(), "a leading line continuation does not create an empty program name");
+        input->SetValue("\\\n  \"\" program");
+        Require(!run->IsEnabled(), "an explicitly empty program after a continuation still disables Run");
+        auto* feedback = wxWindow::FindWindowByName("Run command feedback", dialog);
+        for (const auto* broken : {"'unfinished", "unfinished\\", "program \"unfinished"}) {
+            input->SetValue(broken);
+            Require(run->IsEnabled(), "an incomplete executable or argument can request parse feedback");
+            NativeSearch::Click(dialog, wxID_OK);
+            Require(dialog->IsModal() && input->IsEditable() && input->GetValue() == broken && feedback &&
+                        !feedback->GetLabel().empty(),
+                    "an invalid command stays editable with parse feedback");
+            input->SetValue("program");
+            Require(feedback->GetLabel().empty(), "editing a failed command clears stale feedback");
+        }
+#endif
         input->SetValue("program \"\"");
         Require(run->IsEnabled(), "a parsed executable enables Run");
         NativeSearch::Click(dialog, wxID_CANCEL);
@@ -85,7 +102,9 @@ void LaunchArguments(EditorFrame* frame) {
     child.SetFullName("run_command_child");
     const wxString arguments =
         wxString::FromUTF8(" 'two words' \"\" \"${WXNOTEPAD_RUN_VALUE}\" '中文' tail '$WXNOTEPAD_RUN_VALUE' "
-                           "\\$WXNOTEPAD_RUN_VALUE $WXNOTEPAD_RUN_VALUE ; | > '*.txt' '$(not-run)'");
+                           "\\$WXNOTEPAD_RUN_VALUE $WXNOTEPAD_RUN_VALUE ; | > '*.txt' '$(not-run)' "
+                           "left \\\n  mid\\\ndle \"\" \\\n right \"\\\n\" end "
+                           "one\r\ntwo\rthree \\\r\n  con\\\r\ntinued \"in\\\r\nside\" 'literal\rreturn'");
 #endif
     if (!frame->DocumentPath().empty()) {
         const auto copiedFolder = directory / TestFiles::Utf8Path("program folder 中文");
@@ -136,6 +155,8 @@ void LaunchArguments(EditorFrame* frame) {
     auto expected = expectedDirectory.utf8_string() + "\ntwo words\n\nexpanded 中文 value\n中文\ntail\n";
 #ifndef __WXMSW__
     expected += "$WXNOTEPAD_RUN_VALUE\n$WXNOTEPAD_RUN_VALUE\nexpanded 中文 value\n;\n|\n>\n*.txt\n$(not-run)\n";
+    expected += "left\nmiddle\n\nright\n\nend\n";
+    expected += "one\ntwo\nthree\ncontinued\ninside\nliteral\rreturn\n";
 #endif
     if (observed != expected)
         std::println(stderr, "Observed child bytes: <{}> expected <{}>", observed.c_str(), expected.c_str());
@@ -200,11 +221,12 @@ void BrowseProgram(EditorFrame* frame) {
     wxFileName child(wxStandardPaths::Get().GetExecutablePath());
 #ifdef __WXMSW__
     child.SetFullName("run_command_child.exe");
-    const wxString arguments = " \"%WXNOTEPAD_RUN_VALUE%\" \"\" tail";
-    const wxString expectedArguments = wxString::FromUTF8(" \"expanded 中文 value\" \"\" tail");
+    const wxString arguments = " \t\"%WXNOTEPAD_RUN_VALUE%\" \"\" tail\t";
+    const wxString expectedArguments = wxString::FromUTF8(" \t\"expanded 中文 value\" \"\" tail\t");
 #else
     child.SetFullName("run_command_child");
-    const wxString arguments = " \"${WXNOTEPAD_RUN_VALUE}\" \"\" tail";
+    // A form feed starts a literal argument in the native parser.
+    const wxString arguments = " \ffile \"${WXNOTEPAD_RUN_VALUE}\" \"\" tail";
     const wxString expectedArguments = arguments;
 #endif
     DialogDriver driver([&child, &arguments, &expectedArguments](wxDialog* dialog) {
@@ -307,6 +329,8 @@ void NamedAndFailure(EditorFrame* frame) {
                 Require(dialog->IsModal() && input->IsEditable(), "failed ordinary launch keeps editable modal dialog");
                 auto* feedback = wxWindow::FindWindowByName("Run command feedback", dialog);
                 Require(feedback && !feedback->GetLabel().empty(), "failed launch gives feedback");
+                input->SetValue(expected);
+                Require(feedback->GetLabel().empty(), "correcting the program clears the previous launch error");
                 NativeSearch::Click(dialog, wxID_CANCEL);
             } catch (...) {
                 dialog->EndModal(wxID_CANCEL);
@@ -329,20 +353,53 @@ void WidthPersistence(EditorFrame* frame, SettingsStore& settings) {
     TestFiles::WriteBytes(importedPath, originalSection.utf8_string());
     SettingsStore imported(TestFiles::Filename(importedPath));
     auto* importedFrame = new EditorFrame(&imported);
-    DialogDriver importedWidth([](wxDialog* dialog) {
+    const auto checkWidth = [](EditorFrame* owner, std::function<void(wxDialog*)> check) {
+        DialogDriver driver([&](wxDialog* dialog) {
+            check(dialog);
+            NativeSearch::Click(dialog, wxID_CANCEL);
+        });
+        NativeSearch::Command(owner, owner->GetMenuBar()->FindMenuItem("Tools", "Run Command..."));
+        driver.Check();
+        Require(driver.opened, "open Run Command to check stored width");
+    };
+    checkWidth(importedFrame, [](wxDialog* dialog) {
         Require(dialog->GetClientSize().x == dialog->ConvertDialogToPixels(wxSize(500, 0)).x,
                 "import original normalized client width through native dialog units");
-        NativeSearch::Click(dialog, wxID_CANCEL);
     });
-    NativeSearch::Command(importedFrame, importedFrame->GetMenuBar()->FindMenuItem("Tools", "Run Command..."));
-    importedWidth.Check();
     Require(imported.Save(true), "save imported width through shared settings");
     const auto savedBytes = TestFiles::Bytes(importedPath);
     const wxString savedOriginal(savedBytes.data(), wxMBConvUTF16LE(), savedBytes.size());
     auto preserved = originalSection;
     preserved.Replace("\n", "\r\n");
     Require(savedOriginal.Contains(preserved), "original per-monitor width entry remains preserved");
+    const auto oversizedPath = TestFiles::TemporaryDirectory() / "oversized-width.ini";
+    for (const auto& group : {wxString("wxnotepad"), wxString("Window Position 1x1")}) {
+        const auto oversized = wxString::Format("[%s]\nRunDlgSizeX=%d\n", group, screen.x * 2);
+        TestFiles::WriteBytes(oversizedPath, oversized.utf8_string());
+        SettingsStore large(TestFiles::Filename(oversizedPath));
+        auto* largeFrame = new EditorFrame(&large);
+        checkWidth(largeFrame, [](wxDialog* dialog) {
+            const auto work = wxDisplay(dialog).GetClientArea();
+            Require(dialog->GetSize().x <= std::max(work.width, dialog->GetMinSize().x),
+                    "oversized saved Run width fits the current work area");
+        });
+        largeFrame->Destroy();
+    }
+    checkWidth(importedFrame, [](wxDialog* dialog) { dialog->SetSize(dialog->GetMinSize()); });
+    const auto templateWidth = [](wxDialog* dialog) {
+        Require(dialog->GetSize().x == dialog->GetMinSize().x,
+                "resetting to the template width overrides the original imported width");
+    };
+    checkWidth(importedFrame, templateWidth);
+    Require(imported.Save(true), "save the reset Run width");
     importedFrame->Destroy();
+    SettingsStore reset(TestFiles::Filename(importedPath));
+    auto* resetFrame = new EditorFrame(&reset);
+    checkWidth(resetFrame, templateWidth);
+    Require(reset.OriginalRunCommandWidth(screen.x, screen.y) == 500,
+            "reset leaves the original per-monitor width available");
+    resetFrame->Destroy();
+
     const auto id = frame->GetMenuBar()->FindMenuItem("Tools", "Run Command...");
     int wanted = 0;
     DialogDriver resize([&wanted](wxDialog* dialog) {
@@ -526,6 +583,7 @@ public:
             try {
                 Require(presented, "compositor presents owned frame");
                 InitialCommand(frame);
+                Require(!settings_->values.runCommandWidthDIP, "opening at template size alone is not a width reset");
                 LaunchArguments(frame);
                 WidthPersistence(frame, *settings_);
                 BrowseProgram(frame);

@@ -1,6 +1,6 @@
 # File Favorites
 
-File → Favorites follows Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`:
+The original File → Favorites capture used Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`:
 Open Favorites (`Alt+I`), Add Current File (`Alt+K`), and Manage (`Alt+F9`).
 These file links are separate from Favorite Schemes.
 
@@ -15,14 +15,19 @@ It checks its own executable copy against the pinned baseline's recorded SHA256.
 environment expansion, and `%CSIDL:MYDOCUMENTS%` token as other imported path
 preferences. An absent or empty value uses the current user's Documents directory.
 The settings store preserves unrelated INI lines when saving. The directory
-button in the Favorites chooser changes this preference; Manage opens the actual
-directory with the existing desktop-launch adapter.
+button in the Favorites chooser changes this preference. Manage opens the actual
+directory with the existing desktop-launch adapter. wxnotepad saves selected
+directories containing literal percent or dollar signs as file URLs so that
+reloading them does not substitute environment variables.
 
 Windows creates native `.lnk` files with `IShellLink`/`IPersistFile` and obtains
-display names through the shell. Opening reads the shortcut's actual target,
-expands environment fields, and resolves relative targets against the link's
-directory. It does not invoke the target's default association. Existing favorite
-names are rejected before saving a link.
+display names through the shell. For filenames containing paired percent signs,
+wxnotepad uses the shell item ID list to keep a literal name such as
+%USERPROFILE%.txt intact. Opening resolves relative targets against the link's
+directory and prefers an existing literal target. If that target is missing,
+wxnotepad still expands environment fields for compatibility with existing
+shortcuts. It does not invoke the target's default association. Existing
+favorite names are rejected before saving a link.
 
 Linux maps favorite entries to symbolic links with the entered display name,
 without a `.lnk` suffix. Absolute and relative symbolic links, including links to
@@ -31,12 +36,17 @@ on Linux and produce a localized resolution error; their binary contents are
 never opened as document text. Ordinary files and directories in the Favorites
 directory remain selectable, as in the original's all-objects list.
 
-Open Favorites asks to save before showing its chooser. Save remains effective
-if that chooser is later cancelled; Discard permits loading the selected favorite;
-Cancel stops before the chooser. A file uses the existing document-load path,
-including encoding, scheme detection, file watching, and recent files. A directory
-opens the existing native file chooser at that directory. A successfully resolved
-link to a missing target offers the original Create Yes/No/Cancel choice. Yes
+Since Notepad4 `ba4f4212`, Open Favorites and Recent (History) allow browsing
+without a save prompt. Recent also exposes its settings when the list is empty.
+A directory favorite opens the native file chooser at that directory. Cancelling
+either chooser leaves pending edits untouched. After a file is selected, the
+ordinary Open command handles Save, Discard and Cancel, including a fresh read
+if Save changed the selected file. Edits made while browsing invalidate the
+pending selection.
+
+For a missing favorite target, the save decision precedes the Create question
+so cancelling Save cannot create a file. If Save As created the selected file,
+wxnotepad opens it directly. Otherwise the original Create choices apply. Yes
 creates a new empty file exclusively and loads it through the existing entry;
 No retains the current document. **Approved original defect fix:** Cancel retains
 the current window and document. The original posts Exit after this Cancel.

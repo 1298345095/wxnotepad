@@ -1,8 +1,11 @@
 #include "app/window_request.h"
+#include "settings/original_settings_constants.h"
 #include <wx/arrstr.h>
 #include <wx/base64.h>
 #include <wx/filename.h>
 #include <limits>
+#include <string_view>
+#include <utility>
 
 namespace {
 constexpr int SearchRegex = 1;
@@ -43,11 +46,6 @@ wxString EncodeText(const wxString& text) {
     return wxBase64Encode(bytes.data(), bytes.size());
 }
 
-wxString DecodeText(const wxString& field) {
-    const auto bytes = wxBase64Decode(field);
-    return wxString::FromUTF8(static_cast<const char*>(bytes.GetData()), bytes.GetDataLen());
-}
-
 struct EncodeSource {
     wxString operator()(std::monostate) const { return {}; }
     wxString operator()(DocumentLoad::NativeAnsiSource) const { return "ANSI"; }
@@ -62,13 +60,22 @@ bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
     request.ordinaryFile = parts[RequestField::OrdinaryFile] == "1";
     wxLongLong_t line = 0, column = 0;
     if (!parts[RequestField::Line].ToLongLong(&line) || !parts[RequestField::Column].ToLongLong(&column)) return false;
+    // A restart caret is either absent (0, 0) or a pair of one-based values.
+    if (line < 0 || column < 0 || (line == 0) != (column == 0) || !std::in_range<Scintilla::Position>(line) ||
+        !std::in_range<Scintilla::Position>(column))
+        return false;
     request.line = static_cast<Scintilla::Position>(line);
     request.column = static_cast<Scintilla::Position>(column);
     if (!parts[RequestField::InitialLine].empty()) {
         unsigned long type = 0;
         if (!parts[RequestField::InitialLine].ToLongLong(&line) ||
             !parts[RequestField::InitialColumn].ToLongLong(&column) ||
-            !parts[RequestField::InitialColumnType].ToULong(&type) || type > std::numeric_limits<unsigned>::max())
+            !parts[RequestField::InitialColumnType].ToULong(&type) || !std::in_range<intptr_t>(line) ||
+            !std::in_range<intptr_t>(column))
+            return false;
+        constexpr unsigned tabUnit = 1U << InitialLocation::TabWidthShift;
+        if (type > std::to_underlying(Scintilla::ColumnType::Byte) &&
+            (type % tabUnit != 0 || type / tabUnit > OriginalSettingLimits::MaxTabWidth))
             return false;
         request.initialLocation =
             InitialLocation{static_cast<intptr_t>(line), static_cast<intptr_t>(column), static_cast<unsigned>(type)};
@@ -163,12 +170,29 @@ wxString WindowRequestProtocol::Encode(const WindowRequest& request) {
     return wxJoin(fields, '\n', '\0');
 }
 
+std::optional<wxString> WindowRequestProtocol::DecodeText(const wxString& field) {
+    // wxBase64Decode returns an empty buffer on error. Only an actually
+    // empty field can mean a missing path or a deliberately empty query.
+    if (field.empty()) return wxString{};
+    if (field.find('\0') != wxString::npos) return std::nullopt;
+    const auto bytes = wxBase64Decode(field);
+    if (!bytes.GetDataLen()) return std::nullopt;
+    const std::string_view text(static_cast<const char*>(bytes.GetData()), bytes.GetDataLen());
+    if (text.contains('\0') || !IsUtf8(text)) return std::nullopt;
+    return wxString::FromUTF8(text.data(), text.size());
+}
+
 std::optional<WindowRequest> WindowRequestProtocol::Decode(const wxString& packet) {
     if (packet.length() > MaximumPacketBytes) return std::nullopt;
     const auto parts = wxSplit(packet, '\n', '\0');
     if (parts.size() != RequestField::Count || parts[RequestField::Command] != "open") return std::nullopt;
     WindowRequest request;
-    request.startup = DecodeText(parts[RequestField::Path]);
+    auto path = DecodeText(parts[RequestField::Path]);
+    auto startupId = DecodeText(parts[RequestField::StartupId]);
+    request.titleExcerpt = DecodeText(parts[RequestField::TitleExcerpt]);
+    if (!path || !startupId || !request.titleExcerpt) return std::nullopt;
+    request.startup = std::move(*path);
+    request.startupId = std::move(*startupId);
     if (!DecodeRequestEncoding(parts, request)) return std::nullopt;
     if (!DecodeRequestLocation(parts, request) ||
         (parts[RequestField::QuietCreate] != "0" && parts[RequestField::QuietCreate] != "1"))
@@ -178,17 +202,17 @@ std::optional<WindowRequest> WindowRequestProtocol::Decode(const wxString& packe
         if (parts[RequestField::ChangeNotify] != "0" && parts[RequestField::ChangeNotify] != "1") return std::nullopt;
         request.changeNotify = parts[RequestField::ChangeNotify] == "1";
     }
-    request.startupId = DecodeText(parts[RequestField::StartupId]);
     if (parts[RequestField::SearchFlags] != "0") {
         long flags = 0;
         if (!parts[RequestField::SearchFlags].ToLong(&flags) || flags < SearchPresent || flags > SearchAllFlags)
             return std::nullopt;
-        request.search = StartupSearch{DecodeText(parts[RequestField::SearchQuery]), (flags & SearchRegex) != 0,
-                                       (flags & SearchBackslashes) != 0, (flags & SearchBackward) != 0};
-    }
-    if (request.startup.find('\0') != wxString::npos ||
-        (request.startup.empty() ? !request.search.has_value() : !wxFileName(request.startup).IsAbsolute()))
+        auto query = DecodeText(parts[RequestField::SearchQuery]);
+        if (!query) return std::nullopt;
+        request.search = StartupSearch{std::move(*query), (flags & SearchRegex) != 0, (flags & SearchBackslashes) != 0,
+                                       (flags & SearchBackward) != 0};
+    } else if (!parts[RequestField::SearchQuery].empty())
         return std::nullopt;
-    request.titleExcerpt = DecodeText(parts[RequestField::TitleExcerpt]);
+    if (request.startup.empty() ? !request.search.has_value() : !wxFileName(request.startup).IsAbsolute())
+        return std::nullopt;
     return request;
 }

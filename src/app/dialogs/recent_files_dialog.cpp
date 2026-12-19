@@ -13,7 +13,7 @@
 #include <wx/filefn.h>
 #include <wx/msgdlg.h>
 #include <algorithm>
-#include <limits>
+#include <cwchar>
 
 namespace {
 constexpr int DialogPaddingDip = 10;
@@ -74,8 +74,11 @@ RecentFilesDialog::RecentFilesDialog(wxWindow* parent, OriginalSettings& prefere
 
 void RecentFilesDialog::RefreshFiles() {
     files_->DeleteAllItems();
-    for (size_t index = 0; index < preferences_.recentFiles.size(); ++index)
-        files_->InsertItem(static_cast<long>(index), preferences_.recentFiles[index]);
+    // Keep the full paths behind these rows. wxMSW can truncate long item
+    // text and the live history can change independently of this view.
+    displayedFiles_ = preferences_.recentFiles;
+    for (size_t index = 0; index < displayedFiles_.size(); ++index)
+        files_->InsertItem(static_cast<long>(index), displayedFiles_[index]);
     files_->SetColumnWidth(0, wxLIST_AUTOSIZE);
     if (files_->GetItemCount()) files_->SetItemState(0, wxLIST_STATE_FOCUSED, wxLIST_STATE_FOCUSED);
     FindWindow(wxID_OK)->Enable(false);
@@ -84,7 +87,10 @@ void RecentFilesDialog::RefreshFiles() {
 void RecentFilesDialog::Accept() {
     const long selected = files_->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
     if (selected < 0) return;
-    if (const auto path = files_->GetItemText(selected); wxFileExists(path)) {
+    const auto index = static_cast<size_t>(selected);
+    if (index >= displayedFiles_.size()) return;
+    const auto path = displayedFiles_[index];
+    if (wxFileExists(path)) {
         selectedPath_ = path;
         EndModal(wxID_OK);
         return;
@@ -92,7 +98,10 @@ void RecentFilesDialog::Accept() {
     wxMessageDialog question(this, _("No access to the selected file!\nWould you like to remove it from the list?"),
                              _("Remove recent file?"), wxYES_NO | wxICON_WARNING);
     if (question.ShowModal() == wxID_YES) {
-        removeHistory_(static_cast<size_t>(selected));
+        // Another file may have moved to the front while the question was open.
+        const auto& files = preferences_.recentFiles;
+        const auto item = std::ranges::find_if(files, [&](const auto& file) { return RecentFiles::Equal(file, path); });
+        if (item != files.end()) removeHistory_(static_cast<size_t>(item - files.begin()));
         RefreshFiles();
     }
 }
@@ -102,8 +111,7 @@ std::optional<wxString> RecentFilesDialog::Choose() {
     const int choice = ShowModal();
     // Pinned FileMRUDlgProc applies options on destruction, even after Cancel.
     preferences_.saveRecentFiles = remember_->GetValue();
-    long capacity = 0;
-    if (!capacity_->GetValue().ToLong(&capacity) || capacity > std::numeric_limits<int>::max()) capacity = 0;
-    preferences_.maxRecentFiles = std::max(static_cast<int>(capacity), RecentFiles::MinimumCapacity);
+    const auto capacity = std::wcstoll(capacity_->GetValue().wc_str(), nullptr, 10);
+    preferences_.maxRecentFiles = RecentFiles::ClampCapacity(capacity);
     return choice == wxID_OK ? selectedPath_ : std::nullopt;
 }

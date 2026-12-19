@@ -5,7 +5,7 @@
 #include "settings/settings_store.h"
 #include "document/encoding/document_codec.h"
 #include "editor/platform/native_encoding.h"
-#include "file_helpers.h"
+#include "encoded_file_helpers.h"
 #include "clipboard_publication.h"
 #include <array>
 #include <fstream>
@@ -121,6 +121,23 @@ void CapturedCommands(EditorFrame* frame) {
         ++cases;
     }
     Require(source.eof() && cases == 498, "replay every independently captured original Base64 command");
+    // Narrowing these characters to one byte would introduce NUL and
+    // invalid UTF-8 into the generated HTML.
+    const auto unicode = directory / TestFiles::Utf8Path("image.Ā图😀PNG");
+    TestFiles::WriteBytes(unicode, "XabcY");
+    editor->Send(Message::SetSavePoint);
+    Require(frame->Open(TestFiles::Filename(unicode), FileEncoding::Utf8).status == OpenStatus::Opened,
+            "open a file with a Unicode extension");
+    editor->Send(Message::SetSel, 4, 1);
+    Menu(frame, "Encode as HTML Embedded Image");
+    const std::string html = "X<img src=\"data:image/Ā图😀png;base64,YWJj\" />Y";
+    Require(TestEditor::Text(editor) == html, "HTML image encoding keeps Unicode extension characters intact");
+    TestEditor::RequireSelection(editor, html.size() - 1, 1, "the reversed selection spans the generated UTF-8");
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "XabcY" && !editor->Send(Message::GetModify),
+            "one Undo restores the original image selection's document");
+    editor->Send(Message::Redo);
+    Require(TestEditor::Text(editor) == html, "Redo restores the Unicode image extension");
     std::filesystem::remove_all(directory);
     std::println("PASS: {:d} original Base64 byte/selection/history samples", cases);
 }
@@ -279,12 +296,58 @@ void CommandStates(EditorFrame* frame) {
     std::puts(
         "PASS: Base64 command availability, original empty/read-only/rectangle/zero-result and pending Redo rules");
 }
+#ifdef __WXMSW__
+void DocumentCodePages(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    const auto path = TestFiles::TemporaryDirectory("base64-page.txt");
+    const auto showHex = frame->GetMenuBar()->FindMenuItem("Edit", "Show Hex Code");
+    struct Sample {
+        FileEncoding encoding;
+        const char* text;
+        const char* encoded;
+        const char* hex;
+        const char* bytes;
+    };
+    for (const auto& sample : {Sample{FileEncoding::Windows1252, "é", "6Q==", "[E9]", "\xe9"},
+                               Sample{FileEncoding::Gbk, "中", "1tA=", "[D6 D0]", "\xd6\xd0"}}) {
+        TestFiles::OpenEmptyAnsi(frame, path, sample.encoding);
+        TestEditor::ResetStream(editor, sample.encoded, 0, 4);
+        Menu(frame, "Decode");
+        Require(TestEditor::Text(editor) == sample.text && frame->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == sample.bytes,
+                "Base64 decode follows the document ANSI page and saves its original bytes");
+        editor->Send(Message::SelectAll);
+        NativeSearch::Command(frame, showHex);
+        Require(TestEditor::Text(editor) == std::string(sample.text) + sample.hex,
+                "Show Hex uses the same native bytes as Save");
+        editor->Send(Message::Undo);
+        editor->Send(Message::SelectAll);
+        Menu(frame, "Standard Encode");
+        Require(TestEditor::Text(editor) == sample.encoded, "Base64 encode follows the document ANSI page");
+        TestEditor::ResetStream(editor, "中", 0, 3);
+        const auto info = ObserveCharacterInfo(frame);
+        Require(info.starts_with(sample.encoding == FileEncoding::Gbk ? "Unicode: U+4E2D" : "Unicode: U+003F"),
+                "character information reflects the document ANSI conversion");
+    }
+}
+#endif
+
 void NativeAnsiBytes(EditorFrame* frame) {
     // Only the second UTF-8 spelling of é is marked as a literal native byte range.
     const auto mixed = EncodeDocument("éé\x{ff}中é", EncodingChoice(FileEncoding::Windows1252, false, true), {{2, 4}});
     Require(mixed && mixed->loss && mixed->bytes == "\x{e9}\x{c3}\x{a9}\x{ff}?\x{e9}",
             "native save preserves marked and malformed bytes and reports loss in unmarked text");
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    const std::string noncharacters = "\uFDD0\uFFFE\U0001FFFF";
+    const auto plain = EncodeDocument(noncharacters, western, {});
+    const auto retained = EncodeDocument("\x{81}" + noncharacters + "\x{ff}", western, {{0, 1}});
+    Require(plain && plain->loss && plain->bytes == "????" && retained && retained->loss &&
+                retained->bytes == "\x{81}" + plain->bytes + "\x{ff}",
+            "native byte ranges must not suppress encoding loss for adjacent Unicode noncharacters");
 #ifdef __WXMSW__
+    const auto gb = NativeBytesFromRanges(noncharacters, 0, {}, 54936);
+    Require(NativeDefaultEncodingUnicode(gb, 54936) == noncharacters,
+            "GB18030 round trips Unicode noncharacters using native bytes");
     DiagnosticPrint::Print(stderr, "Base64 native ANSI code page: {}\n", GetACP());
 #endif
     auto* editor = frame->Editor();
@@ -471,12 +534,46 @@ public:
                 Require(frame->NewDocument(), "start unnamed original-path sample");
                 frame->SelectEncoding(EncodingChoice(FileEncoding::Utf8));
                 Require(frame->DocumentEncoding() == FileEncoding::Utf8, "use the original UTF-8 edit buffer");
+                auto* editor = frame->Editor();
+                TestEditor::ResetStream(editor, "xéy", 2, 3);
+                Require(editor->ConvertBase64(Base64Conversion::Encode) && TestEditor::Text(editor) == "xw6k=y",
+                        "Base64 encodes both UTF-8 bytes of a partially selected letter");
+                editor->Send(Message::Undo);
+                Require(TestEditor::Text(editor) == "xéy" && !editor->Send(Message::CanUndo),
+                        "Undo restores the complete Base64 input");
+                editor->Send(Message::SetSel, 2, 3);
+                Require(editor->ConvertBase64(Base64Conversion::Decode) && editor->Send(Message::CanRedo),
+                        "invalid Base64 input keeps pending Redo");
+                TestEditor::RequireSelection(editor, 2, 3, "empty decoding keeps the exact input selection");
+                const auto decode = [&](const char* input, intptr_t start, const char* expected, intptr_t caret) {
+                    const auto end = start + 4;
+                    TestEditor::ResetStream(editor, input, end, start);
+                    const auto check = [&] {
+                        Require(TestEditor::Text(editor) == expected, "decoded bytes complete a UTF-8 character");
+                        TestEditor::RequireSelection(editor, editor->Send(Message::GetLength), caret,
+                                                     "exclude the character spanning the original selection start");
+                    };
+                    Require(editor->ConvertBase64(Base64Conversion::Decode), "decode one Base64 quartet");
+                    check();
+                    editor->Send(Message::Undo);
+                    Require(TestEditor::Text(editor) == input && !editor->Send(Message::CanUndo),
+                            "one Undo restores both UTF-8 fragments and the Base64 input");
+                    TestEditor::RequireSelection(editor, end, start, "Undo restores the reversed Base64 selection");
+                    editor->Send(Message::Redo);
+                    check();
+                };
+                decode("\xc3qQ==", 1, "é", 2);
+                decode("\xe4uK1Y", 1, "中X", 3);
+                decode("\xf0\x9fmA==\x80", 2, "😀", 4);
                 Progress("498 captured command samples");
                 CapturedCommands(frame);
                 Progress("command availability and selection states");
                 CommandStates(frame);
                 Progress("native ANSI byte preservation");
                 NativeAnsiBytes(frame);
+#ifdef __WXMSW__
+                DocumentCodePages(frame);
+#endif
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

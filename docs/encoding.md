@@ -44,8 +44,12 @@ An encoding-only change participates in the title, Save, lifecycle prompts and
 file-watching decisions independently of the original core's text save point.
 Non-ANSI changes retain text, selection, language, EOL bytes and Undo/Redo;
 returning to the original format clears encoding-only modification. Empty
-Untitled documents adopt a choice without becoming modified. Named empty files
-compare BOM presence; empty-by-editing documents still retain text modification.
+Untitled documents adopt a choice without becoming modified. For a named file
+with no text, adding, removing or changing the BOM counts as a modification.
+Switching between BOM-less formats leaves a saved empty file clean.
+Clearing a named document keeps the saved encoding as
+the reference for Undo. A native code page conversion that resets Undo still
+leaves the deletion pending until the file is saved.
 Save, first Save, Save As and Save with Original Time write the selected codec
 and BOM and commit the original identity only on success. Save Copy writes the
 selected format while retaining the current identity and pending modification.
@@ -82,8 +86,8 @@ documents with no edit history apply the original scheme defaults: Shell Script
 uses UTF-8/LF; other delivered schemes use the configured EOL. A manual switch
 to a different scheme also applies the separate ASCII-as-UTF-8 gate. New/Open
 retain the initially selected format for those schemes. An existing BOM survives these adjustments. Empty buffers
-with Undo or Redo history retain their format. Automatic format adjustments
-establish the original clean identity without adding edits. Detection preferences
+with Undo or Redo history retain their format. Switching schemes preserves
+any pending change to the saved BOM. Detection preferences
 take effect on the next Open/reload through the decision order below.
 
 ## Automatic source detection
@@ -318,7 +322,9 @@ Neither change adds an automatic encoding guess.
 Internal Restart/New Window handoff now carries the last successful disk
 read/write encoding separately when either that source or the current Save
 format is UTF-7, HZ or one of the six ISO-2022 variants. It decodes with that
-source, then applies the current encoding as the Save format. Handoffs involving
+source, then applies the current encoding as the Save format. When Save Copy
+replaces the open file, it updates this disk encoding without moving the
+editor's save point. A copy to a separate file leaves it unchanged. Handoffs involving
 neither a seven-bit source nor a seven-bit
 current encoding retain their documented original behavior, including the
 earlier multibyte cases. Public `-e` continues to select only the source encoding.

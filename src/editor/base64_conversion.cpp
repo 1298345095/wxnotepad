@@ -1,5 +1,7 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/platform/native_encoding.h"
+#include "text/ascii_case.h"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -109,18 +111,19 @@ std::string ImageExtension(const wxString& path) {
     }
     const wchar_t* suffix = wide.c_str() + extension;
 #endif
-    std::string result;
-    for (; *suffix; ++suffix)
-        result += static_cast<char>(*suffix >= L'A' && *suffix <= L'Z' ? *suffix + (L'a' - L'A') : *suffix);
-    return result;
+    // Keep the original ASCII folding without narrowing Unicode to arbitrary bytes.
+    return LowerAscii(suffix).utf8_string();
 }
 } // namespace
 
-bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path, bool defaultEncoding) {
+bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path,
+                                  std::optional<unsigned> nativeCodePage) {
     using Scintilla::Message;
     const bool encode = command == Base64Conversion::Encode || command == Base64Conversion::UrlSafeEncode ||
                         command == Base64Conversion::HtmlEmbeddedImage;
-    const auto input = SelectedBytes(defaultEncoding, encode ? SelectionFormat::Binary : SelectionFormat::Text);
+    const auto [source, start, end] = core_->ReadConversionSelection(
+        encode ? Core::ConversionInput::Binary : Core::ConversionInput::Text, nativeCodePage);
+    const auto& input = source.bytes;
     if (input.empty()) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
     std::string output;
@@ -134,16 +137,9 @@ bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path
         if (output.empty()) return true;
         if (command == Base64Conversion::DecodeAsHex)
             output = Hex(output, static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode)));
-        else if (defaultEncoding)
-            output = NativeDefaultEncodingBuffer(output, raw);
+        else if (nativeCodePage)
+            output = NativeDefaultEncodingBuffer(output, raw, nativeCodePage);
     }
-    const auto start = Send(Message::GetSelectionStart);
-    const auto end = Send(Message::GetSelectionEnd);
-    const bool backwards = Send(Message::GetAnchor) > Send(Message::GetCurrentPos);
-    Send(Message::SetTargetStart, start);
-    Send(Message::SetTargetEnd, end);
-    ReplaceTargetWithNativeBytes(output, std::move(raw));
-    const auto outputEnd = start + static_cast<intptr_t>(output.size());
-    Send(Message::SetSel, backwards ? outputEnd : start, backwards ? start : outputEnd);
+    ReplaceRangeAndSelect(start, end, output, std::move(raw));
     return true;
 }

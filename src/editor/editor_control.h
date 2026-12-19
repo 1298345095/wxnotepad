@@ -21,11 +21,12 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
 wxDECLARE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
-enum class EditorStateChange : uint8_t { Selection, Text, SavePoint, Zoom, Matches, Font };
+enum class EditorStateChange : uint8_t { Selection, Text, SavePoint, Zoom, Matches, Font, LineSettings };
 enum class SelectionFormat { Text, Binary };
 enum class SyntaxLanguage : uint8_t;
 struct SyntaxDefinition;
@@ -40,7 +41,7 @@ struct PrintSurface;
 
 // Original Edit.h::LineSelectionMode, including its built-in Visual Studio default.
 enum class LineSelectionMode { None, VisualStudio, Normal, OldVisualStudio };
-enum class StartupClipboardResult { Skipped, Imported, Failed };
+enum class StartupClipboardResult { Skipped, Imported, Failed, EditFailed, Deferred };
 // Original Styles.h::LineHighlightMode.
 enum class LineHighlightMode { None, BackgroundColor, OutlineFrame };
 enum class BlockNavigation { Start, End, Previous, Next, PreviousSibling, NextSibling };
@@ -70,6 +71,9 @@ public:
                                          Scintilla::CharacterRangeFull range, Scintilla::Rectangle area);
     void SetColorCallTipMode(ColorCallTipMode mode);
     uint64_t DocumentRevision() const { return documentRevision_; }
+    // Recheck the document, access mode and all selections after a modal event loop.
+    // The returned predicate is valid only during this control's lifetime.
+    [[nodiscard]] std::function<bool()> CaptureEditTargetCheck() const;
     void QueueStateChange(EditorStateChange change);
     uint64_t SelectionRevision() const;
     uint64_t SelectionByteCount() const;
@@ -91,7 +95,7 @@ public:
     bool ModifyNumber(bool increase);
     // False reports the original unsupported rectangular-selection operation.
     bool ToggleLineComments(const char* prefix, bool spaceAfterComment);
-    bool ToggleBlockComments(const char* open, const char* close, int commentStyleLast, bool newLine = false,
+    bool ToggleBlockComments(std::string_view open, std::string_view close, int commentStyleLast, bool newLine = false,
                              bool alternative = false);
     bool EncloseSelection(const wxString& before, const wxString& after);
     bool ConvertUrl(UrlConversion command);
@@ -101,15 +105,28 @@ public:
 #endif
     // Original EditURLEncodeSelection(false), without changing any selection or document state.
     std::string UrlEncodedSelection();
-    bool ConvertBase64(Base64Conversion command, const wxString& path = {}, bool defaultEncoding = false);
-    void CopyAsRtf(bool nativeAnsi);
+    bool ConvertBase64(Base64Conversion command, const wxString& path = {},
+                       std::optional<unsigned> nativeCodePage = {});
+    void CopyAsRtf(std::optional<unsigned> nativeCodePage);
+    bool CanFormatCode(const SyntaxDefinition& syntax);
     void FormatCode(CodeFormatting command, const SyntaxDefinition& syntax);
     NativeByteSnapshot RawNativeBytes() const;
-    std::string SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format);
+    bool IsNativeTrailByte(intptr_t position);
+    bool UsesNativeCharacterBoundaries() const;
+    intptr_t NativeCharacterBoundary(intptr_t position, int direction);
+    bool IsNativePair(std::string_view bytes) const;
+    bool UsesDbcsCodePage() const;
+    bool IsNativeWordStart(intptr_t position);
+    // Decode only literal native spans. Offsets remain core byte positions.
+    std::string RangeUtf8(intptr_t start, intptr_t end);
+    // Check any size limit in the original document's buffer encoding.
+    std::string SelectionUtf8(size_t maxBufferBytes = std::string::npos);
+    std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary = true);
-    std::string NativeBytesAfter(intptr_t position);
-    wxString CaptureTitleExcerpt(bool defaultEncoding);
-    void InsertDateTime(DateTimeInsertion command, const wxString& format = {});
+    std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage);
+    wxString CaptureTitleExcerpt(std::optional<unsigned> nativeCodePage);
+    // False if formatting failed before any edit was attempted.
+    bool InsertDateTime(DateTimeInsertion command, const wxString& format = {});
     void InsertGuid();
     void InsertEncodingIdentifier(std::string_view name, const SyntaxDefinition& syntax);
     void InsertScriptShebangLine(const SyntaxDefinition& syntax);
@@ -125,7 +142,7 @@ public:
     bool StripFirstCharacter();
     bool StripLastCharacter();
     // The original duplicate-line caller uses (true, true) inside its own undo action.
-    void PadWithSpaces(bool skipEmpty = false, bool noUndoGroup = false);
+    bool PadWithSpaces(bool skipEmpty = false, bool noUndoGroup = false);
     void JoinLines();
     void SplitLines();
     bool WrapToColumn(int column);
@@ -151,7 +168,7 @@ public:
     void Copy();
     // Original EditCopyAppend; false reports a nonempty rectangular selection.
     bool CopyAdd();
-    void SwapClipboard(bool defaultEncoding = false);
+    void SwapClipboard(std::optional<unsigned> nativeCodePage = std::nullopt);
     StartupClipboardResult ImportStartupClipboard();
     StartupClipboardResult CapturePasteBoardClipboard();
     void Cut();
@@ -192,14 +209,35 @@ public:
     const CaretAppearance& GetCaretAppearance() const { return caretAppearance_; }
     void SetCaretAppearance(CaretAppearance appearance);
     OccurrenceMarking& Occurrences() { return occurrences_; }
+    bool SelectSearchMatches(std::span<const OccurrenceRange> matches, bool firstBatch);
     void FlushPendingUIUpdate();
-    // Requires a freshly revalidated regex match; copies the original formatter's buffer.
-    std::optional<std::string> ExpandRegexReplacement(const std::string& replacement);
+    bool RangeContainsProtected(intptr_t start, intptr_t end) const;
+    // Retain only native bytes and their DBCS trail bytes from hex escape spans.
+    void PrepareHexReplacement(NativeTextCopy& replacement) const;
+    // Requires a freshly revalidated match. Keep native bytes from both
+    // captured text and high-byte hex escapes in the replacement.
+    std::optional<NativeTextCopy> ExpandRegexReplacement(const NativeTextCopy& replacement);
+    struct TargetEdit {
+        intptr_t removed;
+        intptr_t inserted;
+    };
+    intptr_t ReplaceTargetPreservingLines(std::string_view text, NativeByteRanges ranges,
+                                          std::span<const TargetEdit> edits = {});
+    intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
+    void RepairReplacementSelections(uint64_t previousRevision);
 
 private:
     friend struct EditorCoreObservation;
+    friend class TargetEditGroup;
     friend class DocumentSession;
+    void SetInitialNativeBytes(NativeByteSnapshot ranges);
+    // Interpret marked byte runs using the document's current ANSI page.
+    std::optional<unsigned> nativeBufferCodePage_;
     friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);
+    friend void RepairJoinedCharacters(EditorControl& editor);
+    friend bool InsertSingleCompletion(EditorControl&, const char*, std::string_view);
+    friend void AcceptWordCompletion(EditorControl&, const WordCompletionSettings&, const Scintilla::NotificationData&);
+    friend bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage);
     class Core;
     template <typename Action> bool RunNativeEvent(Action&& action);
     template <typename Event, typename Handler>
@@ -207,6 +245,7 @@ private:
     wxTimer caretTimer_;
 #ifdef __WXGTK__
     bool inputMethodComposing_ = false;
+    unsigned long commitHandler_ = 0;
     unsigned long preeditStartHandler_ = 0;
     unsigned long preeditEndHandler_ = 0;
     void GTKHandleRealized() override;
@@ -223,7 +262,9 @@ private:
     struct ColorCallTipRange {
         intptr_t start;
         intptr_t end;
+        uint64_t revision;
         uint32_t color;
+        ColorCallTipMode mode;
     };
     std::optional<ColorCallTipRange> colorCallTip_;
     void ShowColorCallTip(intptr_t position);
@@ -238,7 +279,6 @@ private:
     // Select the replacement using the main selection's original direction.
     void ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement,
                                NativeByteRanges ranges = {});
-    void ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
     uint64_t documentRevision_ = 0;
     bool lineNumbersVisible_ = true;
     bool deferStyleMetrics_ = false;

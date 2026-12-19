@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
@@ -138,6 +139,7 @@ void Triple(EditorFrame* frame) {
             "one Undo restores enclosure and save point");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "A'''中文'''B", "one Redo restores both delimiters");
+    Range(editor, 10, 4);
 }
 class DialogDriver final : public wxModalDialogHook {
 public:
@@ -200,6 +202,24 @@ void CustomDialog(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "cat" && !editor->Send(CanUndo) && editor->Send(CanRedo),
             "both-empty OK closes and preserves pending redo");
     Dialog(frame, "", "", "", "", wxID_CANCEL);
+    Dialog(frame, "", "", "a\r\n", "\r\nb", wxID_OK);
+    Require(TestEditor::Text(editor) == "a\rcat\rb", "pasted CRLF fields insert one document CR each");
+    editor->Send(Undo);
+    Dialog(frame, "a\n", "\nb", "", "", wxID_OK);
+    {
+        DialogDriver driver([editor](wxDialog* dialog) {
+            auto* prefix = wxDynamicCast(wxWindow::FindWindowByName("Insert before selection", dialog), wxTextCtrl);
+            if (prefix) prefix->SetValue("[");
+            editor->Send(SetSel, 3, 1);
+            NativeSearch::Click(dialog, wxID_OK);
+        });
+        Menu(frame, "With...");
+    }
+    Require(TestEditor::Text(editor) == "cat" && !editor->Send(CanUndo) && editor->Send(CanRedo) &&
+                !editor->Send(GetModify),
+            "enclosing a stale selection preserves text, save point and pending redo");
+    TestEditor::RequireSelection(editor, 3, 1, "enclosure leaves the new selection intact");
+    Dialog(frame, "[", "", "", "", wxID_OK);
 }
 void DialogKeys(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -298,10 +318,20 @@ void PublicBehavior(EditorFrame* frame) {
     Require(editor->EncloseSelection(wxString::FromUTF8("😀"), ")"), "empty selection accepts Unicode prefix");
     Require(TestEditor::Text(editor) == "a😀)b", "empty selection inserts before/after at caret");
     Range(editor, 5, 5);
+    editor->Send(Undo);
+    editor->Send(Redo);
+    Range(editor, 5, 5);
     TestEditor::ResetStream(editor, "ab", 1, 1);
     editor->EncloseSelection("", ")");
     Require(TestEditor::Text(editor) == "a)b", "suffix-only enclosure inserts at empty selection");
     Range(editor, 1, 1);
+    TestEditor::ResetStream(editor, "ab", 1, 1);
+    editor->EncloseSelection("\r", "\n");
+    Require(TestEditor::Text(editor) == "a\r\nb", "two delimiters form one CRLF");
+    Range(editor, 3, 3);
+    editor->Send(Undo);
+    editor->Send(Redo);
+    Range(editor, 3, 3);
     TestEditor::ResetStream(editor, "ab", 0, 2);
     editor->EncloseSelection("(", "");
     Require(TestEditor::Text(editor) == "(ab", "prefix-only enclosure preserves selected content");
@@ -335,6 +365,29 @@ public:
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const auto pos : {1, 4}) {
+            TestEditor::ResetStream(editor, "abcdef", 4, 1);
+            style.Protect(pos - 1);
+            style.Protect(pos);
+            editor->EncloseSelection("(", ")");
+            Require(TestEditor::Text(editor) == "abcdef" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                    "either protected insertion point blocks both enclosure delimiters");
+            Range(editor, 4, 1);
+        }
+        TestEditor::ResetStream(editor, "abcdef", 4, 1);
+        style.Protect(1);
+        style.Protect(2);
+        style.Protect(3);
+        editor->EncloseSelection("(", ")");
+        Require(TestEditor::Text(editor) == "a(bcd)ef", "enclosure may surround a protected span");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "abcdef" && !editor->Send(CanUndo), "undo both delimiters together");
+    }
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { Require(!editor->EncloseSelection("(", ")"), "enclosure rejects a thin rectangle"); },
+        "enclosure preserves thin rectangular carets");
     TestEditor::ResetStream(editor, "abcdefghi", 1, 3);
     editor->Send(SetReadOnly, 1);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
@@ -347,6 +400,14 @@ void Protection(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "abcdefghi" && !editor->Send(CanUndo) && !editor->Send(GetModify),
             "core read-only protection rejects delimiter insertion");
     Range(editor, 4, 6);
+    TestEditor::ResetStream(editor, "ab中x", 2, 0);
+    editor->Send(SetReadOnly, 1);
+    Menu(frame, "Triple Single Quotes");
+    Range(editor, 5, 2);
+    TestEditor::ResetStream(editor, "ab😀x", 0, 0);
+    editor->Send(SetReadOnly, 1);
+    Menu(frame, "Triple Backticks");
+    Range(editor, 2, 2);
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     Menu(frame, "Triple Backticks");
     editor->Send(Undo);
@@ -381,6 +442,44 @@ void Recall(EditorFrame* frame) {
     other->Destroy();
     Dialog(frame, "[", "]", "", "", wxID_OK);
     std::puts("PASS: recall survives New in current window and starts empty in another window");
+}
+void CharacterBoundaries(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->Send(SetSavePoint);
+    const auto path = TestFiles::TemporaryDirectory("enclose-native.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open native buffer for enclosure boundaries");
+    for (const std::string unit : {"\x81]", "中", "\r\n"}) {
+        const bool native = unit == "\x81]";
+        const NativeByteRanges raw = native ? NativeByteRanges{{1, 3}} : NativeByteRanges{};
+        const auto before = "a" + unit + "b";
+        const auto end = static_cast<intptr_t>(unit.size() + 1);
+        for (const auto edge : {intptr_t{1}, intptr_t{2}, end}) {
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(before, raw);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSel, 2, edge);
+            const bool empty = edge == 2;
+            const auto after = empty ? "a" + unit + "()b" : "a(" + unit + ")b";
+            editor->EncloseSelection("(", ")");
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == after, "delimiters cannot split GBK, UTF-8 or CRLF");
+                Range(editor, edge == end ? 2 : end + 1, edge == 1 ? 2 : end + 1);
+                if (native)
+                    Require(*editor->RawNativeBytes() == (empty ? raw : NativeByteRanges{{2, 4}}),
+                            "both bytes stay in one native span after enclosure");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                    "one Undo removes the delimiters and restores native byte ranges");
+            editor->Send(Redo);
+            check();
+        }
+    }
 }
 void SavedBytes(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -459,6 +558,7 @@ public:
                 Protection(frame);
                 Recall(frame);
                 SavedBytes(frame);
+                CharacterBoundaries(frame);
                 std::puts("PASS: original enclosure commands");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

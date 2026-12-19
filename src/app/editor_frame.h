@@ -83,7 +83,7 @@ public:
     bool DocumentIsModified() const { return document_.IsModified(); }
     std::optional<SyntaxLanguage> DocumentLanguageOverride() const { return document_.LanguageOverride(); }
     bool SelectEncoding(EncodingChoice choice);
-    void ApplyStartupFormat(const WindowRequest& request);
+    wxString ApplyStartupFormat(const WindowRequest& request);
     bool NewDocument();
     void ShowRecentFiles();
     void SetFileWatchingOptions(const FileWatchingOptions& options);
@@ -199,7 +199,6 @@ private:
     FileChangeMonitor fileChangeMonitor_;
     int automaticLanguageId_;
     OpenResult ReloadQuickEncoding(QuickReloadEncoding encoding);
-    int recentFilesId_;
     int openSelectionId_ = wxID_NONE;
     void AppendOpenTargetCommands(wxMenu* menu);
     bool ShowContainingFolder(const wxString& path);
@@ -225,7 +224,6 @@ private:
     int wrapColumn_ = 0;
     int defaultEolMode_ = 0;
     bool warnLineEndings_ = true;
-    bool unicodeControlCharactersVisible_ = false;
     void ApplyUnicodeControlCharacter();
     void ShowWordWrapSettings();
     void CreateMenus();
@@ -369,10 +367,12 @@ private:
     void CustomizeStyles();
     bool ConfirmDiscardChanges(const wxString& action);
     void OnDropFiles(wxDropFilesEvent& event);
-    OpenResult LoadFile(const DocumentLoad::Intent& intent);
-    OpenResult Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding, bool preserveReadOnly);
+    OpenResult LoadFile(const DocumentLoad::Intent& intent, std::optional<bool> changeNotify = std::nullopt);
+    OpenResult Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding,
+                    DocumentLoad::PathOrigin origin);
     bool CanDiscardUntitledWhitespace() const;
     EncodingLossChoice ConfirmEncodingLoss();
+    bool ConvertLineEndings(Scintilla::EndOfLine mode);
     void ConfirmLineEndingConversion(const LineEndingCounts& counts, bool defaultNo);
     bool SaveSettings(bool explicitSave);
 };

@@ -2,9 +2,11 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "editor/editor_ids.h"
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
 #include "native_paint_helpers.h"
+#include "steady_stopwatch.h"
 #include "settings/settings_store.h"
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
@@ -97,7 +99,11 @@ void WholeLineSelections(EditorFrame* frame, int toggle, int clear, int select) 
             "Select All selects reverse whole lines including EOL and final line without EOL");
     Require(editor->Send(GetMainSelection) == 0, "equidistant bookmarks choose the earlier line as main selection");
     editor->Send(GotoPos, 14);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
     Command(frame, select);
+    Require(!editor->Send(SelectionIsRectangle) && editor->Send(GetSelectionStart) == 13 &&
+                editor->Send(GetSelectionEnd) == 17,
+            "selecting bookmarked lines replaces the old rectangular bounds");
     Require(editor->Send(GetMainSelection) == 2 && editor->Send(GetCurrentPos) == 13,
             "nearest bookmark selects the original main caret at line start");
     Command(frame, clear);
@@ -107,6 +113,34 @@ void WholeLineSelections(EditorFrame* frame, int toggle, int clear, int select) 
     Require(Text(editor) == "aa\r\nbb\ncc\rdd\nlast" && !editor->Send(GetModify) && !editor->Send(CanUndo),
             "whole-line selection preserves mixed EOL bytes, save point and undo history");
     std::puts("PASS: reverse whole-line ranges, final line, nearest main selection and earlier tie");
+}
+void DenseBookmarks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr intptr_t rows = 12000;
+    std::string input;
+    for (intptr_t i = 0; i < rows; ++i)
+        input += "x\n";
+    editor->Send(ClearAll);
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(MarkerDeleteAll, EditorMarker::Bookmark);
+    for (intptr_t i = 0; i <= rows; ++i)
+        editor->Send(MarkerAdd, i, EditorMarker::Bookmark);
+    editor->Send(GotoPos, rows + 1);
+    TestClock::StopWatch timer;
+    editor->SelectAllBookmarks();
+    std::println(stderr, "dense bookmark selection: {} rows in {} ms", rows, timer.Time());
+    Require(editor->Send(GetSelections) == rows + 1 && editor->Send(GetMainSelection) == rows / 2 &&
+                editor->Send(GetCurrentPos) == rows && editor->Send(GetAnchor) == rows + 2,
+            "selecting adjacent bookmarks preserves the nearest reversed range");
+    Require(editor->Send(GetSelectionNCaret, rows) == rows * 2 && editor->Send(GetSelectionNAnchor, rows) == rows * 2 &&
+                editor->Send(GetSelectionNAnchor, rows - 1) == rows * 2,
+            "the final empty bookmark coexists with its preceding selected newline");
+    Require(Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "dense bookmark selection preserves text and history");
+    editor->Send(ClearSelections);
+    editor->Send(MarkerDeleteAll, EditorMarker::Bookmark);
 }
 void BookmarkShortcuts(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -184,6 +218,16 @@ void FoldedBookmarks(EditorFrame* frame, int toggle, int next) {
     Require(editor->Send(GetLineVisible, 1) && !editor->Send(GetLineVisible, 4),
             "bookmark navigation unfolds the destination and retains unrelated collapsed folds");
     std::puts("PASS: bookmark navigation reveals folded destination and retains unrelated folds");
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("top\nhit\nspare"));
+    editor->Send(MarkerDeleteAll, 0);
+    editor->Send(GotoPos, 4);
+    Command(frame, toggle);
+    editor->Send(GotoPos, 0);
+    editor->Send(HideLines, 1, 2);
+    Command(frame, next);
+    Selection(editor, 4, 4, "next bookmark on an explicitly hidden row");
+    Require(editor->Send(GetLineVisible, 1) && !editor->Send(GetLineVisible, 2),
+            "bookmark navigation reveals only the destination without a fold parent");
 }
 void FindAllBookmarks(EditorFrame* frame, int toggle, int clear) {
     using enum Scintilla::Message;
@@ -206,6 +250,11 @@ void FindAllBookmarks(EditorFrame* frame, int toggle, int clear) {
     Click(query->GetParent(), findAll->GetId());
     Require((editor->Send(MarkerGet, 0) & 1) && (editor->Send(MarkerGet, 1) & 1) && (editor->Send(MarkerGet, 2) & 1),
             "first bookmarked Find All shares the existing manual marker set");
+    Command(frame, BookmarkCommand(frame, "Select All"));
+    NativePaint::Complete(editor);
+    Require(editor->Send(GetSelections) == 3 && editor->Send(IndicatorValueAt, 8, 0) &&
+                editor->Send(IndicatorValueAt, 8, 10) && result->GetLabel() == "2 matches",
+            "selecting bookmarked lines preserves the Find All indicators and count");
     Command(frame, clear);
     Require(editor->Send(MarkerNext, 0, 1) == -1 && editor->Send(IndicatorValueAt, 8, 0) &&
                 result->GetLabel() == "2 matches",
@@ -256,6 +305,20 @@ void RunBookmarkCases(EditorFrame* frame) {
     const auto next = BookmarkCommand(frame, "Goto Next");
     const auto previous = BookmarkCommand(frame, "Goto Previous");
     const auto clear = BookmarkCommand(frame, "Clear All");
+    {
+        using enum Scintilla::Message;
+        auto* editor = frame->Editor();
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a\nb"));
+        editor->Send(MarkerAdd, 0, EditorMarker::Bookmark);
+        editor->Send(MarkerAdd, 1, EditorMarker::Bookmark);
+        editor->Send(DeleteRange, 1, 1);
+        editor->Send(GotoPos, 0);
+        Require(Text(editor) == "ab" && (editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask),
+                "merge two bookmarked lines");
+        Command(frame, toggle);
+        Require(!(editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask),
+                "one Toggle clears a bookmark after merging marked lines");
+    }
     BookmarkMenus(frame, toggle, next, previous, clear);
     const auto select = BookmarkCommand(frame, "Select All");
     WholeLineSelections(frame, toggle, clear, select);
@@ -263,6 +326,7 @@ void RunBookmarkCases(EditorFrame* frame) {
     MarkerHistory(frame, toggle, next, select, clear);
     FoldedBookmarks(frame, toggle, next);
     FindAllBookmarks(frame, toggle, clear);
+    DenseBookmarks(frame->Editor());
 }
 class BookmarksApp final : public wxApp {
 public:

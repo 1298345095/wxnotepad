@@ -3,6 +3,8 @@
 #include "app/editor_frame.h"
 #include <array>
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include "tab_settings_helpers.h"
@@ -77,28 +79,64 @@ void CheckConversion(EditorFrame* frame, const ConversionFixture& fixture, bool 
     const auto afterLength = static_cast<intptr_t>(std::char_traits<char>::length(fixture.after));
     TestEditor::ResetStream(editor, fixture.before, backwards ? beforeLength : 0, backwards ? 0 : beforeLength);
     editor->Send(SetTabWidth, fixture.width);
+    const auto first = editor->Send(MarkerAdd, 0, 0);
+    const auto checkBookmark = [&] {
+        Require(editor->Send(MarkerLineFromHandle, first) == 0, "tab conversion retains the first row's bookmark");
+    };
     Menu(frame, fixture.command);
     if (TestEditor::Text(editor) != fixture.after)
         std::println(stderr, "{} width {:d}: expected <{}>, got <{}>", fixture.command, fixture.width, fixture.after,
                      TestEditor::Text(editor).c_str());
     Require(TestEditor::Text(editor) == fixture.after, "conversion matches literal original output");
+    checkBookmark();
     Range(editor, backwards ? afterLength : 0, backwards ? 0 : afterLength);
     if (std::string(fixture.before) != fixture.after) {
         Require(editor->Send(GetModify), "changed conversion leaves save point");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == fixture.before && !editor->Send(CanUndo) && !editor->Send(GetModify),
                 "one Undo restores original bytes and save point");
+        checkBookmark();
         editor->Send(Redo);
         Require(TestEditor::Text(editor) == fixture.after && editor->Send(GetModify),
                 "one Redo restores the entire conversion");
+        checkBookmark();
     } else {
         Require(!editor->Send(CanUndo) && !editor->Send(GetModify),
                 "unchanged conversion retains history and save point");
     }
+    editor->Send(MarkerDeleteHandle, first);
+}
+
+void WrapBoundaries(EditorControl* editor, bool backwards) {
+    using enum Scintilla::Message;
+    const auto check = [&](const char* before, intptr_t end, int column, const char* after, intptr_t newEnd) {
+        TestEditor::ResetStream(editor, before, backwards ? end : 0, backwards ? 0 : end, Scintilla::EndOfLine::Lf);
+        Require(editor->WrapToColumn(column), "wrap partial selection");
+        if (TestEditor::Text(editor) != after)
+            std::println(stderr, "Partial wrap: expected <{}>, got <{}>", after, TestEditor::Text(editor));
+        Require(TestEditor::Text(editor) == after, "partial wrap keeps adjacent words separated");
+        Range(editor, backwards ? newEnd : 0, backwards ? 0 : newEnd);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo partial wrap");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "redo partial wrap");
+    };
+    check("aa  bb  cc", 8, 80, "aa bb cc", 6);
+    check("a  b\t中", 5, 80, "a b 中", 4);
+    check("aa bb cc", 6, 4, "aa\nbb cc", 6);
+    check("aa  bb  cc", 7, 80, "aa bb cc", 5);
+    check("aa  bb \r\ncc", 7, 80, "aa bb\r\ncc", 5);
 }
 
 void SelectionBoundaries(EditorFrame* frame, bool backwards) {
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "A\t中Z", backwards ? 3 : 0, backwards ? 0 : 3);
+    Menu(frame, "Untabify Selection");
+    Require(TestEditor::Text(editor) == "A   中Z", "untabifying keeps the adjacent UTF-8 character");
+    Range(editor, backwards ? 7 : 0, backwards ? 0 : 7);
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "A\t中Z" && !editor->Send(Message::CanUndo),
+            "Undo restores the tab and complete UTF-8 character");
     TestEditor::ResetStream(editor, "xx\tA\n \tBtail", backwards ? 8 : 2, backwards ? 2 : 8);
     Menu(frame, "Untabify Selection");
     Require(TestEditor::Text(editor) == "xx  A\n    Btail", "first line expands but exact final byte boundary remains");
@@ -113,10 +151,59 @@ void SelectionBoundaries(EditorFrame* frame, bool backwards) {
     Range(editor, backwards ? 6 : 0, backwards ? 0 : 6);
 }
 
+void WhitespaceBookmarks(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    constexpr auto tabs = "\tA\rkeep\n\tB\r\nend";
+    constexpr auto spaces = "    A\rkeep\n    B\r\nend";
+    constexpr ConversionFixture fixtures[] = {
+        {"Untabify Selection", 4, tabs, spaces},
+        {"Tabify Selection", 4, spaces, tabs},
+        {"Compress Whitespace", 4, spaces, "A\rkeep\nB\r\nend"},
+    };
+    for (const auto& [command, width, before, after] : fixtures) {
+        editor->Send(SetTabWidth, width);
+        const auto length = static_cast<intptr_t>(std::string_view(before).size());
+        TestEditor::ResetStream(editor, before, length, 0);
+        const auto unchanged = editor->Send(MarkerAdd, 1, 0);
+        const auto changed = editor->Send(MarkerAdd, 2, 0);
+        const auto last = editor->Send(MarkerAdd, 3, 0);
+        const auto bookmarks = [&] {
+            Require(editor->Send(MarkerLineFromHandle, unchanged) == 1 &&
+                        editor->Send(MarkerLineFromHandle, changed) == 2 &&
+                        editor->Send(MarkerLineFromHandle, last) == 3,
+                    "whitespace conversion preserves bookmarks on changed and untouched rows");
+        };
+        Menu(frame, command);
+        Require(TestEditor::Text(editor) == after, "convert whitespace on two nonadjacent rows");
+        Range(editor, std::string_view(after).size(), 0);
+        bookmarks();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo whitespace conversion once");
+        Range(editor, length, 0);
+        bookmarks();
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after && !editor->Send(CanRedo), "redo whitespace conversion once");
+        bookmarks();
+        for (const auto handle : {unchanged, changed, last})
+            editor->Send(MarkerDeleteHandle, handle);
+        TestEditor::ProtectedStyle style(editor);
+        TestEditor::ResetStream(editor, before, 0, length);
+        style.Protect(0);
+        Menu(frame, command);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                "a protected first row prevents edits to later rows");
+    }
+}
 void Conversions(EditorFrame* frame) {
     auto* editor = frame->Editor();
     // Literal results from the pinned EditSpacesToTabs/EditTabsToSpaces rules.
-    const std::array<ConversionFixture, 15> fixtures = {{
+    const std::array<ConversionFixture, 19> fixtures = {{
+        // Incomplete UTF-8 prefixes take one UTF-16 unit in the original conversion.
+        {"Tabify Selection", 4, "A\xe2\x82  Z", "A\xe2\x82\tZ"},
+        {"Untabify Selection", 4, "A\xe2\x82\tZ", "A\xe2\x82  Z"},
+        {"Tabify Selection", 4, "\xf0\x9f\x98   Z", "\xf0\x9f\x98\tZ"},
+        {"Untabify Selection", 4, "\xf0\x9f\x98\tZ", "\xf0\x9f\x98   Z"},
         {"Tabify Selection", 4, "A\xff  Z", "A\xff\tZ"},
         {"Untabify Selection", 4, "A\xff\tZ", "A\xff  Z"},
         {"Tabify Selection", 4, "abc d", "abc d"},
@@ -141,9 +228,11 @@ void Conversions(EditorFrame* frame) {
     editor->Send(Message::SetTabWidth, 4);
     for (bool backwards : {false, true}) {
         SelectionBoundaries(frame, backwards);
+        WrapBoundaries(frame->Editor(), backwards);
     }
     std::puts("PASS: literal tab stops, partial runs, existing Tabs, mixed EOLs, UTF-16 units, exact boundaries, "
               "direction and Undo/Redo");
+    WhitespaceBookmarks(frame);
 }
 class RectangleFeedback final : public wxModalDialogHook {
 public:
@@ -158,7 +247,18 @@ void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->Send(SetTabWidth, 4);
+    TestEditor::ResetStream(editor, "word\nx  y", 4, 0);
+    editor->Send(AddSelection, 9, 9);
+    editor->WrapToColumn(2);
+    Require(TestEditor::Text(editor) == "word\nx  y" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+            "wrapping cannot expand an empty main range into an unselected line");
     for (const char* command : {"Tabify Selection", "Untabify Selection", "Tabify Indent", "Untabify Indent"}) {
+        constexpr auto mixed = "word\n    \tX";
+        TestEditor::ResetStream(editor, mixed, 0, 4);
+        editor->Send(AddSelection, 11, 11);
+        Menu(frame, command);
+        Require(TestEditor::Text(editor) == mixed && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                "tab conversion cannot expand an empty main range into an unselected line");
         TestEditor::ResetStream(editor, "abc d", 1, 4);
         editor->Send(InsertText, 5, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);
@@ -212,6 +312,78 @@ void Protection(EditorFrame* frame) {
     std::puts("PASS: no-change, empty/rectangular guard order, feedback, pending redo and literal read-only selection "
               "repair");
 }
+void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), western}).status == OpenStatus::Opened,
+            "open a native Windows-1252 document");
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    EditorCoreObservation::SetNativeText(editor, "a\tb\n\té\tc", {{5, 7}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SelectAll);
+    editor.TabsToSpaces();
+    Require(TestEditor::Text(&editor) == "a   b\n    é  c" && *editor.RawNativeBytes() == NativeByteRanges{{10, 12}},
+            "expansion on multiple rows retains native bytes between converted tabs");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == "a\tb\n\té\tc" && *editor.RawNativeBytes() == NativeByteRanges{{5, 7}} &&
+                !editor.Send(CanUndo),
+            "one Undo restores the native range on its original row");
+    // C3 A9 represents two Windows-1252 letters and just one UTF-8 scalar.
+    const auto check = [&](const char* input, intptr_t rawStart, const char* expected, auto operation,
+                           intptr_t width = 2) {
+        const NativeByteRanges raw{{rawStart, rawStart + width}};
+        EditorCoreObservation::SetNativeText(editor, input, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SelectAll);
+        operation();
+        const bool correct = TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == raw;
+        if (!correct)
+            std::println(stderr, "Native columns: expected <{}>, got <{}>", expected, TestEditor::Text(&editor));
+        editor.Send(Undo);
+        return correct && TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == raw;
+    };
+    const bool spaces = check("é\tX", 0, "é  X", [&] { editor.TabsToSpaces(); });
+    const bool tabs = check("é  X", 0, "é\tX", [&] { editor.SpacesToTabs(); });
+    const bool wrap = check("é X", 0, "é\nX", [&] { editor.WrapToColumn(3); });
+    const bool next = check("X é", 2, "X\né", [&] { editor.WrapToColumn(3); });
+    Require(spaces && tabs && wrap && next, "native text sets tab stops and both word widths without rewriting bytes");
+
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a native GBK document");
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    const bool expand = check("\x81@\tX", 0, "\x81@   X", [&] { editor.TabsToSpaces(); });
+    const bool compress = check("\x81@   X", 0, "\x81@\tX", [&] { editor.SpacesToTabs(); });
+    const bool firstWord = check("\x81@ X", 0, "\x81@ X", [&] { editor.WrapToColumn(3); });
+    const bool lastWord = check("X \x81@", 2, "X \x81@", [&] { editor.WrapToColumn(3); });
+    Require(expand && compress && firstWord && lastWord, "one GBK pair occupies one column in either word");
+    const bool isolated = check("\x81!\tX", 0, "\x81!  X", [&] { editor.TabsToSpaces(); });
+    const bool isolatedTabs = check("\x81!  X", 0, "\x81!\tX", [&] { editor.SpacesToTabs(); });
+    const bool punctuation = check("\x81! X", 0, "\x81!\nX", [&] { editor.WrapToColumn(3); });
+    const bool invalidTrail = check("\x81\xff\tX", 0, "\x81\xff  X", [&] { editor.TabsToSpaces(); });
+    Require(isolated && isolatedTabs && punctuation && invalidTrail,
+            "an isolated GBK lead cannot consume punctuation or another invalid byte");
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status == OpenStatus::Opened,
+            "open a native GB18030 document");
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    const bool pair = check("\x81@\tX", 0, "\x81@   X", [&] { editor.TabsToSpaces(); });
+    const bool bmp = check("\x81\x35\xf4\x37\tX", 0, "\x81\x35\xf4\x37   X", [&] { editor.TabsToSpaces(); }, 4);
+    const bool supplementary =
+        check("\x94\x39\xfc\x36\tX", 0, "\x94\x39\xfc\x36  X", [&] { editor.TabsToSpaces(); }, 4);
+    const bool collapse = check("\x94\x39\xfc\x36  X", 0, "\x94\x39\xfc\x36\tX", [&] { editor.SpacesToTabs(); }, 4);
+    const bool reflow = check("\x94\x39\xfc\x36 X", 0, "\x94\x39\xfc\x36 X", [&] { editor.WrapToColumn(4); }, 4);
+    Require(pair && bmp && supplementary && collapse && reflow,
+            "tab conversion and wrapping use the UTF-16 width of retained GB18030 text");
+}
+
 #ifdef __WXMSW__
 void CheckNativeWhitespaceEdits(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
@@ -257,6 +429,21 @@ void CheckNativeWhitespaceEdits(EditorFrame* frame, const std::filesystem::path&
     check("x ");
     editor.Send(Undo);
     check("x   ");
+    for (auto mode : {AlignmentMode::Left, AlignmentMode::Right, AlignmentMode::Center, AlignmentMode::Justify,
+                      AlignmentMode::JustifyParagraph}) {
+        editor.Send(SelectAll);
+        Require(editor.AlignLines(mode) == AlignmentResult::Complete, "align the line with a native byte pair");
+        const std::string_view prefix = mode == AlignmentMode::Left     ? "x "
+                                        : mode == AlignmentMode::Right  ? "  x "
+                                        : mode == AlignmentMode::Center ? " x "
+                                                                        : "x   ";
+        check(prefix);
+        editor.Send(Undo);
+        check("x   ");
+        editor.Send(Redo);
+        check(prefix);
+        editor.Send(Undo);
+    }
 }
 #endif
 void SavedBytes(EditorFrame* frame) {
@@ -308,6 +495,7 @@ void SavedBytes(EditorFrame* frame) {
         Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == fixture.after,
                 "one Redo and Save restore independent converted bytes");
     }
+    CheckNativeColumns(frame, directory / "native-columns.txt");
 #ifdef __WXMSW__
     CheckNativeWhitespaceEdits(frame, directory / "raw.txt");
 #endif

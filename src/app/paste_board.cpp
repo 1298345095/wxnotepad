@@ -57,9 +57,10 @@ wxString PasteBoard::Error() const {
 }
 
 void PasteBoard::Changed() {
-    if (!active_ || EditorClipboard::IsOwnedBy(frame_)) return;
-    changedAt_ = std::chrono::steady_clock::now();
-    pending_ = true;
+    if (!active_) return;
+    // Our own Copy supersedes any external offer still settling.
+    pending_ = !EditorClipboard::IsOwnedBy(frame_);
+    if (pending_) changedAt_ = std::chrono::steady_clock::now();
 }
 
 void PasteBoard::Capture() {
@@ -69,15 +70,28 @@ void PasteBoard::Capture() {
         std::chrono::steady_clock::now() - changedAt_ <= SettleInterval)
         return;
     pending_ = false;
+    // The timer can run before the ownership notification is dispatched.
+    if (EditorClipboard::IsOwnedBy(frame_)) return;
 #ifdef __WXMSW__
     const auto sequence = ::GetClipboardSequenceNumber();
     if (sequence == sequence_) return;
-    sequence_ = sequence;
 #endif
     capturing_ = true;
     const auto result = frame_.Editor()->CapturePasteBoardClipboard();
     capturing_ = false;
-    if (result == StartupClipboardResult::Failed)
+    if (result == StartupClipboardResult::Deferred) {
+        // Leave the offer unconsumed. A newer publication can still replace
+        // it while the user finishes composing text.
+        pending_ = true;
+        return;
+    }
+#ifdef __WXMSW__
+    sequence_ = sequence;
+#endif
+    if (result == StartupClipboardResult::EditFailed)
+        // TRANSLATORS: Appending clipboard text failed, possibly after inserting part of it.
+        frame_.SetStatusText(_("Could not finish inserting clipboard text."));
+    else if (result == StartupClipboardResult::Failed)
         // TRANSLATORS: A continuous Paste Board native read failed; no edit was made.
         frame_.SetStatusText(_("Could not read clipboard text. The document was not changed."));
 }

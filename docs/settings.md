@@ -21,6 +21,12 @@ field without rewriting it. Native unavailable-path fallback and Linux handling
 of imported Windows paths are documented in
 [DefaultDirectory observations](observations/default-directory.md).
 
+On Linux, a recent file name containing a line break is stored as an absolute
+local file URL so it occupies one INI line. The Open With and Favorites
+directories use the same format for line breaks, quotes, trailing whitespace
+and literal `$` or `%` characters. These URLs bypass environment expansion.
+Other paths retain their normal portable or absolute spelling.
+
 `[Settings2] ToolbarImage` is the original load-only external toolbar BMP path.
 Environment variables use `%NAME%`; relative paths resolve beside the active INI,
 including a custom `--config` file. Imported backslashes are adapted on Linux.
@@ -239,6 +245,11 @@ history only below 2048 UTF-16 code units. Empty replacement retains the origina
 Last Replace Empty flag and suppresses replacement-history fallback. MRUs merge
 on application exit when SaveFindReplace is enabled, independently of SaveSettings;
 Save Settings Now writes flags/options but leaves MRU saving to that exit path.
+
+Literal multiline entries use a wxnotepad extension to the numbered key, for
+example `01.multiline="a\nb"`. Only these keys decode `\r`, `\n` and `\\` on
+load. Ordinary numbered entries keep literal backslashes, so an existing
+single-line query can coexist with a query containing an actual line break.
 
 The dialog's native history selectors use those same lists. Clear History affects
 only the chosen list and keeps the current query/replacement text. With
@@ -475,8 +486,10 @@ do not rewrite whitespace or change selection, modification state or Undo/Redo.
 Accepting Tab Settings immediately saves the current scheme section, as the
 original dialog does, including when Save Settings On Exit is disabled. Global
 preferences still follow the normal explicit/exit save rule. Cancelling the
-dialog retains all prior values; disabling inheritance restores the values from
-before the dialog opened.
+dialog retains all prior values. Disabling inheritance restores the values from
+before the dialog opened. Editing a parent group keeps independent edits in
+the other groups. Accepting global inheritance preserves the stored scheme
+values for later use.
 Detect Indentation is exposed in Tab Settings and follows the same global
 explicit/exit-save lifecycle. It applies on the next Open. The original first/last
 512-byte file-variable windows, case-sensitive names, Emacs boolean/numeric

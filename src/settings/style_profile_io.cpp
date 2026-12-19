@@ -1,4 +1,6 @@
 #include "settings/style_profile_io.h"
+#include "syntax/style_numbers.h"
+#include "text/utf16_prefix.h"
 #include <wx/filefn.h>
 #include <wx/log.h>
 #include <vector>
@@ -7,16 +9,15 @@ namespace {
 wxString ReadStyle(const IniDocument& document, const char* key, const char* fallback, const char* section) {
     // An explicitly empty original style resets every optional attribute.
     const auto value = document.FindValue(wxString::FromUTF8(key), wxString::FromUTF8(section));
-    return value ? value->Strip(wxString::both) : wxString::FromUTF8(fallback);
+    return value ? Utf16::Prefix(value->Strip(wxString::both), StyleProfileLimits::StyleCharacters)
+                 : wxString::FromUTF8(fallback);
 }
 
 void ReadCustomColours(const IniDocument& document, FontSettings& profile) {
     for (size_t index = 0; index < profile.customColours.size(); ++index) {
         const auto value = document.FindValue(wxString::Format("%02zu", index + 1), "Custom Colors");
         const auto colour = value ? value->Strip(wxString::both) : wxString{};
-        unsigned long rgb;
-        if (colour.StartsWith('#') && colour.Mid(1).ToULong(&rgb, 16))
-            profile.customColours[index] = static_cast<unsigned>(rgb) & 0xffffffU;
+        if (const auto rgb = StyleNumbers::RGBValue(colour)) profile.customColours[index] = *rgb;
     }
 }
 
@@ -76,9 +77,12 @@ void StyleProfileIO::WriteChanges(IniDocument& document, const FontSettings& cur
     for (const auto& scheme : SyntaxCatalog()) {
         if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
         const auto* section = SyntaxSettingsSection(scheme.language);
-        if (current.Scheme(scheme.language).useCode != saved.Scheme(scheme.language).useCode)
+        if (current.Scheme(scheme.language).useCode != saved.Scheme(scheme.language).useCode) {
+            // Omit the same value a fresh profile uses, including CSV's text font.
+            static const FontSettings defaults;
             document.WriteBool("UseDefaultCodeStyle", current.Scheme(scheme.language).useCode,
-                               scheme.language != SyntaxLanguage::PlainText, section);
+                               defaults.Scheme(scheme.language).useCode, section);
+        }
         for (const auto& definition : SyntaxStyleDefinitions(scheme.language)) {
             const auto value = current.TokenStyle(scheme.language, definition);
             if (value != saved.TokenStyle(scheme.language, definition))
@@ -98,28 +102,27 @@ bool StyleProfileIO::Import(const wxString& path, FontSettings& fonts, SyntaxExt
         const auto key = wxString::FromUTF8(definition.key);
         const auto value = profile.FindValue(key, "Global Styles");
         if (!value) continue;
+        const auto style = Utf16::Prefix(*value, StyleProfileLimits::StyleCharacters);
         if (key == "Default Code Style")
-            fonts.codeStyle = value->Left(StyleProfileLimits::StyleCharacters);
+            fonts.codeStyle = style;
         else if (key == "Default Text Style")
-            fonts.textStyle = value->Left(StyleProfileLimits::StyleCharacters);
+            fonts.textStyle = style;
         else
-            fonts.globalStyles[key] = value->Left(StyleProfileLimits::StyleCharacters);
+            fonts.globalStyles[key] = style;
     }
     for (const auto& scheme : SyntaxCatalog()) {
         if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
         const auto* section = SyntaxSettingsSection(scheme.language);
         if (const auto extension = profile.FindValue(section, "File Extensions"); extension && !extension->empty())
-            extensions[scheme.language] = extension->Left(StyleProfileLimits::ExtensionCharacters);
+            extensions[scheme.language] = Utf16::Prefix(*extension, StyleProfileLimits::ExtensionCharacters);
         auto& styles = fonts.Scheme(scheme.language);
         styles.useCode = profile.ReadBool("UseDefaultCodeStyle", styles.useCode, section);
         for (const auto& definition : SyntaxStyleDefinitions(scheme.language)) {
             const auto key = wxString::FromUTF8(definition.key);
             const auto value = profile.FindValue(key, section);
             if (!value) continue;
-            if (key == "Default")
-                styles.defaultStyle = value->Left(StyleProfileLimits::StyleCharacters);
-            else
-                styles.tokenStyles[key] = value->Left(StyleProfileLimits::StyleCharacters);
+            auto& style = key == "Default" ? styles.defaultStyle : styles.tokenStyles[key];
+            style = Utf16::Prefix(*value, StyleProfileLimits::StyleCharacters);
         }
     }
     return true;

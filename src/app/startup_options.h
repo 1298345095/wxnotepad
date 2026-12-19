@@ -9,6 +9,7 @@ enum class ColorMode;
 struct StartupOptions {
     WindowRequest request;
     wxString observation;
+    std::vector<int> observationSwitches;
 #ifdef __WXMSW__
     wxString elevationReady;
 #endif

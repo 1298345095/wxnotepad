@@ -213,6 +213,27 @@ private:
                         editor->Send(Message::StyleGetBack, SCE_PY_COMMENTLINE) == 0x896745,
                     "explicit custom colours override native fallbacks and remain inherited by token styles");
             Pixels(frame, "custom", 0x896745);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:-0.125", 1800);
+            const auto rounded = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:+-2", 1800);
+            const auto malformed = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:50000", 1800);
+            const auto oversized = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:-0.125", 1800);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:+42940", 1800);
+            const auto excessiveOffset = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
+            // Restore a normal size before any paint, including on failure.
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:-0.125", 1800);
+            customized.codeStyle = "font:$(Code); size:+2";
+            const auto chooser = StyleFont(customized, customized.codeStyle, true, true).GetFractionalPointSize();
+            const auto rendered = DefaultStyleFont(customized, true).GetFractionalPointSize();
+            Require(rounded == 1787, "round a negative half hundredth away from zero before adding the base");
+            Require(malformed == rounded, "a second sign invalidates the size and preserves the inherited value");
+            Require(StyleColour("fore:#80123456", "fore") == 0xffffff && StyleColour("back:#-80000001", "back") == 0,
+                    "out-of-range hexadecimal colours saturate like the original signed 32-bit parser");
+            Require(oversized == rounded && excessiveOffset == rounded,
+                    "ignore absolute and relative sizes that overflow at maximum zoom");
+            Require(chooser == rendered, "a global relative size is applied once in both preview and chooser");
             PhpEmbeddedStyles(frame);
             TextArtAndRebolStyles(frame);
             result_ = 0;
@@ -324,7 +345,8 @@ private:
             Require(editor->Send(Message::StyleGetFore, style) == 0x563412 &&
                         editor->Send(Message::StyleGetBack, style) == 0x896745 &&
                         editor->Send(Message::StyleGetBold, style) && editor->Send(Message::StyleGetItalic, style) &&
-                        editor->Send(Message::StyleGetUnderline, style),
+                        editor->Send(Message::StyleGetUnderline, style) &&
+                        editor->Send(Message::StyleGetHotSpot, style),
                     "Rebol URL/email copy the complete global Link style as in the original");
     }
     void Whitespace(EditorFrame* frame) {
@@ -342,6 +364,22 @@ private:
         TestEditor::ResetStream(editor, "a b");
         editor->Send(Message::SetViewWS, std::to_underlying(Scintilla::WhiteSpace::VisibleAlways));
         NativePaint::Complete(editor);
+        fonts.globalStyles["Whitespace"] = "fore:invalid; back:#xyz; alpha:45";
+        editor->SetFontSettings(fonts);
+        ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+        for (const auto element : {Scintilla::Element::WhiteSpace, Scintilla::Element::WhiteSpaceBack})
+            Require(!editor->Send(Message::GetElementIsSet, std::to_underlying(element)),
+                    "invalid whitespace colors clear the previous override");
+        editor->Send(Message::SetZoom, 200);
+        fonts.globalStyles["Whitespace"] = "size:1500000000";
+        for (const auto* spacing : {"size:-1300000000", "size:-2147483648"}) {
+            fonts.globalStyles["Extra Line Spacing"] = spacing;
+            editor->SetFontSettings(fonts);
+            ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+            Require(editor->Send(Message::GetWhitespaceSize) == 1 && !editor->Send(Message::GetExtraAscent) &&
+                        !editor->Send(Message::GetExtraDescent),
+                    "overflowing scaled whitespace and line spacing fall back to their pixel minima");
+        }
     }
     void Caret(EditorFrame* frame) {
         auto* editor = frame->Editor();
@@ -368,6 +406,24 @@ private:
                     colour(Scintilla::Element::CaretAdditional) == 0xff0000ff,
                 "contrasting additional caret becomes opaque independently of primary fallback");
         NativePaint::Complete(editor);
+#ifdef __WXGTK__
+        wxString oldTheme;
+        const bool hadTheme = wxGetEnv("GTK_THEME", &oldTheme);
+        Require(wxSetEnv("GTK_THEME", "HighContrast"), "activate the process-local high contrast override");
+        editor->SetCurrentLineHighlightMode(LineHighlightMode::BackgroundColor);
+        ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+        Require(colour(Scintilla::Element::CaretLineBack) == 0, "high contrast suppresses the line tint");
+        editor->Send(Message::SetZoom, 150);
+        Require(colour(Scintilla::Element::CaretLineBack) == 0, "zoom preserves high contrast line suppression");
+        editor->SetCurrentLineHighlightMode(LineHighlightMode::OutlineFrame);
+        Require(colour(Scintilla::Element::CaretLineBack) == 0, "changing highlight mode keeps high contrast");
+        if (hadTheme)
+            wxSetEnv("GTK_THEME", oldTheme);
+        else
+            wxUnsetEnv("GTK_THEME");
+        ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+        Require(colour(Scintilla::Element::CaretLineBack) != 0, "leaving high contrast restores the chosen mode");
+#endif
     }
     void Associations(EditorFrame* frame) {
         std::println(stderr, "style associations: open default ambiguity");

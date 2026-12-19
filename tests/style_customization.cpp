@@ -216,6 +216,18 @@ void Transaction(EditorFrame* frame, const SettingsStore& settings) {
         Require(!wxWindow::FindWindowByName("Style font", &dialog)->IsEnabled(),
                 "font chooser disabled for scheme extensions");
         Require(NativeDialogs::SelectTreeLabel(tree, "Default Code Style"), "global code font exists");
+        const wxString style('a', 126);
+        edit.SetValue(style + wxString::FromUTF8("😀"));
+        Require(NativeDialogs::SelectTreeLabel(tree, "C/C++ Source"), "commit the bounded style");
+        const wxString extensions('b', 253);
+        edit.SetValue(extensions + wxString::FromUTF8("😀x"));
+        Require(NativeDialogs::SelectTreeLabel(tree, "Default Code Style") &&
+                    edit.GetValue() == style + wxUniChar(0xfffd),
+                "a manual style edit replaces a split UTF-16 pair");
+        Require(NativeDialogs::SelectTreeLabel(tree, "C/C++ Source") &&
+                    edit.GetValue() == extensions + wxString::FromUTF8("😀"),
+                "extension editing retains exactly 255 UTF-16 units");
+        Require(NativeDialogs::SelectTreeLabel(tree, "Default Code Style"), "reselect the code style");
         edit.SetValue("font:$(Code); size:19");
         NativeSearch::Click(&dialog, wxID_APPLY);
         Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1900 && size != 1900,
@@ -244,12 +256,14 @@ void Transaction(EditorFrame* frame, const SettingsStore& settings) {
                 settings.values.fonts.codeStyle == "font:$(Code); size:17.5",
             "OK applies and retains the original raw style string");
 }
-void Extensions(EditorFrame* frame) {
+void Extensions(EditorFrame* frame, SettingsStore& settings) {
     const int command = frame->GetMenuBar()->FindMenuItem("Scheme", "Customize Schemes...");
     Picker picker;
     picker.action = [](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {
         Require(NativeDialogs::SelectTreeLabel(tree, "C/C++ Source"), "C/C++ scheme extensions editable");
-        edit.SetValue("style264");
+        edit.SetValue("first264;\nstyle264");
+        Require(NativeDialogs::SelectTreeLabel(tree, "Default Text Style"), "edit a multiline global style");
+        edit.SetValue("font:$(Text);\nsize:13;\nitalic");
         NativeSearch::Click(&dialog, wxID_OK);
     };
     NativeSearch::Command(frame, command);
@@ -260,6 +274,17 @@ void Extensions(EditorFrame* frame) {
     Require(frame->Open(TestFiles::Filename(file)).status == OpenStatus::Opened &&
                 frame->Editor()->Send(Message::GetLexer) == SyntaxFor(SyntaxLanguage::Cpp).lexer,
             "accepted extension edits select the actual C/C++ lexer when opening a file");
+    const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("multiline-styles.ini"));
+    Require(settings.ExportStyles(path), "export edited multiline scheme values");
+    const SettingsStore exported(path);
+    Require(exported.values.fonts.textStyle == "font:$(Text); size:13; italic" &&
+                SyntaxExtensionsFor(SyntaxLanguage::Cpp, exported.values.schemeExtensions) == "first264; style264",
+            "the exported style and extension list retain their second and subsequent lines");
+    Require(settings.Save(true), "save multiline scheme values to the primary INI");
+    const SettingsStore restarted(settings.Path());
+    Require(restarted.values.fonts.textStyle == exported.values.fonts.textStyle &&
+                SyntaxExtensionsFor(SyntaxLanguage::Cpp, restarted.values.schemeExtensions) == "first264; style264",
+            "the primary INI restores the same multiline edits as the export");
 }
 void ImportCancelWithoutPreview(EditorFrame* frame, SettingsStore& settings) {
     const auto path = TestFiles::TemporaryDirectory("inheritance-only.ini");
@@ -479,16 +504,28 @@ void RelativeFontChooser(EditorFrame* frame) {
         }
         Require(edit.GetValue() == "size:+2; fore:#123456" && edit.HasFocus(),
                 "native font chooser Cancel preserves relative text and restores edit focus");
-        NativeFonts::Chooser accepted(frame, 20, DefaultStyleFont(frame->Editor()->Fonts(), true).GetFaceName(), false,
-                                      {}, true);
-        NativeSearch::Click(&dialog, wxWindow::FindWindowByName("Style font", &dialog)->GetId());
-        accepted.Verify();
+        {
+            NativeFonts::Chooser accepted(frame, 20, DefaultStyleFont(frame->Editor()->Fonts(), true).GetFaceName(),
+                                          false, {}, true);
+            NativeSearch::Click(&dialog, wxWindow::FindWindowByName("Style font", &dialog)->GetId());
+            accepted.Verify();
+        }
         Require(edit.GetValue().Contains("size:15") && edit.GetValue().Contains("fore:#123456") &&
                     edit.GetValue().Contains("bold") && edit.GetValue().Contains("italic"),
                 "accepted native font preserves color and serializes the chosen family/size/attributes");
         NativeSearch::Click(&dialog, wxID_APPLY);
         Require(frame->Editor()->Send(Message::StyleGetSizeFractional, SCE_C_COMMENT) == 1500,
                 "accepted native font takes effect through actual Preview");
+        Require(NativeDialogs::SelectTreeLabel(tree, "Default Text Style"), "global text font selectable");
+        edit.SetValue("font:$(Text); size:14; fore:#345678");
+        SelectStyle(tree, "Text File", "Default");
+        // A requested weight need not have its own installed face.
+        edit.SetValue("size:+2; weight:600");
+        NativeFonts::Chooser text(frame, 16, DefaultStyleFont(frame->Editor()->Fonts(), true).GetFaceName(), true,
+                                  wxColour(0x34, 0x56, 0x78), true);
+        NativeSearch::Click(&dialog, wxWindow::FindWindowByName("Style font", &dialog)->GetId());
+        text.Verify();
+        Require(edit.GetValue() == "size:+2; weight:600", "Cancel preserves the requested weight and relative size");
         NativeSearch::Click(&dialog, wxID_CANCEL);
     };
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Customize Schemes..."));
@@ -665,7 +702,7 @@ public:
                     AllSchemeTree(frame);
                     Transaction(frame, *settings_);
                     ImportCancelWithoutPreview(frame, *settings_);
-                    Extensions(frame);
+                    Extensions(frame, *settings_);
                     ImportExport(frame, *settings_);
                     DynamicSchemeImportExport(frame);
                     Grammar(frame);

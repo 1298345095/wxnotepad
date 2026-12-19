@@ -1,14 +1,21 @@
 #include "document_load.h"
+#include "completion_allocation_fault.h"
 #include "document/document_session.h"
+#include "document/file_blocks.h"
 #include "editor/editor_control.h"
 #include "file_helpers.h"
 #include <wx/utils.h>
+#include <wx/filefn.h>
+#include <wx/scopeguard.h>
 #include <array>
 #include <cstdio>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#ifndef __WXMSW__
+#include <sys/stat.h>
+#endif
 
 namespace {
 using Scintilla::Message;
@@ -58,6 +65,244 @@ struct State {
           undoActions(editor.Send(Message::GetUndoActions)), modified(document.IsModified()) {}
     bool operator==(const State&) const = default;
 };
+
+#ifndef __WXMSW__
+void PrivateDocumentCopies(EditorControl& editor) {
+    TestFiles::TemporaryRoot root;
+    const auto source = root.Path() / "private.txt";
+    const auto copy = root.Path() / "copy.txt";
+    const auto shared = root.Path() / "shared.txt";
+    DocumentSession document(editor);
+    OpenFixture(document, source, "private");
+    TestFiles::WriteBytes(shared, "replace");
+    Require(::chmod(source.c_str(), 0600) == 0 && ::chmod(shared.c_str(), 0640) == 0, "set known document modes");
+    const auto mask = ::umask(0);
+    wxON_BLOCK_EXIT1(umask, mask);
+    Require(document.SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
+                document.SaveCopy(TestFiles::Filename(shared)).status == SaveStatus::Saved,
+            "save a new copy and overwrite an existing copy");
+    const auto mode = [](const std::filesystem::path& path) {
+        struct stat info{};
+        Require(::stat(path.c_str(), &info) == 0, "read document permissions");
+        return info.st_mode & 0777;
+    };
+    Require(mode(shared) == 0640, "Save Copy retains an existing destination's access permissions");
+    Require(mode(copy) == 0600, "a new copy keeps private document contents accessible only to the owner");
+    for (const bool automatic : {false, true}) {
+        const auto backup = DocumentBackups::Write(TestFiles::Filename(source), "draft", automatic, Scintilla::CpUtf8,
+                                                   Scintilla::EndOfLine::Lf);
+        Require(backup.has_value(), "create a backup of the private document");
+        Require(mode(TestFiles::Utf8Path(backup->path.utf8_string())) == 0600,
+                "new manual and automatic backups are accessible only to the owner");
+    }
+    const auto saved = root.Path() / "saved.txt";
+    Require(document.SaveAs(TestFiles::Filename(saved)).status == SaveStatus::Saved && mode(saved) == 0600,
+            "ordinary Save As uses the same owner-only permissions");
+}
+
+void ParentAfterLink(EditorControl& editor) {
+    TestFiles::TemporaryRoot root;
+    const auto directory = root.Path() / "real";
+    const auto entry = root.Path() / "alias";
+    std::filesystem::create_directories(directory / "child");
+    std::filesystem::create_directory_symlink(directory / "child", entry);
+    const auto selected = directory / "same.txt";
+    const auto unrelated = root.Path() / "same.txt";
+    const auto throughLink = TestFiles::Filename(entry / ".." / "same.txt");
+    TestFiles::WriteBytes(selected, "selected");
+    TestFiles::WriteBytes(unrelated, "unrelated");
+    DocumentSession document(editor);
+    const bool opened =
+        document.Load(DocumentLoad::Open{throughLink}).status == OpenStatus::Opened && Text(editor) == "selected";
+    Append(editor, "!");
+    const bool saved = document.Save().status == SaveStatus::Saved && TestFiles::Bytes(selected) == "selected!" &&
+                       TestFiles::Bytes(unrelated) == "unrelated";
+    const bool reloaded =
+        document.Load(DocumentLoad::Reload{}).status == OpenStatus::Opened && Text(editor) == "selected!";
+    const auto doubled = TestFiles::Filename(entry) + "/..//same.txt";
+    Require(DocumentFiles::AbsoluteDocumentPath(doubled) == TestFiles::Filename(selected),
+            "repeated separators after a parent traversal retain its directory");
+    TestFiles::WriteBytes(unrelated, "unrelated");
+    const auto missing = TestFiles::Filename(root.Path() / "missing" / ".." / "same.txt");
+    const bool rejected =
+        document.SaveAs(missing).status == SaveStatus::Failed && TestFiles::Bytes(unrelated) == "unrelated";
+    if (!opened || !saved || !reloaded || !rejected)
+        std::fprintf(stderr, "parent traversal: open=%d save=%d reload=%d rejected=%d\n", opened, saved, reloaded,
+                     rejected);
+    Require(opened && saved && reloaded && rejected, "resolve a parent only after traversing the preceding directory");
+}
+#endif
+
+void LargeFileTransfers(EditorControl& editor) {
+    constexpr size_t block = DocumentFiles::FileBlockBytes;
+    if constexpr (sizeof(size_t) > 4) {
+        // Exercise transfer accounting past the 32-bit limit without a multi-GB fixture.
+        constexpr auto length = (uint64_t{1} << 32) + 17;
+        size_t next = 0;
+        const auto complete = DocumentFiles::TransferFileBlocks(length, [&](size_t offset, size_t count) {
+            if (offset != next || !count || count > block) return false;
+            next += count;
+            return true;
+        });
+        Require(complete && next == length, "all transfer offsets and the final partial block fit a large file");
+    }
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "blocks.txt";
+    std::string text(block * 2 + 17, 'x');
+    for (size_t index = 79; index < text.size(); index += 80)
+        text[index] = '\n';
+    text.replace(block - 1, 3, "文");
+    text.replace(block * 2 - 1, 2, "\r\n");
+    DocumentSession document(editor);
+    OpenFixture(document, path, text);
+    Require(Text(editor) == text, "read through UTF-8 and CRLF block boundaries and the last partial block");
+    Append(editor, "!");
+    Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == text + "!",
+            "save every byte across multiple blocks");
+}
+
+void DocumentBufferFailures(EditorControl& editor) {
+    using enum Scintilla::Message;
+    constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    constexpr auto badAlloc = std::to_underlying(Scintilla::Status::BadAlloc);
+    TestFiles::TemporaryRoot root;
+    const auto current = root.Path() / "current.txt";
+    const auto incoming = root.Path() / "incoming.txt";
+    const auto destination = root.Path() / "existing.txt";
+    const auto target = TestFiles::Filename(destination);
+    DocumentSession document(editor);
+    OpenFixture(document, current, "seed");
+    const std::string payload(2081, 'x');
+    TestFiles::WriteBytes(incoming, payload);
+    TestFiles::WriteBytes(destination, "retain");
+    Append(editor, payload);
+    editor.Send(SetSel, 17, 4);
+    const State before(document, editor);
+    bool safe = true;
+    const auto reject = [&](const char* name, size_t length, const auto& operation) {
+        const auto storage = std::string(length, ' ').capacity() + 1;
+        const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(storage);
+        editor.Send(SetStatus, ok);
+        bool rejected = false;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            try {
+                rejected = operation();
+            } catch (const std::bad_alloc&) {
+                std::fprintf(stderr, "Uncaught document allocation in %s\n", name);
+            }
+            injected = failure.Injected();
+        }
+        if (!injected || !rejected || editor.Send(GetStatus) != badAlloc || State(document, editor) != before ||
+            TestFiles::Bytes(current) != "seed" || TestFiles::Bytes(destination) != "retain") {
+            std::fprintf(stderr, "Rejected %s: injected=%d handled=%d\n", name, injected, rejected);
+            safe = false;
+        }
+    };
+    reject("open", payload.size(), [&] {
+        const auto result = document.Load(DocumentLoad::Open{TestFiles::Filename(incoming)});
+        return result.status == OpenStatus::Failed && !result.error.empty();
+    });
+    const auto buffer = before.text.size() + 1;
+    for (const std::string_view command : {"save", "save as", "copy"}) {
+        reject(command.data(), buffer, [&] {
+            const auto result = command == "save"   ? document.Save()
+                                : command == "copy" ? document.SaveCopy(target)
+                                                    : document.SaveAs(target);
+            return result.status == SaveStatus::Failed && !result.error.empty();
+        });
+    }
+    reject("backup", buffer, [&] {
+        document.SaveBackup();
+        return true;
+    });
+    reject("large file", buffer, [&] { return !document.ConvertToLargeFileMode(); });
+    reject("encoding", buffer,
+           [&] { return !document.SelectEncoding(EncodingChoice(FileEncoding::Windows1252, false, true)); });
+    editor.Send(SetStatus, ok);
+    Require(safe && document.Save().status == SaveStatus::Saved && TestFiles::Bytes(current) == before.text,
+            "whole-document buffer failures preserve live state and disk contents for retry");
+}
+
+void RelativeSaveDestinations(EditorControl& editor) {
+    const auto first = TestFiles::TemporaryDirectory("save-origin");
+    const auto second = TestFiles::TemporaryDirectory("save-other");
+    std::filesystem::create_directory(first);
+    std::filesystem::create_directory(second);
+    const auto cwd = wxGetCwd();
+    wxON_BLOCK_EXIT1(wxSetWorkingDirectory, cwd);
+    const auto enter = [](const auto& directory) {
+        Require(wxSetWorkingDirectory(TestFiles::Filename(directory)), "enter owned save directory");
+    };
+    DocumentSession document(editor);
+    document.New();
+    enter(first);
+    Append(editor, "original");
+    Require(document.SaveFirst("relative.txt").status == SaveStatus::Saved, "first save accepts a relative name");
+    enter(second);
+    TestFiles::WriteBytes(second / "relative.txt", "unrelated");
+    Append(editor, "!");
+    const bool retained = document.Save().status == SaveStatus::Saved &&
+                          TestFiles::Bytes(first / "relative.txt") == "original!" &&
+                          TestFiles::Bytes(second / "relative.txt") == "unrelated";
+    const auto changeDirectory = [&] {
+        enter(second);
+        return EncodingLossChoice::Replace;
+    };
+    document.SelectEncoding(EncodingChoice(FileEncoding::Gbk));
+    Append(editor, "😀");
+    enter(first);
+    const auto saved = document.SaveAs("loss.txt", changeDirectory);
+    const bool saveAs =
+        saved.status == SaveStatus::Saved && document.Path() == TestFiles::Filename(first / "loss.txt") &&
+        !std::filesystem::exists(second / "loss.txt") && TestFiles::Bytes(first / "loss.txt") == "original!??";
+    enter(first);
+    const auto copied = document.SaveCopy("copy.txt", changeDirectory);
+    const bool copy =
+        copied.status == SaveStatus::Saved && copied.savedPath == TestFiles::Filename(first / "copy.txt") &&
+        copied.savedVersion == DocumentFiles::ReadVersion(copied.savedPath) &&
+        saved.savedVersion == DocumentFiles::ReadVersion(saved.savedPath) && document.Path() == saved.savedPath &&
+        !std::filesystem::exists(second / "copy.txt") && TestFiles::Bytes(first / "copy.txt") == "original!??";
+    if (!retained || !saveAs || !copy)
+        std::fprintf(stderr, "relative targets: save=%d saveAs=%d copy=%d\n", retained, saveAs, copy);
+    Require(retained && saveAs && copy, "a working directory change must not redirect a save");
+}
+
+void CopySourceEncoding(EditorControl& editor) {
+    const TestFiles::TemporaryRoot root;
+    const auto source = root.Path() / "source.txt";
+    const auto copy = root.Path() / "copy.txt";
+    const auto path = TestFiles::Filename(source);
+    const EncodingChoice utf7(FileEncoding::Utf7);
+    DocumentSession document(editor);
+    OpenFixture(document, source, "中文");
+    Append(editor, "!");
+    Require(document.SelectEncoding(utf7), "select a seven-bit Save format");
+    const State before(document, editor);
+#ifndef __WXMSW__
+    std::filesystem::create_hard_link(source, copy);
+#endif
+    Require(document.SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
+                document.DiskSourceEncoding() == EncodingChoice(FileEncoding::Utf8) &&
+                TestFiles::Bytes(source) == "中文" && State(document, editor) == before,
+            "a separate copy leaves the relaunch source and live document unchanged");
+    Require(document.SaveCopy(path).status == SaveStatus::Saved && State(document, editor) == before &&
+                TestFiles::Bytes(source) == TestFiles::Bytes(copy),
+            "copy over the source writes the selected format without changing the save point");
+    const auto disk = document.DiskSourceEncoding();
+    Require(disk && document.Load(DocumentLoad::Open{path, *disk}).status == OpenStatus::Opened &&
+                Text(editor) == "中文!" && *disk == utf7,
+            "a relaunch after copying over the source must decode the bytes just written");
+#ifndef __WXMSW__
+    const auto link = root.Path() / "alias.txt";
+    std::filesystem::create_symlink(source, link);
+    const EncodingChoice utf8(FileEncoding::Utf8);
+    Require(document.SelectEncoding(utf8) && document.SaveCopy(TestFiles::Filename(link)).status == SaveStatus::Saved &&
+                document.DiskSourceEncoding() == utf8 && TestFiles::Bytes(source) == "中文!",
+            "copying through a symbolic link also changes the source format");
+#endif
+}
 
 void PathlessIntents(EditorControl& editor) {
     DocumentSession document(editor);
@@ -258,6 +503,29 @@ void Utf8CapturesBeforeDecision(EditorControl& editor) {
         "PASS: document-load UTF-8 confirmation freezes path, view and read-only state while language stays live");
 }
 
+void ReloadCharacterBoundaries(EditorControl& editor) {
+    using enum Scintilla::Message;
+    DocumentSession document(editor);
+    const auto path = TestFiles::TemporaryDirectory("reload-boundaries.txt");
+    OpenFixture(document, path, "abcdefghij");
+    editor.Send(SetSel, 6, 2);
+    TestFiles::WriteBytes(path, "a中😀b");
+    Require(document.Load(DocumentLoad::ReloadAsUtf8{}).status == OpenStatus::Opened && editor.Send(GetAnchor) == 8 &&
+                editor.Send(GetCurrentPos) == 4,
+            "reloading retains a reversed selection on complete UTF-8 boundaries");
+    editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+    Require(Text(editor) == "a中Xb", "editing the restored selection cannot split UTF-8 characters");
+    editor.Send(Undo);
+    Require(Text(editor) == "a中😀b" && !document.IsModified(), "undo restores the clean reloaded text");
+    editor.Send(SetSel, 1, 1);
+    TestFiles::WriteBytes(path, "\r\nnext");
+    Require(document.Load(DocumentLoad::Reload{}).status == OpenStatus::Opened && editor.Send(GetAnchor) == 2 &&
+                editor.Send(GetCurrentPos) == 2,
+            "a reloaded caret cannot land inside CRLF");
+    editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+    Require(Text(editor) == "\r\nXnext", "typing after reload preserves the complete line ending");
+}
+
 void ConfigureBeforeRestore(EditorControl& editor) {
     using enum Scintilla::Message;
     DocumentSession document(editor);
@@ -302,6 +570,14 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
                     TestFiles::Bytes(other) == "other",
                 "save edits only to the selected file");
     }
+#ifndef __WXMSW__
+    ParentAfterLink(editor);
+    PrivateDocumentCopies(editor);
+#endif
+    LargeFileTransfers(editor);
+    DocumentBufferFailures(editor);
+    RelativeSaveDestinations(editor);
+    CopySourceEncoding(editor);
     PathlessIntents(editor);
     SourceIdentity(editor);
     DecisionOrder(editor);
@@ -309,5 +585,6 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
     RereadWithLiveOptions(editor);
     RereadFailureRetainsSaveAs(editor);
     Utf8CapturesBeforeDecision(editor);
+    ReloadCharacterBoundaries(editor);
     ConfigureBeforeRestore(editor);
 }

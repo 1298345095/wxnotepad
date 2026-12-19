@@ -1,7 +1,7 @@
 #include "editor/editor_control.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
-#include "file_helpers.h"
+#include "native_transform_helpers.h"
 #include "file_command_driver.h"
 #include "native_paint_helpers.h"
 #include "native_focus_helpers.h"
@@ -21,12 +21,14 @@
 #include <functional>
 #include <memory>
 #include <string_view>
+#include <utility>
 #include <vector>
 #ifdef __WXMSW__
 #include <windows.h>
 #elif defined(__WXGTK__)
 #include "native_key_helpers.h"
 #include <gtk/gtk.h>
+#include <gdk/gdkwayland.h>
 #endif
 
 namespace {
@@ -282,7 +284,8 @@ public:
                              // GTK's Wayland source can omit drag-data-delete across native
                              // processes. This peer host owns successful move deletion just
                              // as its Windows OLE host does, after native acknowledgement.
-                             if (!peer.failed_ && !peer.deleted_ && peer.operation_ == GDK_ACTION_MOVE)
+                             if (!peer.failed_ && !peer.deleted_ && peer.operation_ == GDK_ACTION_MOVE &&
+                                 GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()))
                                  peer.Remove(peer.sourceStart_, peer.sourceEnd_);
                              peer.dragging_ = false;
                              peer.sourceStage_ = "end";
@@ -319,7 +322,10 @@ public:
             GetConnectWidget(), "drag-data-get",
             G_CALLBACK(+[](GtkWidget* widget, GdkDragContext*, GtkSelectionData* data, guint, guint, gpointer value) {
                 auto& peer = *static_cast<NativePeer*>(value);
-                if (peer.files_.empty()) return;
+                if (peer.files_.empty()) {
+                    if (peer.renderText) peer.renderText();
+                    return;
+                }
                 if (gtk_selection_data_get_target(data) == gdk_atom_intern_static_string("text/uri-list")) {
                     std::vector<NativeUri> ownedUris;
                     std::vector<gchar*> uris;
@@ -387,6 +393,9 @@ public:
     bool delayFirstPress = false;
     wxDragResult result = wxDragNone;
     std::function<void()> changed;
+#ifdef __WXGTK__
+    std::function<void()> renderText;
+#endif
     bool IsDragging() const { return dragging_; }
     void PrintSourceState(FILE* output = stderr) const {
         std::print(output, "Peer source stage={} attempts={:d} dragging={:d}", sourceStage_, sourceAttempts_,
@@ -783,6 +792,160 @@ void SelfDrags(wxFrame* frame, EditorControl* editor) {
             "cancelled native drag must preserve source text, selection, save point and release capture");
     std::puts("PASS: Ctrl copy, self-drop and cancelled drag");
 }
+void JoinedDropSelections(wxFrame* frame, EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto mode = editor->Send(GetEOLMode);
+    for (const bool copy : {false, true}) {
+        for (const bool leading : {false, true}) {
+            const auto source = leading ? "ab\nmo\retc" : "ab\nmore\nlast";
+            const auto expected =
+                leading ? (copy ? "ab\nmo\r\nmoetc" : "ab\r\nmoetc") : (copy ? "ab\nmoreab\r\nlast" : "moreab\r\nlast");
+            const auto start = copy ? 7 : 4;
+            editor->Send(SetEOLMode, std::to_underlying(leading ? Scintilla::EndOfLine::Lf : Scintilla::EndOfLine::Cr));
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>(source));
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            editor->Send(SetSel, leading ? 2 : 0, leading ? 5 : 3);
+            NativePaint::Complete(editor);
+            Drag(frame, At(editor, leading ? 4 : 1), At(editor, leading ? 6 : 7), copy ? "ctrl" : "");
+            const auto check = [&] {
+                if (Text(editor) != expected) PrintBytes("drop next to line ending", Text(editor));
+                Require(Text(editor) == expected, "self-drop converts just the selected line ending");
+                Require(editor->Send(GetAnchor) == start && editor->Send(GetCurrentPos) == start + 2,
+                        "the dropped selection excludes both halves of a newly joined CRLF");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == source && !editor->Send(GetModify) && !editor->Send(CanUndo),
+                    "one Undo restores the source and its line endings");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetEOLMode, mode);
+}
+void NativeByteDrags(wxFrame* frame, EditorControl* editor) {
+    using Scintilla::Message;
+    const NativeByteRanges before{{2, 4}};
+    EditorCoreObservation::SetNativeText(*editor, "abé more", before);
+    editor->Send(Message::EmptyUndoBuffer);
+    editor->Send(Message::SetSavePoint);
+    for (const bool copy : {false, true}) {
+        editor->Send(Message::SetSel, 0, 4);
+        NativePaint::Complete(editor);
+        Drag(frame, At(editor, 1), At(editor, 9), copy ? "ctrl" : "");
+        const auto after = copy ? NativeByteRanges{{2, 4}, {11, 13}} : NativeByteRanges{{7, 9}};
+        Require(Text(editor) == (copy ? "abé moreabé" : " moreabé") && *editor->RawNativeBytes() == after,
+                "native self-drag preserves the byte identity of moved or copied text");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == "abé more" && *editor->RawNativeBytes() == before && !editor->Send(Message::CanUndo),
+                "one Undo restores the native drag source");
+        editor->Send(Message::Redo);
+        Require(*editor->RawNativeBytes() == after, "Redo restores native drag ranges");
+        editor->Send(Message::Undo);
+    }
+
+    const auto eol = editor->Send(Message::GetEOLMode);
+    editor->Send(Message::SetEOLMode, static_cast<uintptr_t>(Scintilla::EndOfLine::CrLf));
+    EditorCoreObservation::SetNativeText(*editor, "ab\nq\x{81}Z more", {{4, 5}});
+    editor->Send(Message::EmptyUndoBuffer);
+    editor->Send(Message::SetSel, 0, 6);
+    NativePaint::Complete(editor);
+    Drag(frame, At(editor, 1), At(editor, 11));
+    Require(Text(editor) == " moreab\r\nq\x{81}Z" && *editor->RawNativeBytes() == NativeByteRanges{{10, 11}},
+            "a self-drop keeps malformed bytes and adjusts their offsets for converted line endings");
+    editor->Send(Message::Undo);
+    Require(Text(editor) == "ab\nq\x{81}Z more" && *editor->RawNativeBytes() == NativeByteRanges{{4, 5}},
+            "Undo restores the original line ending and malformed byte");
+    // The native plain-text offer substitutes spaces for NULs. A drop
+    // in the source editor must transfer the original bytes instead.
+    using namespace std::string_view_literals;
+    constexpr auto source = "ab\0c\nx\x{81}z tail"sv;
+    constexpr auto inserted = "ab\0c\r\nx\x{81}z"sv;
+    const NativeByteRanges original{{6, 7}};
+    EditorCoreObservation::SetNativeText(*editor, source, original);
+    editor->Send(Message::EmptyUndoBuffer);
+    editor->Send(Message::SetSavePoint);
+    bool retained = true;
+    for (const bool copy : {false, true}) {
+        editor->Send(Message::SetSel, 0, 8);
+        NativePaint::Complete(editor);
+        Drag(frame, At(editor, 1), At(editor, source.size()), copy ? "ctrl" : "");
+        const auto expected = std::string(copy ? source : source.substr(8)).append(inserted);
+        const auto ranges = copy ? NativeByteRanges{{6, 7}, {20, 21}} : NativeByteRanges{{12, 13}};
+        if (Text(editor) != expected || *editor->RawNativeBytes() != ranges) {
+            PrintBytes(copy ? "copied NUL" : "moved NUL", Text(editor));
+            retained = false;
+        }
+        editor->Send(Message::Undo);
+        Require(Text(editor) == source && *editor->RawNativeBytes() == original && !editor->Send(Message::GetModify),
+                "Undo restores embedded NULs and native bytes after a self-drop");
+    }
+    Require(retained, "self-drop preserves embedded NULs through line-ending conversion");
+    editor->Send(Message::SetEOLMode, eol);
+}
+void DropInsideCharacter(wxFrame* frame, EditorControl* editor, const std::string& character) {
+    using enum Scintilla::Message;
+    const auto width = static_cast<intptr_t>(character.size());
+    const NativeByteRanges raw{{8, 8 + width}};
+    const auto source = "ab more " + character + "!";
+    EditorCoreObservation::SetNativeText(*editor, source, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    for (const bool copy : {false, true}) {
+        editor->Send(SetSel, 0, 2);
+        NativePaint::Complete(editor);
+        Drag(frame, At(editor, 1), At(editor, 9), copy ? "ctrl" : "");
+        const auto expected = (copy ? "ab more " : " more ") + character + "ab!";
+        const auto ranges = copy ? raw : NativeByteRanges{{6, 6 + width}};
+        if (Text(editor) != expected) PrintBytes("native drop", Text(editor));
+        Require(Text(editor) == expected && *editor->RawNativeBytes() == ranges,
+                "drop inside a native character inserts after the entire character");
+        editor->Send(Undo);
+        Require(Text(editor) == source && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                "one Undo restores the source and native drop target");
+        editor->Send(Redo);
+        Require(Text(editor) == expected && *editor->RawNativeBytes() == ranges, "Redo preserves the native character");
+        editor->Send(Undo);
+    }
+}
+void NativeDropBoundary(wxFrame* frame, EditorControl* editor) {
+    using enum Scintilla::Message;
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "drop.txt";
+    TestFiles::WriteBytes(path, "seed");
+    DocumentSession document(*editor);
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status == OpenStatus::Opened,
+            "open GB18030 drag target");
+    DropInsideCharacter(frame, editor, "\x94\x39\xfc\x36");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open GBK drag target");
+    DropInsideCharacter(frame, editor, "\x81]");
+    const std::string join = "ab\x81 more ]!";
+    const NativeByteRanges marked{{2, 3}, {9, 10}};
+    EditorCoreObservation::SetNativeText(*editor, join, marked);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(SetSel, 0, 3);
+    NativePaint::Complete(editor);
+    Drag(frame, At(editor, 1), At(editor, 9));
+    const auto check = [&] {
+        Require(Text(editor) == " more ab\x81]!" && *editor->RawNativeBytes() == NativeByteRanges{{8, 10}},
+                "moving a lone lead byte next to a marked trail creates one GBK pair");
+        Require(editor->Send(GetAnchor) == 6 && editor->Send(GetCurrentPos) == 8,
+                "the new selection omits the unselected half of the joined GBK pair");
+    };
+    check();
+    editor->Send(Undo);
+    Require(Text(editor) == join && *editor->RawNativeBytes() == marked && !editor->Send(GetModify),
+            "Undo restores the separate native bytes");
+    editor->Send(Redo);
+    check();
+    editor->Send(Undo);
+    Require(document.New().status == OpenStatus::Opened, "reset drag document");
+}
 void IncomingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) {
     using Scintilla::Message;
     peer->Assign(wxString::FromUTF8("中😀\nline"));
@@ -814,7 +977,9 @@ void IncomingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) 
                          }),
                          &delayed);
 #endif
-    Drag(frame, wxPoint(810, 10), At(editor, 5));
+    // Start at a distinct point within the selected text so two successive
+    // presses cannot turn into a double-click on the source widget.
+    Drag(frame, wxPoint(820, 10), At(editor, 5));
 #ifdef __WXGTK__
     g_signal_handler_disconnect(peer->GetConnectWidget(), delayHandler);
     Require(delayed, "incoming native move must exercise slow source initialization");
@@ -834,8 +999,96 @@ void IncomingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) 
             "native peer insertion must undo once to the save point");
     std::puts("PASS: read-only rejection and incoming Unicode/multiline native peer move");
 }
+#ifdef __WXGTK__
+void DeferredPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool protect : {false, true}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("left right"));
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        peer->Assign("source");
+        bool rendered = false;
+        peer->renderText = [&] {
+            if (rendered) return;
+            rendered = true;
+            if (protect) {
+                editor->Send(SetReadOnly, 1);
+            } else {
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>("next draft"));
+                editor->Send(EmptyUndoBuffer);
+                editor->Send(SetSavePoint);
+            }
+        };
+        NativePaint::Complete(editor);
+        Drag(frame, wxPoint(protect ? 820 : 810, 10), At(editor, 5));
+        peer->WaitForSource();
+        peer->renderText = {};
+        Require(rendered, "peer rendered delayed text for the drop");
+        if (Text(editor) != (protect ? "left right" : "next draft") || editor->Send(CanUndo) ||
+            editor->Send(GetModify) || peer->CurrentValue() != "source") {
+            peer->PrintSourceState();
+            std::println(stderr, "drop on {} target: <{}> source: <{}>", protect ? "protected" : "replaced",
+                         Text(editor), peer->CurrentValue().utf8_string());
+            retained = false;
+        }
+        editor->Send(SetReadOnly, 0);
+    }
+    std::string contents = "left right";
+    for (int i = 0; i < 100; ++i)
+        contents.append("\nlower line");
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(contents.c_str()));
+    editor->Send(SetFirstVisibleLine, 0);
+    peer->Assign("source");
+    bool scrolled = false;
+    peer->renderText = [&] {
+        editor->Send(SetFirstVisibleLine, 10);
+        scrolled = editor->Send(GetFirstVisibleLine) == 10;
+    };
+    NativePaint::Complete(editor);
+    Drag(frame, wxPoint(810, 10), At(editor, 5));
+    peer->WaitForSource();
+    peer->renderText = {};
+    Require(scrolled && peer->CurrentValue().empty(), "GTK move completes after the viewport scrolls");
+    const auto offset = Text(editor).find("source");
+    if (offset != 5) std::println(stderr, "GTK dropped at byte {} instead of 5", offset);
+    contents.insert(5, "source");
+    Require(Text(editor) == contents, "scrolling during GTK transfer keeps the drop at the original byte position");
+
+    // Exercise the editor as the source too. The selected action is still
+    // Move after the receiver rejects the delayed text.
+    peer->Hide();
+    EditorControl receiver(frame);
+    receiver.SetSize(800, 0, 600, 700);
+    receiver.Send(SetText, 0, reinterpret_cast<intptr_t>("receiver"));
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("one two"));
+    editor->Send(SetSel, 0, 3);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    const auto protectReceiver =
+        g_signal_connect(editor->GetConnectWidget(), "drag-data-get",
+                         G_CALLBACK(+[](GtkWidget*, GdkDragContext*, GtkSelectionData*, guint, guint, gpointer value) {
+                             static_cast<EditorControl*>(value)->Send(Scintilla::Message::SetReadOnly, 1);
+                         }),
+                         &receiver);
+    NativePaint::Complete(&receiver);
+    Drag(frame, At(editor, 1), wxPoint(850, 40));
+    g_signal_handler_disconnect(editor->GetConnectWidget(), protectReceiver);
+    Require(receiver.Send(GetReadOnly) && Text(&receiver) == "receiver", "receiver rejected delayed editor data");
+    if (Text(editor) != "one two" || editor->Send(CanUndo) || editor->Send(GetModify)) {
+        std::println(stderr, "editor deleted rejected text: <{}>", Text(editor));
+        retained = false;
+    }
+    receiver.Hide();
+    peer->Show();
+    NativePaint::Complete(editor);
+    Require(retained, "a stale or protected drop rejects the move and preserves the peer's text");
+}
+#endif
+
 void OutgoingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) {
     using enum Scintilla::Message;
+    peer->Assign({});
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("中😀\r\nline tail"));
     editor->Send(SetSel, 0, 13);
     editor->Send(EmptyUndoBuffer);
@@ -863,6 +1116,62 @@ void OutgoingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) 
             "read-only source must retain its text and history after a completed native transfer");
     editor->Send(SetReadOnly, 0);
     std::puts("PASS: original read-only source retention");
+
+    constexpr auto split = "a\r中xyz😀\nb";
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(split));
+    editor->Send(SetSel, 10, 3);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    peer->Assign({});
+    NativePaint::Complete(editor);
+    Drag(frame, At(editor, 6), wxPoint(850, 40));
+    Require(peer->value == wxString::FromUTF8("中xyz😀") && Text(editor) == "a\r\nb",
+            "an external move transfers and deletes the same complete characters");
+    Require(editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 3,
+            "the outgoing move leaves the source caret after the joined CRLF");
+    editor->Send(Undo);
+    Require(Text(editor) == split && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 10 &&
+                editor->Send(GetCurrentPos) == 3,
+            "Undo restores the exact partial drag selection");
+    editor->Send(Redo);
+    Require(Text(editor) == "a\r\nb" && editor->Send(GetCurrentPos) == 3,
+            "Redo restores the corrected outgoing move caret");
+
+    // Both OLE and GTK can dispatch other edits before a successful Move
+    // returns. The current selection may no longer be the offered text.
+    bool retained = true;
+    for (const bool replaceDocument : {false, true}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("one two"));
+        editor->Send(SetSel, 0, 3);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        peer->Assign({});
+        bool changed = false;
+        peer->changed = [&] {
+            if (changed || peer->value.empty()) return;
+            changed = true;
+            if (replaceDocument) {
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>("new doc"));
+                editor->Send(SetSel, 0, 3);
+                editor->Send(EmptyUndoBuffer);
+                editor->Send(SetSavePoint);
+            } else {
+                editor->Send(SetSel, 4, 7);
+            }
+        };
+        NativePaint::Complete(editor);
+        Drag(frame, At(editor, 1), wxPoint(850, 40));
+        peer->changed = {};
+        Require(changed && peer->value == "one", "peer received the original selection during the nested edit");
+        if (Text(editor) != (replaceDocument ? "new doc" : "one two") || editor->Send(CanUndo) ||
+            editor->Send(GetModify) || editor->Send(GetSelectionStart) != (replaceDocument ? 0 : 4) ||
+            editor->Send(GetSelectionEnd) != (replaceDocument ? 3 : 7)) {
+            std::println(stderr, "move deleted a changed {}: {}", replaceDocument ? "document" : "selection",
+                         Text(editor));
+            retained = false;
+        }
+    }
+    Require(retained, "an outgoing move cannot delete a new selection or a replacement document");
 }
 void DragScrollCancellation(wxFrame* frame, EditorControl* editor) {
     using enum Scintilla::Message;
@@ -1147,9 +1456,18 @@ private:
         auto run = [this, frame, editor, peer](bool ready) {
             try {
                 Require(ready, "owned drag surface must be ready for native input");
+                // Keep the cancelled self-drag immediately before the peer's
+                // read-only drop. On Wayland a preceding successful move can
+                // still report its action during the rejection handshake.
                 SelfDrags(frame, editor);
                 IncomingPeerDrags(frame, editor, peer);
+#ifdef __WXGTK__
+                DeferredPeerDrags(frame, editor, peer);
+#endif
                 OutgoingPeerDrags(frame, editor, peer);
+                JoinedDropSelections(frame, editor);
+                NativeByteDrags(frame, editor);
+                NativeDropBoundary(frame, editor);
                 DragScrollCancellation(frame, editor);
                 IndependentProcessDrags(frame, editor);
             } catch (const std::exception& error) {

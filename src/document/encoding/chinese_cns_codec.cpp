@@ -8,9 +8,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <span>
-#ifdef __WXMSW__
-#include <windows.h>
-#endif
 
 namespace {
 #ifdef __WXMSW__
@@ -31,16 +28,10 @@ std::optional<uint16_t> Find(std::span<const CnsEntry> mapping, unsigned source)
 } // namespace
 
 std::optional<std::string> DecodeChineseCns(std::string_view bytes, bool strict) {
-    if (bytes.empty()) return std::string{};
-    std::wstring text;
 #ifdef __WXMSW__
-    const auto count = static_cast<int>(bytes.size());
-    const DWORD flags = strict ? MB_ERR_INVALID_CHARS : 0;
-    const int size = MultiByteToWideChar(ChineseCnsCodePage, flags, bytes.data(), count, nullptr, 0);
-    if (!size) return std::nullopt;
-    text.resize(static_cast<size_t>(size));
-    MultiByteToWideChar(ChineseCnsCodePage, flags, bytes.data(), count, text.data(), size);
+    return EncodingConversion::DecodeWindowsCodePage(bytes, ChineseCnsCodePage, strict);
 #else
+    std::wstring text;
     text.reserve(bytes.size());
     for (size_t offset = 0; offset < bytes.size();) {
         const auto lead = static_cast<unsigned char>(bytes[offset++]);
@@ -56,29 +47,13 @@ std::optional<std::string> DecodeChineseCns(std::string_view bytes, bool strict)
             text += static_cast<wchar_t>(cnsSingle[lead]);
         }
     }
-#endif
     return EncodingConversion::FromWide(wxMBConvUTF8(), text);
+#endif
 }
 
 LegacyEncoded EncodeChineseCns(std::string_view utf8) {
-    LegacyEncoded result{{}, false};
-    if (utf8.empty()) return result;
 #ifdef __WXMSW__
-    const auto text = EncodingConversion::ToWide(wxMBConvUTF8(), utf8);
-    const auto count = static_cast<int>(text->size());
-    BOOL loss = FALSE;
-    constexpr size_t MaxCnsBytesPerUtf8Byte = 2;
-    result.bytes.resize(utf8.size() * MaxCnsBytesPerUtf8Byte);
-    const auto capacity = static_cast<int>(result.bytes.size());
-    int written = WideCharToMultiByte(ChineseCnsCodePage, WC_NO_BEST_FIT_CHARS, text->data(), count,
-                                      result.bytes.data(), capacity, nullptr, &loss);
-    // Match original EditSaveFile's no-best-fit preflight then zero-flags Save.
-    if (!loss)
-        written = WideCharToMultiByte(ChineseCnsCodePage, 0, text->data(), count, result.bytes.data(), capacity,
-                                      nullptr, nullptr);
-    result.bytes.resize(static_cast<size_t>(written));
-    result.loss = loss != FALSE;
-    return result;
+    return EncodingConversion::EncodeWindowsNoBestFit(utf8, ChineseCnsCodePage);
 #else
     return EncodeMappedCharacters(utf8, [&](unsigned scalar) { return Find(cnsEncode, scalar); });
 #endif

@@ -18,6 +18,11 @@ case-sensitive character use the pinned Unicode 17 sensitivity table and the
 original exact-case cache flag. This matters when toggling Match Case: unchanged
 numeric needles retain manually added bookmarks rather than resetting marking.
 
+wxnotepad uses the original bytes for automatic marking. The pinned
+`EditMarkAll::MarkAll` reads clipboard text through `SciCall_GetSelText`,
+which turns embedded NULs into spaces. Selecting a NUL here marks NULs
+only. Clipboard copy and Save Find Text retain their own text conversions.
+
 Explicit Find All results belong to the document revision searched. Repeating
 Select All reapplies its selections. An empty regex match contributes to the
 count. The first nonempty match replaces the prior selection, and subsequent

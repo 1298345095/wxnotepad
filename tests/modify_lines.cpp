@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include <array>
 #include "native_key_helpers.h"
@@ -22,6 +23,17 @@ void Require(bool condition, const char* message) {
 }
 void NumberedLines(EditorControl* editor) {
     using enum Scintilla::Message;
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "b\n\nq", reverse ? 2 : 0, reverse ? 0 : 2);
+        editor->SelectLines();
+        Require(editor->ModifyLines("[", "]") && TestEditor::Text(editor) == "[b]\n[]\nq",
+                "prefix and suffix include the last selected empty line");
+        TestEditor::RequireSelection(editor, reverse ? 7 : 0, reverse ? 0 : 7, "modified whole-line selection");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "b\n\nq" && !editor->Send(CanUndo), "undo both lines together");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "[b]\n[]\nq", "redo includes the empty line");
+    }
     TestEditor::ResetStream(editor, "zero\none\n\nthree\nfour", 6, 16);
     Require(editor->ModifyLines("$(L):", ":$(N)", true), "numbered stream lines are supported");
     Require(TestEditor::Text(editor) == "zero\n2:one:1\n\n4:three:2\nfour",
@@ -33,6 +45,7 @@ void NumberedLines(EditorControl* editor) {
             "prefix and suffix undo together to save point");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "zero\n2:one:1\n\n4:three:2\nfour", "redo restores numbered lines");
+    TestEditor::RequireSelection(editor, 5, 24, "Redo restores the expanded line selection");
 }
 void Substitutions(EditorControl* editor) {
     struct Fixture {
@@ -64,6 +77,14 @@ void Substitutions(EditorControl* editor) {
     std::puts("PASS: six substitutions, padding, first recognized token and empty-line counter rules");
 }
 void ScopeAndMultiline(EditorControl* editor) {
+    TestEditor::ResetStream(editor, "a\rb", 2, 2);
+    editor->ModifyLines("\n", "");
+    Require(TestEditor::Text(editor) == "a\r\nb", "prefix joins preceding CR");
+    TestEditor::RequireSelection(editor, 3, 3, "prefix keeps caret at the new line start");
+    editor->Send(Message::Undo);
+    TestEditor::RequireSelection(editor, 2, 2, "Undo restores the caret after CR");
+    editor->Send(Message::Redo);
+    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret after CRLF");
     TestEditor::ResetStream(editor, "head\ntail", 7, 7);
     editor->ModifyLines("[", "]");
     Require(TestEditor::Text(editor) == "head\n[tail]", "caret-only command modifies just the current logical line");
@@ -74,6 +95,14 @@ void ScopeAndMultiline(EditorControl* editor) {
             "multiline prefix and suffix advance destination lines without revisiting inserted lines");
     TestEditor::RequireSelection(editor, 5, 0,
                                  "multiline result retains original unadjusted whole-line extent and reversal");
+    TestEditor::ResetStream(editor, "x\ny\nz", 0, 5, Scintilla::EndOfLine::Lf);
+    editor->ModifyLines("", "\r");
+    Require(TestEditor::Text(editor) == "x\r\ny\r\nz\r",
+            "a suffix CR joining an existing LF must not skip the next line");
+    TestEditor::ResetStream(editor, "x\ry\rz", 0, 5, Scintilla::EndOfLine::Cr);
+    editor->ModifyLines("\n", "$(N)");
+    Require(TestEditor::Text(editor) == "\nx1\r\ny2\r\nz3",
+            "a prefix LF joining an existing CR still numbers every original line");
     struct EolFixture {
         Scintilla::EndOfLine mode;
         const char* expected;
@@ -376,7 +405,7 @@ void NativeEolAndRecall(EditorFrame* frame) {
                         "accepted multiline values and enabled Skip Empty Lines are recalled");
                 first = false;
             }
-            Field(dialog, "Prefix text to lines")->SetValue(wxString::FromUTF8("中\n"));
+            Field(dialog, "Prefix text to lines")->SetValue(wxString::FromUTF8("中\r\n"));
             Field(dialog, "Append text to lines")->SetValue(wxString::FromUTF8("\n文"));
             NativeSearch::Toggle(Skip(dialog), false);
             NativeSearch::Click(dialog, wxID_OK);
@@ -438,6 +467,43 @@ public:
 };
 void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    const auto emptyField = wxString::FromUTF8("\0$(N)", 5);
+    Require(!emptyField.empty(), "the test field contains text beyond a leading NUL");
+    TestEditor::ResetStream(editor, "aa\nbb\ncc", 4, 1);
+    editor->ModifyLines(emptyField, emptyField);
+    TestEditor::RequireSelection(editor, 4, 1, "two empty effective fields leave the partial selection alone");
+    Require(!editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify),
+            "truncated empty fields do not create history");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const auto pos : {3, 5, 6}) {
+            TestEditor::ResetStream(editor, "aa\nbb\ncc", 8, 0);
+            style.Protect(pos - 1);
+            style.Protect(pos);
+            editor->ModifyLines("[", "]");
+            Require(TestEditor::Text(editor) == "aa\nbb\ncc" && !editor->Send(Message::CanUndo) &&
+                        !editor->Send(Message::GetModify),
+                    "a protected insertion on a later row prevents partial Modify Lines edits");
+            TestEditor::RequireSelection(editor, 8, 0, "blocked Modify Lines retains reversed selection");
+            const bool prefixBlocked = pos != 5;
+            for (const auto& unused : {wxString{}, emptyField}) {
+                editor->ModifyLines(prefixBlocked ? unused : wxString("["), prefixBlocked ? wxString("]") : unused);
+                Require(TestEditor::Text(editor) == (prefixBlocked ? "aa]\nbb]\ncc]" : "[aa\n[bb\n[cc"),
+                        "a protected unused field does not block the opposite side");
+                editor->Send(Message::Undo);
+                Require(TestEditor::Text(editor) == "aa\nbb\ncc" && !editor->Send(Message::CanUndo),
+                        "Undo restores the rows after editing only one side");
+            }
+        }
+        TestEditor::ResetStream(editor, "aa\n\ncc", 0, 6);
+        style.Protect(2);
+        style.Protect(3);
+        editor->ModifyLines("[", "]", true);
+        Require(TestEditor::Text(editor) == "[aa]\n\n[cc]", "skipped empty lines need no editable insertion point");
+    }
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { Require(!editor->ModifyLines("[", "]"), "Modify Lines rejects a thin rectangle"); },
+        "line prefixes and suffixes preserve thin rectangular carets");
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     editor->ModifyLines("[", "]");
     editor->Send(Message::Undo);
@@ -475,6 +541,15 @@ void Protection(EditorFrame* frame) {
                 !editor->Send(Message::GetModify),
             "core read-only protection rejects insertion and preserves save point");
     TestEditor::RequireSelection(editor, 0, 5, "read-only command retains original whole-line selection repair");
+    editor->Send(Message::SetSel, 1, 4);
+    Visit(frame, [editor](wxDialog* dialog) {
+        editor->Send(Message::SetReadOnly, 0);
+        NativeSearch::Click(dialog, wxID_OK);
+    });
+    Require(TestEditor::Text(editor) == "ab\ncd" && !editor->Send(Message::CanUndo) &&
+                !editor->Send(Message::GetModify),
+            "Modify Lines opened read-only cannot edit a newly writable document");
+    TestEditor::RequireSelection(editor, 1, 4, "a change of access mode cancels whole-line selection repair");
     TestEditor::ResetStream(editor, "\n\n", 0, 2);
     editor->ModifyLines("[", "]", true);
     Require(TestEditor::Text(editor) == "\n\n" && !editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify),

@@ -119,6 +119,7 @@ set_tests_properties(original_date_time_settings PROPERTIES TIMEOUT 90)
 add_editor_test(save_cleanup original_save_cleanup 60)
 add_editor_test(save_copy original_save_copy 90)
 add_editor_test(save_backup original_save_backup 30)
+target_sources(save_backup PRIVATE tests/completion_allocation_fault.cpp)
 add_editor_test(periodic_backup original_periodic_backup 90)
 add_test(NAME original_periodic_backup_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/periodic_backup_process.py" "$<TARGET_FILE:wxnotepad>"
@@ -142,7 +143,8 @@ set_tests_properties(original_cleanup_settings PROPERTIES TIMEOUT 60)
 
 # This test reaches feature interfaces without linking the frame or its dialogs.
 add_gui_program(feature_sessions tests/feature_sessions.cpp editor_features)
-target_sources(feature_sessions PRIVATE tests/document_load.cpp tests/document_files.cpp)
+target_sources(feature_sessions PRIVATE tests/document_load.cpp tests/document_files.cpp
+    tests/completion_allocation_fault.cpp)
 add_test(NAME feature_session_contracts COMMAND feature_sessions)
 set_tests_properties(feature_session_contracts PROPERTIES TIMEOUT 30)
 

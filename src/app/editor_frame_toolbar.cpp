@@ -103,9 +103,17 @@ int ToolbarPixels(int dpi, int scale) {
             (effectiveDpi + DisplayUnits::DefaultDpi / 4 - 1) / (DisplayUnits::DefaultDpi / 2), int64_t{2}, int64_t{6});
         return static_cast<int>(resource * BasePixels / 2);
     }
-    auto pixels = effectiveDpi * BasePixels / DisplayUnits::DefaultDpi;
-    pixels += pixels & 1;
-    return static_cast<int>(pixels);
+    // Keep imported scales intact for the menu and INI. Limit each scaled
+    // RGBA bitmap to 256 KiB before either native backend allocates it.
+    constexpr int MaximumScaledPixels = 256;
+    const auto scaledPixels = [](int64_t density) {
+        const auto pixels = density * BasePixels / DisplayUnits::DefaultDpi;
+        return static_cast<int>(pixels + (pixels & 1));
+    };
+    const int requested = scaledPixels(effectiveDpi);
+    if (requested > 0 && requested <= MaximumScaledPixels) return requested;
+    const int display = scaledPixels(dpi);
+    return display > 0 && display <= MaximumScaledPixels ? display : BasePixels;
 }
 
 wxBitmapBundle DisabledArtwork(const wxBitmapBundle& normal, const wxColour& background) {
@@ -188,7 +196,15 @@ wxImage ExternalToolbarImage(const wxString& configured, const wxFileName& iniFi
     filename.Replace("\\", "/");
 #endif
     wxFileName path(filename);
-    if (path.IsRelative()) path.MakeAbsolute(iniFile.GetPath());
+    if (path.IsRelative()) {
+#ifdef __WXMSW__
+        if (!path.MakeAbsolute(iniFile.GetPath())) return {};
+#else
+        // Let the filesystem resolve ".." after directory links and reject
+        // missing components, including when reopening the BMP for alpha.
+        if (!path.Normalize(wxPATH_NORM_TILDE | wxPATH_NORM_ABSOLUTE, iniFile.GetPath())) return {};
+#endif
+    }
     const wxLogNull noGuiLog;
     wxImage image;
     if (!image.LoadFile(path.GetFullPath(), wxBITMAP_TYPE_BMP)) return {};

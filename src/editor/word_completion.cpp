@@ -2,11 +2,15 @@
 // Copyright and BSD 3-Clause license: licenses/Notepad4.txt.
 #include "editor/word_completion.h"
 #include "editor/ascii_character.h"
+#include "editor/character_boundary.h"
 #include "editor/completion_candidates.h"
+#include "editor/completion_escape.h"
 #include "editor/completion_keywords.h"
 #include "editor/default_word_character.h"
 #include "editor/editor_control.h"
+#include "editor/native_byte_runs.h"
 #include "editor/completion_styles.h"
+#include "text/utf16_prefix.h"
 #include <ScintillaTypes.h>
 #include <ILexer.h>
 #include <ScintillaStructures.h>
@@ -23,6 +27,7 @@
 #include <type_traits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <utility>
 #include <vector>
 using Scintilla::Message;
@@ -87,6 +92,21 @@ class Collector final {
     const SyntaxDefinition& definition_;
     const WordCompletionSettings& settings_;
     CompletionStyles styles_;
+    const NativeByteSnapshot raw_ = editor_.RawNativeBytes();
+    bool styleScan_ = false;
+    std::optional<std::chrono::steady_clock::time_point> scanDeadline_;
+
+    void PrepareStyles(Sci_Position caret) {
+        if (definition_.lexer == SCLEX_NULL ||
+            (definition_.original.lexerAttributes & SyntaxLexerAttribute::PlainTextFile) ||
+            (Call(Message::GetDocumentOptions) & std::to_underlying(Scintilla::DocumentOption::StylesNone)) ||
+            Call(Message::GetLexer) == SCLEX_CONTAINER)
+            return;
+        // Prefixes and embedded language keywords depend on the token even with all scopes enabled.
+        if (Call(Message::GetEndStyled) < caret) Call(Message::Colourise, 0, caret);
+        styleScan_ = true;
+    }
+
     template <class T> static intptr_t Parameter(T value) {
         if constexpr (std::is_pointer_v<T>)
             return reinterpret_cast<intptr_t>(value);
@@ -160,16 +180,7 @@ class Collector final {
             return false;
         }
 
-        if (!IsRawStringStyle(stylePrev)) {
-            int chPrev2 = 0;
-            if (const Sci_Position before2 = Call(Message::PositionBefore, before); before2 + 1 == before) {
-                chPrev2 = Call(Message::GetCharAt, before2);
-            }
-            // simply treat chPrev == chPrev2 as escape escapeCharacterStart self
-            return chPrev != chPrev2;
-        }
-
-        return false;
+        return !IsRawStringStyle(stylePrev) && HasOddEscapeRun(editor_, before, chPrev);
     }
 
     static inline bool NeedSpaceAfterKeyword(const char* word, Sci_Position length) noexcept {
@@ -285,8 +296,21 @@ class Collector final {
         if (wordEnd - iPosFind < iRootLen) return;
         std::array<char, CompletionWordBufferSize> wordBuf;
         char* pWord = wordBuf.data();
-        const Sci_TextRangeFull tr = {{iPosFind, std::min(iPosFind + CompletionWordLimit, wordEnd)}, pWord};
-        int wordLength = static_cast<int>(Call(Message::GetTextRangeFull, 0, &tr));
+        const Sci_TextRangeFull tr = {{iPosFind, std::min(iPosFind + CompletionWordLimit + 1, wordEnd)}, pWord};
+        size_t copied;
+        if (NativeByteRuns::Intersects(*raw_, iPosFind, tr.chrg.cpMax)) {
+            // A byte match can start inside a native character (e.g. GBK 81 61).
+            if (editor_.IsNativeTrailByte(iPosFind)) return;
+            // Popup text and accepted candidates are UTF-8, even for native documents.
+            const auto text = editor_.RangeUtf8(iPosFind, tr.chrg.cpMax);
+            if (text.empty()) return;
+            copied = std::min<size_t>(text.size(), CompletionWordLimit + 1);
+            std::memcpy(pWord, text.data(), copied);
+        } else {
+            copied = static_cast<size_t>(Call(Message::GetTextRangeFull, 0, &tr));
+        }
+        int wordLength = static_cast<int>(CompletionPrefixLength({pWord, copied}, CompletionWordLimit));
+        pWord[wordLength] = '\0';
 
         SkipDocumentPrefix(pWord, wordLength, iPosFind, style, prefix);
         while (wordLength > 0 &&
@@ -305,6 +329,11 @@ class Collector final {
 
     void AutoC_AddDocWord(CompletionCandidates& pWList, const std::array<uint32_t, 8>& ignoredStyleMask,
                           bool bIgnoreCase, char prefix) {
+        // All prefix and suffix retries in this completion share one scan timeout.
+        using Clock = std::chrono::steady_clock;
+        const auto now = Clock::now();
+        if (!scanDeadline_) scanDeadline_ = now + std::chrono::milliseconds(settings_.scanWordsTimeout);
+        if (now >= *scanDeadline_) return;
         const char* const pRoot = pWList.Root().data();
         const int iRootLen = static_cast<int>(pWList.Root().size());
 
@@ -321,11 +350,22 @@ class Collector final {
         const Sci_Position iDocLen = Call(Message::GetLength);
         Sci_TextToFindFull ft = {{0, iDocLen}, pFind.data(), textLength, {0, 0}};
 
-        Sci_Position iPosFind = Call(Message::FindTextFull, findFlag, &ft);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(settings_.scanWordsTimeout);
-
-        while (iPosFind >= 0 && iPosFind < iDocLen && std::chrono::steady_clock::now() < deadline) {
+        Sci_Position styledTo = styleScan_ ? Call(Message::GetEndStyled) : iDocLen;
+        while (Clock::now() < *scanDeadline_) {
+            const auto iPosFind = Call(Message::FindTextFull, findFlag, &ft);
+            if (iPosFind < 0 || iPosFind >= iDocLen) break;
             Sci_Position wordEnd = iPosFind + iRootLen;
+            // A distant match can require lexing many lines. Keep checking the scan budget between chunks.
+            constexpr Sci_Position styleChunkBytes = 64 * 1024;
+            while (styledTo < wordEnd) {
+                // Amortize lexing for dense matches on consecutive lines.
+                constexpr Sci_Position minimumBatchBytes = 4096;
+                const auto bytes = std::clamp(wordEnd - styledTo, minimumBatchBytes, styleChunkBytes);
+                Call(Message::Colourise, 0, styledTo + std::min(bytes, iDocLen - styledTo));
+                const auto end = Call(Message::GetEndStyled);
+                if (end <= styledTo || Clock::now() >= *scanDeadline_) return;
+                styledTo = end;
+            }
             const int style = Call(Message::GetStyleIndexAt, wordEnd - 1);
             wordEnd = ft.chrgText.cpMax;
             if (iPosFind != iCurrentPos && !CompletionStyleContains(ignoredStyleMask, style)) {
@@ -335,7 +375,6 @@ class Collector final {
             }
 
             ft.chrg.cpMin = wordEnd;
-            iPosFind = Call(Message::FindTextFull, findFlag, &ft);
         }
     }
 
@@ -375,9 +414,11 @@ class Collector final {
         if (ch >= 0x80 || iStartWordPos <= iLineStartPos) return;
         const Sci_Position before = Call(Message::PositionBefore, iStartWordPos);
         if (before + 1 != iStartWordPos) return;
+        // A native trail byte can look like a LaTeX or emoji command prefix.
+        if (editor_.IsNativeTrailByte(before)) return;
         chPrev = CharacterAt(before);
         if (const Sci_Position before2 = Call(Message::PositionBefore, before);
-            before2 >= iLineStartPos && before2 + 1 == before)
+            before2 >= iLineStartPos && before2 + 1 == before && !editor_.IsNativeTrailByte(before2))
             chPrev2 = CharacterAt(before2);
         // Word after an escape character or format specifier.
         if (chPrev == '%' || (chPrev == definition_.original.escapeCharacterStart &&
@@ -443,24 +484,17 @@ class Collector final {
         }
     }
 
-    bool CompletionScopeEnabled(int iCurrentStyle, bool bScanWordsInDocument) {
-        if (definition_.lexer == SCLEX_NULL ||
-            (definition_.original.lexerAttributes & SyntaxLexerAttribute::PlainTextFile)) {
-            if (!bScanWordsInDocument || !(settings_.completeScope & WordCompletionScope::PlainText) ||
-                !(settings_.scanWordScope & WordCompletionScope::PlainText)) {
-                return false;
-            }
-        } else {
-            if ((!(settings_.completeScope & WordCompletionScope::Comment) && IsCommentStyle(iCurrentStyle)) ||
-                (!(settings_.completeScope & WordCompletionScope::String) &&
-                 CompletionStyleContains(styles_.strings, iCurrentStyle)) ||
-                (!(settings_.completeScope & WordCompletionScope::PlainText) &&
-                 CompletionStyleContains(styles_.plainText, iCurrentStyle))) {
-                return false;
-            }
-        }
+    bool IsPlainTextFile() const {
+        return definition_.lexer == SCLEX_NULL ||
+               (definition_.original.lexerAttributes & SyntaxLexerAttribute::PlainTextFile);
+    }
 
-        return true;
+    bool CompletionScopeEnabled(int style) const {
+        const auto scope = settings_.completeScope;
+        if (IsPlainTextFile()) return scope & WordCompletionScope::PlainText;
+        return ((scope & WordCompletionScope::Comment) || !IsCommentStyle(style)) &&
+               ((scope & WordCompletionScope::String) || !CompletionStyleContains(styles_.strings, style)) &&
+               ((scope & WordCompletionScope::PlainText) || !CompletionStyleContains(styles_.plainText, style));
     }
 
     std::array<uint32_t, 8> IgnoredDocumentStyles(int iCurrentStyle, bool bScanWordsInDocument) {
@@ -492,18 +526,16 @@ class Collector final {
                            char prefix) {
         const bool bScanWordsInDocument = (settings_.completeOption & WordCompletionOption::ScanWordsInDocument) != 0;
         const bool bIgnoreCase = pWList.IgnoreCase();
-        bool retry = CompletionScopeEnabled(iCurrentStyle, bScanWordsInDocument);
-        const auto ignoredStyleMask = definition_.lexer == SCLEX_NULL || (definition_.original.lexerAttributes &
-                                                                          SyntaxLexerAttribute::PlainTextFile)
-                                          ? std::array<uint32_t, 8>{}
-                                          : IgnoredDocumentStyles(iCurrentStyle, retry && bScanWordsInDocument);
+        const bool plain = IsPlainTextFile();
+        if (plain && (!bScanWordsInDocument || !(settings_.scanWordScope & WordCompletionScope::PlainText))) return;
+        const auto ignoredStyleMask = IgnoredDocumentStyles(iCurrentStyle, !plain && bScanWordsInDocument);
 
-        while (retry) {
-            if (!bIgnoreLexer) {
-                // keywords
-                AddCompletionKeywords(pWList, definition_, iCurrentStyle);
-            }
-            if (bScanWordsInDocument) {
+        for (;;) {
+            // Both sources cap the matched name before adding function suffixes.
+            // Skip impossible scans but keep retrying shorter qualified names.
+            const bool fits = pWList.Root().size() <= CompletionWordLimit;
+            if (fits && !bIgnoreLexer) AddCompletionKeywords(pWList, definition_, iCurrentStyle);
+            if (fits && bScanWordsInDocument) {
                 if (!bIgnoreDoc || pWList.Count() == 0) {
                     AutoC_AddDocWord(pWList, ignoredStyleMask, bIgnoreCase, prefix);
                 }
@@ -513,17 +545,15 @@ class Collector final {
                 }
             }
 
-            retry = false;
-            if (pWList.RetrySubRoot()) {
-                retry = true;
-                bIgnoreLexer = false;
-                bIgnoreDoc = false;
-                prefix = 0;
-            }
+            if (!pWList.RetrySubRoot()) break;
+            // A suffix retry keeps the user's source restriction.
+            bIgnoreLexer = (settings_.completeOption & WordCompletionOption::OnlyWordsInDocument) != 0;
+            bIgnoreDoc = false;
+            prefix = 0;
         }
     }
 
-    void ShowCandidates(const CompletionCandidates& pWList, bool bIgnoreCase, bool autoInsert) {
+    bool ShowCandidates(const CompletionCandidates& pWList, bool bIgnoreCase, bool autoInsert) {
         using enum Scintilla::Message;
         const auto pList = pWList.Serialize();
         const auto fillUps = FillUps();
@@ -536,7 +566,9 @@ class Collector final {
         Call(AutoCSetCancelAtStart, false); // don't cancel the list when deleting character
         Call(AutoCSetChooseSingle, autoInsert);
         Call(AutoCSetSeparator, '\n');
+        if (autoInsert && pWList.Count() == 1) return InsertSingleCompletion(editor_, pList.get(), pWList.Root());
         Call(AutoCShow, pWList.Root().size(), pList.get());
+        return true;
     }
 
     struct SpecialSources {
@@ -589,7 +621,15 @@ public:
         return text;
     }
     bool Run(bool autoInsert, WordCompletionCondition condition, WordCompletionState& state) {
+        // The byte position alone would pick up a word several columns to the left.
+        if (Call(Message::GetSelectionNCaretVirtualSpace, Call(Message::GetMainSelection))) return false;
         const Sci_Position iCurrentPos = Call(Message::GetCurrentPos);
+        // A single choice can insert the remaining bytes of a partial UTF-8
+        // character directly, bypassing the popup's range validation.
+        if (SnapToCharacterBoundary(editor_, iCurrentPos, BoundaryDirection::Forward) != iCurrentPos) {
+            Call(Message::AutoCCancel);
+            return false;
+        }
         const Sci_Line iLine = Call(Message::LineFromPosition, iCurrentPos);
         const Sci_Position iLineStartPos = Call(Message::PositionFromLine, iLine);
 
@@ -597,6 +637,11 @@ public:
         if (iStartWordPos == iCurrentPos) {
             return false;
         }
+        // A standalone ASCII byte can retain a native mark after its lead
+        // was deleted. Never replace a prefix that starts inside a pair.
+        if (editor_.IsNativeTrailByte(iStartWordPos)) return false;
+
+        PrepareStyles(iCurrentPos);
 
         // beginning of word
         int ch = Call(Message::GetCharAt, iStartWordPos);
@@ -618,24 +663,26 @@ public:
         const Sci_TextRangeFull tr = {{iStartWordPos, iCurrentPos}, pRoot.data()};
         Call(Message::GetTextRangeFull, 0, &tr);
         iRootLen = static_cast<int>(strlen(pRoot.data()));
+        // AutoCShow uses the same byte count for matching and replacement.
+        // Non-ASCII native bytes can change both length and meaning in UTF-8.
+        if (NativeByteRuns::Intersects(*raw_, iStartWordPos, iCurrentPos) &&
+            std::any_of(pRoot.data(), pRoot.data() + iRootLen, [](unsigned char byte) { return byte >= 0x80; }))
+            return false;
 
         bool bIgnoreLexer = (settings_.completeOption & WordCompletionOption::OnlyWordsInDocument) != 0 ||
                             (pRoot[0] >= '0' && pRoot[0] <= '9'); // number
         const bool bIgnoreCase = bIgnoreLexer || settings_.ignoreCase;
         CompletionCandidates pWList({pRoot.data(), static_cast<size_t>(iRootLen)}, bIgnoreCase);
 
-        int iCurrentStyle = Call(Message::GetStyleIndexAt, iCurrentPos);
-        const auto sources = PrepareSpecialSources(pWList, iCurrentStyle, iStartWordPos, ch, chPrev, bIgnoreLexer);
-
-        if (iCurrentStyle == 0) {
-            // word not yet styled, or is plain text
-            iCurrentStyle = Call(Message::GetStyleIndexAt, iStartWordPos);
-        }
-
-        CollectCandidates(pWList, iCurrentStyle, sources.ignoreLexer, sources.ignoreDocument, sources.prefix);
+        // The byte after the prefix may already belong to a comment or string.
+        // Special prefix rules still use the original style at the caret.
+        const int wordStyle = StyleIndexAt(iStartWordPos);
+        if (!CompletionScopeEnabled(wordStyle)) return false;
+        const int caretStyle = StyleIndexAt(iCurrentPos);
+        const auto sources = PrepareSpecialSources(pWList, caretStyle, iStartWordPos, ch, chPrev, bIgnoreLexer);
+        CollectCandidates(pWList, wordStyle, sources.ignoreLexer, sources.ignoreDocument, sources.prefix);
 
         const bool bShow = pWList.HasCompletion();
-
         if (const bool updated =
                 state.previousItemCount == 0 ||
                 (condition == WordCompletionCondition::CharacterAdded &&
@@ -643,7 +690,7 @@ public:
                 (condition == WordCompletionCondition::CharacterDeleted && state.previousItemCount < pWList.Count());
             bShow && updated) {
             state.previousItemCount = pWList.Count();
-            ShowCandidates(pWList, bIgnoreCase, autoInsert);
+            return ShowCandidates(pWList, bIgnoreCase, autoInsert);
         }
 
         return bShow;
@@ -652,7 +699,7 @@ public:
 } // namespace
 void WordCompletionSettings::SetFillUpPunctuation(const wxString& text) {
     wxString punctuation;
-    for (const wxUniChar ch : text.Left(WordCompletionLimits::MaxPunctuationCharacters))
+    for (const wxUniChar ch : Utf16::Prefix(text, WordCompletionLimits::MaxPunctuationCharacters))
         if (IsCompletionPunctuation(ch)) punctuation += ch;
     fillUpPunctuation = std::move(punctuation);
 }
@@ -668,7 +715,10 @@ void CompleteWord(EditorControl& editor, const SyntaxDefinition& definition, con
         editor.SetCompletionSettings(settings);
         if (!Collector(editor, definition, settings).Run(autoInsert, condition, state)) {
             state.previousItemCount = 0;
-            if (condition != WordCompletionCondition::Normal) editor.Send(Message::AutoCCancel);
+            // Retrying Complete Word at a different caret must retire the
+            // previous list even when the new prefix has no candidates.
+            if ((autoInsert || condition != WordCompletionCondition::Normal) && editor.Send(Message::AutoCActive))
+                editor.Send(Message::AutoCCancel);
         }
     } catch (const std::bad_alloc&) {
         // Completion is optional; keep the edit that triggered the native

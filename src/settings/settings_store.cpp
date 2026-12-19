@@ -1,21 +1,23 @@
 #include "settings/settings_store.h"
 #include "editor/date_time.h"
+#include "document/document_file.h"
+#include "document/encoding/wx_conversion.h"
 #include "settings/document_options_io.h"
-#include "settings/environment_expansion.h"
 #include "settings/indentation_io.h"
 #include "settings/ini_update.h"
 #include "settings/word_completion_io.h"
 #include "settings/style_profile_io.h"
 #include "text/utf16_prefix.h"
+#include "text/ascii_case.h"
 #include <utility>
 #include "settings/recent_files.h"
 #include <ScintillaTypes.h>
-#include <wx/ffile.h>
 #include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/log.h>
 #include <wx/stdpaths.h>
 #include <wx/utils.h>
+#include <limits>
 #include <string>
 #include <algorithm>
 #ifdef __WXMSW__
@@ -24,12 +26,36 @@
 #endif
 
 namespace {
+constexpr int MissingRunWidth = -1;
+
 wxString WindowPositionSection(wxSize screen) {
     return wxString::Format("Window Position %dx%d", screen.x, screen.y);
 }
 
+bool IsResolutionSection(const wxString& section) {
+    wxString size;
+    if (!LowerAscii(section).StartsWith("window position ", &size)) return false;
+    const auto digits = [](const wxString& value) {
+        return !value.empty() && value.find_first_not_of("0123456789") == wxString::npos;
+    };
+    return digits(size.BeforeFirst('x')) && digits(size.AfterFirst('x'));
+}
+
 int ReadFindReplaceWidth(const IniDocument& document, const wxString& section) {
     return std::max(0, document.ReadInt("FindReplaceDlgSizeX", 0, section));
+}
+
+std::optional<std::string> InitialConfiguration(const wxString& directory, bool existing) {
+    if (!existing) {
+        const wxString source = wxFileName(directory, "Notepad4.ini-default").GetFullPath();
+        if (!wxFileExists(source))
+            return EncodingConversion::FromWide(wxMBConvUTF16LE(),
+                                                L"\uFEFF[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n");
+        // Preserve the template's bytes without inheriting installation permissions.
+        auto bytes = IniDocument::ReadBytes(source);
+        if (!bytes || bytes->size() >= sizeof(char16_t)) return bytes;
+    }
+    return EncodingConversion::FromWide(wxMBConvUTF16LE(), L"\uFEFF[Notepad4]\r\n");
 }
 
 wxString ConfigurationPath() {
@@ -67,16 +93,12 @@ wxString ConfigurationPath() {
     const wxString path = wxFileName(directory, "Notepad4.ini").GetFullPath();
     const IniDirectoryUpdate update(path);
     if (!update) return path;
-    if (!wxFileExists(path)) {
-        const wxString source = wxFileName(executable.GetPath(), "Notepad4.ini-default").GetFullPath();
-        if (wxFileExists(source)) wxCopyFile(source, path, false);
-    }
-    if (!wxFileExists(path) || wxFileName(path).GetSize() < 2) {
-        const bool newConfiguration = !wxFileExists(path);
-        wxFFile output(path, "wb");
-        if (output.IsOpened()) {
-            const auto initial = newConfiguration ? "[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n" : "[Notepad4]\r\n";
-            output.Write(wxString(wxUniChar(0xFEFF)) + initial, wxMBConvUTF16LE());
+    // Keep FindIniFile's short-file rule, but publish the complete header
+    // without truncating a hard link or overwriting a concurrent edit.
+    if (const auto version = DocumentFiles::ReadVersion(path); version && version->size < sizeof(char16_t)) {
+        if (const auto bytes = InitialConfiguration(executable.GetPath(), version->exists)) {
+            using enum DocumentFiles::SaveDisposition;
+            DocumentFiles::SaveTransaction().Commit(path, *bytes, version->exists ? Replace : CreateNew, version);
         }
     }
     return path;
@@ -94,7 +116,8 @@ void ReadSchemeExtensions(const IniDocument& document, OriginalSettings& values)
         if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
         if (const auto extension = document.FindValue(SyntaxSettingsSection(scheme.language), "File Extensions");
             extension && !extension->empty())
-            values.schemeExtensions[scheme.language] = *extension;
+            values.schemeExtensions[scheme.language] =
+                Utf16::Prefix(*extension, StyleProfileLimits::ExtensionCharacters);
     }
 }
 } // namespace
@@ -108,8 +131,9 @@ int SettingsStore::OriginalRunCommandWidth(int screenWidth, int screenHeight) co
     if (matching > 0) return matching;
     // Imported Windows monitor dimensions may not exist on the current desktop.
     // Reuse the first saved original width without creating a new monitor schema.
+    document_.IndexValues();
     for (const auto& name : document_.SectionNames()) {
-        if (!name.StartsWith("Window Position ")) continue;
+        if (!IsResolutionSection(name)) continue;
         const int width = document_.ReadInt("RunDlgSizeX", 0, name);
         if (width > 0) return width;
     }
@@ -128,9 +152,9 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
         values.openWithDirectory = RecentFiles::ExpandPath(openWith, RecentFiles::PathKind::Directory);
     const auto favorites = document_.ReadString("Favorites", {});
     if (!favorites.empty())
-        values.favoritesDirectory =
-            RecentFiles::ExpandPath(ExpandWindowsEnvironment(favorites), RecentFiles::PathKind::Directory);
-    values.runCommandWidthDIP = std::max(0, document_.ReadInt("RunDlgSizeX", defaults.runCommandWidthDIP, "wxnotepad"));
+        values.favoritesDirectory = RecentFiles::ExpandPath(favorites, RecentFiles::PathKind::Directory);
+    if (const int width = document_.ReadInt("RunDlgSizeX", MissingRunWidth, "wxnotepad"); width >= 0)
+        values.runCommandWidthDIP = width;
     values.printing = PrintOptionsIO::Read(document_);
     values.uiLanguage = UILanguage::Normalize(document_.ReadInt("UILanguage", defaults.uiLanguage, "Settings2"));
     values.reuseWindow = document_.ReadBool("ReuseWindow", defaults.reuseWindow, "Settings2");
@@ -151,12 +175,6 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     const int opacity = document_.ReadInt("OpacityLevel", defaults.opacityLevel, "Settings2");
     values.opacityLevel = opacity >= 0 && opacity <= 100 ? opacity : defaults.opacityLevel;
     values.toolbarImage = document_.ReadString("ToolbarImage", {}, "Settings2");
-    values.escapeFunction = static_cast<EscapeFunction>(
-        std::clamp(document_.ReadInt("EscFunction", std::to_underlying(defaults.escapeFunction)),
-                   std::to_underlying(EscapeFunction::None), std::to_underlying(EscapeFunction::Exit)));
-    values.pathNameFormat = static_cast<TitlePathNameFormat>(std::clamp(
-        document_.ReadInt("PathNameFormat", std::to_underlying(defaults.pathNameFormat)),
-        std::to_underlying(TitlePathNameFormat::NameOnly), std::to_underlying(TitlePathNameFormat::FullPath)));
     values.simpleIndentGuides = document_.ReadBool("SimpleIndentGuides", defaults.simpleIndentGuides, "Settings2");
     values.autoSelect = document_.ReadBool("AutoSelect", defaults.autoSelect, "Styles");
     values.defaultScheme = document_.ReadInt("DefaultScheme", defaults.defaultScheme, "Styles");
@@ -164,41 +182,10 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.noCgiGuess = document_.ReadBool("NoCGIGuess", defaults.noCgiGuess, "Settings2");
     values.noHtmlGuess = document_.ReadBool("NoHTMLGuess", defaults.noHtmlGuess, "Settings2");
     values.noAutoDetection = document_.ReadBool("NoAutoDetection", defaults.noAutoDetection, "Settings2");
-    values.fixLineEndings = document_.ReadBool("FixLineEndings", defaults.fixLineEndings);
-    values.fixTrailingBlanks = document_.ReadBool("FixTrailingBlanks", defaults.fixTrailingBlanks);
+    EditingPreferencesIO::Read(document_, values);
     values.fileWatching = DocumentOptionsIO::ReadFileWatching(document_);
     values.encoding = DocumentOptionsIO::ReadEncoding(document_);
-    values.renderingTechnology = std::clamp(document_.ReadInt("RenderingTechnology", defaults.renderingTechnology),
-                                            std::to_underlying(Scintilla::Technology::Default),
-                                            std::to_underlying(Scintilla::Technology::DirectWrite1));
-    values.bidirectional = static_cast<Scintilla::Bidirectional>(std::clamp(
-        document_.ReadInt("Bidirectional", std::to_underlying(defaults.bidirectional)),
-        std::to_underlying(Scintilla::Bidirectional::Disabled), std::to_underlying(Scintilla::Bidirectional::R2L)));
-    values.fontQuality = std::clamp(document_.ReadInt("FontQuality", defaults.fontQuality),
-                                    std::to_underlying(Scintilla::FontQuality::QualityDefault),
-                                    std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized));
-    values.useInlineIME = document_.ReadBool("UseInlineIME", defaults.useInlineIME);
-#ifdef __WXMSW__
-    values.editLayoutRTL = document_.ReadBool("EditLayoutRTL", defaults.editLayoutRTL);
-#endif
-    values.windowLayoutRTL = document_.ReadBool("WindowLayoutRTL", defaults.windowLayoutRTL);
-    int caretStyle = document_.ReadInt("CaretStyle", defaults.caret.lineWidth);
-    values.caret.blockAfterSelection = caretStyle >= 100;
-    caretStyle %= 100;
-    values.caret.overstrikeBlock = caretStyle >= 10;
-    values.caret.lineWidth = std::clamp(caretStyle % 10, 0, 3);
-    values.caret.blinkPeriod = document_.ReadInt("CaretBlinkPeriod", defaults.caret.blinkPeriod);
-    values.longLinesLimit = std::clamp(document_.ReadInt("LongLinesLimit", defaults.longLinesLimit), 0,
-                                       OriginalSettingLimits::MaxLongLineColumn);
-    values.markLongLines = document_.ReadBool("MarkLongLines", defaults.markLongLines);
-    values.longLineMode = std::clamp(document_.ReadInt("LongLineMode", defaults.longLineMode), 1, 2);
-    values.selectOption = document_.ReadInt("SelectOption", defaults.selectOption);
     values.completion = WordCompletionIO::Read(document_);
-    values.autoInsertMask = document_.ReadInt("AutoInsertMask", defaults.autoInsertMask);
-    values.asmLineCommentChar = static_cast<AsmLineCommentChar>(
-        std::clamp(document_.ReadInt("AsmLineCommentChar", std::to_underlying(defaults.asmLineCommentChar)),
-                   std::to_underlying(AsmLineCommentChar::Semicolon), std::to_underlying(AsmLineCommentChar::At)));
-    values.markOccurrences = document_.ReadInt("MarkOccurrences", defaults.markOccurrences);
     values.saveFindReplace = document_.ReadBool("SaveFindReplace", defaults.saveFindReplace);
     values.findReplaceOption = document_.ReadInt("FindReplaceOption", defaults.findReplaceOption);
     const int findOpacity = document_.ReadInt("FindReplaceOpacityLevel", defaults.findReplaceOpacityLevel, "Settings2");
@@ -209,9 +196,6 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
         values.recentFind = ReadHistory(recentFind_);
         values.recentReplace = ReadHistory(recentReplace_);
     }
-    values.lineSelection = document_.ReadInt("LineSelection", defaults.lineSelection);
-    values.defaultEOLMode = std::clamp(document_.ReadInt("DefaultEOLMode", defaults.defaultEOLMode), 0, 2);
-    values.warnLineEndings = document_.ReadBool("WarnLineEndings", defaults.warnLineEndings);
     IndentationIO::Read(document_, values.indentation);
     values.dateTimeShort = ReadDateTimeFormat("DateTimeShort");
     values.dateTimeLong = ReadDateTimeFormat("DateTimeLong");
@@ -228,6 +212,15 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
         savedValues_ = values;
         persistedPreferences_.emplace(values);
     }
+}
+
+void SettingsStore::WriteSchemePreferences(const SchemePreferences* previous) {
+    if (!previous || values.defaultScheme != previous->defaultScheme)
+        document_.WriteInt("DefaultScheme", values.defaultScheme, 0, "Styles");
+    if (!previous || values.autoSelect != previous->autoSelect)
+        document_.WriteBool("AutoSelect", values.autoSelect, true, "Styles");
+    if (!previous || values.favoriteSchemes != previous->favorites)
+        document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
 }
 
 void SettingsStore::WriteExtensions() {
@@ -260,13 +253,22 @@ bool SettingsStore::ExportStyles(const wxString& path) {
     return StyleProfileIO::Export(path, values.fonts, values.schemeExtensions);
 }
 
-bool SettingsStore::SaveStyleProfile(const IniDirectoryUpdate& update) {
+bool SettingsStore::SaveStyleProfile(IniDirectoryUpdate& update) {
     if (values.fonts == loadedFonts_) return true;
     if (values.fonts.theme == StyleTheme::Default) {
         StyleProfileIO::WriteChanges(document_, values.fonts, loadedFonts_);
         return true;
     }
     IniDocument profile(DarkProfilePath());
+    // A custom configuration path can name the dark profile itself. Replacing
+    // that entry twice would invalidate the main snapshot after a partial save.
+    const auto mainTarget = DocumentFiles::ResolveSaveDestination(Path());
+    const auto profileTarget = DocumentFiles::ResolveSaveDestination(profile.Path());
+    if (!mainTarget || !profileTarget) return false;
+    if (RecentFiles::Equal(*mainTarget, *profileTarget)) {
+        StyleProfileIO::WriteChanges(document_, values.fonts, loadedFonts_);
+        return true;
+    }
     if (!update.Load(profile, wxString::FromUTF8(OriginalDarkProfile()))) return false;
     StyleProfileIO::WriteChanges(profile, values.fonts, loadedFonts_);
     return update.Commit(profile);
@@ -281,15 +283,18 @@ bool SettingsStore::SwitchStyleTheme(StyleTheme theme) {
         // SaveSettingsNow(true, true) calls Style_Save only. Ordinary view/tool
         // preferences remain unsaved when Save Settings On Exit is disabled.
         const wxLogNull noGuiLog;
-        const IniDirectoryUpdate update(Path());
-        saved = (!wxFileExists(Path()) || wxIsWritable(Path())) && update.Load(document_);
-        if (saved) {
+        IniDirectoryUpdate update(Path());
+        saved = (!wxFileExists(Path()) || wxIsWritable(Path())) && document_.Update(update, [&] {
             document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
-            document_.WriteInt("DefaultScheme", values.defaultScheme, 0, "Styles");
-            document_.WriteBool("AutoSelect", values.autoSelect, true, "Styles");
-            document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
+            WriteSchemePreferences(persistedPreferences_ ? &persistedPreferences_->schemes : nullptr);
             WriteExtensions();
-            saved = SaveStyleProfile(update) && update.Commit(document_);
+            return SaveStyleProfile(update);
+        });
+        if (saved) {
+            // The old theme was just committed. Returning to the original
+            // selection must still count as a change at the next exit.
+            if (persistedPreferences_) persistedPreferences_->schemes = SchemePreferences(values);
+            if (savedValues_) savedValues_->fonts.theme = values.fonts.theme;
         }
     }
     // The original still changes theme after reporting a style-save failure.
@@ -311,11 +316,12 @@ wxString SettingsStore::TimestampTemplate() {
     std::array<wchar_t, TemplateUtf16Capacity> value{};
     GetPrivateProfileStringW(L"Settings2", L"TimeStamp", DefaultTimestampTemplate, value.data(),
                              static_cast<DWORD>(value.size()), document_.Path().wc_str());
-    return wxString(value.data());
+    return Utf16::Prefix(value.data(), TemplateUtf16Capacity - 1);
 #else
     const wxLogNull noGuiLog;
-    if (!document_.Load()) return DefaultTimestampTemplate;
-    const auto value = document_.FindValue("TimeStamp", "Settings2", IniDocument::KeyCase::Insensitive);
+    IniDocument latest(Path());
+    if (!latest.Load()) return DefaultTimestampTemplate;
+    const auto value = latest.FindValue("TimeStamp", "Settings2", IniDocument::KeyCase::Insensitive);
     return value ? ParseOriginalIniString(*value, TemplateUtf16Capacity - 1) : wxString(DefaultTimestampTemplate);
 #endif
 }
@@ -329,21 +335,22 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
     std::array<wchar_t, TemplateUtf16Capacity> value{};
     GetPrivateProfileStringW(L"Settings2", key.wc_str(), L"", value.data(), static_cast<DWORD>(value.size()),
                              document_.Path().wc_str());
-    return wxString(value.data());
+    return Utf16::Prefix(value.data(), TemplateUtf16Capacity - 1);
 #else
     const wxLogNull noGuiLog;
-    if (!document_.Load()) return {};
-    const auto value = document_.FindValue(key, "Settings2", IniDocument::KeyCase::Insensitive);
+    IniDocument latest(Path());
+    if (!latest.Load()) return {};
+    const auto value = latest.FindValue(key, "Settings2", IniDocument::KeyCase::Insensitive);
     return value ? ParseOriginalIniString(*value, TemplateUtf16Capacity - 1) : wxString{};
 #endif
 }
 
-bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const OriginalSettings& defaults,
-                                     bool writeAll) {
-    if (!values.stickyWindowPosition) {
+bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll) {
+    const bool pinnedOnDisk = document_.ReadBool("StickyWindowPosition", false, "Settings2");
+    if (!values.stickyWindowPosition && !pinnedOnDisk) {
         WriteWindowPosition();
         WriteFindReplacePositions();
-    } else if (windowPosition_ && windowPosition_->coordinates) {
+    } else if (values.stickyWindowPosition && pinnedOnDisk && windowPosition_ && windowPosition_->coordinates) {
         // Original SaveSettings rebuilds Settings without the generic monitor
         // hint while sticky is active; the resolution record stays fixed.
         document_.WriteString("WindowPosX", {}, {});
@@ -354,82 +361,45 @@ bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const Ori
     const auto* previous = !writeAll && persistedPreferences_ ? &*persistedPreferences_ : nullptr;
     ViewPreferencesIO::Write(document_, values, previous ? &previous->view : nullptr);
     PrintOptionsIO::Write(document_, values.printing, previous ? &previous->printing : nullptr);
-    document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
-    document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {}, "wxnotepad",
-                          true);
+    if (!previous || values.fonts.theme != previous->schemes.theme || values.colorMode != previous->colorMode)
+        document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
+    if (!previous || values.colorMode != previous->colorMode || !document_.FindValue("ColorMode", "wxnotepad"))
+        document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {},
+                              "wxnotepad", true);
     AutoSaveOptionsIO::Write(document_, values.autoSave, previous ? &previous->autoSave : nullptr);
-    document_.WriteBool("SaveBeforeRunningTools", values.saveBeforeRunningTools, defaults.saveBeforeRunningTools);
-    document_.WriteString("OpenWithDir",
-                          values.openWithDirectory.empty()
-                              ? wxString{}
-                              : RecentFiles::PortablePath(values.openWithDirectory, true, values.portableMyDocs,
-                                                          RecentFiles::PathKind::Directory),
-                          {});
-    document_.WriteInt("RunDlgSizeX", values.runCommandWidthDIP, defaults.runCommandWidthDIP, "wxnotepad");
-    document_.WriteString("Favorites",
-                          values.favoritesDirectory.empty()
-                              ? wxString{}
-                              : RecentFiles::PortablePath(values.favoritesDirectory, true, values.portableMyDocs,
-                                                          RecentFiles::PathKind::Directory),
-                          {});
-    document_.WriteInt("SaveRecentFiles",
-                       static_cast<int>((static_cast<unsigned>(values.maxRecentFiles) << 1) |
-                                        static_cast<unsigned>(values.saveRecentFiles)),
-                       RecentFiles::MinimumCapacity << 1);
-    document_.WriteInt("EscFunction", std::to_underlying(values.escapeFunction),
-                       std::to_underlying(defaults.escapeFunction));
-    document_.WriteInt("PathNameFormat", std::to_underlying(values.pathNameFormat),
-                       std::to_underlying(defaults.pathNameFormat));
-    document_.WriteBool("AutoSelect", values.autoSelect, defaults.autoSelect, "Styles");
-    document_.WriteInt("DefaultScheme", values.defaultScheme, defaults.defaultScheme, "Styles");
-    document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
+    const auto* tools = previous ? &previous->tools : nullptr;
+    if (!tools || values.saveBeforeRunningTools != tools->saveBeforeRunning)
+        document_.WriteBool("SaveBeforeRunningTools", values.saveBeforeRunningTools, defaults.saveBeforeRunningTools);
+    // Preserve the stored portable spelling until this window actually changes a directory.
+    const auto writeDirectory = [&](const char* key, const wxString& directory) {
+        document_.WriteString(key,
+                              directory.empty() ? wxString{}
+                                                : RecentFiles::PortablePath(directory, true, values.portableMyDocs,
+                                                                            RecentFiles::PathKind::Directory),
+                              {});
+    };
+    if (!tools || values.openWithDirectory != tools->openWith) writeDirectory("OpenWithDir", values.openWithDirectory);
+    if (!tools || values.favoritesDirectory != tools->favorites) writeDirectory("Favorites", values.favoritesDirectory);
+    if (!tools || values.runCommandWidthDIP != tools->runWidth)
+        document_.WriteInt("RunDlgSizeX", values.runCommandWidthDIP.value_or(MissingRunWidth), MissingRunWidth,
+                           "wxnotepad");
+    WriteSchemePreferences(previous ? &previous->schemes : nullptr);
     DocumentOptionsIO::WriteEncoding(document_, values.encoding, previous ? &previous->encoding : nullptr);
-#ifdef __WXMSW__
-    document_.WriteInt("RenderingTechnology", values.renderingTechnology, defaults.renderingTechnology);
-    document_.WriteInt("FontQuality", values.fontQuality, defaults.fontQuality);
-    document_.WriteBool("UseInlineIME", values.useInlineIME, defaults.useInlineIME);
-    document_.WriteBool("EditLayoutRTL", values.editLayoutRTL, defaults.editLayoutRTL);
-#endif
-    document_.WriteInt("Bidirectional", std::to_underlying(values.bidirectional),
-                       std::to_underlying(defaults.bidirectional));
-    document_.WriteBool("WindowLayoutRTL", values.windowLayoutRTL, defaults.windowLayoutRTL);
-    document_.WriteInt("CaretStyle",
-                       values.caret.lineWidth + (values.caret.overstrikeBlock ? 10 : 0) +
-                           (values.caret.blockAfterSelection ? 100 : 0),
-                       defaults.caret.lineWidth);
-    document_.WriteInt("CaretBlinkPeriod", values.caret.blinkPeriod, defaults.caret.blinkPeriod);
-    document_.WriteInt("LongLinesLimit", values.longLinesLimit, defaults.longLinesLimit);
-    document_.WriteBool("MarkLongLines", values.markLongLines, defaults.markLongLines);
-    document_.WriteInt("LongLineMode", values.longLineMode, defaults.longLineMode);
-    document_.WriteBool("FixLineEndings", values.fixLineEndings, defaults.fixLineEndings);
-    document_.WriteBool("FixTrailingBlanks", values.fixTrailingBlanks, defaults.fixTrailingBlanks);
+    EditingPreferencesIO::Write(document_, values, previous ? &previous->editing : nullptr);
     DocumentOptionsIO::WriteFileWatching(document_, values.fileWatching, previous ? &previous->fileWatching : nullptr);
-    document_.WriteInt("SelectOption", values.selectOption, defaults.selectOption);
     WordCompletionIO::Write(document_, values.completion, previous ? &previous->completion : nullptr);
-    document_.WriteInt("AutoInsertMask", values.autoInsertMask, defaults.autoInsertMask);
-    document_.WriteInt("AsmLineCommentChar", std::to_underlying(values.asmLineCommentChar),
-                       std::to_underlying(defaults.asmLineCommentChar));
-    document_.WriteInt("MarkOccurrences", values.markOccurrences, defaults.markOccurrences);
-    document_.WriteBool("SaveFindReplace", values.saveFindReplace, defaults.saveFindReplace);
-    document_.WriteInt("FindReplaceOption", values.findReplaceOption, defaults.findReplaceOption);
-    // Original FindReplaceOpacityLevel, like OpacityLevel, is Settings2 load-only.
-    document_.WriteInt("FindReplaceFlag", values.saveFindReplace ? values.findReplaceFlag : defaults.findReplaceFlag,
-                       defaults.findReplaceFlag);
-    document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
-    document_.WriteInt("DefaultEOLMode", values.defaultEOLMode, defaults.defaultEOLMode);
-    document_.WriteBool("WarnLineEndings", values.warnLineEndings, defaults.warnLineEndings);
     IndentationIO::Write(document_, values.indentation, defaults.indentation,
                          previous ? &previous->indentation : nullptr);
     return true;
 }
 
-bool SettingsStore::HasPendingChanges() const {
+bool SettingsStore::HasPendingChanges(SearchHistoryEdits edits) const {
     if (savePending_ || !savedValues_ || values.saveSettings != savedValues_->saveSettings) return true;
     if (!recentFiles_.removed.empty() || !recentFind_.removed.empty() || !recentReplace_.removed.empty()) return true;
-    if (values.saveFindReplace &&
-        (values.recentFind != savedValues_->recentFind || values.recentReplace != savedValues_->recentReplace))
+    if (values.saveFindReplace && (edits.Any() || values.recentFind != savedValues_->recentFind ||
+                                   values.recentReplace != savedValues_->recentReplace))
         return true;
-    if (values.saveRecentFiles && values.recentFiles != savedValues_->recentFiles) return true;
+    if (values.saveRecentFiles && (promotedFileCount_ || values.recentFiles != savedValues_->recentFiles)) return true;
     // Keep the existing save/error path when runtime preferences did change,
     // even if ordinary preference persistence is currently disabled.
     if (!values.saveSettings) return values != *savedValues_;
@@ -465,32 +435,53 @@ void SettingsStore::RememberSavedValues(bool explicitSave) {
     }
 }
 
-bool SettingsStore::Save(bool explicitSave) {
+bool SettingsStore::Save(bool explicitSave, SearchHistoryEdits edits) {
     // A clean automatic save needs no filesystem access. Explicit saves still
     // read/merge/create the file, and changed saves retain failure/retry handling.
-    if (!explicitSave && !HasPendingChanges()) return true;
+    if (!explicitSave && !HasPendingChanges(edits)) return true;
     savePending_ = true;
     const OriginalSettings defaults;
-    const IniDirectoryUpdate update(Path());
+    IniDirectoryUpdate update(Path());
     const bool existing = wxFileExists(document_.Path());
     if (existing && !wxIsWritable(document_.Path())) return false;
     // Merge the implemented fields into the current file, retaining other fields
     // and sections, including settings added by subsequent parity slices.
-    if (!update.Load(document_)) return false;
-    document_.WriteBool("SaveSettings", values.saveSettings, defaults.saveSettings);
-    if (values.saveSettings || explicitSave) {
-        if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
-    }
-    // Original SaveAllSettings merges the MRUs on exit independently of
-    // SaveSettings. Save Settings Now writes flags but not MRU sections.
+    bool writePreferences = false;
+    bool pendingFileTrim = false;
     std::optional<HistoryEntries> mergedFiles;
-    if (!explicitSave) {
-        MergeHistory(recentFind_, values.saveFindReplace);
-        MergeHistory(recentReplace_, values.saveFindReplace);
-        mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles);
-    }
-    const bool saved = update.Commit(document_);
-    if (saved && (values.saveSettings || explicitSave)) {
+    const bool saved = document_.Update(update, [&] {
+        // Retain a peer's exit policy unless the user changed it locally or explicitly saved.
+        const bool localPolicy =
+            explicitSave || !existing || !savedValues_ || values.saveSettings != savedValues_->saveSettings;
+        const bool saveOnExit =
+            localPolicy ? values.saveSettings : document_.ReadBool("SaveSettings", defaults.saveSettings);
+        writePreferences = explicitSave || (saveOnExit && values.saveSettings);
+        document_.WriteBool("SaveSettings", saveOnExit, defaults.saveSettings);
+        HistoryOptions history(values);
+        if (!explicitSave && existing && persistedPreferences_ && savedValues_)
+            history.MergeStored(document_, persistedPreferences_->history, values, *savedValues_, edits);
+        if (writePreferences) {
+            if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
+            history.Write(document_, defaults);
+        }
+        // Original SaveAllSettings merges the MRUs on exit independently of
+        // SaveSettings. Save Settings Now writes flags but not MRU sections.
+        if (!explicitSave) {
+            const bool saveSearch = values.saveFindReplace && history.saveSearch;
+            MergeHistory(recentFind_, saveSearch, edits.find);
+            MergeHistory(recentReplace_, saveSearch, edits.replace);
+            mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles, promotedFileCount_);
+        } else if (history.saveFiles) {
+            // F7 leaves the MRU section untouched. Even after repeated explicit
+            // saves, exit must still apply a smaller limit to the stored list.
+            const size_t limit = RecentFiles::ClampCapacity(history.capacity);
+            pendingFileTrim = document_.ReadHistory(recentFiles_.name, limit + 1, true).size() > limit;
+        }
+        return true;
+    });
+    if (saved && writePreferences) {
+        // Keep edits frozen locally until this window unpins. If a peer pinned
+        // instead, retire the skipped edits so a later save cannot replay them.
         if (!values.stickyWindowPosition) findReplaceEdits_.clear();
         persistedPreferences_.emplace(values);
         loadedFonts_ = values.fonts;
@@ -499,12 +490,13 @@ bool SettingsStore::Save(bool explicitSave) {
     if (saved) {
         if (!explicitSave) {
             if (mergedFiles && values.saveRecentFiles) values.recentFiles = std::move(*mergedFiles);
+            if (values.saveRecentFiles) promotedFileCount_ = 0;
             ConfirmHistoryRemovals(recentFiles_);
             ConfirmHistoryRemovals(recentFind_);
             ConfirmHistoryRemovals(recentReplace_);
         }
         RememberSavedValues(explicitSave);
-        savePending_ = false;
+        savePending_ = pendingFileTrim;
     }
     return saved;
 }
@@ -548,13 +540,16 @@ std::optional<WindowPosition> SettingsStore::LoadWindowPosition(wxSize screen, b
     const int width = document_.ReadInt("WindowSizeX", 0, section);
     const int height = document_.ReadInt("WindowSizeY", 0, section);
     if (width <= 0 || height <= 0) return std::nullopt;
-    if (coordinates && (!document_.FindValue("WindowPosX", section) || !document_.FindValue("WindowPosY", section)))
-        return std::nullopt;
-    return WindowPosition{
-        {document_.ReadInt("WindowPosX", 0, section), document_.ReadInt("WindowPosY", 0, section), width, height},
-        document_.ReadBool("WindowMaximized", false, section),
-        coordinates,
-        screen};
+    wxPoint origin;
+    if (coordinates) {
+        // Notepad4 falls back to default placement if either axis is CW_USEDEFAULT.
+        constexpr int UseDefault = std::numeric_limits<int>::min();
+        origin = {document_.ReadInt("WindowPosX", UseDefault, section),
+                  document_.ReadInt("WindowPosY", UseDefault, section)};
+        if (origin.x == UseDefault || origin.y == UseDefault) return std::nullopt;
+    }
+    return WindowPosition{wxRect(origin, wxSize(width, height)), document_.ReadBool("WindowMaximized", false, section),
+                          coordinates, screen};
 }
 
 void SettingsStore::CaptureWindowPosition(const WindowPosition& position) {
@@ -628,23 +623,27 @@ void SettingsStore::WriteFindReplacePositions() {
 bool SettingsStore::ClearWindowPositionHistory() {
     if (values.stickyWindowPosition) return false;
     const wxLogNull noGuiLog;
-    const bool saved = document_.Update([&] {
-        for (const auto& section : document_.SectionNames())
-            if (section.Lower().StartsWith("window position") || section == "wxnotepad Wayland Window")
-                document_.ReplaceHistorySection(section, {});
-        // Run's port-specific DIP width is outside the shared original resolution records.
-        document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
+    IniDirectoryUpdate update(Path());
+    IniDocument latest(Path());
+    if (!update.Load(latest) || latest.ReadBool("StickyWindowPosition", false, "Settings2")) return false;
+    latest.RemoveSections([](const wxString& section) {
+        return IsResolutionSection(section) || LowerAscii(section) == "wxnotepad wayland window";
     });
-    if (!saved) return false;
-    RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, 0);
+    // Run's port-specific DIP width is outside the shared original resolution records.
+    latest.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
+    if (!update.Commit(latest)) return false;
+    document_ = std::move(latest);
+    RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, std::optional<int>{});
+    if (persistedPreferences_) persistedPreferences_->tools.runWidth.reset();
     windowPosition_.reset();
     findReplaceEdits_.clear();
     return true;
 }
 
 int SettingsStore::MessageSuppression(const wxString& key) {
-    if (!document_.Load()) return 0;
-    return document_.ReadInt(key, 0, "Suppressed Messages");
+    IniDocument latest(Path());
+    if (!latest.Load()) return 0;
+    return latest.ReadInt(key, 0, "Suppressed Messages");
 }
 
 bool SettingsStore::SuppressMessage(const wxString& key) {

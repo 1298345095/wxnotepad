@@ -11,6 +11,7 @@
 #include "native_paint_helpers.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include <SciLexer.h>
 #include <wx/wx.h>
 #include <wx/statusbr.h>
@@ -283,6 +284,138 @@ void OriginalOracle(EditorFrame* frame) {
     std::puts(
         "PASS: 48 independent original Markdown dialect style/fold states including incremental edit and Undo/Redo");
 }
+void LinkTargets(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto checkDelimiters = [&] {
+        const auto check = [&](const std::string& link, const std::string& name) {
+            const auto text = link + "\n\n<a id='" + name + "'>";
+            const auto caret = static_cast<intptr_t>(link.find("two"));
+            TestEditor::ResetStream(editor, text.c_str(), caret, caret);
+            editor->Send(Colourise, 0, -1);
+            const auto open = [&] {
+                Require(frame->OpenSelection(true), "open the local Markdown fragment");
+                TestEditor::RequireSelection(editor, static_cast<intptr_t>(text.find("id=")),
+                                             static_cast<intptr_t>(text.size() - 1),
+                                             "link delimiters and escapes preserve the complete destination");
+            };
+            open();
+            if (link.contains("<#")) {
+                editor->Send(SetSel, link.rfind('>'), link.find('#'));
+                open();
+            }
+        };
+        check("[jump](<#part);two>)", "part);two");
+        check("[jump](<#part(;two>)", "part(;two");
+        check(R"([jump](<#part\>two>))", "part>two");
+        check(R"([jump](<#part\<two> 'title'))", "part<two");
+        check(R"([jump](<#part\\\>two>))", R"(part\\>two)");
+        check(R"([jump](<#part\two\\>))", R"(part\two\\)");
+        check(R"([jump](<#part\two\>))", R"(part\two\)");
+        check("[jump](#part;two \"chapter (\")", "part;two");
+        check("[jump](#part;two 'chapter (')", "part;two");
+        check("[jump](#part;two (chapter (1)))", "part;two");
+    };
+    const std::string source = "[jump](#target)\n\n<a id='target'>\n";
+    const auto start = static_cast<intptr_t>(source.find("id="));
+    for (const auto& dialect : dialects) {
+        Choose(frame, dialect.name);
+        TestEditor::ResetStream(editor, source.c_str(), 10, 10);
+        editor->Send(Colourise, 0, -1);
+        Require(editor->Send(GetStyleIndexAt, 10) == SCE_MARKDOWN_PAREN_LINK, "lexer recognizes the local fragment");
+        Require(frame->OpenSelection(), "resolve an anchor from inside a styled Markdown destination");
+        TestEditor::RequireSelection(editor, start, start + 11, "caret navigation excludes Markdown delimiters");
+        for (const auto style : {SCE_MARKDOWN_PAREN_LINK, SCE_MARKDOWN_ANGLE_LINK, SCE_MARKDOWN_PLAIN_LINK})
+            Require(editor->Send(StyleGetHotSpot, style), "Markdown destinations inherit the global link hotspot");
+        Require(!editor->Send(StyleGetHotSpot, SCE_MARKDOWN_LINK_TEXT), "the displayed label is not a destination");
+        checkDelimiters();
+        Choose(frame, "Plain Text");
+        Require(!editor->Send(StyleGetHotSpot, SCE_MARKDOWN_PAREN_LINK), "leaving Markdown clears link hotspots");
+        checkDelimiters();
+    }
+}
+void NativeUrlRanges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    bool correct = true;
+    const auto check = [&](const std::string& text, intptr_t first, intptr_t last) {
+        const auto lead = static_cast<intptr_t>(text.find('\x81'));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        Require(editor->IsNativeTrailByte(lead + 1), "URL fixture contains one retained GBK pair");
+        editor->Send(Colourise, 0, -1);
+        const auto begin = editor->Send(IndicatorStart, link, first);
+        const auto end = editor->Send(IndicatorEnd, link, first);
+        if (!editor->Send(IndicatorValueAt, link, first) || begin != first || end != last) {
+            std::println(stderr, "GBK trail '{}' at {}: link {}..{}, expected {}..{}", text[lead + 1], lead + 1, begin,
+                         end, first, last);
+            correct = false;
+        }
+    };
+    for (const char trail : {']', '[', '\\', '|', '^'}) {
+        const auto address = std::string("https://host/\x81") + trail + "/path";
+        check(address + "]next", 0, std::ssize(address));
+    }
+    for (const auto* address : {"https://host/path", "WWW.example.invalid/path"}) {
+        const auto text = std::string("\x81w") + address;
+        check(text, 2, std::ssize(text));
+    }
+    EditorCoreObservation::SetNativeText(*editor, "\x81Www.example.invalid", {{0, 2}});
+    editor->Send(Colourise, 0, -1);
+    Require(correct && !editor->Send(IndicatorValueAt, link, 1),
+            "GBK trail bytes cannot delimit, extend or introduce a link");
+}
+void NativeLinkDelimiters(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto path = TestFiles::TemporaryDirectory("titles.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, std::nullopt, false, 0, 0).status ==
+                OpenStatus::Opened,
+            "open a GBK document with inline links");
+    NativeUrlRanges(editor);
+    const std::string plain = "\x81](#part;two)\n<i id='part;two'>";
+    EditorCoreObservation::SetNativeText(*editor, plain, {{0, 2}});
+    const auto caret = static_cast<intptr_t>(plain.find("part"));
+    editor->Send(GotoPos, caret);
+    Require(frame->OpenSelection(true), "handle plain text after a GBK character");
+    TestEditor::RequireSelection(editor, caret, caret, "a trail byte cannot introduce an inline link");
+    for (const auto* title : {"'\x81\\'", "\"\x81\\\"", "(\x81\\)"}) {
+        const auto text = std::string("[go](#part;two ") + title + ")\n<i id='part'>\n<i id='part;two'>";
+        const auto lead = static_cast<intptr_t>(text.find('\x81'));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        Require(editor->IsNativeTrailByte(lead + 1), "a GBK title ends with a backslash trail byte");
+        editor->Send(GotoPos, text.find("part"));
+        Require(frame->OpenSelection(true), "resolve a link followed by a GBK title");
+        TestEditor::RequireSelection(editor, text.rfind("id="), text.size() - 1,
+                                     "a trail byte cannot escape the closing title delimiter");
+    }
+#ifdef __WXMSW__
+    // GBK 81 7C and 81 60 contain the two ASCII-looking token delimiters.
+    for (const auto& [trail, character] : {std::pair{'|', "亅"}, std::pair{'`', "乣"}}) {
+        const auto text = std::string("#left\x81") + trail + "right\n<i id='left" + character + "right'>";
+        const auto lead = static_cast<intptr_t>(text.find('\x81'));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        for (const auto pos : {text.find("left"), text.find("right")}) {
+            editor->Send(GotoPos, pos);
+            Require(frame->OpenSelection(true), "resolve the complete native fragment on either side of a GBK pair");
+            TestEditor::RequireSelection(editor, text.find("id="), text.size() - 1,
+                                         "a GBK trail byte cannot split a caret target");
+        }
+    }
+    // C3 A9 means 茅 in GBK and é in UTF-8. Only the name contains native bytes.
+    for (const bool native : {false, true}) {
+        const auto text = std::string(native ? "#茅" : "#é") + "\n<a name='\xc3\xa9'>\n<i id='é'>";
+        const auto lead = static_cast<intptr_t>(text.find("\xc3\xa9", text.find('\n')));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        editor->Send(SetSel, 0, text.find('\n'));
+        Require(frame->OpenSelection(true), "resolve a fragment among mixed GBK and UTF-8 attributes");
+        const auto start = text.find(native ? "name=" : "id=");
+        TestEditor::RequireSelection(editor, start, text.find('>', start),
+                                     "anchor values compare decoded characters even when the stored bytes agree");
+    }
+#endif
+}
 class MarkdownApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -302,6 +435,8 @@ public:
                 OriginalOracle(frame);
                 Workflows(frame, *settings_);
                 NativeStylesAndFoldSearch(frame);
+                LinkTargets(frame);
+                NativeLinkDelimiters(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}", error.what());

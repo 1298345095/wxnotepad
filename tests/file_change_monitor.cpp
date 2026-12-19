@@ -14,7 +14,7 @@ namespace {
 constexpr int WatchRefreshCount = 1024;
 constexpr int DecisionDeadlineMs = 6000;
 constexpr int TimerIntervalMs = 10;
-constexpr int StoppedObservationMs = 100;
+constexpr int QuietObservationMs = 100;
 
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -27,6 +27,14 @@ template <typename Predicate> void Wait(Predicate predicate) {
         wxMilliSleep(TimerIntervalMs);
     }
     Require(predicate(), "the refreshed native watch must still observe changes");
+}
+
+void ObserveTimers() {
+    TestClock::StopWatch elapsed;
+    while (elapsed.Time() < QuietObservationMs) {
+        wxYield();
+        wxMilliSleep(TimerIntervalMs);
+    }
 }
 
 void CheckMonitorLifetime(wxFrame& owner) {
@@ -65,11 +73,7 @@ void CheckMonitorLifetime(wxFrame& owner) {
     Wait([&decisions] { return decisions == 2; });
     TestFiles::WriteBytes(path, "stopped");
     monitor.Stop();
-    TestClock::StopWatch elapsed;
-    while (elapsed.Time() < StoppedObservationMs) {
-        wxYield();
-        wxMilliSleep(TimerIntervalMs);
-    }
+    ObserveTimers();
     Require(decisions == 2, "Stop cancels a pending decision while native writes are completing");
 
     monitor.Refresh(TestFiles::Filename(path), options);
@@ -80,6 +84,139 @@ void CheckMonitorLifetime(wxFrame& owner) {
     std::puts("PASS: repeated native watch refresh, pending Stop, restart and pending destruction");
 }
 
+void CheckUnsignedIntervals(wxFrame& owner) {
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "interval.txt";
+    const auto name = TestFiles::Filename(path);
+    const FileWatchingOptions quick{FileWatchingMode::AutoReload, TimerIntervalMs, TimerIntervalMs,
+                                    FileWatchingOption_LogFile};
+    for (const auto member : {&FileWatchingOptions::checkInterval, &FileWatchingOptions::autoReloadDelay}) {
+        for (const int value : {-1, -2}) {
+            TestFiles::WriteBytes(path, "original");
+            int decisions = 0;
+            FileChangeMonitor monitor(owner, [&] {
+                ++decisions;
+                return FileChangeMonitor::Decision::Continue;
+            });
+            auto options = quick;
+            options.*member = value;
+            monitor.Refresh(name, options);
+            TestFiles::WriteBytes(path, "changed");
+            ObserveTimers();
+            Require(decisions == 0, member == &FileWatchingOptions::checkInterval
+                                        ? "a negative INI check interval must not start rapid polling"
+                                        : "a negative INI reload timeout must not trigger an immediate reload");
+            monitor.Reconfigure(name, quick);
+            Wait([&] { return decisions == 1; });
+        }
+    }
+}
+
+void CheckTransientChanges(wxFrame& owner) {
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "temporary.txt";
+    const auto parked = root.Path() / "parked.txt";
+    TestFiles::WriteBytes(path, "original");
+    int decisions = 0;
+    FileChangeMonitor monitor(owner, [&] {
+        ++decisions;
+        return FileChangeMonitor::Decision::Continue;
+    });
+    monitor.Refresh(TestFiles::Filename(path),
+                    {FileWatchingMode::ShowMessage, TimerIntervalMs, TimerIntervalMs, FileWatchingOption_LogFile});
+    // A modal owner defers the decision until the original file is back.
+    owner.Disable();
+    std::filesystem::rename(path, parked);
+    ObserveTimers();
+    std::filesystem::rename(parked, path);
+    owner.Enable();
+    ObserveTimers();
+    Require(decisions == 0, "an unchanged file restored before the decision must not trigger a reload");
+    // A directory blocks the path: the version query failed and a Save
+    // decision cannot recreate the file there.
+    std::filesystem::rename(path, parked);
+    std::filesystem::create_directory(path);
+    ObserveTimers();
+    Require(decisions == 0, "unavailable metadata must not signal deletion");
+    std::filesystem::remove(path);
+    std::filesystem::rename(parked, path);
+    ObserveTimers();
+    Require(decisions == 0, "a failed version query must retain the previous identity");
+    TestFiles::WriteBytes(path, "a real change after the transient events");
+    Wait([&] { return decisions == 1; });
+}
+
+void CheckModalDecision(wxFrame& owner) {
+    owner.Show();
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "modal.txt";
+    for (const auto mode : {FileWatchingMode::ShowMessage, FileWatchingMode::AutoReload}) {
+        TestFiles::WriteBytes(path, "original");
+        int decisions = 0;
+        FileChangeMonitor monitor(owner, [&] {
+            ++decisions;
+            return FileChangeMonitor::Decision::Continue;
+        });
+        monitor.Refresh(TestFiles::Filename(path),
+                        {mode, TimerIntervalMs, TimerIntervalMs, FileWatchingOption_LogFile});
+        wxDialog dialog(&owner, wxID_ANY, "Editing");
+        wxTimer closeDialog;
+        closeDialog.Bind(wxEVT_TIMER, [&](wxTimerEvent&) { dialog.EndModal(wxID_CANCEL); });
+        dialog.CallAfter([&] {
+            TestFiles::WriteBytes(path, "changed during modal editing");
+            closeDialog.StartOnce(QuietObservationMs);
+        });
+        dialog.ShowModal();
+        Require(decisions == 0, "file changes must not interrupt a modal dialog");
+        Wait([&] { return decisions == 1; });
+        ObserveTimers();
+        Require(decisions == 1, "the deferred file change is handled once after the dialog closes");
+    }
+}
+
+void CheckSaveBaseline(wxFrame& owner) {
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "after-save.txt";
+    const auto name = TestFiles::Filename(path);
+    const FileWatchingOptions options{FileWatchingMode::ShowMessage, TimerIntervalMs, TimerIntervalMs,
+                                      FileWatchingOption_LogFile};
+    int decisions = 0;
+    FileChangeMonitor monitor(owner, [&] {
+        ++decisions;
+        return FileChangeMonitor::Decision::Continue;
+    });
+    for (const bool copy : {false, true}) {
+        TestFiles::WriteBytes(path, "original");
+        monitor.Refresh(name, options);
+        DocumentFiles::SaveTransaction save;
+        Require(save.Commit(name, "saved").empty(), "write the watched file");
+        // Another editor can finish between publication and the frame's
+        // post-save handling, before any timer has been dispatched.
+        TestFiles::WriteBytes(path, "another writer after save");
+        if (copy)
+            monitor.AcknowledgeCopy(name, save.CommittedVersion());
+        else
+            monitor.Refresh(name, options, save.CommittedVersion());
+        Wait([&] { return decisions == (copy ? 2 : 1); });
+    }
+    Require(decisions == 2, "Save and Save Copy only acknowledge the version they published");
+}
+
+void CheckDecisionBaseline(wxFrame& owner) {
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "during-decision.txt";
+    TestFiles::WriteBytes(path, "original");
+    int decisions = 0;
+    FileChangeMonitor monitor(owner, [&] {
+        if (++decisions == 1) TestFiles::WriteBytes(path, "second change while declining the first");
+        return FileChangeMonitor::Decision::Continue;
+    });
+    monitor.Refresh(TestFiles::Filename(path),
+                    {FileWatchingMode::ShowMessage, TimerIntervalMs, TimerIntervalMs, FileWatchingOption_LogFile});
+    TestFiles::WriteBytes(path, "first");
+    Wait([&] { return decisions == 2; });
+}
+
 class MonitorLifetimeApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -88,6 +225,11 @@ public:
             auto* owner = new wxFrame(nullptr, wxID_ANY, "Native watch lifetime");
             try {
                 CheckMonitorLifetime(*owner);
+                CheckDecisionBaseline(*owner);
+                CheckSaveBaseline(*owner);
+                CheckUnsignedIntervals(*owner);
+                CheckTransientChanges(*owner);
+                CheckModalDecision(*owner);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

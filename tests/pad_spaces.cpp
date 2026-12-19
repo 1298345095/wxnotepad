@@ -3,6 +3,7 @@
 #include <array>
 #include "encoded_file_helpers.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
 #include <wx/ffile.h>
@@ -55,6 +56,44 @@ void History(EditorControl* editor, const char* before, const char* after, intpt
 }
 void StreamFixtures(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    // The original checks old byte positions against the padded text.
+    // This can select the entire file or leave a multiline selection partial.
+    for (const bool reverse : {false, true}) {
+        for (const bool multiline : {false, true}) {
+            const auto before = multiline ? "a\n12345678" : "A\nlong\nx";
+            const auto after = multiline ? "a       \n12345678" : "A   \nlong\nx   ";
+            const auto start = multiline ? 0 : 2;
+            const auto end = multiline ? 3 : 6;
+            const auto anchor = reverse ? end : start;
+            const auto caret = reverse ? start : end;
+            Reset(editor, before, anchor, caret);
+            Menu(frame);
+            Require(NativeSearch::Text(editor) == after, "the original line scope determines the padding width");
+            const auto check = [&] {
+                const auto left = multiline ? 0 : 5;
+                const auto right = multiline ? 17 : 9;
+                Selection(editor, reverse ? right : left, reverse ? left : right,
+                          "padding restores the original selection scope despite shifted line starts");
+            };
+            check();
+            History(editor, before, after, anchor, caret);
+            check();
+            if (!multiline) {
+                editor->Send(Message::Clear);
+                Require(NativeSearch::Text(editor) == "A   \n\nx   ", "Delete after padding removes just the word");
+            }
+        }
+    }
+    Reset(editor, "bb\n\nlong", 0, 3);
+    editor->SelectLines();
+    Menu(frame);
+    Require(NativeSearch::Text(editor) == "bb\n  \nlong", "pad the selected empty line to the selected width");
+    History(editor, "bb\n\nlong", "bb\n  \nlong", 0, 3);
+    Reset(editor, "bb\n\nlong", 3, 3);
+    editor->SelectLines();
+    Menu(frame);
+    Require(NativeSearch::Text(editor) == "bb\n\nlong" && !editor->Send(Message::CanUndo),
+            "padding one explicitly selected line leaves other lines unchanged");
     struct Fixture {
         const char* name;
         const char* before;
@@ -65,13 +104,12 @@ void StreamFixtures(EditorFrame* frame) {
         intptr_t resultCaret;
     };
     // Literal results from EditPadWithSpaces and the pinned core's column/selection operations.
-    const std::array<Fixture, 9> fixtures = {{
+    const std::array<Fixture, 8> fixtures = {{
         {"single-line reverse selection pads whole document", "A\nlong\nx", 4, 3, "A   \nlong\nx   ", 7, 6},
         {"forward partial multiline selection", "AA\nbbbb\nx\nlastLONG", 1, 9, "AA  \nbbbb\nx   \nlastLONG", 0, 14},
         {"reverse partial multiline selection", "AA\nbbbb\nx\nlastLONG", 9, 1, "AA  \nbbbb\nx   \nlastLONG", 14, 0},
         {"next-line-start endpoint excludes final line", "A\nlong\nz", 1, 7, "A   \nlong\nz", 0, 10},
         {"reverse next-line-start endpoint", "A\nlong\nz", 7, 1, "A   \nlong\nz", 10, 0},
-        {"original live-position reselection predicate", "a\n12345678", 0, 3, "a       \n12345678", 0, 10},
         {"Tabs Unicode mixed EOL and unterminated final line", "\tX\r\n中\n😀\rZ", 0, 0, "\tX\r\n中    \n😀    \rZ    ",
          0, 0},
         {"Unicode scalar columns and combining marks", "😀\nx\né", 0, 0, "😀 \nx \né", 0, 0},
@@ -86,6 +124,7 @@ void StreamFixtures(EditorFrame* frame) {
         Selection(editor, fixture.resultAnchor, fixture.resultCaret, fixture.name);
         Require(editor->Send(Message::GetEOLMode) == mode, "padding preserves EOL mode");
         History(editor, fixture.before, fixture.after, fixture.anchor, fixture.caret);
+        Selection(editor, fixture.resultAnchor, fixture.resultCaret, "Redo restores the padded selection");
         std::println("PASS: {}, literal selection and single Undo/Redo", fixture.name);
     }
     Reset(editor, "\tX\n123456\nq", 0, 0);
@@ -106,6 +145,32 @@ void Rectangle(EditorControl* editor, intptr_t anchor, intptr_t caret, intptr_t 
 }
 void Rectangles(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        using enum Scintilla::Message;
+        constexpr auto thin = std::to_underlying(Scintilla::SelectionMode::Thin);
+        Reset(editor, "a\nbb\nc\nTAIL", 0, 0);
+        Rectangle(editor, reverse ? 6 : 1, reverse ? 1 : 6, 3, 3);
+        editor->Send(ChangeSelectionMode, thin);
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 1) == 2,
+                "each thin caret starts in virtual space at column four");
+        Menu(frame);
+        const auto check = [&] {
+            Require(NativeSearch::Text(editor) == "a   \nbb  \nc   \nTAIL" && editor->Send(GetSelectionMode) == thin &&
+                        editor->Send(GetSelectionEmpty) && editor->Send(GetSelectionNCaret, 1) == 9 &&
+                        !editor->Send(GetSelectionNCaretVirtualSpace, 1),
+                    "padding reaches a wholly virtual column without touching the next line");
+        };
+        check();
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "a\nbb\nc\nTAIL" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 1) == 2,
+                "Undo restores thin carets beyond each line end");
+        editor->Send(Redo);
+        check();
+    }
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { Menu(frame); }, "padding a cleared first column leaves the blank rows and carets intact");
     const char* before = "LLLLLL\nabcd\nx\nabcde\nZ\nTAIL";
     const char* after = "LLLLLL\nabcd\nx   \nabcde\nZ   \nTAIL";
     for (const bool reverse : {false, true}) {
@@ -169,9 +234,61 @@ void Variants(EditorControl* editor) {
             "caller combines padding and subsequent edit into one Undo");
     std::puts("PASS: genuine skip-empty, caller-owned grouping and combined rectangle variants");
 }
+void ProtectedPadding(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ProtectedStyle style(editor);
+    constexpr auto before = "a\nb\nlong\nTAIL";
+    for (const bool column : {false, true}) {
+        Reset(editor, before, 0, 0);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Undo);
+        editor->Send(SetSel, 8, 0);
+        if (column) Rectangle(editor, 8, 0);
+        style.Protect(2);
+        style.Protect(3);
+        Menu(frame);
+        Require(NativeSearch::Text(editor) == before && editor->Send(CanRedo) && !editor->Send(CanUndo) &&
+                    !editor->Send(GetModify),
+                "a protected line end blocks padding before any earlier line changes");
+        Selection(editor, 8, 0, "blocked padding preserves the reversed selection");
+        Require(bool(editor->Send(SelectionIsRectangle)) == column, "blocked padding preserves the selection mode");
+    }
+    Reset(editor, before, 0, 8);
+    style.Protect(3);
+    Menu(frame);
+    Require(NativeSearch::Text(editor) == "a   \nb   \nlong\nTAIL", "padding can precede a protected line break");
+    Reset(editor, "a\n\nlong", 0, 7);
+    style.Protect(1);
+    style.Protect(2);
+    editor->PadWithSpaces(true);
+    Require(NativeSearch::Text(editor) == "a   \n\nlong", "a skipped empty row requires no editable insertion point");
+}
 void NoChangeAndReadOnly(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        for (const bool locked : {false, true}) {
+            const auto before = locked ? "abc\nx" : "abc\nxyz";
+            const auto end = locked ? 5 : 7;
+            Reset(editor, before, 0, 0);
+            editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor->Send(Undo);
+            Rectangle(editor, reverse ? end : 0, reverse ? 0 : end, reverse ? 2 : 0, reverse ? 0 : 2);
+            editor->Send(SetReadOnly, locked);
+            Menu(frame);
+            editor->Send(SetReadOnly, 0);
+            Require(NativeSearch::Text(editor) == before && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                        editor->Send(CanRedo),
+                    "rejected and unnecessary column padding leave text and history alone");
+            Require(editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? end : 0) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 0 : end) &&
+                        editor->Send(reverse ? GetRectangularSelectionAnchorVirtualSpace
+                                             : GetRectangularSelectionCaretVirtualSpace) == 2,
+                    "column padding without any inserted spaces keeps the virtual corner");
+        }
+    }
     for (const char* before : {"", "AA\nBB"}) {
         const bool empty = !*before;
         Reset(editor, before, empty ? 0 : 1, empty ? 0 : 4);
@@ -336,6 +453,7 @@ public:
                 StreamFixtures(frame);
                 Rectangles(frame);
                 Variants(editor);
+                ProtectedPadding(frame);
                 NoChangeAndReadOnly(frame);
                 Shortcuts(frame);
                 SavedBytes(frame);

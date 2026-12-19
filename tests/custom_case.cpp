@@ -5,6 +5,8 @@
 #include "native_key_helpers.h"
 #include "custom_case_fixtures.h"
 #include "encoded_file_helpers.h"
+#include "editor/platform/custom_case.h"
+#include "native_transform_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/wx.h>
 #include <utility>
@@ -43,6 +45,70 @@ void ReferenceFixtures(EditorFrame* frame) {
     }
     std::puts("PASS: 36 literal original Windows custom-case fixtures and history");
 }
+#ifdef __WXMSW__
+void NativeMappings(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    struct Fixture {
+        int command;
+        std::string before;
+        std::string after;
+    };
+    const std::string raw = "\xc2\x81";
+    const Fixture fixtures[] = {
+        {CustomCaseCommand::Sentence, "oNE " + raw + " TWO. three", "One " + raw + " two. Three"},
+        {CustomCaseCommand::Title, "oNE " + raw + " tWO", "One " + raw + " Two"},
+        {CustomCaseCommand::Fullwidth, "A" + raw + "B", "Ａ" + raw + "Ｂ"},
+        {CustomCaseCommand::Halfwidth, "Ａ" + raw + "Ｂ", "A" + raw + "B"},
+        {CustomCaseCommand::Hiragana, "ア" + raw + "カ", "あ" + raw + "か"},
+        {CustomCaseCommand::Katakana, "あ" + raw + "か", "ア" + raw + "カ"},
+        {CustomCaseCommand::TraditionalChinese, "汉" + raw + "语", "漢" + raw + "語"},
+        {CustomCaseCommand::SimplifiedChinese, "漢" + raw + "語", "汉" + raw + "语"},
+    };
+    EditorControl editor(frame);
+    bool passed = true;
+    for (const auto& [command, before, after] : fixtures) {
+        const auto matches = [&](const std::string& expected) {
+            const auto start = static_cast<intptr_t>(expected.find(raw));
+            return TestEditor::Text(&editor) == expected &&
+                   *editor.RawNativeBytes() == NativeByteRanges{{start, start + 2}};
+        };
+        const auto start = static_cast<intptr_t>(before.find(raw));
+        EditorCoreObservation::SetNativeText(editor, before, {{start, start + 2}});
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, before.size(), 0);
+        editor.Send(CustomCaseMapping, command);
+        if (!matches(after)) {
+            std::println(stderr, "command {} failed to map text around a native byte pair", command);
+            passed = false;
+            continue;
+        }
+        TestEditor::RequireSelection(&editor, after.size(), 0, "mapping keeps a reversed native selection");
+        editor.Send(Undo);
+        Require(matches(before) && !editor.Send(GetModify), "Undo restores the native bytes and save point");
+        editor.Send(Redo);
+        Require(matches(after), "Redo preserves the native bytes at their mapped offset");
+    }
+    Require(passed, "all custom mappings keep native byte markers");
+
+    const std::string mixed = "A\x1a" + raw + "B\x1a" + raw + "C";
+    EditorCoreObservation::SetNativeText(editor, mixed, {{2, 4}, {6, 8}});
+    editor.Send(SelectAll);
+    editor.Send(CustomCaseMapping, CustomCaseCommand::Fullwidth);
+    Require(TestEditor::Text(&editor) == "Ａ\x1a" + raw + "Ｂ\x1a" + raw + "Ｃ" &&
+                *editor.RawNativeBytes() == NativeByteRanges{{4, 6}, {10, 12}},
+            "literal SUB controls remain distinct from both native runs after expansion");
+
+    const auto nul = std::string("A\0", 2) + raw + " WORD";
+    EditorCoreObservation::SetNativeText(editor, nul, {{2, 4}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SelectAll);
+    editor.Send(CustomCaseMapping, CustomCaseCommand::Sentence);
+    Require(TestEditor::Text(&editor) == nul && !editor.Send(CanUndo),
+            "the unchanged prefix before NUL still suppresses a mapped suffix beyond native bytes");
+}
+#endif
+
 void EmbeddedNulHistory(EditorFrame* frame) {
     auto* editor = frame->Editor();
     // Notepad4 89b8b36 Edit.cpp:1596 compares Title/Sentence through the first
@@ -144,6 +210,19 @@ void UnchangedHistory(EditorFrame* frame, const char* label, int mapping) {
     Require(!editor->Send(CanUndo) && editor->Send(CanRedo) && !editor->Send(GetModify),
             "unchanged custom mapping preserves clean pending redo");
     TestEditor::RequireSelection(editor, 0, 9, "unchanged custom mapping retains range");
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetSel, 7, 3);
+    editor->Send(AddSelection, 3, 0);
+    editor->Send(SetSelectionNCaret, 1, 9);
+    editor->Send(SetMainSelection, 0);
+    NativeSearch::Command(frame, id);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 && editor->Send(GetAnchor) == 7 &&
+                editor->Send(GetCurrentPos) == 3 && editor->Send(GetSelectionNAnchor, 1) == 0 &&
+                editor->Send(GetSelectionNCaret, 1) == 9 && !editor->Send(CanUndo) && editor->Send(CanRedo) &&
+                !editor->Send(GetModify),
+            "an unchanged mapping preserves the nested reversed selection and pending redo");
+    editor->Send(SetMultipleSelection, multiple);
     editor->Send(SetSel, 3, 3);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(!frame->GetMenuBar()->IsEnabled(id), "empty selection disables original custom menu");
@@ -254,6 +333,13 @@ void SavedBytes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("custom-case");
     std::filesystem::create_directory(directory);
+#ifdef __WXMSW__
+    TestFiles::CheckNativeTransform(frame, directory / "native.txt", "oNE \xc2\x81 TWO", "One \xc2\x81 two",
+                                    [](EditorControl& control) {
+                                        control.Send(Message::SelectAll);
+                                        control.Send(Message::CustomCaseMapping, CustomCaseCommand::Sentence);
+                                    });
+#endif
     for (const auto& [label, mapping] :
          {std::pair{"Invert Case", 40208}, std::pair{"Title Case", 40210}, std::pair{"Sentence Case", 40209}}) {
         std::string utf8After = "\x{ef}\x{bb}\x{bf}É i a\r\n";
@@ -349,6 +435,9 @@ public:
                 Shortcuts(frame);
                 SelectionAndHistory(frame);
                 SavedBytes(frame);
+#ifdef __WXMSW__
+                NativeMappings(frame);
+#endif
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
