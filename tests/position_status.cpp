@@ -13,11 +13,13 @@
 #include "native_selection_helpers.h"
 #include <SciLexer.h>
 #include <ScintillaStructures.h>
+#include <wx/apptrait.h>
 #include <wx/statusbr.h>
 #include <wx/textctrl.h>
 #include <wx/dialog.h>
 #include <wx/ffile.h>
 #include <wx/filename.h>
+#include <wx/log.h>
 #include <cstdio>
 #include <initializer_list>
 #include <print>
@@ -28,6 +30,10 @@ namespace {
 using Scintilla::Message;
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+void Pass(const char* message) {
+    std::puts(message);
+    std::fflush(stdout);
 }
 #ifdef __WXGTK__
 class PendingNativeActivity final {
@@ -1219,8 +1225,14 @@ void Mouse(EditorControl* editor, intptr_t position, bool shift) {
 #endif
     wxYield();
 }
+// Let wxWidgets create and own the stderr target so native errors never hang in a modal wxLogGui dialog.
+class PositionStatusAppTraits final : public wxGUIAppTraits {
+public:
+    wxLog* CreateLogTarget() override { return std::make_unique<wxLogStderr>().release(); }
+};
 class PositionStatusApp final : public wxApp {
 public:
+    wxAppTraits* CreateTraits() override { return std::make_unique<PositionStatusAppTraits>().release(); }
     bool OnInit() override {
         settings_ = std::make_unique<SettingsStore>();
         settings_->values = OriginalSettings{};
@@ -1251,7 +1263,7 @@ public:
                 TabDialog::File(frame, 4, 4, false);
                 Status(frame, "Ln 2, Col 5");
                 Require(StatusMetadata(frame).Contains("UTF-8"), "metadata must remain visible");
-                std::puts("PASS: live logical line and core column use tab stops and Unicode characters");
+                Pass("PASS: live logical line and core column use tab stops and Unicode characters");
                 const std::string selected = "\x{E4}\x{B8}\x{AD}\x{E6}\x{96}\x{87}\x{F0}\x{9F}\x{98}\x{80}"
                                              "e\x{CC}\x{81}\t\r\n";
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(selected.c_str()));
@@ -1266,8 +1278,7 @@ public:
                 Status(frame, "Ln 2, Col 1 | Sel 10");
                 editor->Send(Message::GotoPos, 0);
                 Status(frame, "Ln 1, Col 1");
-                std::puts(
-                    "PASS: selection counts Unicode scalars, CR and LF separately and refreshes changed contents");
+                Pass("PASS: selection counts Unicode scalars, CR and LF separately and refreshes changed contents");
                 editor->Send(Message::SetText, 0,
                              reinterpret_cast<intptr_t>("one\n\x{E4}\x{B8}\x{AD}\x{E6}\x{96}\x{87}"));
                 editor->Send(Message::GotoPos, 0);
@@ -1283,7 +1294,7 @@ public:
                             frame->GetStatusBar()->GetStatusText(StatusField::Feedback) == "Match found",
                         "Find must preserve document metadata alongside position and its result");
                 query->GetParent()->Hide();
-                std::puts("PASS: Find updates selection status while retaining encoding, language and search result");
+                Pass("PASS: Find updates selection status while retaining encoding, language and search result");
                 frame->SetSize(frame->FromDIP(wxSize(500, 400)));
                 const std::string longLine(500, 'x');
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(longLine.c_str()));
@@ -1309,7 +1320,7 @@ public:
                     Require(rectangle.width >= status->GetTextExtent(status->GetStatusText(field)).x,
                             "metadata and position fields must fit their native font after window resizing");
                 }
-                std::puts("PASS: resized status fields fit metadata and position at native font metrics");
+                Pass("PASS: resized status fields fit metadata and position at native font metrics");
                 auto* status = frame->GetStatusBar();
                 const auto originalFont = status->GetFont();
                 const int originalWidth = status->GetStatusWidth(StatusField::Line);
@@ -1333,7 +1344,7 @@ public:
                 Status(frame, "Ln 2, Col 2");
                 Mouse(editor, 9, true);
                 Status(frame, "Ln 2, Col 6 | Sel 4");
-                std::puts("PASS: native Right, Shift+Right, mouse and Shift+click update live status");
+                Pass("PASS: native Right, Shift+Right, mouse and Shift+click update live status");
                 std::exception_ptr dialogFailure;
                 wxTimer modalResponse;
                 modalResponse.Bind(wxEVT_TIMER, [frame, &dialogFailure, &modalResponse](wxTimerEvent&) {
@@ -1370,7 +1381,7 @@ public:
                 NativeSearch::Command(frame, wxID_REDO);
                 Status(frame, "Ln 3, Col 2");
                 NativeSearch::Command(frame, wxID_UNDO);
-                std::puts("PASS: Go To Line, edits and native Undo/Redo retain current position status");
+                Pass("PASS: Go To Line, edits and native Undo/Redo retain current position status");
                 editor->Send(Message::SetSel, 9, 5);
                 Status(frame, "Ln 2, Col 2 | Sel 4");
                 Require(frame->Open(std::nullopt).status == OpenStatus::Cancelled, "cancelled Open remains cancelled");
@@ -1396,7 +1407,7 @@ public:
                 Require(StatusMetadata(frame).Contains("UTF-8 (BOM)"), "Open retains encoding/BOM metadata");
                 Require(frame->NewDocument(), "clean New must succeed");
                 Status(frame, "Ln 1, Col 1");
-                std::puts("PASS: cancelled/failed operations preserve real status; successful Open/New reset it");
+                Pass("PASS: cancelled/failed operations preserve real status; successful Open/New reset it");
                 const std::string wrapped = std::string(500, 'x') + "\nlast";
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(wrapped.c_str()));
                 NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", "Word Wrap"));
@@ -1434,7 +1445,7 @@ public:
                         "observing status leaves the real redo action intact");
                 editor->Send(Message::Undo);
                 Require(!editor->Send(Message::GetModify), "observing status leaves the original save point intact");
-                std::puts("PASS: wrapped lines remain logical; collapsed-text status refresh is observational");
+                Pass("PASS: wrapped lines remain logical; collapsed-text status refresh is observational");
                 const std::string batch = std::string(100, 'p') + "\x{E4}\x{B8}\x{AD}\x{E4}\x{B8}\x{AD}";
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(batch.c_str()));
                 editor->Send(Message::SetSel, 100, 106);
@@ -1448,12 +1459,13 @@ public:
                 editor->Send(Message::ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
                 editor->Send(Message::SetSel, 100, 106);
                 Status(frame, "Ln 1, Col 105 | Sel 4");
-                std::puts(
-                    "PASS: batched edits moving a selection and returning its endpoints refresh selected contents");
+                Pass("PASS: batched edits moving a selection and returning its endpoints refresh selected contents");
                 NativeColumns(frame);
+                Pass("PASS: native column, movement, mouse and multi-selection checks");
                 editor->Send(Message::SetSavePoint);
                 SplitNativeCharacters(frame, FileEncoding::Gbk, "\x81]");
                 SplitNativeCharacters(frame, FileEncoding::Gb18030, "\x94\x39\xfc\x36");
+                Pass("PASS: measured native character splitting checks");
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

@@ -186,7 +186,16 @@ add_test(NAME original_search_message_settings COMMAND "${Python3_EXECUTABLE}"
 set_tests_properties(original_search_message_settings PROPERTIES TIMEOUT 60)
 add_editor_test(goto_line go_to_logical_line 30)
 add_editor_test(shell_appearance original_shell_appearance 60)
-add_search_feedback_test(position_status live_position_selection_status 60)
+if(WIN32)
+    add_gui_program(position_status tests/position_status.cpp app_shell)
+    add_test(NAME live_position_selection_status COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_hang_monitor.py"
+        --dump-directory "${CMAKE_BINARY_DIR}/Testing/Temporary/position-status-hangs" --dump-after 45
+        -- "$<TARGET_FILE:position_status>")
+    set_tests_properties(live_position_selection_status PROPERTIES TIMEOUT 60)
+else()
+    add_search_feedback_test(position_status live_position_selection_status 60)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQUAL "3.27")
     set_tests_properties(live_position_selection_status PROPERTIES
         TIMEOUT_SIGNAL_NAME SIGQUIT TIMEOUT_SIGNAL_GRACE_PERIOD 5)
