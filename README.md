@@ -336,16 +336,18 @@ packaging remain future work. See the
 
 ## Code structure
 
-See the [code structure and evolution plan](docs/architecture.md) for module
-responsibilities, state ownership and future feature placement. The source is
-organized into app, document, search, syntax and editor modules, built as runtime,
-feature and application-shell libraries.
+The source is organized into `app`, `document`, `search`, `syntax`, `settings`,
+`text`, `diagnostics`, and `editor` modules under `src/`, built as
+`editor_runtime`, `editor_features`, and `app_shell` libraries in
+`cmake/Targets.cmake`. Layer boundaries are checked by
+`python -X utf8 .github/scripts/checks.py rules`.
 
 ## Build and run
 
-GitHub Actions build and test Windows and isolated Linux X11/Wayland, check
-formatting/static analysis, and run CodeQL. See [CI workflows and local checks](docs/ci.md)
-for triggers, cached dependencies, downloadable builds and retained evidence.
+GitHub Actions (`.github/workflows/`) build and test Windows and isolated Linux
+X11/Wayland, check formatting/structural rules/static analysis, and run CodeQL.
+Pass `--help` to `.github/scripts/ci.py`, `checks.py`, `check_sdk.py`, and
+`binary_size.py` for local CLI flags.
 
 For opt-in native input, clipboard and shutdown tracing, see
 [native diagnostics](docs/diagnostics.md). Ordinary builds exclude tracing.
@@ -450,8 +452,9 @@ Format tracked C++ files under `src/` and `tests/` with clang-format **23.1.2**
 and the repository's `.clang-format`.
 
 Python scripts under `.github/scripts/`, `tools/` and `tests/` use Ruff **0.17.6**
-with the repository's `ruff.toml`. Install the pinned quality tools in a local
-virtual environment as described in [Local checks](docs/ci.md#local-checks), then
-run `ruff check --fix .github/scripts tools tests` and
-`ruff format .github/scripts tools tests`. Quality CI checks both lint and
-formatting with the same configuration and versions.
+with the repository's `ruff.toml`. Install `.github/requirements-quality.txt` in
+a local virtual environment (`python -m venv .ci/quality-venv`), then run
+`ruff check --fix .github/scripts tools tests`,
+`ruff format .github/scripts tools tests`, and
+`python -X utf8 .github/scripts/checks.py rules`. Quality CI checks lint,
+formatting, and structural rules with the same configuration and versions.

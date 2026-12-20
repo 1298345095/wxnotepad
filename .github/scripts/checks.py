@@ -23,8 +23,10 @@ SCINTILLA_INTERNAL_ALLOWED_FILES = ("src/app/editor_print_job.cpp",)
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
 USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)")
 PINNED_ACTION_RE = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+MARKDOWN_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
 LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+CHECKED_MARKDOWN_PATHS = ("AGENTS.md", "GLOSSARY.md", "README.md", "docs/adr")
 
 
 def _strip_cpp_comments(text):
@@ -112,9 +114,26 @@ def check_rules(root=None):
                     "pin external GitHub Actions to a full 40-character commit SHA (e.g. owner/action@<sha> # vN)"
                 )
 
+    markdown_files = [name for name in _tracked_files(base, *CHECKED_MARKDOWN_PATHS) if name.endswith(".md")]
+    for relative in markdown_files:
+        doc_path = base / relative
+        for line_number, line in enumerate(doc_path.read_text(encoding="utf-8").splitlines(), 1):
+            for raw_target in MARKDOWN_LINK_RE.findall(line):
+                target = raw_target.split("#", 1)[0]
+                if not target or "://" in target or target.startswith(("mailto:", "#")):
+                    continue
+                if not (doc_path.parent / target).resolve().exists():
+                    violations.append(
+                        f"{relative}:{line_number}: broken local link {raw_target!r}; "
+                        "update or remove the reference to the missing path"
+                    )
+
     if violations:
         raise SystemExit("Structural rule violations:\n" + "\n".join(f"  - {item}" for item in violations))
-    print(f"Structural rules passed: {len(cpp_files)} C/C++ files, {len(workflow_files)} workflow/action files")
+    print(
+        f"Structural rules passed: {len(cpp_files)} C/C++ files, "
+        f"{len(workflow_files)} workflow/action files, {len(markdown_files)} root/domain docs"
+    )
 
 
 def format_sources(executable):

@@ -292,6 +292,11 @@ class StructuralRules(unittest.TestCase):
                 {".github/workflows/sample.yml": "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@v6\n"},
                 "40-character commit SHA",
             ),
+            (
+                "broken local link in root/domain markdown",
+                {"README.md": "See [missing](docs/does-not-exist.md).\n"},
+                "broken local link",
+            ),
         )
         for label, files, expected in cases:
             with self.subTest(case=label):
