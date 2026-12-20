@@ -224,5 +224,97 @@ class NativeChecks(unittest.TestCase):
                     )
 
 
+class StructuralRules(unittest.TestCase):
+    def _make_repo(self, files):
+        temporary = tempfile.TemporaryDirectory(prefix="wxnotepad-rules-")
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name).resolve()
+        subprocess.run(["git", "init", "-q"], cwd=directory, check=True)
+        for relative, content in files.items():
+            target = directory / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8", newline="\n")
+        subprocess.run(["git", "-c", "core.autocrlf=false", "add", "--", *files.keys()], cwd=directory, check=True)
+        return directory
+
+    def test_repository_passes_structural_rules(self):
+        CHECKS.check_rules(ROOT)
+
+    def test_rejects_each_real_violation_and_names_replacement(self):
+        cases = (
+            (
+                "wxStopWatch in tests",
+                {"tests/sample.cpp": "void f() { wxStopWatch w; }\n"},
+                "tests/steady_stopwatch.h",
+            ),
+            (
+                "wx/stopwatch.h include in tests",
+                {"tests/sample.cpp": "#include <wx/stopwatch.h>\n"},
+                "tests/steady_stopwatch.h",
+            ),
+            (
+                "literal U+FFFD in C++ source",
+                {"tests/sample.cpp": 'const char* s = "\ufffd";\n'},
+                r"\\uFFFD",
+            ),
+            (
+                "chrono::current_zone in tests",
+                {"tests/sample.cpp": "auto z = std::chrono::current_zone();\n"},
+                "std::mktime",
+            ),
+            (
+                "app/ include from feature module",
+                {"src/search/sample.cpp": '#include "app/editor_frame.h"\n'},
+                "src/app/",
+            ),
+            (
+                "wx dialog include from feature module",
+                {"src/document/sample.cpp": "#include <wx/dialog.h>\n"},
+                "src/app/",
+            ),
+            (
+                "editor_core.h include outside src/editor/",
+                {"src/search/sample.cpp": '#include "editor/editor_core.h"\n'},
+                "EditorControl::Core",
+            ),
+            (
+                "SettingsStore include from feature module",
+                {"src/document/sample.cpp": '#include "settings/settings_store.h"\n'},
+                "SettingsStore/IniDocument",
+            ),
+            (
+                "Scintilla::Internal leaked into src/search/",
+                {"src/search/sample.cpp": "Scintilla::Internal::Document* d = nullptr;\n"},
+                "Scintilla::Internal",
+            ),
+            (
+                "unpinned GitHub Action tag",
+                {".github/workflows/sample.yml": "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@v6\n"},
+                "40-character commit SHA",
+            ),
+        )
+        for label, files, expected in cases:
+            with self.subTest(case=label):
+                repo = self._make_repo(files)
+                with self.assertRaises(SystemExit) as raised:
+                    CHECKS.check_rules(repo)
+                self.assertRegex(str(raised.exception), expected)
+
+    def test_allows_comment_mentions_and_documented_exceptions(self):
+        repo = self._make_repo(
+            {
+                "tests/comment_only.cpp": "// Unix wxStopWatch uses UTC; use steady_stopwatch.h\n",
+                "src/document/encoding/codec.cpp": "auto n = Scintilla::Internal::UTF8BytesOfLead(0);\n",
+                "src/app/editor_print_job.cpp": "using Scintilla::Internal::PrintSurface;\n",
+                ".github/workflows/sample.yml": (
+                    "jobs:\n  t:\n    steps:\n"
+                    "      - uses: ./local-action\n"
+                    "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n"
+                ),
+            }
+        )
+        CHECKS.check_rules(repo)
+
+
 if __name__ == "__main__":
     unittest.main()
