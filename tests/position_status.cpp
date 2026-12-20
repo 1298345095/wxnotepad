@@ -1236,6 +1236,7 @@ public:
     bool OnInit() override {
         settings_ = std::make_unique<SettingsStore>();
         settings_->values = OriginalSettings{};
+        settings_->values.fileWatching.mode = FileWatchingMode::None;
         settings_->values.selectOption = 11; // Status actions submit their own query rather than reading the clipboard.
         settings_->values.wordWrap = false;
         auto* frame = new EditorFrame(settings_.get());
@@ -1479,7 +1480,14 @@ public:
         wxApp::OnRun();
         return result_;
     }
-    int OnExit() override { return result_; }
+    int OnExit() override {
+        // Drain any background-thread logs into wxLogStderr before wxAppBase::CleanUp
+        // destroys the active target and clears wxTheApp (which otherwise falls back to
+        // wxMessageOutputBest and a blocking Win32 MessageBox during DoCommonPostCleanup).
+        wxLog::FlushActive();
+        wxApp::OnExit();
+        return result_;
+    }
 
 private:
     std::unique_ptr<SettingsStore> settings_;
