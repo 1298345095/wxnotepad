@@ -4,8 +4,9 @@
 #include "native_transform_helpers.h"
 #include "syntax_menu_helpers.h"
 #include "settings/settings_store.h"
-#include <cstring>
+#include <array>
 #include <print>
+#include <string>
 
 namespace {
 using Scintilla::Message;
@@ -111,21 +112,21 @@ void CheckWithoutPopup(EditorFrame* frame) {
     settings.completeOption &= ~WordCompletionOption::CompleteWord;
     editor->SetCompletionSettings(settings);
     struct Sequence {
-        const char* input;
-        const char* output;
+        std::string input;
+        std::string output;
     };
-    constexpr Sequence sequences[] = {
+    const std::array<Sequence, 4> sequences = {{
         {"x \\alpha", "x \u{03B1}"},
         {"\\:smile:", "\u{1F604}"},
         {"\\gvertneqq", "\u{2269}\u{FE00}"},
         {"\\unknowncommand", "\\unknowncommand\t"},
-    };
+    }};
     for (const auto& sequence : sequences) {
-        const auto caret = std::strlen(sequence.input);
-        Reset(editor, sequence.input, caret);
+        const auto caret = sequence.input.size();
+        Reset(editor, sequence.input.c_str(), caret);
         Tab(frame);
         Require(TestEditor::Text(editor) == sequence.output, "Tab resolves pasted sequences without automatic words");
-        const auto end = std::strlen(sequence.output);
+        const auto end = sequence.output.size();
         TestEditor::RequireSelection(editor, end, end, "Tab places the caret after the complete UTF-8 output");
         editor->Send(Message::Undo);
         Require(TestEditor::Text(editor) == sequence.input && !editor->Send(Message::CanUndo),

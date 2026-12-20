@@ -165,9 +165,10 @@ void Lifecycle(EditorFrame* frame) {
     editor->Send(SetSavePoint);
     Require(frame->NewDocument(), "New succeeds without discarding unsaved content");
     Require(NativeTitle(frame) == "Untitled - wxnotepad", "New clears a transient captured excerpt");
-    const auto first = wxFileName::CreateTempFileName("excerpt first ");
-    const auto second = wxFileName::CreateTempFileName("excerpt second ");
-    const auto saved = wxFileName::CreateTempFileName("excerpt saved ");
+    const TestFiles::TemporaryRoot root;
+    const auto first = TestFiles::Filename(root.Path() / "excerpt first.txt");
+    const auto second = TestFiles::Filename(root.Path() / "excerpt second.txt");
+    const auto saved = TestFiles::Filename(root.Path() / "excerpt saved.txt");
     for (const auto& path : {first, second}) {
         wxFFile file(path, "wb");
         Require(file.Write("captured text") && file.Close(), "write excerpt lifecycle input");
@@ -212,8 +213,6 @@ void Lifecycle(EditorFrame* frame) {
     NativeSearch::Command(frame, readOnlyFile);
     Require(frame->SaveAs(saved).status == SaveStatus::Saved && !NativeTitle(frame).StartsWith("\""),
             "Save As clears the captured excerpt after success");
-    for (const auto& path : {first, second, saved})
-        wxRemoveFile(path);
 }
 void Localized(EditorFrame* frame, bool traditional) {
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
