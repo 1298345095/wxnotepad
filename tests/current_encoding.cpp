@@ -377,7 +377,7 @@ void EncodingAfterFileSwitch(EditorFrame* frame) {
     };
     {
         auto driver = EncodingDialogs::Picker::Current("UTF-16LE");
-        wxTheApp->CallAfter(switchFile);
+        driver.onPrompt = switchFile;
         Command(frame, "More...");
         driver.Stop();
         Require(driver.shown == 1 && driver.found && unchanged(),

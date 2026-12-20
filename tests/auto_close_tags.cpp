@@ -10,9 +10,10 @@
 #include "auto_close_tags_reference.h"
 #include "auto_close_tags_encoding_reference.h"
 #include <cstdio>
-#include <cstring>
 #include <print>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
 namespace {
 void Character(EditorFrame* frame, int ch, bool native) {
@@ -129,16 +130,17 @@ void CheckQuotedAttributes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml, SyntaxLanguage::Php}) {
         ApplySyntaxLanguage(*editor, language);
-        for (const auto* prefix : {"<div title=\"", "<div title='a ", "<div title=\"a '", "<div title='a\nb"}) {
+        for (const std::string& prefix : {std::string("<div title=\""), std::string("<div title='a "),
+                                          std::string("<div title=\"a '"), std::string("<div title='a\nb")}) {
             for (const auto* suffix : {"", " data", "b\">", "b'>"}) {
-                const auto before = std::string(prefix) + suffix;
-                const auto position = std::strlen(prefix);
+                const auto before = prefix + suffix;
+                const auto position = prefix.size();
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>(before.c_str()));
                 editor->Send(GotoPos, position);
                 editor->Send(EmptyUndoBuffer);
                 editor->Send(SetSavePoint);
                 Character(frame, '>', false);
-                if (NativeSearch::Text(editor) != std::string(prefix) + '>' + suffix ||
+                if (NativeSearch::Text(editor) != prefix + '>' + suffix ||
                     editor->Send(GetCurrentPos) != static_cast<intptr_t>(position + 1))
                     throw std::runtime_error("typing > inside a quoted attribute must not insert a closing tag");
                 editor->Send(Undo);
@@ -146,23 +148,34 @@ void CheckQuotedAttributes(EditorFrame* frame) {
                     throw std::runtime_error("one Undo restores the original attribute");
             }
         }
-        for (const auto* prefix :
-             {"<div\tid='a'", "<div\nid='a'", "<div title=\"\"", "<div title='x'", "<div v-if=\"x<limit\"",
-              "<div title='a<b<c'", "<div title=\"<br\"", "<div title='中文'", "<div v-if=\"x>limit\"",
-              "<div title='a>b>c'", "<div title=\"<br>\" id='a'", "<div title='a\n>b'",
-              "<!-- <example> --><div title='x'", "<![CDATA[<example>]]><div title='x'"}) {
-            editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix));
+        for (const std::string& prefix : {
+                 std::string("<div\tid='a'"),
+                 std::string("<div\nid='a'"),
+                 std::string("<div title=\"\""),
+                 std::string("<div title='x'"),
+                 std::string("<div v-if=\"x<limit\""),
+                 std::string("<div title='a<b<c'"),
+                 std::string("<div title=\"<br\""),
+                 std::string("<div title='中文'"),
+                 std::string("<div v-if=\"x>limit\""),
+                 std::string("<div title='a>b>c'"),
+                 std::string("<div title=\"<br>\" id='a'"),
+                 std::string("<div title='a\n>b'"),
+                 std::string("<!-- <example> --><div title='x'"),
+                 std::string("<![CDATA[<example>]]><div title='x'"),
+             }) {
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix.c_str()));
             editor->Send(GotoPos, editor->Send(GetLength));
             editor->Send(EmptyUndoBuffer);
             editor->Send(SetSavePoint);
             Character(frame, '>', false);
-            if (NativeSearch::Text(editor) != std::string(prefix) + "></div>" ||
-                editor->Send(GetCurrentPos) != static_cast<intptr_t>(std::strlen(prefix) + 1)) {
+            if (NativeSearch::Text(editor) != prefix + "></div>" ||
+                editor->Send(GetCurrentPos) != std::ssize(prefix) + 1) {
                 std::println(stderr, "Wrong tag after attribute: {}", NativeSearch::Text(editor));
                 throw std::runtime_error("a completed attribute allows closure of the outer tag only");
             }
             editor->Send(Undo);
-            if (NativeSearch::Text(editor) != std::string(prefix) + '>')
+            if (NativeSearch::Text(editor) != prefix + '>')
                 throw std::runtime_error("the first Undo removes only the generated closing tag");
             editor->Send(Undo);
             if (NativeSearch::Text(editor) != prefix || editor->Send(GetModify) || editor->Send(CanUndo))
@@ -223,18 +236,18 @@ void OriginalCase(EditorFrame* frame, size_t index) {
     editor->Send(Colourise, 0, -1);
     editor->Send(SetReadOnly, item.readOnly);
     Character(frame, item.character, std::string_view(item.before) == "<div" && !item.readOnly);
-    const auto* saved = item.saved;
+    std::string saved = item.saved;
     // The pinned editor mistook the quoted '>' for the end of the tag.
     // Preserve the original capture and verify both edits in markup modes.
     if (item.undo.size() == 1 && (item.language == SyntaxLanguage::Html || item.language == SyntaxLanguage::Xml) &&
         std::string_view(item.before) == R"(<div data="a>b")") {
         saved = R"(<div data="a>b"></div>)";
         const auto caret = item.after.caret;
-        const auto end = static_cast<intptr_t>(std::strlen(saved));
+        const auto end = std::ssize(saved);
         auto typed = item.after;
         typed.canRedo = true;
-        CheckHistory(editor, {saved, caret, caret, true, true, false, {{caret, caret}}}, {typed, *item.undo.begin()},
-                     {typed, {saved, end, end, true, true, false, {{end, end}}}});
+        CheckHistory(editor, {saved.c_str(), caret, caret, true, true, false, {{caret, caret}}},
+                     {typed, *item.undo.begin()}, {typed, {saved.c_str(), end, end, true, true, false, {{end, end}}}});
     } else {
         CheckHistory(editor, item.after, item.undo, item.redo);
     }
