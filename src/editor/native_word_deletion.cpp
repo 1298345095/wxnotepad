@@ -7,6 +7,7 @@
 #include "editor/stream_carets.h"
 #include <algorithm>
 #include <vector>
+#include <wx/scopeguard.h>
 
 namespace core = Scintilla::Internal;
 using Scintilla::CharacterClass;
@@ -258,6 +259,9 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
         if (message != Clear && message != DelWordRight && message != DelWordRightEnd) return false;
         return caret.Position() == pdoc->LengthNoExcept() || erase();
     }
+    // Even independent rows share a native byte history. Plan all of
+    // their spans before deleting the first character or line fragment.
+    if (HasStreamRanges() && !RawNativeBytes()->empty()) return erase();
     const auto hasSplitCaret = [&] {
         for (size_t i = 0; i < sel.Count(); ++i)
             if (split(sel.Range(i).caret.Position())) return true;
@@ -371,6 +375,19 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
             ranges[count - 1].second = std::max(ranges[count - 1].second, range.second);
         else
             ranges[count++] = range;
+    }
+    const bool prepare = count > 1 && !RawNativeBytes()->empty();
+    wxON_BLOCK_EXIT0([&] {
+        if (prepare) nativeBytes_.FinishRangeEdits();
+    });
+    if (prepare) {
+        nativeBytes_.ReserveRangeEdits(0);
+        // Overlapping words and adjacent characters create one Undo action
+        // per merged span. Deletion below starts with the rightmost span.
+        if (pdoc->IsCollectingUndo()) {
+            for (size_t i = 0; i < count; ++i)
+                nativeBytes_.ReserveRangeDeletion(ranges[i].first, ranges[i].second);
+        }
     }
     const auto lines = pdoc->LinesTotal();
     while (count) {

@@ -436,6 +436,61 @@ void CheckDeleteAtRanges(EditorControl& editor) {
     editor.Send(SetMultipleSelection, multiple);
 }
 
+void CheckDeleteAtCarets(EditorControl& editor) {
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    std::string original = "A\nB\n";
+    auto kept = AppendRawRuns(original);
+    auto raw = kept;
+    raw.insert(raw.begin(), {{0, 1}, {2, 3}});
+    for (auto& span : kept) {
+        span.start -= 2;
+        span.end -= 2;
+    }
+    for (const auto command : {DelWordRightEnd, DelWordLeft, DelLineRight, DelLineLeft, Clear}) {
+        const bool left = command == DelWordLeft || command == DelLineLeft;
+        const auto caret = left ? 1 : 0;
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor.Send(Undo);
+        editor.Send(SetSel, caret, caret);
+        editor.Send(AddSelection, caret + 2, caret + 2);
+        const auto erase = [&] { editor.Send(command); };
+        RejectAllocation(&editor, raw.size(), erase, 1);
+        const auto checkOriginal = [&] {
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        editor.Send(CanRedo) && !editor.Send(GetModify) && editor.Send(GetSelections) == 2 &&
+                        editor.Send(GetSelectionNCaret, 0) == caret && editor.Send(GetCurrentPos) == caret + 2,
+                    "rejected caret deletion keeps both lines, byte origins and Redo");
+        };
+        checkOriginal();
+        {
+            const auto bytes =
+                CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            erase();
+            Require(!failure.Injected(), "deleting another word reuses the prepared native history");
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == "\n\n" + original.substr(4) && *editor.RawNativeBytes() == kept &&
+                        editor.Send(GetSelections) == 2 && editor.Send(GetSelectionNCaret, 0) == 0 &&
+                        editor.Send(GetCurrentPos) == 1,
+                    "both carets delete exactly one native letter");
+        };
+        check();
+        editor.Send(Undo);
+        checkOriginal();
+        editor.Send(Redo);
+        check();
+    }
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+}
+
 void CheckTypedEnclosuresAtRanges(EditorControl& editor) {
     const auto multiple = editor.Send(GetMultipleSelection);
     const auto additional = editor.Send(GetAdditionalSelectionTyping);
@@ -1107,6 +1162,7 @@ void CheckSelectionEdits(EditorControl& editor) {
     CheckPlainReplacementAtRanges(editor);
     CheckTypedEnclosuresAtRanges(editor);
     CheckDeleteAtRanges(editor);
+    CheckDeleteAtCarets(editor);
     CheckTabExposedIndentation(editor);
     CheckBlockIndentHistory(editor);
     CheckMixedMainReplacement(editor);

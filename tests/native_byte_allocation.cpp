@@ -627,7 +627,9 @@ void CheckRejectedCaretDeletion(EditorControl& editor) {
                     "a rejected caret deletion preserves both ranges and virtual space");
         };
         check();
-        RejectAllocation(&editor, raw.size() + 1, [&] {
+        // Left removes two disjoint spans. Right collapses both ranges
+        // into one deletion and still uses the single-edit snapshot.
+        RejectAllocation(&editor, left ? raw.size() : raw.size() + 1, [&] {
             if (left)
                 editor.DeleteWord(true);
             else
