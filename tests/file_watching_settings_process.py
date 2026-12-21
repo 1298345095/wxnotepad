@@ -3,12 +3,33 @@
 import argparse
 import os
 import shutil
+import sys
 import tempfile
+import time
 from pathlib import Path
 
 from english_settings import english_settings
 from resource_process import wait_state
 from support.observed_app import Application
+
+
+def replace_bytes(target: Path, data: bytes, staging: Path):
+    """Replace the watched file atomically so polling never sees an O_TRUNC 0-byte state."""
+    staged = staging / target.name
+    staged.write_bytes(data)
+    deadline = time.monotonic() + 5.0
+    while True:
+        try:
+            staged.replace(target)
+            return
+        except PermissionError as error:
+            if (
+                sys.platform != "win32"
+                or getattr(error, "winerror", None) not in (5, 32)
+                or time.monotonic() >= deadline
+            ):
+                raise
+            time.sleep(0.02)
 
 
 def main():
@@ -64,18 +85,20 @@ def main():
             english_settings("[Settings2]\nFileCheckInterval=20\nAutoReloadTimeout=50\n"), encoding="utf-16"
         )
         fixture = folder / "startup.txt"
+        staging = folder / "staging"
+        staging.mkdir()
         fixture.write_bytes(b"initial startup document\n")
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
         app = Application(executable, folder, environment, startup=fixture)
         try:
             expected = b"independently changed startup document\n"
-            fixture.write_bytes(expected)
+            replace_bytes(fixture, expected, staging)
             app.state = wait_state(folder, app.process, lambda state: int(state["length"]) == len(expected))
             # Keep the byte count, caret and clean state fixed across the second reload.
             before = app.state["eol_mode"]
             expected = b"independently changed startup content\r\n"
             assert len(expected) == int(app.state["length"])
-            fixture.write_bytes(expected)
+            replace_bytes(fixture, expected, staging)
             app.state = wait_state(folder, app.process, lambda state: state["eol_mode"] != before)
             assert int(app.state["length"]) == len(expected), app.state
             app.named_menu("File", "Save")
