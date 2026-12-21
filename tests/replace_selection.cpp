@@ -90,11 +90,16 @@ void SelectionExamples(EditorFrame* frame, EditorControl* editor, wxTextCtrl* qu
                     "one Undo restores every selected edit");
             NativeSearch::Command(frame, wxID_REDO);
             Require(NativeSearch::Text(editor) == expected, "one Redo restores every selected edit");
+            NativeSearch::Selection(editor, selectedStart, selectedEnd, "Redo restores the repaired selection");
+            Require((editor->Send(GetAnchor) > editor->Send(GetCurrentPos)) == (anchor > caret),
+                    "Redo restores the replacement direction");
         } else {
             Require(!editor->Send(GetModify) && !editor->Send(CanUndo),
                     "unchanged selection replacements retain history and save point");
         }
     };
+    example("one two", 3, 0, "one", "longer", false, "longer two", 1, 0, 6);
+    example("中文!", 6, 0, "(中)(文)", "$2", true, "文!", 1, 0, 3);
     example("a a a a", 5, 2, "a", "XX", false, "a XX XX a", 2, 4, 7);
     example("中\r\n文 中\r\n文 中\r\n文", 0, 17, "文", "X", false, "中\r\nX 中\r\nX 中\r\n文", 2, 0, 13);
     example("中\r\n文 中\r\n文 中\r\n文", 9, 17, "(中)\\r\\n(文)", "$2:$1", true, "中\r\n文 文:中 中\r\n文", 1, 9, 16);
@@ -103,6 +108,8 @@ void SelectionExamples(EditorFrame* frame, EditorControl* editor, wxTextCtrl* qu
     example("abZ", 0, 2, "bZ|b", "X", true, "abZ", 0, 0, 2);
     example("abZ", 0, 2, "(?=Z)", "_", true, "ab_Z", 1, 0, 3);
     example("中中Z", 0, 6, "(?=中)", "_", true, "_中_中Z", 2, 1, 8);
+    example("中中中", 6, 0, "^z|(?=中)", "", true, "中中中", 3, 0, 6);
+    example("a中中Z", 7, 0, "^z|(?=中)", "_", true, "a_中_中Z", 2, 0, 9);
     example("a\nb\nz", 0, 4, "^", "", true, "a\nb\nz", 3, 0, 4);
     example("a\nb\nz", 0, 4, "^", ">", true, ">a\n>b\n>z", 3, 1, 7);
     example("one one", 0, 3, "one", "one", false, "one one", 1, 0, 3);

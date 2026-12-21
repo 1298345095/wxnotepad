@@ -1,8 +1,9 @@
 #pragma once
 #include <string>
+#include <optional>
 
 class EditorControl;
 
 // Returns false for the original unsupported rectangular selection.
-bool ShowHexCode(EditorControl& editor, bool nativeDefaultEncoding);
-std::string CharacterInformation(EditorControl& editor, bool nativeDefaultEncoding = false);
+bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage);
+std::string CharacterInformation(EditorControl& editor, std::optional<unsigned> nativeCodePage = {});

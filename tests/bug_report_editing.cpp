@@ -13,17 +13,23 @@
 #include <wx/dataobj.h>
 #include <wx/wx.h>
 #include <memory>
+#include <optional>
 #include <chrono>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
+#ifdef __WXMSW__
+#include <richedit.h>
+#endif
 
 namespace {
 using enum Scintilla::Message;
 void Require(bool condition, const char* message) {
     if (!condition) throw NativeFixture::Failure(message);
 }
-std::string RichText(EditorControl& editor) {
-    editor.CopyAsRtf(false);
+std::string RichText(EditorControl& editor, std::optional<unsigned> nativeCodePage = std::nullopt) {
+    editor.CopyAsRtf(nativeCodePage);
     wxTheClipboard->UsePrimarySelection(false);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     do {
@@ -69,6 +75,115 @@ void InvalidCase(EditorFrame& frame) {
     Require(frame.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == original,
             "saving after rejected mapping retains every original byte");
 }
+void RtfText(EditorControl& editor) {
+    using namespace std::string_view_literals;
+    editor.Send(SetLexer, SCLEX_CONTAINER);
+    editor.Send(StyleClearAll);
+    bool correct = true;
+    for (const auto& [bytes, expected] : {
+             std::pair{"a\0tail"sv, R"(a\u0?tail)"sv},
+             std::pair{"b\x{ff}tail"sv, R"(b\u-3?tail)"sv},
+             std::pair{"c\x{e2}\x{82}tail"sv, R"(c\u-3?tail)"sv},
+             std::pair{"d😀tail"sv, R"(d\u-10179?\u-8704?tail)"sv},
+         }) {
+        TestEditor::ResetStream(&editor, "");
+        editor.Send(AddText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
+        editor.Send(SetSel, bytes.size(), 0);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto rtf = RichText(editor);
+        if (!rtf.contains(expected)) {
+            DiagnosticPrint::Print(stderr, "RTF did not preserve <{}> in the selected text\n", expected);
+            correct = false;
+        }
+        Require(TestEditor::Text(&editor) == bytes && editor.Send(GetCurrentPos) == 0 &&
+                    editor.Send(GetAnchor) == static_cast<intptr_t>(bytes.size()) && !editor.Send(CanUndo) &&
+                    !editor.Send(GetModify),
+                "RTF serialization leaves the selected source bytes unchanged");
+    }
+    TestEditor::ResetStream(&editor, "e😀tail", 0, 3);
+    Require(editor.Send(GetSelectionEnd) == 3, "the selected byte range ends inside the emoji");
+    const auto partial = RichText(editor);
+    Require(partial.contains(R"(e\u-3?\par)") && !partial.contains(R"(\u-10179?)"),
+            "RTF does not decode a character using bytes beyond the selected range");
+    Require(correct, "RTF uses complete UTF-16 units and carries text past embedded NULs");
+}
+
+#ifdef __WXMSW__
+void PasteRtf(wxTextCtrl& rich) {
+    const auto hwnd = static_cast<HWND>(rich.GetHandle());
+    const auto format = ::RegisterClipboardFormatW(L"Rich Text Format");
+    Require(::SendMessageW(hwnd, EM_CANPASTE, format, 0), "native RichEdit accepts the RTF format");
+    ::SendMessageW(hwnd, EM_PASTESPECIAL, format, 0);
+}
+#endif
+
+void RtfEscaping(EditorControl& editor) {
+    TestEditor::ResetStream(&editor, "text", 0, 4);
+    editor.Send(SetLexer, SCLEX_CONTAINER);
+    editor.Send(StyleSetFont, std::to_underlying(Scintilla::StylesCommon::Default),
+                reinterpret_cast<intptr_t>(R"(Test{Family}\Face)"));
+    editor.Send(StyleClearAll);
+    bool correct = RichText(editor).contains(R"(Test\{Family\}\\Face;)");
+    if (!correct) DiagnosticPrint::Print(stderr, "RTF font contains unescaped controls\n");
+#ifdef __WXMSW__
+    editor.Send(StyleSetFont, std::to_underlying(Scintilla::StylesCommon::Default),
+                reinterpret_cast<intptr_t>("Consolas"));
+    editor.Send(StyleClearAll);
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetUseTabs, 0);
+    // Second bytes of 表, 府 and 扶 are respectively a backslash,
+    // opening brace and closing brace in Shift-JIS.
+    constexpr unsigned shiftJis = 932;
+    for (const auto& [input, expected] : {
+             std::pair{"A表B", "A表B"},
+             std::pair{"A府扶B", "A府扶B"},
+             std::pair{"A日\tB", "A日  B"},
+             std::pair{"A表\tB", "A表  B"},
+         }) {
+        TestEditor::ResetStream(&editor, input);
+        editor.Send(SelectAll);
+        const auto rtf = RichText(editor, shiftJis);
+        Require(rtf.contains(R"(\ansicpg932)"), "RTF names the document code page");
+        wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                        wxTE_MULTILINE | wxTE_RICH2);
+        PasteRtf(rich);
+        auto actual = rich.GetValue().utf8_string();
+        if (actual.ends_with('\n')) actual.pop_back();
+        if (actual != expected) {
+            DiagnosticPrint::Print(stderr, "RTF pasted <{}> instead of <{}>\n", actual, expected);
+            correct = false;
+        }
+    }
+#endif
+    Require(correct, "RTF escapes font controls and preserves DBCS characters and tab stops");
+}
+
+void RtfCharsets(EditorControl& editor) {
+    TestEditor::ResetStream(&editor, "A表B");
+    editor.Send(SelectAll);
+    editor.Send(SetLexer, SCLEX_CONTAINER);
+    constexpr auto base = std::to_underlying(Scintilla::StylesCommon::Default);
+    editor.Send(StyleSetFont, base, reinterpret_cast<intptr_t>("Consolas"));
+    editor.Send(StyleSetCharacterSet, base, std::to_underlying(Scintilla::CharacterSet::Russian));
+    editor.Send(StyleClearAll);
+    editor.Send(StyleSetCharacterSet, 1, std::to_underlying(Scintilla::CharacterSet::ShiftJis));
+    editor.Send(StartStyling, 0);
+    editor.Send(SetStyling, 1, 0);
+    editor.Send(SetStyling, 3, 1);
+    editor.Send(SetStyling, 1, 0);
+    constexpr unsigned shiftJis = 932;
+    const auto rtf = RichText(editor, shiftJis);
+#ifdef __WXMSW__
+    wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_RICH2);
+    PasteRtf(rich);
+    auto actual = rich.GetValue().utf8_string();
+    if (actual.ends_with('\n')) actual.pop_back();
+    Require(actual == "A表B", "native paste uses the character set of each run of the same font");
+#endif
+    Require(rtf.contains(R"(\fcharset204 Consolas;)") && rtf.contains(R"(\fcharset128 Consolas;)"),
+            "RTF represents both character sets of a shared font family");
+}
 void RtfTabs(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "x\tY\tZ", 0, 5);
     editor.Send(SetTabWidth, 4);
@@ -97,6 +212,23 @@ void RtfBackground(EditorControl& editor) {
             "RTF uses the newline's style for the first paragraph and restores the next background");
     Require(TestEditor::Text(&editor) == "a\nbb\nc" && !editor.Send(GetModify) && !editor.Send(CanUndo),
             "paragraph styling export retains source bytes and history");
+    TestEditor::ResetStream(&editor, "a\nb\n", 0, 4);
+    editor.Send(StyleSetBack, 2, 0x00ff00);
+    editor.Send(StyleSetEOLFilled, 2, 0);
+    editor.Send(StartStyling, 0);
+    editor.Send(SetStyling, 2, 2);
+    editor.Send(SetStyling, 2, 1);
+    const auto mixed = RichText(editor);
+    Require(mixed.contains(R"(\highlight4 a\par)") && mixed.contains(R"(\cbpat3\highlight0)"),
+            "the new filled paragraph clears the previous character highlight");
+#ifdef __WXMSW__
+    wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_RICH2);
+    PasteRtf(rich);
+    wxTextAttr firstStyle, secondStyle;
+    Require(rich.GetStyle(0, firstStyle) && rich.GetStyle(2, secondStyle), "read native pasted styles");
+    Require(firstStyle.GetBackgroundColour() == *wxGREEN && secondStyle.GetBackgroundColour() != *wxGREEN,
+            "highlight does not bleed into a new paragraph");
+#endif
     for (const auto* eol : {"\n", "\r\n", "\r"}) {
         for (const bool terminated : {false, true}) {
             const std::string first = std::string("a") + eol;
@@ -115,7 +247,8 @@ void RtfBackground(EditorControl& editor) {
 }
 void CustomColours() {
     const auto path = TestFiles::TemporaryDirectory("spaced-colours.ini");
-    TestFiles::WriteBytes(path, "[Custom Colors]\n01= \t#112233 \t\n02=#445566\n");
+    TestFiles::WriteBytes(
+        path, "[Custom Colors]\n01= \t#112233 \t\n02=#445566\n03=#12AB34 ; note\n04=#80123456\n05=#-80000001\n");
     FontSettings fonts;
     SyntaxExtensions extensions;
     Require(StyleProfileIO::Import(TestFiles::Filename(path), fonts, extensions), "import the real style profile");
@@ -124,6 +257,9 @@ void CustomColours() {
     const auto loaded = StyleProfileIO::Load(TestFiles::Filename(path), StyleTheme::Default, fonts);
     Require(loaded.customColours[0] == 0x112233 && loaded.customColours[1] == 0x445566,
             "theme loading and explicit import use the same whitespace-tolerant colour parser");
+    Require(fonts.customColours[2] == 0x12ab34 && fonts.customColours[3] == 0xffffff && fonts.customColours[4] == 0 &&
+                fonts.customColours == loaded.customColours,
+            "palette entries accept the original signed hex prefix on import and theme load");
 }
 class EditingBugFixture {
 public:
@@ -147,7 +283,11 @@ private:
             if (const auto mode = wxTheApp->argc > 1 ? wxString(wxTheApp->argv[1]).utf8_string() : std::string("case");
                 mode == "case")
                 InvalidCase(frame);
-            else if (mode == "rtf-tabs")
+            else if (mode == "rtf-text") {
+                RtfText(*frame.Editor());
+                RtfEscaping(*frame.Editor());
+                RtfCharsets(*frame.Editor());
+            } else if (mode == "rtf-tabs")
                 RtfTabs(*frame.Editor());
             else if (mode == "rtf-background")
                 RtfBackground(*frame.Editor());

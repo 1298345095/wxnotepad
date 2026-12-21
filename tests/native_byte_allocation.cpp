@@ -1,7 +1,14 @@
 #include "completion_allocation_fault.h"
+#include "app/window_request.h"
 #include "native_completion_helpers.h"
+#include "native_transform_helpers.h"
+#include "search/search_session.h"
 #include "file_helpers.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/latex_input.h"
+#include "editor/character_information.h"
+#include <ScintillaStructures.h>
+#include <SciLexer.h>
 #include <cstdio>
 #include <exception>
 
@@ -155,6 +162,498 @@ void CheckRejectedFork(EditorFrame* frame) {
     std::puts("PASS: rejected insertion/deletion forks retain redo bytes, provenance and reverse selection");
 }
 
+void CheckRejectedSearches(EditorControl& editor) {
+    // Document::FindText uses a heap buffer for long case-folded queries.
+    const std::string query(1024, 'a');
+    constexpr size_t utf8MaxBytes = 4;
+    constexpr size_t maxFoldingExpansion = 3;
+    const auto size = (query.size() + utf8MaxBytes) * maxFoldingExpansion + 1;
+    const auto failSearch = [&](const auto& action) {
+        editor.Send(SetStatus, Ok);
+        const CompletionAllocationFault::ScopedFailure failure(size);
+        const bool rejected = action();
+        return failure.Injected() && rejected && editor.Send(GetStatus) == BadAlloc;
+    };
+    bool correct = true;
+    TestEditor::ResetStream(&editor, "keep this text", 0, 14);
+    editor.Send(SetSearchFlags, 0);
+    for (const auto command : {SearchInTarget, FindTextFull, SearchNext, SearchPrev}) {
+        editor.Send(TargetWholeDocument);
+        Scintilla::TextToFindFull find{{0, 14}, query.c_str(), static_cast<intptr_t>(query.size()), {0, 0}};
+        if (!failSearch([&] {
+                if (command == FindTextFull) return editor.Send(command, 0, reinterpret_cast<intptr_t>(&find)) == -1;
+                return editor.Send(command, command == SearchInTarget ? query.size() : 0,
+                                   reinterpret_cast<intptr_t>(query.c_str())) == -1;
+            })) {
+            std::fprintf(stderr, "Failed search returned a match for message %d\n", static_cast<int>(command));
+            correct = false;
+        }
+    }
+    SearchSession search(editor);
+    search.Configure({wxString::FromUTF8(query), "x", {}, false});
+    for (const std::string_view action : {"find", "find all", "replace", "replace all", "selection"}) {
+        TestEditor::ResetStream(&editor, "keep this text", 0, 14);
+        const bool rejected = failSearch([&] {
+            if (action == "find") return search.Find(SearchDirection::Forward).status == FindStatus::Failed;
+            if (action == "find all") return search.FindAll(false).status == FindStatus::Failed && !search.MatchCount();
+            if (action == "replace") {
+                const auto result = search.ReplaceOne();
+                return result.editFailed && !result.changed && !result.next;
+            }
+            const auto result = action == "replace all" ? search.ReplaceAll() : search.ReplaceInSelection();
+            return result.status == ReplaceAllStatus::EditFailed && !result.count && !result.changed;
+        });
+        if (!rejected || TestEditor::Text(&editor) != "keep this text" || editor.Send(GetModify) ||
+            editor.Send(CanUndo) || editor.Send(GetAnchor) != 0 || editor.Send(GetCurrentPos) != 14) {
+            std::fprintf(stderr, "Failed %s: status=%lld, document length=%lld\n", action.data(),
+                         static_cast<long long>(editor.Send(GetStatus)),
+                         static_cast<long long>(editor.Send(GetLength)));
+            correct = false;
+        }
+    }
+    Require(correct, "a failed search must never expose the whole target as a match");
+    auto& marks = editor.Occurrences();
+    marks.FindAll("keep", Scintilla::FindOption::MatchCase, false, false);
+    Require(marks.FindAllCount() == 1, "a later scan must not inherit the previous search error");
+    marks.Clear();
+    editor.Send(SetStatus, Ok);
+}
+
+void CheckRejectedReplacements(EditorControl& editor) {
+    const std::string original = "é é é é é é";
+    const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
+    // Deleting the first match reserves the current ranges, the deleted run
+    // and one spare slot. Fail this reservation before any bytes are changed.
+    const auto size = CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 2) * sizeof(NativeByteRange));
+    SearchSession search(editor);
+    bool retained = true;
+    for (const std::string_view action : {"one", "all", "selection"}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto anchor = action == "selection" ? original.size() : 2;
+        editor.Send(SetSel, anchor, 0);
+        search.Configure({wxString::FromUTF8("é"), action == "selection" ? "" : "x", {.matchCase = true}, false});
+        bool rejected = false;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(size);
+            if (action == "one") {
+                const auto result = search.ReplaceOne();
+                rejected = result.editFailed && !result.changed && !result.next;
+            } else {
+                const auto result = action == "all" ? search.ReplaceAll() : search.ReplaceInSelection();
+                rejected = result.status == ReplaceAllStatus::EditFailed && !result.changed && !result.count;
+            }
+            injected = failure.Injected();
+        }
+        Require(injected, "replacement reached the provenance allocation");
+        if (!rejected || editor.Send(GetStatus) != BadAlloc ||
+            editor.Send(GetAnchor) != static_cast<intptr_t>(anchor) || editor.Send(GetCurrentPos) != 0 ||
+            editor.Send(GetModify) || editor.Send(CanUndo) || *editor.RawNativeBytes() != raw ||
+            TestEditor::Text(&editor) != original) {
+            std::fprintf(stderr, "Rejected replacement (%s): reported failure=%d, status=%lld, bytes=%lld\n",
+                         action.data(), rejected, static_cast<long long>(editor.Send(GetStatus)),
+                         static_cast<long long>(editor.Send(GetLength)));
+            retained = false;
+        }
+        editor.Send(SetStatus, Ok);
+    }
+    Require(retained, "failed replacements stop without counting the match or moving the selection");
+
+    // The next deletion needs one fewer range after replacing the first match.
+    search.Configure({wxString::FromUTF8("é"), "x", {.matchCase = true}, false});
+    const auto second = CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+    ReplaceAllResult partial{};
+    bool injected = false;
+    {
+        const CompletionAllocationFault::ScopedFailure failure(second);
+        partial = search.ReplaceAll();
+        injected = failure.Injected();
+    }
+    Require(injected && partial.status == ReplaceAllStatus::EditFailed && partial.changed && partial.count == 1 &&
+                editor.Send(GetStatus) == BadAlloc && TestEditor::Text(&editor) == "x é é é é é",
+            "only the completed replacement counts when the next edit fails");
+    editor.Send(SetStatus, Ok);
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                !editor.Send(GetModify),
+            "one Undo restores the interrupted batch and its byte origins");
+}
+
+void CheckReplacementInsertionFailure(EditorControl& editor) {
+    const std::string original = "é é é é é é";
+    const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
+    bool retained = true;
+    for (const std::string_view operation : {"target", "native", "selection"}) {
+        const bool native = operation == "native";
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, 2, 0);
+        editor.Send(SetTargetStart, 0);
+        editor.Send(SetTargetEnd, 2);
+        // Inserting after removal of the first run needs a spare slot plus
+        // the remaining runs and any native ranges in the inserted text.
+        const auto replace = [&] {
+            if (native)
+                EditorCoreObservation::ReplaceNativeTarget(editor, "X", {{0, 1}});
+            else if (operation == "selection")
+                editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+            else
+                editor.Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("X"));
+        };
+        RejectAllocation(&editor, raw.size() + (native ? 1 : 0), replace);
+        if (TestEditor::Text(&editor) != original || editor.Send(GetModify) || editor.Send(CanUndo) ||
+            *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != 2 || editor.Send(GetCurrentPos) != 0) {
+            std::fprintf(stderr, "Rejected %s insertion left %lld bytes after target removal\n", operation.data(),
+                         static_cast<long long>(editor.Send(GetLength)));
+            retained = false;
+            continue;
+        }
+        replace();
+        const auto changed = editor.RawNativeBytes();
+        Require(TestEditor::Text(&editor) == "X é é é é é" && changed->size() == raw.size() - (native ? 0 : 1) &&
+                    changed->front().start == (native ? 0 : 2),
+                "retry records the intended inserted byte origins");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "retry after allocation failure is one undoable replacement");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == "X é é é é é" && *editor.RawNativeBytes() == *changed,
+                "redo restores the insertion's prepared undo record");
+        editor.Send(Undo);
+    }
+    Require(retained, "failed replacement insertion reservation keeps the original target");
+}
+
+NativeByteRanges AppendRawRuns(std::string& original) {
+    NativeByteRanges raw;
+    for (int i = 0; i < 22; ++i) {
+        const auto start = static_cast<intptr_t>(original.size());
+        original += "é ";
+        raw.push_back({start, start + 2});
+    }
+    return raw;
+}
+
+void CheckRejectedCommands(EditorControl& editor) {
+    std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n// one\n// two\n/* body */\n";
+    original += ",word\n{\n";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    const auto check = [&](const char* command, intptr_t anchor, intptr_t caret, const auto& invoke,
+                           bool rectangle = false) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, anchor, caret);
+        if (rectangle) {
+            editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+            editor.Send(SetRectangularSelectionAnchor, anchor);
+            editor.Send(SetRectangularSelectionCaret, caret);
+        }
+        RejectAllocation(&editor, raw.size() + 1, invoke);
+        Require(!editor.Send(GetUndoSequence), "a failed command closes its undo group");
+        if (TestEditor::Text(&editor) != original || editor.Send(GetModify) || editor.Send(CanUndo) ||
+            *editor.RawNativeBytes() != raw || bool(editor.Send(SelectionIsRectangle)) != rectangle ||
+            editor.Send(rectangle ? GetRectangularSelectionAnchor : GetAnchor) != anchor ||
+            editor.Send(rectangle ? GetRectangularSelectionCaret : GetCurrentPos) != caret) {
+            std::fprintf(stderr, "Rejected %s: bytes=%lld anchor=%lld caret=%lld\n", command,
+                         static_cast<long long>(editor.Send(GetLength)), static_cast<long long>(editor.Send(GetAnchor)),
+                         static_cast<long long>(editor.Send(GetCurrentPos)));
+            retained = false;
+        }
+    };
+    check("enclosure", 1, 0, [&] { editor.EncloseSelection("(", ")"); });
+    check("line modification", 10, 0, [&] { editor.ModifyLines("[", "]", false); });
+    check("number conversion", 1, 0, [&] { editor.ConvertNumberRadix(16); });
+    check("LaTeX completion", 8, 8, [&] { CompleteLatex(editor); });
+    check("show hex", 1, 0, [&] { ShowHexCode(editor, std::nullopt); });
+    const auto typed = [&](int ch) {
+        Scintilla::NotificationData notification{};
+        notification.nmhdr.code = Scintilla::Notification::CharAdded;
+        notification.ch = ch;
+        TypingAssistance(editor).HandleNotification(notification);
+    };
+    const auto comma = static_cast<intptr_t>(original.find(',')) + 1;
+    const auto newline = static_cast<intptr_t>(original.find('{')) + 2;
+    check("comma spacing", comma, comma, [&] { typed(','); });
+    check("auto indentation", newline, newline, [&] { typed('\r'); });
+    check("word completion", 8, 8, [&] {
+        Scintilla::NotificationData notification{};
+        notification.listCompletionMethod = Scintilla::CompletionMethods::Command;
+        notification.position = 3;
+        notification.text = "alphabet()";
+        AcceptWordCompletion(editor, editor.GetCompletionSettings(), notification);
+    });
+    const auto first = static_cast<intptr_t>(original.find("  b"));
+    const auto last = static_cast<intptr_t>(original.find("d\n"));
+    check("Base64", first + 4, first, [&] { editor.ConvertBase64(Base64Conversion::Encode); });
+    check("strip first character", first, last, [&] { editor.StripFirstCharacter(); });
+    check("strip last character", last, first, [&] { editor.StripLastCharacter(); });
+    auto alignment = AlignmentResult::Complete;
+    check("left alignment", first + 1, last, [&] { alignment = editor.AlignLines(AlignmentMode::Left); });
+    Require(alignment == AlignmentResult::EditFailed, "failed line replacement interrupts left alignment");
+    check("right alignment", last, first + 1, [&] { alignment = editor.AlignLines(AlignmentMode::Right); });
+    Require(alignment == AlignmentResult::EditFailed, "failed indentation interrupts right alignment");
+    const auto comments = static_cast<intptr_t>(original.find("// one"));
+    const auto block = static_cast<intptr_t>(original.find("/* body */"));
+    check("add line comments", first + 1, last, [&] { editor.ToggleLineComments("//", true); });
+    check("remove line comments", block, comments + 1, [&] { editor.ToggleLineComments("//", true); });
+    const auto lexer = editor.Send(GetLexer);
+    editor.Send(SetLexer, SCLEX_CPP);
+    check("remove block comment", block + 3, block + 7, [&] {
+        editor.Send(Colourise, 0, -1);
+        const auto style = editor.Send(GetStyleIndexAt, block + 3);
+        Require(style > 0, "the current lexer identifies the comment body");
+        editor.ToggleBlockComments("/*", "*/", static_cast<int>(style));
+    });
+    editor.Send(SetLexer, lexer);
+    check("strip leading", first, last, [&] { editor.StripLeadingBlanks(); });
+    check("strip trailing", last, first, [&] { editor.StripTrailingBlanks(); });
+    check("remove blank lines", first, last, [&] { editor.RemoveBlankLines(false); });
+    check("merge blank lines", first, last + 1, [&] { editor.RemoveBlankLines(true); });
+    check("padding", first + 1, last, [&] { editor.PadWithSpaces(); });
+    check("sort", first + 1, last, [&] { editor.SortLines(); });
+    check("sort rectangle", first, first + 11, [&] { editor.SortLines(); }, true);
+    editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    Require(retained, "rejected edits stop before applying later text or moving the selection");
+}
+
+void CheckRejectedDocumentChanges(EditorFrame* frame) {
+    const auto path = TestFiles::TemporaryDirectory("before-clear.txt");
+    const auto other = TestFiles::TemporaryDirectory("after-clear.txt");
+    TestFiles::WriteBytes(path, "seed");
+    TestFiles::WriteBytes(other, "new file");
+    std::string original = "edited ";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    for (const std::string_view operation : {"open", "new", "encoding", "large"}) {
+        EditorControl editor(frame);
+        DocumentSession document(editor);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), FileEncoding::Utf8}).status ==
+                    OpenStatus::Opened,
+                "open the original document before replacing it");
+        using History = Scintilla::ChangeHistoryOption;
+        editor.SetChangeHistoryOptions(std::to_underlying(History::Enabled) | std::to_underlying(History::Markers));
+        editor.Send(SetUndoSelectionHistory, std::to_underlying(Scintilla::UndoSelectionHistoryOption::Enabled));
+        editor.Send(SetSel, 3, 1);
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        const auto markers = editor.Send(MarkerGet, 0);
+        Require(markers != 0, "replacement records a visible change history marker");
+        editor.Send(SetSel, 4, 1);
+        editor.Occurrences().FindAll("edited", Scintilla::FindOption::MatchCase, false, false);
+        Require(editor.Occurrences().FindAllCount() == 1, "find the edit before replacing the document");
+        const auto revision = editor.DocumentRevision();
+        editor.Send(SetReadOnly, 1);
+        const auto source = document.Path();
+        const auto encoding = document.CurrentEncoding();
+        const auto disk = document.DiskSourceEncoding();
+        bool accepted = false;
+        // ClearAll must reserve space for both the old and the removed native ranges.
+        RejectAllocation(&editor, 2 * raw.size() + 1, [&] {
+            if (operation == "open") {
+                const auto result = document.Load(DocumentLoad::Open{TestFiles::Filename(other), FileEncoding::Utf8});
+                accepted = result.status != OpenStatus::Failed || result.error.empty();
+            } else if (operation == "new")
+                accepted = document.New().status != OpenStatus::Failed;
+            else if (operation == "encoding")
+                accepted = document.SelectEncoding(EncodingChoice(FileEncoding::Windows1252, false, true));
+            else
+                accepted = document.ConvertToLargeFileMode();
+        });
+        const bool readOnly = editor.Send(GetReadOnly);
+        editor.Send(SetReadOnly, 0);
+        if (accepted || document.Path() != source || document.CurrentEncoding() != encoding ||
+            document.DiskSourceEncoding() != disk || document.IsLargeFileMode() || !document.IsModified() ||
+            TestEditor::Text(&editor) != original || *editor.RawNativeBytes() != raw || !readOnly ||
+            !editor.Send(GetUndoCollection) || !editor.Send(CanUndo) || editor.Send(GetAnchor) != 4 ||
+            editor.Send(GetCurrentPos) != 1) {
+            std::fprintf(stderr, "Rejected %s: accepted=%d length=%lld modified=%d undo=%d\n", operation.data(),
+                         accepted, static_cast<long long>(editor.Send(GetLength)), document.IsModified(),
+                         int(editor.Send(CanUndo)));
+            retained = false;
+            continue;
+        }
+        if (editor.DocumentRevision() != revision || editor.Occurrences().FindAllCount() != 1) {
+            std::fprintf(stderr, "Rejected %s invalidated the previous search results\n", operation.data());
+            retained = false;
+        }
+        const bool keptMarkers = editor.Send(MarkerGet, 0) == markers;
+        editor.Send(Undo);
+        if (!keptMarkers || editor.Send(GetAnchor) != 3 || editor.Send(GetCurrentPos) != 1) {
+            std::fprintf(stderr, "Rejected %s: markers retained=%d, undo selection=%lld..%lld\n", operation.data(),
+                         keptMarkers, static_cast<long long>(editor.Send(GetAnchor)),
+                         static_cast<long long>(editor.Send(GetCurrentPos)));
+            retained = false;
+        }
+        Require(TestEditor::Text(&editor) == "seed" && editor.RawNativeBytes()->empty() && !document.IsModified(),
+                "undo still restores the old file after a failed document change");
+    }
+    std::filesystem::remove(path);
+    std::filesystem::remove(other);
+    Require(retained, "failed document clear preserves the previous session and history");
+}
+
+void CheckNativeDocumentInsertion(EditorFrame* frame) {
+    const auto path = TestFiles::TemporaryDirectory("raw-document.txt");
+    std::string bytes;
+    NativeByteRanges raw;
+    for (int i = 0; i < 22; ++i) {
+        const auto start = static_cast<intptr_t>(bytes.size());
+        bytes += "\x81 ";
+        raw.push_back({start, start + 1});
+    }
+    TestFiles::WriteBytes(path, bytes);
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    const DocumentLoad::Open open{TestFiles::Filename(path), gbk};
+    bool intact = true;
+    for (const bool convert : {false, true}) {
+        EditorControl editor(frame);
+        DocumentSession document(editor);
+        if (convert) {
+            Require(document.Load(open).status == OpenStatus::Opened && *editor.RawNativeBytes() == raw,
+                    "open the raw document for live storage conversion");
+        } else {
+            editor.Send(SetText, 0, reinterpret_cast<intptr_t>("previous"));
+        }
+        // Loading a complete document already has all its native ranges.
+        // Rebuilding them after ClearAll used to leave an empty clean buffer.
+        const auto size =
+            CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+        bool success = false;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(size);
+            success = convert ? document.ConvertToLargeFileMode() : document.Load(open).status == OpenStatus::Opened;
+            injected = failure.Injected();
+        }
+        if (injected || !success || document.IsLargeFileMode() != convert || TestEditor::Text(&editor) != bytes ||
+            *editor.RawNativeBytes() != raw || document.IsModified() || editor.Send(CanUndo)) {
+            std::fprintf(stderr, "Native load: convert=%d injected=%d success=%d length=%lld\n", convert, injected,
+                         success, static_cast<long long>(editor.Send(GetLength)));
+            intact = false;
+            continue;
+        }
+        editor.Send(InsertText, 0, reinterpret_cast<intptr_t>("x"));
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == bytes && *editor.RawNativeBytes() == raw && !document.IsModified(),
+                "the installed native ranges survive subsequent edits and Undo");
+    }
+    std::filesystem::remove(path);
+    Require(intact, "opening or converting a native document must install the complete text and original byte ranges");
+}
+
+void CheckRejectedStartupEncoding(EditorFrame* frame) {
+    using enum Scintilla::EndOfLine;
+    auto* editor = frame->Editor();
+    WindowRequest initial;
+    initial.currentEncoding = EncodingChoice(FileEncoding::Utf8);
+    Require(frame->ApplyStartupFormat(initial).empty() && frame->ApplyStartupFormat(initial).empty(),
+            "reapplying the active format is successful");
+    WindowRequest request;
+    request.currentEncoding = EncodingChoice(FileEncoding::Windows1252, false, true);
+    request.eol = CrLf;
+    const std::string text = std::string(2081, 'a') + "\n";
+    const auto storage = std::string(text.size() + 1, ' ').capacity() + 1;
+    const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(storage);
+    bool retained = true;
+    for (const bool restart : {true, false}) {
+        TestEditor::ResetStream(editor, text.c_str(), 7, 2, Lf);
+        editor->Send(SetStatus, Ok);
+        bool rejected = true;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            if (restart) {
+                const auto result = frame->OpenRestartDocument({}, request.currentEncoding, {}, false, 0, 0);
+                rejected = result.status == OpenStatus::Failed && !result.error.empty();
+            } else
+                rejected = !frame->ApplyStartupFormat(request).empty();
+            injected = failure.Injected();
+        }
+        if (!injected || !rejected || editor->Send(GetStatus) != BadAlloc || TestEditor::Text(editor) != text ||
+            editor->Send(GetEOLMode) != std::to_underlying(Lf) || frame->DocumentEncoding() != FileEncoding::Utf8 ||
+            editor->Send(GetCurrentPos) != 2 || editor->Send(GetAnchor) != 7) {
+            std::fprintf(stderr, "Rejected startup format: restart=%d injected=%d rejected=%d status=%lld\n", restart,
+                         injected, rejected, static_cast<long long>(editor->Send(GetStatus)));
+            retained = false;
+        }
+    }
+    editor->Send(SetStatus, Ok);
+    Require(retained, "failed startup encoding stops subsequent edits and reports failure to the caller");
+}
+
+void CheckRejectedLineEndings(EditorFrame* frame) {
+    using enum Scintilla::EndOfLine;
+    auto* editor = frame->Editor();
+    std::string original = "first\nsecond\n";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    for (const bool startup : {false, true}) {
+        EditorCoreObservation::SetNativeText(*editor, original, raw);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(SetEOLMode, std::to_underlying(Lf));
+        const auto command = frame->GetMenuBar()->FindMenuItem("File", "Windows (CR+LF)");
+        Require(command != wxNOT_FOUND, "find the CRLF menu command");
+        WindowRequest request;
+        request.eol = CrLf;
+        RejectAllocation(editor, raw.size() + 1, [&] {
+            if (startup)
+                retained &= !frame->ApplyStartupFormat(request).empty();
+            else
+                NativeSearch::Command(frame, command);
+        });
+        if (editor->Send(GetEOLMode) != std::to_underlying(Lf) || TestEditor::Text(editor) != original ||
+            editor->Send(GetModify) || editor->Send(CanUndo) || *editor->RawNativeBytes() != raw)
+            retained = false;
+    }
+    Require(retained, "a rejected menu or startup conversion must not change the line ending preference");
+}
+
+void CheckRejectedSaveCleanup(EditorFrame* frame) {
+    const auto path = TestFiles::TemporaryDirectory("failed-cleanup.txt");
+    const auto destination = TestFiles::Filename(path);
+    std::string original = "first \nsecond \n";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    for (const std::string_view command : {"save", "save as", "copy"}) {
+        for (const bool convert : {false, true}) {
+            EditorControl editor(frame);
+            DocumentSession document(editor);
+            TestFiles::WriteBytes(path, "previous disk content");
+            if (command == "save")
+                Require(document.Load(DocumentLoad::Open{destination, FileEncoding::Utf8}).status == OpenStatus::Opened,
+                        "open existing cleanup destination");
+            const auto previousPath = document.Path();
+            TestEditor::ResetStream(&editor, "before", 0, 0, Scintilla::EndOfLine::CrLf);
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            document.SetSaveCleanup({.fixLineEndings = convert, .fixTrailingBlanks = true});
+            const auto save = [&] {
+                if (command == "save") return document.Save();
+                return command == "copy" ? document.SaveCopy(destination) : document.SaveAs(destination);
+            };
+            SaveResult result{};
+            RejectAllocation(&editor, raw.size() + 1, [&] { result = save(); });
+            if (result.status != SaveStatus::Failed || result.error.empty() ||
+                TestFiles::Bytes(path) != "previous disk content" || TestEditor::Text(&editor) != original ||
+                !editor.Send(GetModify) || document.Path() != previousPath || editor.Send(GetUndoSequence) ||
+                *editor.RawNativeBytes() != raw) {
+                std::fprintf(stderr, "Save after failed cleanup: command=%s convert=%d result=%d bytes=%zu\n",
+                             command.data(), convert, static_cast<int>(result.status), TestFiles::Bytes(path).size());
+                retained = false;
+            }
+            editor.Send(SetStatus, BadAlloc);
+            Require(save().status == SaveStatus::Saved && TestFiles::Bytes(path) != "previous disk content",
+                    "a retry clears the previous editor failure before applying cleanup");
+        }
+    }
+    std::filesystem::remove(path);
+    Require(retained, "failed save cleanup must stop before writing or adopting a destination");
+}
+
 class NativeByteAllocationApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -163,6 +662,15 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "native compositor presents the provenance allocation fixture");
+                CheckRejectedSearches(*frame->Editor());
+                CheckRejectedReplacements(*frame->Editor());
+                CheckReplacementInsertionFailure(*frame->Editor());
+                CheckRejectedCommands(*frame->Editor());
+                CheckRejectedStartupEncoding(frame);
+                CheckRejectedLineEndings(frame);
+                CheckRejectedSaveCleanup(frame);
+                CheckRejectedDocumentChanges(frame);
+                CheckNativeDocumentInsertion(frame);
                 NativeByteRanges raw;
                 const auto decoded = NativeDefaultEncodingBuffer(std::string(1, '\xff'), raw);
                 if (NativeEncodingChoice() && decoded == std::string(1, '\xff') && raw == NativeByteRanges{{0, 1}}) {

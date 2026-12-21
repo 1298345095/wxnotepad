@@ -2,10 +2,14 @@
 #include "search/search_limits.h"
 #include "search/find_text.h"
 #include "editor/editor_control.h"
+#include "editor/native_byte_runs.h"
 #include "editor/ascii_character.h"
 #include "editor/platform/utf8_scalar.h"
 #include <cstdint>
+#include <expected>
+#include <new>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -45,7 +49,7 @@ void AppendUnicodeEscape(std::string_view input, size_t& index, int value, std::
     }
 }
 
-bool TransformEscape(std::string_view input, size_t& index, std::string& output) {
+bool TransformEscape(std::string_view input, size_t& index, std::string& output, NativeByteRanges* raw) {
     const char next = input[index + 1];
     constexpr std::string_view escapes = "\\abefnrtv";
     constexpr std::string_view values = "\\\a\b\x{1b}\f\n\r\t\v";
@@ -60,21 +64,28 @@ bool TransformEscape(std::string_view input, size_t& index, std::string& output)
     const int value = ReadHexEscape(input, index + 2, digits);
     if (value < 0) return false;
     index += digits + 1;
-    if (next == 'x')
+    if (next == 'x') {
+        if (raw) {
+            const auto position = static_cast<intptr_t>(output.size());
+            if (!raw->empty() && raw->back().end == position)
+                ++raw->back().end;
+            else
+                raw->push_back({position, position + 1});
+        }
         output.push_back(static_cast<char>(value));
-    else
+    } else
         AppendUnicodeEscape(input, index, value, output);
     return true;
 }
 
-std::string TransformBackslashes(const wxString& text, bool transform) {
+std::string TransformBackslashes(const wxString& text, bool transform, NativeByteRanges* raw = nullptr) {
     const auto utf8 = text.utf8_str();
     std::string input(utf8.data(), utf8.length());
     if (!transform) return input;
     std::string output;
     for (size_t index = 0; index < input.size() && input[index]; ++index) {
         const char ch = input[index];
-        if (ch == '\\' && index + 1 < input.size() && TransformEscape(input, index, output)) continue;
+        if (ch == '\\' && index + 1 < input.size() && TransformEscape(input, index, output, raw)) continue;
         output.push_back(ch);
     }
     return output;
@@ -110,26 +121,26 @@ struct MatchRange {
     intptr_t end;
 };
 
-bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchRange match, bool regexStartOfLine) {
+bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchRange match, bool advanceByLine) {
     using enum Scintilla::Message;
     if (cursor.position == cursor.limit) return false;
-    if (match.start == match.end && !regexStartOfLine) cursor.position = editor.Send(PositionAfter, cursor.position);
-    // Keep the original special handling for patterns whose first byte is '^'.
-    if (regexStartOfLine) {
+    if (advanceByLine) {
         if (const auto line = editor.Send(LineFromPosition, cursor.position);
             editor.Send(PositionFromLine, line) == cursor.position)
             cursor.position = editor.Send(PositionFromLine, line + 1);
-        if (cursor.position == cursor.limit) return false;
+        return cursor.position != cursor.limit;
+    }
+    if (match.start == match.end) {
+        cursor.position = editor.Send(PositionAfter, cursor.position);
     }
     return true;
 }
 
-void RepairReplacementSelection(EditorControl& editor, intptr_t replacementEnd) {
+void RepairReplacementSelection(EditorControl& editor, intptr_t replacementEnd, bool reversed) {
     using enum Scintilla::Message;
     if (editor.Send(GetSelectionEnd) >= replacementEnd) return;
-    const auto anchor = editor.Send(GetAnchor);
-    const auto caret = editor.Send(GetCurrentPos);
-    editor.Send(SetSel, anchor > caret ? replacementEnd : anchor, anchor > caret ? caret : replacementEnd);
+    const auto start = editor.Send(GetSelectionStart);
+    editor.Send(SetSel, reversed ? replacementEnd : start, reversed ? start : replacementEnd);
 }
 
 class DeferredUndoAction {
@@ -153,41 +164,90 @@ private:
     bool started_ = false;
 };
 
+FindStatus UnmatchedSearchStatus(EditorControl& editor) {
+    const auto status = static_cast<Scintilla::Status>(editor.Send(Scintilla::Message::GetStatus));
+    if (status == Scintilla::Status::RegEx) return FindStatus::InvalidPattern;
+    return status == Scintilla::Status::Ok ? FindStatus::NotFound : FindStatus::Failed;
+}
+
 struct TargetReplacement {
     intptr_t length;
     bool changed;
 };
 
-std::optional<TargetReplacement> ReplaceTargetIfChanged(EditorControl& editor, intptr_t matchLength,
-                                                        const std::string& replacement, bool regex,
-                                                        DeferredUndoAction* undo = nullptr) {
+std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(EditorControl& editor, intptr_t matchLength,
+                                                                          const NativeTextCopy& replacement, bool regex,
+                                                                          DeferredUndoAction* undo = nullptr) try {
     using enum Scintilla::Message;
-    std::optional<std::string> expanded;
-    std::string_view bytes = replacement;
+    std::optional<NativeTextCopy> expanded;
     if (regex) {
         expanded = editor.ExpandRegexReplacement(replacement);
-        if (!expanded) return std::nullopt;
-        bytes = *expanded;
+        if (!expanded) return std::unexpected(ReplaceAllStatus::ExpansionFailed);
     }
+    const auto& output = expanded ? *expanded : replacement;
+    const auto& bytes = output.bytes;
     if (bytes.size() == static_cast<size_t>(matchLength)) {
         std::string matched(bytes.size() + 1, '\0');
         editor.Send(GetTargetText, 0, reinterpret_cast<intptr_t>(matched.data()));
         matched.resize(bytes.size());
-        if (matched == bytes) return TargetReplacement{matchLength, false};
+        if (matched == bytes) {
+            // Literal replacement text carries no native ranges, even when
+            // its UTF-8 bytes happen to match a marked sequence exactly.
+            const auto raw = editor.RawNativeBytes();
+            NativeByteRanges original;
+            if (!raw->empty())
+                NativeByteRuns::CopyRanges(original, *raw, editor.Send(GetTargetStart), editor.Send(GetTargetEnd), 0);
+            if (original == output.raw) return TargetReplacement{matchLength, false};
+        }
     }
     if (undo) undo->Begin();
-    return TargetReplacement{editor.Send(ReplaceTarget, bytes.size(), reinterpret_cast<intptr_t>(bytes.data())), true};
+    intptr_t inserted;
+    if (!output.raw.empty()) {
+        auto ranges = expanded ? std::move(expanded->raw) : replacement.raw;
+        inserted = editor.ReplaceTargetWithNativeBytes(bytes, std::move(ranges));
+    } else {
+        inserted = editor.Send(ReplaceTarget, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
+    }
+    // Zero is also a successful deletion. Read the status before the next
+    // search clears it and advances using a length that was never applied.
+    if (editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok))
+        return std::unexpected(ReplaceAllStatus::EditFailed);
+    return TargetReplacement{inserted, true};
+} catch (const std::bad_alloc&) {
+    editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
+    return std::unexpected(ReplaceAllStatus::EditFailed);
 }
 
+// Prepare before searching or editing. An empty replacement is a valid
+// deletion and must remain distinct from a failed conversion.
+template <typename Prepare>
+auto PrepareSearchText(EditorControl& editor, Prepare prepare) -> std::optional<decltype(prepare())> {
+    try {
+        return prepare();
+    } catch (const std::bad_alloc&) {
+        editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
+    } catch (const std::length_error&) {
+        editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::Failure));
+    }
+    return std::nullopt;
+}
 } // namespace
 
-std::string SearchSession::QueryBytes() const {
-    const auto bytes = TransformBackslashes(request_.query, request_.options.transformBackslashes);
-    return request_.options.wildcardSearch ? EscapeWildcards(bytes) : bytes;
+std::optional<std::string> SearchSession::QueryBytes() const {
+    return PrepareSearchText(editor_, [this] {
+        auto bytes = TransformBackslashes(request_.query, request_.options.transformBackslashes);
+        if (request_.options.wildcardSearch) return EscapeWildcards(bytes);
+        return bytes;
+    });
 }
 
-std::string SearchSession::ReplacementBytes() const {
-    return TransformBackslashes(request_.replacement, request_.options.transformBackslashes);
+std::optional<NativeTextCopy> SearchSession::ReplacementBytes() const {
+    return PrepareSearchText(editor_, [this] {
+        NativeTextCopy result;
+        result.bytes = TransformBackslashes(request_.replacement, request_.options.transformBackslashes, &result.raw);
+        editor_.PrepareHexReplacement(result);
+        return result;
+    });
 }
 
 bool SearchSession::UsesRegex() const {
@@ -213,13 +273,12 @@ void SearchSession::SeedFindOptions(bool transformBackslashes) {
 }
 
 std::optional<wxString> SearchSession::SelectionAsFindText(size_t maxBytes, bool selectWord) {
-    auto length = editor_.SelectionByteCount();
-    if (length == 0 && selectWord) {
-        editor_.SelectWord();
-        length = editor_.SelectionByteCount();
-    }
-    if (length == 0 || length > maxBytes) return std::nullopt;
-    return wxString::FromUTF8(editor_.SelectedBytes(false, SelectionFormat::Text));
+    if (selectWord && !editor_.SelectionByteCount()) editor_.SelectWord();
+    const auto bytes = editor_.SelectionUtf8(maxBytes);
+    if (bytes.empty()) return std::nullopt;
+    // EditSaveSelectionAsFindText checks the original byte count, then converts
+    // with replacement for malformed UTF-8, including joined selections.
+    return PrepareSearchText(editor_, [&] { return wxString::FromUTF8(WindowsUtf8::ReplaceInvalid(bytes)); });
 }
 
 bool SearchSession::SaveSelectionAsFindText(bool selectWord) {
@@ -246,6 +305,17 @@ void SearchSession::RestoreHistory(std::vector<wxString> find, std::vector<wxStr
 }
 
 void SearchSession::Remember(bool replacement) {
+    if (request_.query.empty()) return;
+    // History is optional. A failed allocation must not leave the submitted
+    // replacement using the previous request's initialization or empty flag.
+    hasFindText_ = true;
+    replacementPrepared_ = replacementPrepared_ || request_.options != SearchOptions{};
+    if (replacement) {
+        lastReplaceEmpty_ = request_.replacement.empty();
+        replacementInitialized_ = true;
+        replacementPrepared_ = replacementPrepared_ || !lastReplaceEmpty_;
+    }
+
     // Original SaveFindReplaceText/MRUList::Add: submitted nonempty values,
     // fewer than 2048 UTF-16 code units, exact comparison, 32 entries.
     const auto add = [](std::vector<wxString>& history, const wxString& text) {
@@ -253,21 +323,18 @@ void SearchSession::Remember(bool replacement) {
         for (const auto ch : text)
             length += ch.GetValue() > 0xffff ? 2 : 1;
         if (text.empty() || length >= SearchLimits::HistoryTextUtf16Units) return;
-        const auto escaped = EscapeFindText(text).text;
+        auto escaped = EscapeFindText(text).text;
         std::erase(history, escaped);
-        history.insert(history.begin(), escaped);
+        history.insert(history.begin(), std::move(escaped));
         if (history.size() > SearchLimits::HistoryEntries) history.resize(SearchLimits::HistoryEntries);
     };
-    if (!request_.query.empty()) {
-        hasFindText_ = true;
-        replacementPrepared_ = replacementPrepared_ || request_.options != SearchOptions{};
+    try {
         add(recentFind_, request_.query);
-        if (replacement) {
-            add(recentReplace_, request_.replacement);
-            lastReplaceEmpty_ = request_.replacement.empty();
-            replacementInitialized_ = true;
-            replacementPrepared_ = replacementPrepared_ || !lastReplaceEmpty_;
-        }
+        if (replacement) add(recentReplace_, request_.replacement);
+    } catch (const std::bad_alloc&) {
+        editor_.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
+    } catch (const std::length_error&) {
+        editor_.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::Failure));
     }
 }
 
@@ -282,18 +349,22 @@ std::optional<size_t> SearchSession::MatchCount() {
 FindAllResult SearchSession::FindAll(bool selectAll) {
     using enum FindStatus;
     using Scintilla::Message;
-    const auto query = QueryBytes();
-    if (!query.length()) return {EmptyQuery};
+    auto query = QueryBytes();
+    if (!query) {
+        // A previous count would overwrite the failure on the next UI update.
+        if (MatchCount()) editor_.Occurrences().Clear();
+        return {Failed};
+    }
+    if (query->empty()) return {EmptyQuery};
     editor_.Send(Message::SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
     const bool multiline =
         (request_.options.regularExpression && request_.options.boostRegex && request_.options.dotAll) ||
-        (request_.options.transformBackslashes && query.find_first_of("\r\n") != std::string::npos);
-    editor_.Occurrences().FindAll(query, SearchFlags(), multiline, request_.bookmarkMatchedLines, selectAll);
-    if (editor_.Send(Message::GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))) {
-        editor_.Occurrences().Clear();
-        return {InvalidPattern};
-    }
-    return {Found, *editor_.Occurrences().FindAllCount()};
+        ((!request_.options.regularExpression || request_.options.transformBackslashes) &&
+         query->find_first_of("\r\n") != std::string::npos);
+    editor_.Occurrences().FindAll(std::move(*query), SearchFlags(), multiline, request_.bookmarkMatchedLines,
+                                  selectAll);
+    if (const auto count = editor_.Occurrences().FindAllCount()) return {Found, *count};
+    return {UnmatchedSearchStatus(editor_)};
 }
 
 void SearchSession::SetWrapConfirmation(std::function<bool(SearchDirection)> confirm) {
@@ -321,11 +392,12 @@ FindResult SearchSession::Find(SearchDirection direction, bool extendSelection) 
 FindResult SearchSession::FindTarget(intptr_t start, SearchDirection direction, bool allowWrap) {
     const bool forward = direction == SearchDirection::Forward;
     const auto query = QueryBytes();
-    if (!query.length()) return {FindStatus::EmptyQuery};
+    if (!query) return {FindStatus::Failed};
+    if (query->empty()) return {FindStatus::EmptyQuery};
     using Scintilla::Message;
     const auto flags = SearchFlags();
     const auto length = editor_.Send(Message::GetLength);
-    const auto search = [this, &query, flags](intptr_t from, intptr_t to) {
+    const auto search = [this, &query = *query, flags](intptr_t from, intptr_t to) {
         using enum Scintilla::Message;
         editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(flags)));
         editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
@@ -333,9 +405,7 @@ FindResult SearchSession::FindTarget(intptr_t start, SearchDirection direction, 
         editor_.Send(SetTargetEnd, to);
         if (editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data())) >= 0)
             return FindStatus::Found;
-        return editor_.Send(GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))
-                   ? FindStatus::InvalidPattern
-                   : FindStatus::NotFound;
+        return UnmatchedSearchStatus(editor_);
     };
     bool wrapped = false;
     // EditFindNext/EditFindPrev use the selection endpoint directly, even
@@ -396,6 +466,7 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     const auto end = editor_.Send(GetSelectionEnd);
     // Pinned EditReplace revalidates captures from selection start to EOF.
     const auto match = FindTarget(start, SearchDirection::Forward, true);
+    if (match.status == FindStatus::Failed) return {false, std::nullopt, true};
     if (match.status != FindStatus::Found) return {false, match};
     if (match.wrapped || match.start != start || match.end != end) {
         SelectMatch(match);
@@ -404,8 +475,13 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     bool changesBytes = false;
     auto after = end;
     if (applyReplacement) {
-        const auto result = ReplaceTargetIfChanged(editor_, end - start, ReplacementBytes(), UsesRegex());
-        if (!result) return {};
+        const auto revision = editor_.DocumentRevision();
+        const auto replacement = ReplacementBytes();
+        if (!replacement) return {false, std::nullopt, true};
+        const auto result = ReplaceTargetIfChanged(editor_, end - start, *replacement, UsesRegex());
+        if (!result)
+            return {editor_.DocumentRevision() != revision, std::nullopt,
+                    result.error() == ReplaceAllStatus::EditFailed};
         changesBytes = result->changed;
         if (changesBytes) after = editor_.Send(GetTargetEnd);
     }
@@ -414,55 +490,71 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
 }
 
 ReplaceAllResult SearchSession::ReplaceAll() {
-    return ReplaceRange(false);
+    return ReplaceRange(false, SelectionRepair::PreserveDirection);
 }
 
-ReplaceAllResult SearchSession::ReplaceInSelection() {
+ReplaceAllResult SearchSession::ReplaceInSelection(SelectionRepair repair) {
     if (editor_.Send(Scintilla::Message::SelectionIsRectangle)) return {ReplaceAllStatus::RectangularSelection};
-    return ReplaceRange(true);
+    return ReplaceRange(true, repair);
 }
 
-ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
+ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair repair) {
     using enum Scintilla::Message;
     if (editor_.Send(GetReadOnly)) return {ReplaceAllStatus::ReadOnly};
     const auto query = QueryBytes();
+    if (!query) return {ReplaceAllStatus::EditFailed};
+    if (query->empty()) return {ReplaceAllStatus::Completed};
     const auto replacement = ReplacementBytes();
+    if (!replacement) return {ReplaceAllStatus::EditFailed};
+    const auto revision = editor_.DocumentRevision();
     size_t count = 0;
-    bool editing = false;
+    // A full-range replacement can collapse both endpoints before repair.
+    const bool reversed = inSelection && editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos);
     const bool regex = UsesRegex();
-    const bool regexStartOfLine = regex && query.starts_with('^');
+    const bool regexStartOfLine = regex && query->starts_with('^');
+    const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
     intptr_t replacementEnd = cursor.position;
+    bool changed = false;
     editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(SearchFlags())));
     {
         DeferredUndoAction undo(editor_);
         // An initial empty document is eligible; original EditReplaceAll stops
         // once a replacement reaches the updated document end.
-        while (query.length() && (cursor.position < cursor.limit || (regex && cursor.position == cursor.limit))) {
+        while (cursor.position < cursor.limit || (regex && cursor.position == cursor.limit)) {
             editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
             editor_.Send(SetTargetStart, cursor.position);
             editor_.Send(SetTargetEnd, cursor.limit);
-            if (editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data())) < 0) {
-                if (editor_.Send(GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx)))
+            if (editor_.Send(SearchInTarget, query->length(), reinterpret_cast<intptr_t>(query->data())) < 0) {
+                const auto status = UnmatchedSearchStatus(editor_);
+                if (status == FindStatus::InvalidPattern)
                     return {ReplaceAllStatus::InvalidPattern, count, undo.Started()};
+                if (status == FindStatus::Failed) return {ReplaceAllStatus::EditFailed, count, undo.Started()};
                 break;
             }
             const MatchRange match{.start = editor_.Send(GetTargetStart), .end = editor_.Send(GetTargetEnd)};
             // Keep document-end matching context and the live selection limit.
             if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
             const auto matchLength = match.end - match.start;
-            const auto result = ReplaceTargetIfChanged(editor_, matchLength, replacement, regex, &undo);
-            if (!result) return {ReplaceAllStatus::ExpansionFailed, count, undo.Started()};
+            const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo);
+            if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};
             cursor.limit += result->length - matchLength;
             cursor.position = match.start + result->length;
             ++count;
             replacementEnd = cursor.position;
-            if (!AdvanceReplacement(editor_, cursor, match, regexStartOfLine)) break;
+            // An empty alternative in ^z|(?=a) can repeat mid-line. Advance one character
+            // for possible empty alternatives, keeping the original line rule for deletions.
+            const bool advanceByLine = regexStartOfLine && (matchLength != 0 || !mayHaveAlternatives);
+            if (!AdvanceReplacement(editor_, cursor, match, advanceByLine)) break;
         }
-        editing = undo.Started();
+        changed = undo.Started();
+        if (inSelection && count && repair == SelectionRepair::PreserveDirection)
+            RepairReplacementSelection(editor_, replacementEnd, reversed);
     }
-    // End the original undo group BEFORE repairing selection endpoints.
-    if (inSelection && count) RepairReplacementSelection(editor_, replacementEnd);
-    return {ReplaceAllStatus::Completed, count, editing};
+    // Update Timestamps uses the live endpoints after closing the undo group.
+    // A fully replaced marker then selects forward, but Redo restores the collapsed caret.
+    if (inSelection && count && repair == SelectionRepair::AfterUndoGroup)
+        RepairReplacementSelection(editor_, replacementEnd, editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos));
+    return {ReplaceAllStatus::Completed, count, changed};
 }

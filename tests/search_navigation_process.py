@@ -1,4 +1,4 @@
-"""Keep the navigation fixture's private pointer clear of application toolbar help."""
+"""Keep search feedback fixtures' private pointer clear of application toolbar help."""
 
 import os
 import subprocess

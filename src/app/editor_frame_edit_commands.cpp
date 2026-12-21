@@ -50,7 +50,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateEditMenu() {
         wxID_SELECTALL);
     const int swap = wxWindow::NewControlId();
     edit->Append(swap, _("S&wap\tCtrl+K"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->SwapClipboard(document_.IsDefaultEncoding()); }, swap);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->SwapClipboard(document_.NativeBufferCodePage()); }, swap);
     Bind(
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) {
@@ -121,7 +121,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateEditMenu() {
     const int copyRtf = wxWindow::NewControlId();
     // TRANSLATORS: Copies styled text to the clipboard in Rich Text Format (IDM_EDIT_COPYRTF).
     clipboard->Append(copyRtf, _("Copy as &RTF"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->CopyAsRtf(document_.IsDefaultEncoding()); }, copyRtf);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->CopyAsRtf(document_.NativeBufferCodePage()); }, copyRtf);
     Bind(
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
@@ -502,6 +502,8 @@ void EditorFrame::AppendLineCommands(wxMenu* edit) {
                 const auto result = editor_->AlignLines(alignmentMode_);
                 if (result == AlignmentResult::RectangularSelection)
                     ShowRectangularSelectionWarning(this);
+                else if (result == AlignmentResult::EditFailed)
+                    ShowReplacementFailure(this);
                 else if (result == AlignmentResult::LinesTooLong)
                     wxMessageBox(_("This operation can't be performed (lines too long)."), "wxnotepad",
                                  wxOK | wxICON_INFORMATION, this);
@@ -727,13 +729,14 @@ void EditorFrame::AppendLineSelectionCommands(wxMenu* edit) {
 
 void EditorFrame::InsertDateTime(bool shortDate) {
     const auto& preferences = Preferences();
-    editor_->InsertDateTime(shortDate ? DateTimeInsertion::Short : DateTimeInsertion::Long,
-                            shortDate ? preferences.dateTimeShort : preferences.dateTimeLong);
+    if (!editor_->InsertDateTime(shortDate ? DateTimeInsertion::Short : DateTimeInsertion::Long,
+                                 shortDate ? preferences.dateTimeShort : preferences.dateTimeLong))
+        wxMessageBox(_("Invalid date/time format."), "wxnotepad", wxOK | wxICON_WARNING, this);
 }
 
 void EditorFrame::InsertFileName(FileNamePart part) {
     auto text = document_.FileNameText(part);
-    if (document_.IsDefaultEncoding()) text = NativeDefaultEncodingText(text);
+    if (const auto page = document_.NativeBufferCodePage()) text = NativeDefaultEncodingText(text, *page);
     const auto bytes = text.ToStdString(wxConvUTF8);
     editor_->Send(Scintilla::Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(bytes.c_str()));
 }
@@ -887,9 +890,12 @@ void EditorFrame::UpdateTimestamps() {
     request.options.boostRegex = false;
     request.options.legacyRegex = true;
     timestamps.Configure(std::move(request));
-    const auto result = editor_->Send(Scintilla::Message::GetSelectionEmpty) ? timestamps.ReplaceAll()
-                                                                             : timestamps.ReplaceInSelection();
-    if (result.status == ReplaceAllStatus::RectangularSelection) {
+    const auto result = editor_->Send(Scintilla::Message::GetSelectionEmpty)
+                            ? timestamps.ReplaceAll()
+                            : timestamps.ReplaceInSelection(SearchSession::SelectionRepair::AfterUndoGroup);
+    if (result.status == ReplaceAllStatus::EditFailed) {
+        ShowReplacementFailure(this);
+    } else if (result.status == ReplaceAllStatus::RectangularSelection) {
         ShowReplaceSelectionWarning(this);
     } else if (result.count) {
         ShowFeedbackMessage(
@@ -905,7 +911,7 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (!ShowHexCode(*editor_, document_.IsDefaultEncoding())) ShowRectangularSelectionWarning(this);
+            if (!ShowHexCode(*editor_, document_.NativeBufferCodePage())) ShowRectangularSelectionWarning(this);
         },
         showHex);
     Bind(
@@ -916,7 +922,7 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            const auto technical = CharacterInformation(*editor_, document_.IsDefaultEncoding());
+            const auto technical = CharacterInformation(*editor_, document_.NativeBufferCodePage());
             const auto payload = wxString::FromUTF8(technical);
             editor_->Send(Scintilla::Message::CopyText, technical.size(), reinterpret_cast<intptr_t>(technical.data()));
             wxDialog dialog(this, wxID_ANY, _("Character Info"));

@@ -1,7 +1,10 @@
 #include "diagnostics/print.h"
 #include "editor/editor_core.h"
+#include "editor/platform/clipboard.h"
 #include "editor/platform/text_measurement.h"
 #include "completion_allocation_fault.h"
+#include "file_helpers.h"
+#include "syntax/syntax_scheme.h"
 #include "native_key_helpers.h"
 #include "native_paint_helpers.h"
 #include "native_renderer_helpers.h"
@@ -19,6 +22,19 @@
 
 // Observe the production paint state without adding an application test API.
 struct EditorCoreObservation {
+    static bool Paste(EditorControl& editor, EditorClipboard::ReadResult& text, bool append) {
+        using Placement = EditorControl::Core::PastePlacement;
+        return editor.core_->RunNativeOperation([&] {
+            editor.core_->PasteText(text, std::nullopt, append ? Placement::AppendWithNewlines : Placement::Selection);
+        });
+    }
+    static bool ApplySwap(EditorControl& editor, const std::string& text) {
+        return editor.core_->RunNativeOperation(
+            [&] { editor.core_->ApplySwap(text, static_cast<intptr_t>(text.size())); });
+    }
+    static void SetRaw(EditorControl& editor, NativeByteSnapshot raw) {
+        editor.core_->SetInitialNativeBytes(std::move(raw));
+    }
     static bool PaintIdle(const EditorControl& editor) {
         return editor.core_->paintState == decltype(editor.core_->paintState)::notPainting;
     }
@@ -266,7 +282,7 @@ private:
     bool completed_ = false;
 };
 
-enum class DocumentFailurePoint { Insertion, Undo };
+enum class DocumentFailurePoint { Insertion, Undo, BeforeInsertion, Disarmed };
 
 class CommittedModificationFailure final : public core::DocWatcher {
 public:
@@ -298,6 +314,14 @@ public:
         // Injection is armed by committed edits or Undo, outside read-only modification attempts.
     }
     void NotifyModified(core::Document*, core::DocModification modification, void*) override {
+        if (point_ == DocumentFailurePoint::BeforeInsertion &&
+            Scintilla::FlagSet(modification.modificationType, Scintilla::ModificationFlags::BeforeInsert)) {
+            if (!skip_) {
+                point_ = DocumentFailurePoint::Disarmed;
+                throw std::bad_alloc();
+            }
+            --skip_;
+        }
         if (point_ == DocumentFailurePoint::Undo &&
             Scintilla::FlagSet(modification.modificationType, Scintilla::ModificationFlags::Undo) &&
             Scintilla::FlagSet(modification.modificationType, Scintilla::ModificationFlags::BeforeDelete))
@@ -554,6 +578,294 @@ void CheckNativeRecovery(EditorControl* editor) {
     std::puts("PASS: native measurement/paint failures recover without changing document history");
 }
 
+void CheckPartialReplacements(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    bool stopped = true;
+    for (const bool sort : {false, true}) {
+        EditorControl editor(frame);
+        // The suffix after a failed completion has a matching brace at
+        // the proposed insertion offset. Its contents must survive.
+        const char* original = sort ? "z\na\ntail" : "foabc(Q)";
+        const char* suffix = sort ? "tail" : "abc(Q)";
+        TestEditor::ResetStream(&editor, original, sort ? 0 : 2, sort ? 3 : 2, Scintilla::EndOfLine::Lf);
+        editor.Send(SetStatus, Ok);
+        {
+            CommittedModificationFailure failure(editor, DocumentFailurePoint::BeforeInsertion);
+            if (sort) {
+                editor.SortLines();
+            } else {
+                Scintilla::NotificationData notification{};
+                notification.listCompletionMethod = Scintilla::CompletionMethods::Command;
+                notification.position = 0;
+                notification.text = "foo()";
+                AcceptWordCompletion(editor, editor.GetCompletionSettings(), notification);
+            }
+        }
+        if (editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != suffix || editor.Send(GetAnchor) ||
+            editor.Send(GetCurrentPos) || editor.Send(GetUndoSequence)) {
+            std::println(stderr, "{} after partial replacement: '{}' ({}, {})", sort ? "sort" : "completion",
+                         TestEditor::Text(&editor), editor.Send(GetAnchor), editor.Send(GetCurrentPos));
+            stopped = false;
+        }
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo), "Undo restores a partial replacement");
+    }
+    Require(stopped, "failed replacements do not modify or select the suffix");
+}
+
+void CheckSwapFailure(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    for (const bool reversed : {false, true}) {
+        EditorControl editor(frame);
+        TestEditor::ResetStream(&editor, "Aoldtail", reversed ? 4 : 1, reversed ? 1 : 4);
+        editor.Send(SetStatus, Ok);
+        bool rejected = false;
+        {
+            CommittedModificationFailure failure(editor, DocumentFailurePoint::BeforeInsertion);
+            rejected = !EditorCoreObservation::ApplySwap(editor, "new");
+        }
+        Require(editor.Send(GetStatus) == BadAlloc && TestEditor::Text(&editor) == "Atail",
+                "Swap reports failed insertion after deleting the original selection");
+        Require(rejected && editor.Send(GetAnchor) == 1 && editor.Send(GetCurrentPos) == 1,
+                "failed Swap must not select unrelated text after the deletion");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "Aoldtail" && !editor.Send(CanUndo), "one Undo restores the partial Swap");
+    }
+}
+
+void CheckAppendFailure(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    bool stopped = true;
+    // Fail the initial separator, the payload or the final newline.
+    constexpr std::array<std::string_view, 3> partial{"seed", "seed\n", "seed\ntext"};
+    for (size_t index = 0; index < partial.size(); ++index) {
+        EditorControl editor(frame);
+        TestEditor::ResetStream(&editor, "seed", 2, 0, Scintilla::EndOfLine::Lf);
+        editor.SetAutoIndent(true);
+        editor.Send(SetStatus, Ok);
+        EditorClipboard::ReadResult text{"text"};
+        bool rejected = false;
+        {
+            CommittedModificationFailure failure(editor, DocumentFailurePoint::BeforeInsertion, index);
+            rejected = !EditorCoreObservation::Paste(editor, text, true);
+        }
+        if (!rejected || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != partial[index] ||
+            !editor.AutoIndentEnabled() || (editor.Send(CanUndo) != 0) != (index != 0)) {
+            std::println(stderr, "Append step {} rejected={} bytes={}", index, rejected, editor.Send(GetLength));
+            stopped = false;
+        }
+        if (editor.Send(CanUndo)) editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "seed" && !editor.Send(CanUndo), "one Undo restores a partial append");
+    }
+    Require(stopped, "append stops and reports failures including both separator edits");
+}
+
+void CheckPasteAllocation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    bool preserved = true;
+    for (const std::string_view operation : {"convert", "append", "ranges"}) {
+        EditorControl editor(frame);
+        const std::string original = "é é é é é é";
+        TestEditor::ResetStream(&editor, original.c_str(), 2, 0);
+        editor.Send(SetPasteConvertEndings, 1);
+        editor.SetAutoIndent(true);
+        editor.Send(SetStatus, Ok);
+        const bool append = operation == "append";
+        const bool ranges = operation == "ranges";
+        EditorClipboard::ReadResult text{ranges ? "X" : std::string(1000, 'x')};
+        // Use the same string growth policy as TransformLineEnds.
+        const auto converted = core::Document::TransformLineEnds(text.text, Scintilla::EndOfLine::CrLf);
+        auto bytes = converted.capacity() + 1;
+        if (ranges) {
+            const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
+            EditorCoreObservation::SetRaw(editor, std::make_shared<const NativeByteRanges>(raw));
+            bytes = CompletionAllocationFault::ByteVectorAllocationSize(raw.size() * sizeof(NativeByteRange));
+        }
+        const auto before = editor.RawNativeBytes();
+        bool rejected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            rejected = !EditorCoreObservation::Paste(editor, text, append) && failure.Injected();
+        }
+        if (!rejected || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != original ||
+            *editor.RawNativeBytes() != *before || editor.Send(CanUndo) || editor.Send(GetModify) ||
+            editor.Send(GetAnchor) != 2 || editor.Send(GetCurrentPos) || !editor.AutoIndentEnabled()) {
+            std::println(stderr, "Paste {}: rejected={} length={} indent={}", operation, rejected,
+                         editor.Send(GetLength), editor.AutoIndentEnabled());
+            preserved = false;
+        }
+    }
+    Require(preserved, "failed paste preparation retains text, selection, history and indentation");
+}
+
+void CheckLineCutAllocation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    editor.Occurrences().SetOptions(0);
+    const std::string line(2047, 'x');
+    const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(line.capacity() + 1);
+    bool preserved = true;
+    for (const bool explicitLine : {false, true}) {
+        TestEditor::ResetStream(&editor, line.c_str(), 15, explicitLine ? 4 : 15);
+        editor.Send(SetStatus, Ok);
+        bool injected = false;
+        bool escaped = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            try {
+                if (explicitLine)
+                    editor.CutLine();
+                else
+                    editor.Cut();
+            } catch (const std::bad_alloc&) {
+                escaped = true;
+            }
+            injected = failure.Injected();
+        }
+        if (!injected || escaped || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != line ||
+            editor.Send(GetModify) || editor.Send(CanUndo)) {
+            std::println(stderr, "Cut Line explicit={} injected={} escaped={}", explicitLine, injected, escaped);
+            preserved = false;
+        }
+    }
+    Require(preserved, "a rejected whole-line copy reports the error before deleting any bytes");
+}
+
+void CheckSelectionAllocation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    // RangeText, the combined ranges and SelectionText each allocate this size.
+    // Reject the next copy made for the caller, including the string terminator.
+    constexpr size_t bufferSize = 128;
+    const std::string text(bufferSize - 1, '1');
+    bool preserved = true;
+    for (const std::string_view operation : {"radix", "mark", "text", "utf8", "native"}) {
+        editor.Occurrences().SetOptions(0);
+        TestEditor::ResetStream(&editor, text.c_str(), text.size(), 0);
+        editor.Send(SetStatus, Ok);
+        bool injected = false;
+        bool escaped = false;
+        std::string copied;
+        try {
+            const bool native = operation == "native";
+            const CompletionAllocationFault::ScopedFailure failure(native ? 0 : bufferSize, native ? 0 : 3);
+            if (native)
+                copied = editor.NativeSelectedBytes();
+            else if (operation == "radix")
+                editor.ConvertNumberRadix(16);
+            else if (operation == "mark")
+                editor.Occurrences().SetOptions(MarkOccurrenceOption_Enabled);
+            else if (operation == "text")
+                copied = editor.SelectedBytes(std::nullopt, SelectionFormat::Text);
+            else
+                copied = editor.SelectionUtf8();
+            injected = failure.Injected();
+        } catch (const std::bad_alloc&) {
+            escaped = true;
+        }
+        if (!injected || escaped || !copied.empty() || editor.Send(GetStatus) != BadAlloc ||
+            TestEditor::Text(&editor) != text || editor.Send(GetModify) || editor.Send(CanUndo) ||
+            editor.Send(GetAnchor) != static_cast<intptr_t>(text.size()) || editor.Send(GetCurrentPos) ||
+            editor.Occurrences().MatchCount() || editor.Occurrences().Pending()) {
+            std::println(stderr, "Rejected {} copy: injected={} escaped={} length={} status={}", operation, injected,
+                         escaped, editor.Send(GetLength), editor.Send(GetStatus));
+            preserved = false;
+        }
+    }
+    Require(preserved, "failure to copy the selection leaves the text and history intact");
+}
+
+void CheckDocumentAllocation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    const auto path = TestFiles::TemporaryDirectory("incoming.txt");
+    const std::string text(8192, 'a');
+    TestFiles::WriteBytes(path, text);
+    // The loader asks for a spare byte, and SplitVector adds a zero sentinel.
+    const auto requested = text.size() + 1 + sizeof(int);
+    const auto bytes = CompletionAllocationFault::ByteVectorAllocationSize(requested);
+    bool preserved = true;
+    for (const bool convert : {false, true}) {
+        // The second equal-sized allocation holds the style bytes.
+        for (const size_t skip : {0u, 1u}) {
+            EditorControl editor(frame);
+            DocumentSession document(editor);
+            document.New();
+            document.SelectLanguage(SyntaxLanguage::Cpp);
+            const auto lexer = editor.Send(GetLexer);
+            const std::string previous = convert ? text : "unsaved edits";
+            editor.Send(AddText, previous.size(), reinterpret_cast<intptr_t>(previous.data()));
+            editor.Send(SetSel, 3, 1);
+            const auto current = document.CurrentEncoding();
+            const auto replace = [&] {
+                if (convert) return document.SelectEncoding(EncodingChoice(FileEncoding::Windows1252, false, true));
+                return document.Load(DocumentLoad::Open{TestFiles::Filename(path), FileEncoding::Utf8}).status ==
+                       OpenStatus::Opened;
+            };
+            bool accepted = false;
+            bool injected = false;
+            {
+                const CompletionAllocationFault::ScopedFailure failure(bytes, skip);
+                accepted = replace();
+                injected = failure.Injected();
+            }
+            if (!injected || accepted || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != previous ||
+                !document.Path().empty() || document.CurrentEncoding() != current || !document.IsModified() ||
+                !editor.Send(CanUndo) || editor.Send(GetAnchor) != 3 || editor.Send(GetCurrentPos) != 1) {
+                std::println(stderr, "Rejected allocation: convert={} injected={} accepted={} length={} status={}",
+                             convert, injected, accepted, editor.Send(GetLength), editor.Send(GetStatus));
+                preserved = false;
+                continue;
+            }
+            editor.Send(SetStatus, Ok);
+            Require(replace() && TestEditor::Text(&editor) == text && !editor.Send(CanUndo),
+                    "retry installs the complete incoming document");
+            if (convert) Require(editor.Send(GetLexer) == lexer, "encoding conversion retains the current lexer");
+        }
+    }
+    std::filesystem::remove(path);
+    Require(preserved, "document storage must be available before clearing unsaved text");
+}
+
+void CheckBufferGrowth(EditorControl& editor) {
+    core::SplitVector<char> bytes;
+    bytes.ReAllocate(8);
+    bytes.InsertFromArray(0, "abcd", 4);
+    const auto gap = bytes.GapLength();
+    bool rejected = false;
+    {
+        const CompletionAllocationFault::ScopedFailure failure;
+        try {
+            bytes.ReAllocate(1024);
+        } catch (const std::bad_alloc&) {
+            rejected = failure.Injected();
+        }
+    }
+    Require(rejected, "reject a text buffer expansion");
+    const bool unchanged = bytes.GapLength() == gap && bytes.Length() == 4;
+    if (!unchanged) std::println(stderr, "Failed reserve changed the gap from {} to {}", gap, bytes.GapLength());
+
+    core::SplitVector<char> full;
+    full.ReAllocate(4);
+    full.InsertFromArray(0, "abcd", 4);
+    for (const char value : std::string_view("XYZ")) {
+        full.ReAllocate(static_cast<size_t>(full.Length()) + 1);
+        Require(full.GapLength() == 1, "each one-byte expansion creates one usable byte");
+        full.Insert(2, value);
+    }
+    Require(unchanged, "a rejected expansion leaves the original gap intact");
+    bytes.ReAllocate(1024);
+    bytes.Insert(2, 'X');
+    Require(std::string_view(bytes.BufferPointer()) == "abXcd" && std::string_view(full.BufferPointer()) == "abZYXcd",
+            "both a retried expansion and one-byte expansions support insertion inside the buffer");
+
+    using enum Scintilla::Message;
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc"));
+    editor.Send(ClearAll);
+    const auto* empty = reinterpret_cast<const char*>(editor.Send(GetCharacterPointer));
+    Require(empty && *empty == '\0', "a cleared document exposes a terminated empty character buffer");
+}
+
 void CheckSurfaces(EditorFrame* frame, bool presented) {
     Require(presented, "the native compositor presents the surface failure fixture");
     wxBitmap bitmap;
@@ -569,6 +881,14 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckCommittedModificationRecovery(frame->Editor());
     CheckUndoRecovery(frame->Editor());
     CheckRectangularUndoRecovery(frame->Editor());
+    CheckBufferGrowth(*frame->Editor());
+    CheckDocumentAllocation(frame);
+    CheckSelectionAllocation(frame);
+    CheckLineCutAllocation(frame);
+    CheckPasteAllocation(frame);
+    CheckAppendFailure(frame);
+    CheckSwapFailure(frame);
+    CheckPartialReplacements(frame);
 }
 
 class SurfaceInitializationApp final : public wxApp {

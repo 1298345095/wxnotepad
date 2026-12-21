@@ -6,23 +6,29 @@
 #include <wx/msgdlg.h>
 #include <wx/stdpaths.h>
 #include <wx/translation.h>
-#ifdef __WXMSW__
-#include <windows.h>
-#endif
 
 namespace {
 wxString FormatSelectionCommand(const wxString& commandTemplate, const wxString& selected) {
     // Original EditSelectionAction uses wsprintfW, whose formatted result is
     // limited to 1024 UTF-16 units, including the template's literal text.
     constexpr size_t OriginalFormatLimit = 1024;
-#ifdef __WXMSW__
-    wchar_t command[OriginalFormatLimit + 1]{};
-    wsprintfW(command, commandTemplate.wc_str(), selected.wc_str());
-    return command;
-#else
-    const auto formatted = wxString::Format(commandTemplate, selected);
-    return Utf16::Prefix(formatted, OriginalFormatLimit);
-#endif
+    // Only %s and %% are template tokens. A URL escape such as %20
+    // followed by a letter must never become a printf directive.
+    const auto substitution = Utf16::Prefix(selected, OriginalFormatLimit);
+    wxString command;
+    for (size_t i = 0; i < commandTemplate.size() && command.size() < OriginalFormatLimit; ++i) {
+        if (commandTemplate[i] == '%' && i + 1 < commandTemplate.size()) {
+            const auto next = commandTemplate[i + 1];
+            if (next == 's') {
+                command += substitution;
+                ++i;
+                continue;
+            }
+            if (next == '%') ++i;
+        }
+        command += commandTemplate[i];
+    }
+    return Utf16::Prefix(command, OriginalFormatLimit);
 }
 } // namespace
 

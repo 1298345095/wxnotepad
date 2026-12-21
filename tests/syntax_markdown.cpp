@@ -283,6 +283,25 @@ void OriginalOracle(EditorFrame* frame) {
     std::puts(
         "PASS: 48 independent original Markdown dialect style/fold states including incremental edit and Undo/Redo");
 }
+void LinkTargets(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const std::string source = "[jump](#target)\n\n<a id='target'>\n";
+    const auto start = static_cast<intptr_t>(source.find("id="));
+    for (const auto& dialect : dialects) {
+        Choose(frame, dialect.name);
+        TestEditor::ResetStream(editor, source.c_str(), 10, 10);
+        editor->Send(Colourise, 0, -1);
+        Require(editor->Send(GetStyleIndexAt, 10) == SCE_MARKDOWN_PAREN_LINK, "lexer recognizes the local fragment");
+        Require(frame->OpenSelection(), "resolve an anchor from inside a styled Markdown destination");
+        TestEditor::RequireSelection(editor, start, start + 11, "caret navigation excludes Markdown delimiters");
+        for (const auto style : {SCE_MARKDOWN_PAREN_LINK, SCE_MARKDOWN_ANGLE_LINK, SCE_MARKDOWN_PLAIN_LINK})
+            Require(editor->Send(StyleGetHotSpot, style), "Markdown destinations inherit the global link hotspot");
+        Require(!editor->Send(StyleGetHotSpot, SCE_MARKDOWN_LINK_TEXT), "the displayed label is not a destination");
+        Choose(frame, "Plain Text");
+        Require(!editor->Send(StyleGetHotSpot, SCE_MARKDOWN_PAREN_LINK), "leaving Markdown clears link hotspots");
+    }
+}
 class MarkdownApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -302,6 +321,7 @@ public:
                 OriginalOracle(frame);
                 Workflows(frame, *settings_);
                 NativeStylesAndFoldSearch(frame);
+                LinkTargets(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}", error.what());

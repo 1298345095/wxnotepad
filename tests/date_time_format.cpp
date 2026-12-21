@@ -47,6 +47,19 @@ int main(int argc, char**) {
 #endif
     }
     ok &= check(DateTimeInsertion::UtcDateTime, 0, "1970-01-01T00:00:00Z");
+#ifdef __WXMSW__
+    static bool called = false;
+    const _invalid_parameter_handler observer = [](const wchar_t*, const wchar_t*, const wchar_t*, unsigned,
+                                                   uintptr_t) { called = true; };
+    const auto previous = _set_thread_local_invalid_parameter_handler(observer);
+    ok &= check(DateTimeInsertion::Short, ticks, "", "%Q");
+    ok &= check(DateTimeInsertion::Long, ticks, "", "%");
+    const auto restored = _set_thread_local_invalid_parameter_handler(previous);
+    if (called || restored != observer) {
+        std::fputs("Invalid time formats must be contained without changing the caller's CRT handler.\n", stderr);
+        ok = false;
+    }
+#endif
     if (ok) std::puts("PASS: pinned insertion formats, local rollover, Unicode templates and 100ns precision");
     return ok ? 0 : 1;
 }

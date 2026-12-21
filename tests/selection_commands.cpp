@@ -311,6 +311,35 @@ void FilePolicyCases(EditorFrame* frame, const int* commands) {
     std::puts("PASS: dirty state, both history directions and independent UTF-16LE/BOM disk bytes");
 }
 
+void CheckSelectionBytes(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "abcd\r\nabcd", 1, 1, Scintilla::EndOfLine::CrLf);
+    editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>("|"));
+    editor->Send(AddSelection, 7, 7);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty), "two empty carets");
+    const bool empty = editor->NativeSelectedBytes().empty() && editor->NativeSelectedBytes(false).empty();
+    if (!empty) std::println(stderr, "Empty carets emitted a native copy separator");
+
+    editor->Send(SetSelectionNCaret, 0, 2);
+    editor->Send(SetSelectionNCaret, 1, 8);
+    bool same = true;
+    for (const auto mode :
+         {Scintilla::SelectionMode::Stream, Scintilla::SelectionMode::Rectangle, Scintilla::SelectionMode::Thin}) {
+        editor->Send(SetSelectionMode, std::to_underlying(mode));
+        const auto expected = editor->SelectedBytes(std::nullopt, SelectionFormat::Binary);
+        Require(expected == (mode == Scintilla::SelectionMode::Rectangle ? "b\r\nb" : "b|b") &&
+                    expected.size() == editor->SelectionByteCount(),
+                "Scintilla selection bytes agree with the selection count");
+        if (editor->NativeSelectedBytes() != expected ||
+            editor->SelectedBytes(Scintilla::CpUtf8, SelectionFormat::Text) != expected) {
+            std::println(stderr, "Native copy separator mismatch in mode {}", std::to_underlying(mode));
+            same = false;
+        }
+    }
+    editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(""));
+    Require(empty && same, "native selection extraction follows Scintilla empty and separator rules");
+}
+
 class SelectionCommandsApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -324,6 +353,7 @@ public:
                     commands[index] = frame->GetMenuBar()->FindMenuItem(index == 0 ? "Edit" : "Search", names[index]);
                     Require(commands[index] != wxNOT_FOUND, "native menus expose every original selection command");
                 }
+                CheckSelectionBytes(frame->Editor());
                 ReferenceCases(frame, commands.data());
                 KeyboardCases(frame, commands.data());
                 ViewportCases(frame, commands.data());

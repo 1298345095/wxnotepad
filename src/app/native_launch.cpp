@@ -17,6 +17,26 @@ constexpr int ChildStartupClipboardDescriptor = STDERR_FILENO + 1;
 } // namespace
 #endif
 
+#ifdef __WXMSW__
+wxString NativeLaunch::QuoteWindowsArgument(const wxString& value) {
+    // Windows argv quoting: double backslashes before a quote or closing quote.
+    wxString result = "\"";
+    size_t backslashes = 0;
+    for (const auto character : value) {
+        if (character == '\\') {
+            ++backslashes;
+            continue;
+        }
+        result += wxString('\\', backslashes * (character == '"' ? 2 : 1));
+        backslashes = 0;
+        if (character == '"') result += '\\';
+        result += character;
+    }
+    result += wxString('\\', backslashes * 2);
+    return result + '"';
+}
+#endif
+
 bool NativeLaunch::SpawnArguments(const std::vector<wxString>& arguments, const wxString& workingDirectory,
                                   wxString& error, [[maybe_unused]] int startupClipboardDescriptor) {
     if (arguments.empty()) return false;
@@ -51,14 +71,16 @@ bool NativeLaunch::SpawnArguments(const std::vector<wxString>& arguments, const 
     }
     return launched;
 #else
-    std::vector<const wchar_t*> argv;
-    for (const auto& argument : arguments)
-        argv.push_back(argument.wc_str());
-    argv.push_back(nullptr);
+    // wxMSW's argv overload loses backslashes before embedded and closing quotes.
+    wxString command;
+    for (const auto& argument : arguments) {
+        if (!command.empty()) command += ' ';
+        command += QuoteWindowsArgument(argument);
+    }
     wxExecuteEnv environment;
     environment.cwd = workingDirectory;
     const wxLogNull noGuiLog;
-    const bool launched = wxExecute(argv.data(), wxEXEC_ASYNC, nullptr, &environment) > 0;
+    const bool launched = wxExecute(command, wxEXEC_ASYNC, nullptr, &environment) > 0;
     if (!launched) error = wxSysErrorMsg();
     return launched;
 #endif

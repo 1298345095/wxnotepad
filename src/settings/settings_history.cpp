@@ -1,9 +1,49 @@
 #include "settings/settings_store.h"
 #include "settings/ini_update.h"
 #include "settings/recent_files.h"
+#include "settings/search_settings.h"
 #include "search/search_limits.h"
 #include <algorithm>
+#include <iterator>
 #include <utility>
+
+namespace {
+int StoredRecentFiles(const IniDocument& document) {
+    return document.ReadInt("SaveRecentFiles", RecentFiles::MinimumCapacity << 1);
+}
+
+int StoredCapacity(const IniDocument& document) {
+    return std::max(StoredRecentFiles(document) >> 1, RecentFiles::MinimumCapacity);
+}
+} // namespace
+
+void SettingsStore::HistoryOptions::MergeStored(const IniDocument& document, const HistoryOptions& previous,
+                                                const OriginalSettings& current, const OriginalSettings& saved) {
+    if (saveFiles == previous.saveFiles) saveFiles = (StoredRecentFiles(document) & 1) != 0;
+    if (capacity == previous.capacity) capacity = StoredCapacity(document);
+    const bool localSearchEnabled = saveSearch;
+    if (saveSearch == previous.saveSearch) saveSearch = document.ReadBool("SaveFindReplace", false);
+    const auto changed = dialogOptions ^ previous.dialogOptions;
+    const auto stored = document.ReadInt("FindReplaceOption", FindReplaceOption_Default);
+    dialogOptions = (dialogOptions & changed) | (stored & ~changed);
+    if (saveSearch) {
+        const int storedFlags = document.ReadInt("FindReplaceFlag", 0);
+        if (!localSearchEnabled)
+            searchFlags = storedFlags;
+        else if (previous.saveSearch)
+            searchFlags = MergeSearchFlags(current, saved, previous.searchFlags, storedFlags);
+    }
+}
+
+void SettingsStore::HistoryOptions::Write(IniDocument& document, const OriginalSettings& defaults) const {
+    document.WriteInt("SaveRecentFiles",
+                      static_cast<int>((static_cast<unsigned>(capacity) << 1) | static_cast<unsigned>(saveFiles)),
+                      RecentFiles::MinimumCapacity << 1);
+    document.WriteBool("SaveFindReplace", saveSearch, defaults.saveFindReplace);
+    document.WriteInt("FindReplaceOption", dialogOptions, defaults.findReplaceOption);
+    // Original FindReplaceOpacityLevel, like OpacityLevel, is Settings2 load-only.
+    document.WriteInt("FindReplaceFlag", saveSearch ? searchFlags : defaults.findReplaceFlag, defaults.findReplaceFlag);
+}
 
 bool SettingsStore::HistorySection::IsRemoved(const wxString& item) const {
     return std::ranges::any_of(removed, [&](const wxString& entry) {
@@ -22,7 +62,7 @@ void SettingsStore::HistorySection::EraseRemoved(HistoryEntries& items) const {
 
 SettingsStore::HistoryEntries SettingsStore::ReadHistory(const HistorySection& section) const {
     if (!section.IsFileHistory()) return document_.ReadHistory(section.name, SearchLimits::HistoryEntries);
-    auto items = document_.ReadHistory(section.name, recentFileCapacity_, true);
+    auto items = document_.ReadHistory(section.name, StoredCapacity(document_), true);
     for (auto& path : items)
         path = RecentFiles::ExpandPath(path);
     return items;
@@ -62,7 +102,7 @@ void SettingsStore::RemoveRecentFile(size_t index) {
 
 void SettingsStore::RemoveStoredHistory(HistorySection& section, const wxString* singleFile) {
     IniDocument latest(Path());
-    const IniDirectoryUpdate update(Path());
+    IniDirectoryUpdate update(Path());
     const bool loaded = update.Load(latest);
     if (loaded) document_ = std::move(latest);
     auto stored = ReadHistory(section);
@@ -101,16 +141,40 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
     auto merged = ReadHistory(section);
     section.EraseRemoved(merged);
     if (enabled) {
-        for (auto item = local.rbegin(); item != local.rend(); ++item) {
+        const HistoryEntries empty;
+        const auto& previous = savedValues_ ? (*savedValues_).*section.entries : empty;
+        if (section.removed.empty() && local == previous && merged != local) return merged;
+        const int capacity =
+            section.IsFileHistory() ? StoredCapacity(document_) : static_cast<int>(SearchLimits::HistoryEntries);
+        const auto equal = [&](const wxString& left, const wxString& right) {
+            return section.IsFileHistory() ? RecentFiles::Equal(left, right) : left == right;
+        };
+        const auto stored = [&](const wxString& item) {
+            return std::ranges::any_of(merged, [&](const auto& old) { return equal(old, item); });
+        };
+        // Additions and promotions form a prefix. The untouched tail remains
+        // in its original relative order, possibly with gaps.
+        auto prior = previous.rbegin();
+        auto changed = local.rbegin();
+        for (; changed != local.rend(); ++changed) {
+            prior = std::find_if(prior, previous.rend(), [&](const auto& old) { return equal(old, *changed); });
+            if (prior == previous.rend() || section.IsRemoved(*changed)) break;
+            ++prior;
+        }
+        // Keep MergeSave order when everything fits. Otherwise replay only
+        // local changes so shared old entries cannot evict a peer's new ones.
+        const auto additions = std::count_if(changed, local.rend(), [&](const auto& item) { return !stored(item); });
+        const auto start = std::ssize(merged) + additions > capacity ? changed : local.rbegin();
+        for (auto item = start; item != local.rend(); ++item) {
+            if (item < changed && !stored(*item)) continue;
             if (section.IsFileHistory()) {
-                RecentFiles::Add(merged, *item, recentFileCapacity_);
+                RecentFiles::Add(merged, *item, capacity);
             } else {
                 std::erase(merged, *item);
                 merged.insert(merged.begin(), *item);
             }
         }
-        if (!section.IsFileHistory() && merged.size() > SearchLimits::HistoryEntries)
-            merged.resize(SearchLimits::HistoryEntries);
+        if (merged.size() > static_cast<size_t>(capacity)) merged.resize(capacity);
     }
     WriteHistory(section, merged);
     return merged;

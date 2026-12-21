@@ -6,7 +6,9 @@
 #include <wx/listbox.h>
 #include <wx/timer.h>
 #include <wx/treectrl.h>
+#include <functional>
 #include <iterator>
+#include <utility>
 
 namespace EncodingDialogs {
 // Both picker timers run inside ShowModal. Closing a GTK dialog while its
@@ -33,6 +35,7 @@ public:
     wxString initial;
     int shown = 0;
     bool found = false;
+    std::function<void()> onPrompt;
 
 private:
     enum class Kind { Current, Reload };
@@ -67,9 +70,14 @@ private:
             kind_ == Kind::Current ? wxGetTranslation("Select Encoding") : wxGetTranslation("Reload With Encoding");
         for (auto* window : wxTopLevelWindows) {
             auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || !dialog->IsModal() || dialog->GetTitle() != title) continue;
+            if (!dialog || !dialog->IsShown() || !dialog->IsModal() || dialog->GetTitle() != title) continue;
             ++shown;
             found = kind_ == Kind::Current ? SelectCurrent(*dialog) : SelectSource(*dialog);
+            if (auto callback = std::exchange(onPrompt, {})) {
+                // Consume the callback before modal response dispatch can re-enter the timer.
+                Stop();
+                callback();
+            }
             wxCommandEvent response(wxEVT_BUTTON, found ? response_ : wxID_CANCEL);
             dialog->GetEventHandler()->ProcessEvent(response);
             return;

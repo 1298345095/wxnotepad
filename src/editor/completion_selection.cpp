@@ -1,11 +1,14 @@
 // Original Notepad4 89b8b36 Notepad4.cpp SCN_AUTOCSELECTION and
 // ScintillaWin.cpp HandleLaTeXTabCompletion; licenses/Notepad4.txt.
 #include "editor/editor_control.h"
+#include "editor/completion_escape.h"
+#include "editor/latex_input.h"
 #include "editor/platform/core_headers.h"
 #include <LaTeXInput.h>
 #include <array>
-namespace {
+#include <utility>
 using Scintilla::Message;
+
 bool CompleteLatex(EditorControl& editor) {
     using enum Scintilla::Message;
     if (editor.Send(AutoCActive) || editor.Send(GetSelections) > 1 || !editor.Send(GetSelectionEmpty) ||
@@ -25,7 +28,8 @@ bool CompleteLatex(EditorControl& editor) {
         --ptr;
         *ptr = ch;
     } while (position >= 0 && ptr != buffer.data());
-    if (ch != '\\') return false;
+    // The original DBCS check excludes a backslash that is a trail byte.
+    if (ch != '\\' || MayBeNativeTrail(editor, *editor.RawNativeBytes(), position)) return false;
     const auto length = buffer.data() + buffer.size() - 1 - ptr;
     const uint32_t character = GetLaTeXInputUnicodeCharacter(ptr, length);
     if (!character) return false;
@@ -36,10 +40,13 @@ bool CompleteLatex(EditorControl& editor) {
     Scintilla::Internal::UTF8FromUTF16(characters, text.data(), text.size());
     editor.Send(SetTargetStart, position);
     editor.Send(SetTargetEnd, caret);
-    editor.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.c_str()));
-    editor.Send(SetSel, position + text.size(), position + text.size());
+    const auto inserted = editor.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.c_str()));
+    // Consume Tab even when the edit failed, leaving the input sequence in place.
+    if (inserted == static_cast<intptr_t>(text.size())) editor.Send(SetSel, position + inserted, position + inserted);
     return true;
 }
+
+namespace {
 struct CompletionText {
     std::string text;
     intptr_t offset;
@@ -89,13 +96,27 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     const auto caret = editor.Send(Message::GetCurrentPos);
     const auto completion = PrepareCompletionText(editor, notification.text, caret);
     const auto newPosition = notification.position + completion.offset;
+    const auto anchor = editor.Send(Message::GetAnchor);
+    const auto revision = editor.DocumentRevision();
+    constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    editor.Send(Message::SetStatus, ok);
     editor.Send(Message::BeginUndoAction);
     editor.Send(Message::SetSel, notification.position, caret);
-    editor.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(completion.text.c_str()));
-    editor.Send(Message::SetSel, newPosition, newPosition);
-    if (completion.closeBrace && editor.IsOpenBraceMatched(newPosition - 1, newPosition + 1))
-        editor.Send(Message::Clear);
+    if (editor.Send(Message::GetStatus) == ok)
+        editor.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(completion.text.c_str()));
+    // ReplaceSel can delete the prefix before insertion fails. The proposed
+    // caret then points into unrelated text, so skip brace removal and Tab.
+    const bool unchanged = editor.DocumentRevision() == revision;
+    const bool rejected = !editor.Send(Message::GetReadOnly) &&
+                          (editor.Send(Message::GetStatus) != ok || (unchanged && !completion.text.empty()));
+    if (rejected) {
+        if (unchanged) editor.Send(Message::SetSel, anchor, caret);
+    } else {
+        editor.Send(Message::SetSel, newPosition, newPosition);
+        if (completion.closeBrace && editor.IsOpenBraceMatched(newPosition - 1, newPosition + 1))
+            editor.Send(Message::Clear);
+    }
     editor.Send(Message::EndUndoAction);
     editor.Send(Message::AutoCCancel);
-    if (method == CompletionMethods::Tab && settings.latexInputMethod) CompleteLatex(editor);
+    if (!rejected && method == CompletionMethods::Tab && settings.latexInputMethod) CompleteLatex(editor);
 }

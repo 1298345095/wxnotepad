@@ -7,9 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <wx/strconv.h>
-#ifdef __WXMSW__
-#include <windows.h>
-#endif
 
 namespace {
 #ifndef __WXMSW__
@@ -141,16 +138,10 @@ std::optional<std::string> CompatibilityEncode(unsigned scalar, FileEncoding enc
 std::optional<std::string> DecodeChinese(std::string_view bytes, FileEncoding encoding, bool strict) {
     if (encoding == FileEncoding::ChineseCns) return DecodeChineseCns(bytes, strict);
     using namespace EncodingConversion;
-    if (bytes.empty()) return std::string{};
 #ifdef __WXMSW__
-    const UINT page = encoding == FileEncoding::Gb18030 ? 54936 : 950;
-    const DWORD flags = strict ? MB_ERR_INVALID_CHARS : 0;
-    const int count = static_cast<int>(bytes.size());
-    const int size = MultiByteToWideChar(page, flags, bytes.data(), count, nullptr, 0);
-    if (!size) return std::nullopt;
-    std::wstring text(static_cast<size_t>(size), L'\0');
-    MultiByteToWideChar(page, flags, bytes.data(), count, text.data(), size);
+    return DecodeWindowsCodePage(bytes, FindFileEncodingInfo(encoding).codePage, strict);
 #else
+    if (bytes.empty()) return std::string{};
     const auto& converter = ChineseConverter(encoding);
     std::wstring text;
     for (size_t offset = 0; offset < bytes.size();) {
@@ -168,34 +159,19 @@ std::optional<std::string> DecodeChinese(std::string_view bytes, FileEncoding en
             text += L'?';
         offset += width;
     }
-#endif
     return FromWide(wxMBConvUTF8(), text);
+#endif
 }
 
 LegacyEncoded EncodeChinese(std::string_view utf8, FileEncoding encoding) {
     if (encoding == FileEncoding::ChineseCns) return EncodeChineseCns(utf8);
     using namespace EncodingConversion;
-    const auto text = ToWide(wxMBConvUTF8(), utf8);
-    if (text->empty()) return {{}, false};
 #ifdef __WXMSW__
-    const UINT page = encoding == FileEncoding::Gb18030 ? 54936 : 950;
-    const int count = static_cast<int>(text->size());
-    BOOL loss = FALSE;
-    // CP54936 is an original IsZeroFlagsCodePage: no default-char pointers.
-    const DWORD flags = encoding == FileEncoding::Gb18030 ? 0 : WC_NO_BEST_FIT_CHARS;
-    BOOL* usedDefault = encoding == FileEncoding::Gb18030 ? nullptr : &loss;
-    // CP950's sizing query can return one byte for a substituted best-fit pair
-    // while the write still needs two bytes of space. Original EditSaveFile
-    // keeps its UTF-8 allocation; retain sufficient conversion capacity here.
-    constexpr size_t MaxChineseBytesPerUtf8Byte = 2;
-    std::string bytes(utf8.size() * MaxChineseBytesPerUtf8Byte, '\0');
-    const int capacity = static_cast<int>(bytes.size());
-    int written = WideCharToMultiByte(page, flags, text->data(), count, bytes.data(), capacity, nullptr, usedDefault);
-    if (!loss && flags)
-        written = WideCharToMultiByte(page, 0, text->data(), count, bytes.data(), capacity, nullptr, nullptr);
-    bytes.resize(static_cast<size_t>(written));
-    return {bytes, loss != FALSE};
+    const auto page = FindFileEncodingInfo(encoding).codePage;
+    if (encoding == FileEncoding::Gb18030) return {EncodeWindowsZeroFlags(utf8, page), false};
+    return EncodeWindowsNoBestFit(utf8, page);
 #else
+    if (utf8.empty()) return {{}, false};
     const auto& converter = ChineseConverter(encoding);
     LegacyEncoded result{{}, false};
     for (size_t offset = 0; offset < utf8.size();) {

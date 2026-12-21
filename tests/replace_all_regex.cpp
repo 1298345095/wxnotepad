@@ -108,6 +108,7 @@ public:
                 example("中文\r\n测试\r\n", "(?:^)", ">", ">中文\r\n>测试\r\n>", "3 replacements");
                 example("中文\r\n测试\r\n", "$", "<", "中文<\r\n测试<\r\n<", "3 replacements");
                 example("a\n\nb\n", "^$", "X", "a\nX\nb\nX", "2 replacements");
+                example("ab\nba", "^(a|b)", "", "b\na", "2 replacements");
                 example("a\r\nb\nc\r", "^", ">", ">a\r\n>b\n>c\r>", "4 replacements");
                 example("", "^", "X", "X", "1 replacement");
                 example("", "$", "X", "X", "1 replacement");
@@ -161,6 +162,7 @@ public:
                 unchanged("missing", "X", "0 replacements");
                 unchanged("(.)", "$&", "4 replacements");
                 unchanged("(?=中)", "", "1 replacement");
+                unchanged("^z|(?=文)", "", "1 replacement");
                 unchanged("[", "X", "Invalid regular expression");
                 unchanged("", "X", "Invalid regular expression");
                 unchanged("a", "$0", "1 replacement");

@@ -9,6 +9,7 @@
 #include <vector>
 
 class EditorControl;
+struct NativeTextCopy;
 class wxCommandEvent;
 
 struct SearchOptions {
@@ -39,7 +40,7 @@ struct SearchRequest {
 };
 
 enum class SearchDirection : uint8_t { Forward, Backward };
-enum class FindStatus : uint8_t { Found, NotFound, InvalidPattern, EmptyQuery, Cancelled };
+enum class FindStatus : uint8_t { Found, NotFound, InvalidPattern, EmptyQuery, Cancelled, Failed };
 struct FindResult {
     FindStatus status;
     bool wrapped = false;
@@ -53,8 +54,16 @@ struct FindAllResult {
 struct ReplaceOneResult {
     bool changed = false;
     std::optional<FindResult> next;
+    bool editFailed = false;
 };
-enum class ReplaceAllStatus : uint8_t { Completed, InvalidPattern, ExpansionFailed, RectangularSelection, ReadOnly };
+enum class ReplaceAllStatus : uint8_t {
+    Completed,
+    InvalidPattern,
+    ExpansionFailed,
+    EditFailed,
+    RectangularSelection,
+    ReadOnly
+};
 struct ReplaceAllResult {
     ReplaceAllStatus status;
     size_t count = 0;
@@ -87,13 +96,14 @@ public:
     ReplaceOneResult ReplaceOne();
     ReplaceOneResult ReplaceNext();
     ReplaceAllResult ReplaceAll();
-    ReplaceAllResult ReplaceInSelection();
+    enum class SelectionRepair { PreserveDirection, AfterUndoGroup };
+    ReplaceAllResult ReplaceInSelection(SelectionRepair repair = SelectionRepair::PreserveDirection);
 
 private:
     EditorControl& editor_;
     SearchRequest request_;
-    std::string QueryBytes() const;
-    std::string ReplacementBytes() const;
+    std::optional<std::string> QueryBytes() const;
+    std::optional<NativeTextCopy> ReplacementBytes() const;
     std::vector<wxString> recentFind_;
     std::vector<wxString> recentReplace_;
     bool lastReplaceEmpty_ = false;
@@ -106,5 +116,5 @@ private:
     void SelectMatch(const FindResult& match);
     FindResult FindTarget(intptr_t start, SearchDirection direction, bool allowWrap);
     ReplaceOneResult ReplaceOne(bool applyReplacement);
-    ReplaceAllResult ReplaceRange(bool inSelection);
+    ReplaceAllResult ReplaceRange(bool inSelection, SelectionRepair repair);
 };

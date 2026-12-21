@@ -13,6 +13,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <print>
 #include <stdexcept>
 #include <vector>
@@ -537,6 +538,7 @@ public:
     int Enter(wxDialog* window) override {
         auto* dialog = wxDynamicCast(window, wxColourDialog);
         if (!dialog) return wxID_NONE;
+        if (onEnter) onEnter();
 #ifdef __WXMSW__
         active_ = this;
         timer_ = SetTimer(nullptr, 0, USER_TIMER_MINIMUM, DriveNativeDialog);
@@ -564,6 +566,7 @@ public:
         return wxID_NONE;
     }
 
+    std::function<void()> onEnter;
     bool matched = false;
     bool completed = false;
 
@@ -685,6 +688,31 @@ void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& e
     Require(NativeSearch::Text(editor) == edit.expected && editor->Send(GetModify),
             "one Redo restores the native color replacement");
     NativeSearch::Selection(editor, edit.caret, edit.caret, "Redo restores the replacement caret");
+}
+
+void CheckDeferredEdit(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    NativeSearch::Command(frame, CallTipMenu(frame)->FindItem("RGBA"));
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
+    editor->Send(SetSel, 1, 3);
+    NativePaint::Complete(editor);
+    Hover(editor, 5);
+    Require(WaitFor([editor] { return VisibleCallTip(editor); }), "show preview before a document change");
+    ChooseColor chooser({170, 187, 51}, false, {205, 171, 239}, false);
+    chooser.onEnter = [editor] {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("replacement document"));
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(SetSel, 3, 1);
+    };
+    ClickCallTip(VisibleCallTip(editor));
+    Require(WaitFor([&chooser] { return chooser.completed; }) && chooser.matched,
+            "approve original color after reload");
+    Require(NativeSearch::Text(editor) == "replacement document" && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "a chooser opened for an old document cannot replace text after a reload");
+    Require(editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 1,
+            "stale color acceptance retains the new reversed selection");
 }
 
 void CheckEdits(EditorFrame* frame) {
@@ -884,7 +912,11 @@ public:
 #endif
                 CheckModes(frame);
                 CheckPreview(frame);
+                CheckColorEdit(frame, 8, {"RGBA", "pre 0x12a5ef中", 6, {18, 165, 239}, "pre 0xcdabef中", 6, 12, 12});
+                CheckColorEdit(frame, 9,
+                               {"RGBA", "pre 0x12a5ef\r\nnext", 6, {18, 165, 239}, "pre 0xcdabef\r\nnext", 6, 12, 12});
                 CheckEdits(frame);
+                CheckDeferredEdit(frame);
                 for (const auto* language :
                      {"CSS Style Sheet", "SCSS Style Sheet", "Less Style Sheet", "HSS Style Sheet", "SQL Query"}) {
                     TestSyntax::SelectScheme(frame, language, NativeSearch::Command);

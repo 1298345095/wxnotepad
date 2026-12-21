@@ -14,6 +14,8 @@ GoToResult GoToLocation(EditorControl& editor, const wxString& line, const wxStr
 bool GoToLogicalLine(EditorControl& editor, const wxString& input);
 
 struct InitialLocation {
+    // Scintilla stores an explicit display tab width above the low mode bits.
+    static constexpr unsigned TabWidthShift = 4;
     intptr_t line;
     intptr_t column;
     unsigned columnType;

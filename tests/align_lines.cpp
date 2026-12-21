@@ -300,6 +300,7 @@ void OriginalEdges(EditorControl* editor) {
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "      😀 中\r\n      a b\n  LONGEST\r        x",
             "mixed-EOL Redo restores literal bytes");
+    TestEditor::RequireSelection(editor, 45, 0, "Redo restores the expanded reverse selection");
     TestEditor::ResetStream(editor, "😀 😀\n123", 0, 13);
     editor->AlignLines(AlignmentMode::Justify);
     Require(TestEditor::Text(editor) == "😀 😀\n123", "justification keeps the separator between supplementary words");
@@ -414,11 +415,76 @@ void BufferBoundary(EditorControl* editor) {
     Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete && TestEditor::Text(editor) == wide &&
                 !editor->Send(CanUndo),
             "original failed UTF-16 conversion skips a line above 1024 units despite lower core columns");
+    // The incomplete prefix contributes one UTF-16 unit. Its following
+    // emoji, spaces and line break must still count toward the buffer limit.
+    const std::string fits = "\xe2\x82😀";
+    const auto oversized = std::string("\xe2") + std::string(1024, ' ');
+    const auto mixed = fits + std::string(1020, ' ') + "\n" + oversized;
+    TestEditor::ResetStream(editor, mixed.c_str(), static_cast<intptr_t>(mixed.size()), 0);
+    Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete, "align short visible lines");
+    const auto actual = TestEditor::Text(editor);
+    if (actual != fits + "\n" + oversized)
+        std::println(stderr, "alignment first line bytes {}, second line bytes {}", actual.find('\n'),
+                     actual.size() - actual.find('\n') - 1);
+    Require(actual == fits + "\n" + oversized,
+            "align the 1024-unit line and skip the 1025-unit line without changing malformed bytes");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == mixed && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "Undo restores all bytes at both UTF-16 boundaries");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == actual, "Redo retains both UTF-16 boundary decisions");
+    const auto trailing = "a  b" + std::string(8192, ' ');
+    TestEditor::ResetStream(editor, trailing.c_str());
+    Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete &&
+                TestEditor::Text(editor) == trailing && !editor->Send(CanUndo),
+            "a short visible line with oversized trailing blanks is skipped intact");
     const auto spaces = std::string(1100, ' ');
     TestEditor::ResetStream(editor, spaces.c_str());
     Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete && TestEditor::Text(editor).empty(),
             "space-only line does not enter the nonblank column limit");
 }
+#ifdef __WXMSW__
+void NativeBufferBoundary(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice nativeGbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), nativeGbk}).status == OpenStatus::Opened,
+            "open a native GBK document");
+    const std::string firstPadding(1022, ' ');
+    const std::string lastPadding(1023, ' ');
+    TestFiles::WriteBytes(path, "\xe2\n\x82\n\x81" + firstPadding + "\n\x81\n\x81" + lastPadding);
+    Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened,
+            "reload isolated native bytes");
+    editor.Send(DeleteRange, 7 + firstPadding.size(), 1);
+    editor.Send(DeleteRange, 3, 1);
+    editor.Send(DeleteRange, 1, 1);
+    // The first run looks like a single UTF-8 scalar but takes two GBK units.
+    // The second looks like two malformed UTF-8 bytes but takes one GBK unit.
+    const auto first = "\xe2\x82\x81" + firstPadding + "\n";
+    const auto before = first + "\x81\x81" + lastPadding;
+    const auto after = first + "\x81\x81";
+    const auto second = static_cast<intptr_t>(first.size());
+    const NativeByteRanges raw{{0, 3}, {second, second + 2}};
+    Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == raw, "join two native byte runs");
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SelectAll);
+    Require(editor.AlignLines(AlignmentMode::Left) == AlignmentResult::Complete, "align short visible native lines");
+    const auto actual = TestEditor::Text(&editor);
+    if (actual != after)
+        std::println(stderr, "native alignment first line bytes {}, second line bytes {}", actual.find('\n'),
+                     actual.size() - actual.find('\n') - 1);
+    Require(actual == after && *editor.RawNativeBytes() == raw, "skip 1025 native units and align 1024 native units");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == raw && !editor.Send(GetModify),
+            "Undo restores both native runs and original whitespace");
+    editor.Send(Redo);
+    Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == after,
+            "Redo and Save preserve both runs of native bytes");
+}
+#endif
 void SavedBytes(EditorFrame* frame) {
     using namespace std::string_literals;
     const auto directory = TestFiles::TemporaryDirectory("align-lines");
@@ -442,6 +508,9 @@ void SavedBytes(EditorFrame* frame) {
                                         {"aligned document saves exact independent encoded bytes",
                                          "Undo saves original encoded bytes", "Redo saves aligned encoded bytes"});
     }
+#ifdef __WXMSW__
+    NativeBufferBoundary(frame, directory / "native-gbk.txt");
+#endif
     std::filesystem::remove_all(directory);
 }
 class AlignmentApp final : public wxApp {

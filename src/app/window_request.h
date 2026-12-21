@@ -36,5 +36,6 @@ struct WindowRequest {
 namespace WindowRequestProtocol {
 inline constexpr size_t MaximumPacketBytes = 1024 * 1024;
 wxString Encode(const WindowRequest& request);
+std::optional<wxString> DecodeText(const wxString& field);
 std::optional<WindowRequest> Decode(const wxString& packet);
 } // namespace WindowRequestProtocol

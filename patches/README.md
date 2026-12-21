@@ -8,9 +8,40 @@ Pinned commit: `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`.
 the archive against `source.sha256`, extracts into the build directory, normalizes
 CRLF to LF in the existing patch targets, then checks/applies
 `original-core.patch`. Its stamp records the archive, patch and preparation-script
-digests; preparation changes rebuild that generated source. Original checkout
-files are never modified. The archive includes the original vendored Boost regex;
+digests, plus a digest of the prepared file names and contents. The generated
+`original-core` directory is disposable. Keep local changes in the patch since
+missing, changed or extra files trigger a rebuild in a temporary directory.
+The previous prepared tree stays in place until the new patch applies
+successfully. A patch conflict stops the build and preserves the previous tree.
+Original checkout files are never modified. The archive includes the original vendored Boost regex;
 no separate Boost package is needed.
+
+## Updating the pinned core
+
+1. Update `REVISION` in `tools/build.py` and the expected commit in
+   `cmake/Dependencies.cmake` together. Regenerate `patches/source.sha256`
+   from the exact LF-configured Git archive of `scintilla` and `License.txt`
+   used by `prepare()`. Keep historical fixture revisions tied to the binary
+   that produced them. Check separate data importers such as
+   `tools/scheme_data.py` when refreshing schemes.
+2. Run `python tools/build.py --source ../notepad4 --prepare-only` with the
+   new commit available locally. Review each hunk of `original-core.patch`
+   against the new upstream implementation, including hunks that apply cleanly.
+   Remove redundant changes when upstream covers the same behavior. Rebuild
+   the affected targets and follow [native validation](../docs/ci.md).
+3. The archive excludes Notepad4's application-level `src/`. When porting
+   those commands manually, compare the local behavior below before replacing
+   code in `src/editor/`. The tests include wxnotepad-specific regressions
+   alongside captured original behavior.
+
+| Upstream command area | Local behavior to preserve | Targeted CTest names |
+| --- | --- | --- |
+| `EditAutoC.cpp` block comments | Only standalone delimiters can remove whole lines. Keep AutoIt text such as `#csharp` and `#ceiling`. | `original_all_scheme_comments` |
+| `EditAutoC.cpp` typing and completion | Count literal escapes, distinguish native trail bytes from syntax and protect native word prefixes. See [word completion](../docs/observations/word-completion.md). | `original_auto_insertion`, `original_complete_word`, `original_automatic_completion`, `original_latex_input_method` |
+| `Edit.cpp` number commands | Preserve native character boundaries when detecting identifiers and [hexadecimal markers](../docs/observations/modify-number.md). | `original_number_radix`, `original_modify_number` |
+| `Bridge.cpp` formatting | Retain [CSS selector and spacing fixes](../docs/observations/code-format.md), including partial selections. | `original_code_format` |
+
+## Portability patch
 
 The patch has these narrowly scoped purposes:
 
@@ -40,9 +71,11 @@ The patch has these narrowly scoped purposes:
 - `Debugging.h`: declare the wx host's aborting `Platform::Assert` as `[[noreturn]]`
   at its first declaration. The `__WX__` condition preserves the original Windows
   assertion dialog's returning Ignore/Retry paths and non-trace implementation.
-- `Document.cxx`: use wx conversion in place of the Windows conversion function
+- `Document.h` and `Document.cxx`: use wx conversion in place of the Windows conversion function
   on Linux, and pass native 32-bit `wchar_t` characters to the vendored regex
-  matcher. The adapter currently exposes UTF-8 only. Regex matching otherwise
+  matcher. The replacement formatter can report source and output offsets for
+  each expanded backreference so the host can preserve native bytes. The adapter
+  currently exposes UTF-8 only. Regex matching otherwise
   retains the pinned target-local context and original backward line search;
   the former document-base and application forward-scan adaptations were removed
   for issue #76. See [the original regex behavior record](../docs/observations/original-regex-README.md).

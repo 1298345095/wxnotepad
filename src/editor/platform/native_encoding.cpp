@@ -15,10 +15,12 @@ std::optional<std::string> Convert(std::string_view input, UINT source, UINT tar
     const int units = MultiByteToWideChar(source, flags, input.data(), length, nullptr, 0);
     if (!units) return std::nullopt;
     std::wstring wide(static_cast<size_t>(units), L'\0');
-    MultiByteToWideChar(source, flags, input.data(), length, wide.data(), units);
+    if (MultiByteToWideChar(source, flags, input.data(), length, wide.data(), units) != units) return std::nullopt;
     const int size = WideCharToMultiByte(target, 0, wide.data(), units, nullptr, 0, nullptr, nullptr);
+    if (!size) return std::nullopt;
     std::string output(static_cast<size_t>(size), '\0');
-    WideCharToMultiByte(target, 0, wide.data(), units, output.data(), size, nullptr, nullptr);
+    if (WideCharToMultiByte(target, 0, wide.data(), units, output.data(), size, nullptr, nullptr) != size)
+        return std::nullopt;
     return output;
 }
 
@@ -83,8 +85,10 @@ std::string NativeBytesFromRanges(std::string_view text, [[maybe_unused]] intptr
                                   [[maybe_unused]] std::optional<unsigned> codePage) {
 #ifdef __WXMSW__
     if (const auto native = codePage.value_or(GetACP()); native != CP_UTF8)
-        return NativeByteRuns::Encode(text, start, ranges,
-                                      [native](auto part) { return *Convert(part, CP_UTF8, native, 0); });
+        return NativeByteRuns::Encode(text, start, ranges, [native](auto part) {
+            auto converted = Convert(part, CP_UTF8, native, 0);
+            return converted ? std::move(*converted) : std::string(part);
+        });
 #endif
     return std::string(text);
 }
@@ -104,12 +108,21 @@ std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges
     return std::string(bytes);
 }
 
-uint32_t NativeDefaultEncodingCharacter(std::string_view bytes) {
+size_t NativeUtf16Units(std::string_view bytes, [[maybe_unused]] unsigned page) {
+#ifdef __WXMSW__
+    if (!bytes.empty() && bytes.size() <= INT_MAX) {
+        const int units = MultiByteToWideChar(page, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+        if (units > 0) return static_cast<size_t>(units);
+    }
+#endif
+    return bytes.size();
+}
+
+uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, [[maybe_unused]] unsigned page) {
     if (bytes.empty()) return 0;
     const auto first = static_cast<unsigned char>(bytes.front());
     if (first <= 0x7f) return first;
 #ifdef __WXMSW__
-    const auto page = GetACP();
     if (page != CP_UTF8) {
         // Same character-width rule as the pinned Document::GetCharacterAndWidth.
         const int width = bytes.size() > 1 && Scintilla::Internal::DBCSIsLeadByte(page, first) &&
@@ -129,9 +142,43 @@ uint32_t NativeDefaultEncodingCharacter(std::string_view bytes) {
         Scintilla::Internal::UnicodeFromUTF8(reinterpret_cast<const unsigned char*>(bytes.data())));
 }
 
-std::string NativeDefaultEncodingUnicode(std::string_view bytes) {
+std::string DecodeNativeSpans(std::string_view text, const NativeByteRanges& raw, unsigned page,
+                              NativeByteRanges* decoded) {
+    std::string result;
+    size_t offset = 0;
+    for (const auto& range : raw) {
+        result += text.substr(offset, range.start - offset);
+        const auto start = static_cast<intptr_t>(result.size());
+        result += NativeDefaultEncodingUnicode(text.substr(range.start, range.end - range.start), page);
+        if (decoded) decoded->push_back({start, static_cast<intptr_t>(result.size())});
+        offset = range.end;
+    }
+    result += text.substr(offset);
+    return result;
+}
+
+std::string NativeDefaultEncodingUnicode(std::string_view bytes, [[maybe_unused]] std::optional<unsigned> codePage) {
 #ifdef __WXMSW__
-    if (GetACP() != CP_UTF8) return *Convert(bytes, CP_ACP, CP_UTF8, 0);
+    if (const auto page = codePage.value_or(GetACP()); page != CP_UTF8) {
+        if (auto text = Convert(bytes, page, CP_UTF8, 0)) return std::move(*text);
+    }
 #endif
     return std::string(bytes);
+}
+
+wxString NativeDefaultEncodingText(const wxString& text, unsigned codePage, size_t* nativeLength) {
+    const auto bytes = NativeBytesFromRanges(text.utf8_string(), 0, {}, codePage);
+    if (nativeLength) *nativeLength = bytes.size();
+    return wxString::FromUTF8(NativeDefaultEncodingUnicode(bytes, codePage));
+}
+
+std::optional<std::string> NativeDefaultEncodingRoundTrip(std::string_view text, [[maybe_unused]] unsigned page) {
+#ifdef __WXMSW__
+    // EditConvertText uses explicit byte lengths and substitutes malformed sequences.
+    const auto bytes = Convert(text, CP_UTF8, page, 0);
+    if (!bytes) return std::nullopt;
+    return Convert(*bytes, page, CP_UTF8, 0);
+#else
+    return std::string(text);
+#endif
 }

@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/native_byte_history.h"
 #include "editor/platform/core_headers.h"
+#include "editor/platform/text_drop_position.h"
 #include <span>
 #include <utility>
 namespace EditorClipboard {
@@ -38,11 +39,15 @@ public:
     uint64_t SelectionByteCount() const noexcept;
     intptr_t SelectionCharacterCount();
     bool CanPasteText(bool clipboardHasText) const noexcept;
+    void SetInitialNativeBytes(NativeByteSnapshot ranges) { nativeBytes_.Reset(std::move(ranges)); }
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
-    std::string SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format);
-    std::string NativeSelectedBytes(bool binary);
-    std::string NativeBytesAfter(intptr_t position) const;
-    void ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
+    std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
+    std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
+    NativeByteRanges SelectedNativeRanges();
+    std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
+    void ClipboardSelection(Scintilla::Internal::SelectionText& text) const;
+    std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const;
+    intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
     void RequestDamage(const wxRect* rect) noexcept;
     void Draw(wxDC& dc);
@@ -60,7 +65,17 @@ public:
 #endif
     bool EditingKey(const wxKeyEvent& event);
     bool Navigation(const wxKeyEvent& event);
-    void PasteWithEncoding(bool defaultEncoding);
+    struct EditTarget {
+        uint64_t revision;
+        bool readOnly;
+        Scintilla::Internal::Selection selection;
+    };
+    EditTarget CaptureEditTarget() const;
+    bool IsCurrent(const EditTarget& target) const;
+    // A stale Swap must not clear the clipboard when its Paste was abandoned.
+    bool PasteWithEncoding(std::optional<unsigned> nativeCodePage, std::optional<intptr_t> selectFrom = std::nullopt);
+    void CutLines(std::optional<intptr_t> column);
+    void SwapSelection(const std::string& text, intptr_t replacementLength);
     StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();
     void TickScroll();
@@ -81,8 +96,12 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
+    std::string_view SelectionSeparator() const noexcept;
+    void ForEachSelectedRange(const auto& append) const;
+    void ReserveSelectionReplacement();
+    void ApplySwap(const std::string& text, intptr_t replacementLength);
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
-    void PasteText(EditorClipboard::ReadResult& text, bool defaultEncoding, PastePlacement placement);
+    void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
     class TextDropTarget;
     class CallTipPopup;
     void DestroyCallTipWindow() noexcept;
@@ -103,10 +122,14 @@ private:
     std::unique_ptr<GtkTextDragDrop> gtkDragDrop_;
 #endif
     bool HandleApplicationKey(const wxKeyEvent& event);
+    void StyleBeforeInput(int ch);
     int KeyCommand(Scintilla::Message message) override;
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
+    std::optional<EditTarget> dragSource_;
+    bool DragSourceUnchanged() const;
+    bool DropTextAt(TextDropPosition target, std::string_view text, bool move);
     int verticalWheel_ = 0;
     int horizontalWheel_ = 0;
     void NotifyCaretMove() const noexcept override;
@@ -114,7 +137,12 @@ private:
     void SetHorizontalScrollPos() override;
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
+    enum class CutStatus { Ready, Blocked, Stale };
+    bool ClipboardSelectionProtected() const noexcept;
+    CutStatus PrepareCut(bool lineCopy);
+    void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;
+    NativeTextCopy PrepareDrop(std::string_view value) override;
     NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const override;
     Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) override;
     void CopyToClipboard(const Scintilla::Internal::SelectionText& text) const override;
@@ -129,11 +157,13 @@ private:
     void UpdateNotificationState(const Scintilla::NotificationData& notification) const;
     std::unique_ptr<Scintilla::Internal::CaseFolder> CaseFolderForEncoding() const override;
     std::string CaseMapString(const std::string& value, CaseMapping mapping) const override;
+    bool MapAroundNativeBytes(CaseMapping mapping, std::span<NativeTextCopy> prepared = {});
 #ifdef __WXMSW__
     bool TransliterateSelections(int command);
 #endif
     bool SCICALL DragThreshold(Scintilla::Internal::Point start,
                                Scintilla::Internal::Point now) const noexcept override;
+    std::string_view DragOffer(std::string& repaired);
     void StartDrag() override;
     bool FineTickerRunning(TickReason reason) const noexcept override;
     void FineTickerStart(TickReason reason, int millis, int) noexcept override;
@@ -149,8 +179,15 @@ private:
     std::string EncodedFromUTF8(std::string_view text) const override;
     intptr_t DefWndProc(Scintilla::Message, uintptr_t, intptr_t) override;
     void SCICALL CreateCallTipWindow(Scintilla::Internal::PRectangle) noexcept override;
-    mutable Sci::Position observedAnchor_ = -1;
-    mutable Sci::Position observedCaret_ = -1;
+    struct ObservedSelection {
+        Scintilla::Internal::SelectionRange range;
+        Scintilla::Internal::SelectionRange rectangle;
+        Scintilla::Internal::Selection::SelTypes mode;
+        size_t main;
+        size_t count;
+        bool operator==(const ObservedSelection&) const = default;
+    };
+    mutable ObservedSelection observedSelection_{};
     mutable uint64_t selectionRevision_ = 0;
     intptr_t countedStart_ = -1;
     intptr_t countedEnd_ = -1;

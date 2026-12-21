@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/target_edit.h"
 #include "editor/whitespace_edit.h"
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
@@ -8,7 +9,7 @@
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
 namespace {
-void StripTrailingLineBlanks(EditorControl& editor, intptr_t line, intptr_t start) {
+bool StripTrailingLineBlanks(EditorControl& editor, intptr_t line, intptr_t start) {
     using enum Scintilla::Message;
     const auto end = editor.Send(GetLineEndPosition, line);
     auto position = end;
@@ -16,7 +17,7 @@ void StripTrailingLineBlanks(EditorControl& editor, intptr_t line, intptr_t star
         const auto ch = editor.Send(GetCharAt, --position);
         if (ch != ' ' && ch != '\t') break;
     }
-    if (++position < end) editor.Send(DeleteRange, position, end - position);
+    return DeleteTextRange(editor, position + 1, end);
 }
 void StripSelectedBlanks(EditorControl& editor, bool leading) {
     using enum Scintilla::Message;
@@ -37,8 +38,14 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
         }
         editor.Send(SetTargetStart, find.chrgText.cpMin);
         editor.Send(SetTargetEnd, find.chrgText.cpMax);
-        const auto inserted = editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
-        find.chrg.cpMin = find.chrgText.cpMin + inserted;
+        const auto revision = editor.DocumentRevision();
+        editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
+        // Both a rejected edit and a successful deletion return zero.
+        if (editor.DocumentRevision() == revision) {
+            editor.Send(EndUndoAction);
+            return;
+        }
+        find.chrg.cpMin = find.chrgText.cpMin;
         find.chrg.cpMax += find.chrg.cpMin - find.chrgText.cpMax;
         if (leading && find.chrg.cpMin != find.chrg.cpMax) {
             if (const auto line = editor.Send(LineFromPosition, find.chrg.cpMin);
@@ -71,9 +78,9 @@ void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false
         const auto start = editor.Send(PositionFromLine, line);
         if (leading) {
             const auto end = editor.Send(GetLineIndentPosition, line);
-            if (end > start) editor.Send(DeleteRange, start, end - start);
-        } else {
-            StripTrailingLineBlanks(editor, line, start);
+            if (!DeleteTextRange(editor, start, end)) break;
+        } else if (!StripTrailingLineBlanks(editor, line, start)) {
+            break;
         }
     }
     editor.Send(EndUndoAction);
@@ -109,7 +116,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
             if (merge) --blanks;
             const auto start = Send(Message::PositionFromLine, line);
             const auto end = Send(Message::PositionFromLine, line + blanks);
-            Send(Message::DeleteRange, start, end - start);
+            if (!DeleteTextRange(*this, start, end)) break;
             if (merge) ++line;
             lastLine -= blanks;
         }

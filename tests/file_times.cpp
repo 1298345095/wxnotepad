@@ -290,6 +290,14 @@ void UpdateFailures(EditorFrame* frame, int update) {
             "timestamp-only recreation must grant only owner read/write under a permissive umask");
 #endif
     std::filesystem::remove(path);
+#ifndef __WXMSW__
+    Require(::mkfifo(path.c_str(), S_IRUSR | S_IWUSR) == 0, "replace the document with a pipe");
+    SetOldTimes(path);
+    const auto pipeTime = std::filesystem::last_write_time(path);
+    Require(!frame->UpdateFileTime() && std::filesystem::last_write_time(path) == pipeTime,
+            "a timestamp update leaves a pipe replacing the document untouched");
+    std::filesystem::remove(path);
+#endif
     std::filesystem::remove(directory);
     Require(!frame->UpdateFileTime(), "timestamp-only missing-parent update must fail");
     Command(frame, update);

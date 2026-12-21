@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
 #include <ScintillaTypes.h>
 
@@ -67,27 +68,22 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
     ModifyLinesText prefix(before, firstLine, lastLine, mode);
     ModifyLinesText suffix(after, firstLine, lastLine, mode);
-    const auto insert = [this](ModifyLinesText& field, intptr_t line, intptr_t position) {
-        const auto text = field.InsertText(line);
-        Send(Message::SetTargetRange, position, position);
-        Send(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.c_str()));
-    };
-    Send(Message::BeginUndoAction);
+    const TargetEditGroup group(*this);
     for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
         const auto lineStart = Send(Message::PositionFromLine, destination);
         auto lineEnd = Send(Message::GetLineEndPosition, destination);
         if (skipEmpty && lineStart == lineEnd) continue;
+        // A field's leading LF or trailing CR can join a document separator.
+        // Use the actual byte and line deltas, including rejected insertions.
+        const bool multiline = prefix.lineCount || suffix.lineCount;
+        const auto lines = multiline ? Send(Message::GetLineCount) : 0;
         if (!before.empty()) {
-            destination += prefix.lineCount;
-            insert(prefix, line, lineStart);
+            if (!group.Insert(lineStart, prefix.InsertText(line))) return true;
+            lineEnd += Send(Message::GetTargetEnd) - lineStart;
         }
-        if (!after.empty()) {
-            if (!before.empty()) lineEnd = Send(Message::GetLineEndPosition, destination);
-            destination += suffix.lineCount;
-            insert(suffix, line, lineEnd);
-        }
+        if (!after.empty() && !group.Insert(lineEnd, suffix.InsertText(line))) return true;
+        if (multiline) destination += Send(Message::GetLineCount) - lines;
     }
-    Send(Message::EndUndoAction);
     if (start != end) {
         const auto anchor = Send(Message::PositionFromLine, firstLine);
         const auto caret = Send(Message::PositionFromLine, lastLine + 1);

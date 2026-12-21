@@ -4,9 +4,11 @@
 #include "syntax_menu_helpers.h"
 #include "syntax/syntax_catalog.h"
 #include "file_helpers.h"
+#include "native_transform_helpers.h"
 #include <array>
 #include <fstream>
 #include <sstream>
+#include <utility>
 #include <wx/menu.h>
 #include <stdexcept>
 
@@ -52,18 +54,57 @@ State ReadState(std::istringstream& row) {
             "read frozen original formatter state");
     return state;
 }
-void Check(EditorControl* editor, const State& state) {
+void Check(EditorControl* editor, State state) {
+    auto expected = Unhex(state.bytes);
+    // The captured formatter turns this media condition into an and() function.
+    // Pretty also splits the nested :not() pseudo-class. Keep captures frozen.
+    if (expected.starts_with("@media screen and(min-width:")) {
+        const auto gap = expected.find('(');
+        expected.insert(gap, 1, ' ');
+        if (state.anchor > static_cast<intptr_t>(gap)) ++state.anchor;
+        if (state.caret > static_cast<intptr_t>(gap)) ++state.caret;
+        if (const auto selector = expected.find("a: not([class]):hover"); selector != std::string::npos) {
+            const auto space = selector + 2;
+            expected.erase(space, 1);
+            if (state.anchor > static_cast<intptr_t>(space)) --state.anchor;
+            if (state.caret > static_cast<intptr_t>(space)) --state.caret;
+        }
+    }
     const auto actual = TestEditor::Text(editor);
-    if (actual != Unhex(state.bytes))
-        std::println(stderr, "Formatter bytes: expected [{}], actual [{}]", Unhex(state.bytes), actual);
-    Require(actual == Unhex(state.bytes), "formatter retains original exact bytes");
-    TestEditor::RequireSelection(editor, state.anchor, state.caret, "formatter retains original anchor/caret");
+    if (actual != expected) std::println(stderr, "Formatter bytes: expected [{}], actual [{}]", expected, actual);
+    Require(actual == expected, "formatter matches expected bytes");
+    TestEditor::RequireSelection(editor, state.anchor, state.caret, "formatter matches expected anchor/caret");
     Require(bool(editor->Send(GetModify)) == state.modified && bool(editor->Send(CanUndo)) == state.undo &&
                 bool(editor->Send(CanRedo)) == state.redo,
             "original modified/save-point and single Undo/Redo result");
     Require(editor->Send(GetSelections) == state.selections && editor->Send(GetMainSelection) == state.main &&
                 editor->Send(GetSelectionMode) == state.mode,
             "original selection shape, count and main selection");
+}
+void CheckCssSpacing(EditorFrame* frame, const std::string& input, const auto& valid) {
+    auto* editor = frame->Editor();
+    const auto check = [&](intptr_t first, intptr_t last) {
+        for (const bool pretty : {false, true}) {
+            TestEditor::ResetStream(editor, input.c_str(), last, first);
+            NativeSearch::Command(frame, Command(frame, pretty));
+            const auto actual = TestEditor::Text(frame);
+            if (!valid(actual))
+                std::println(stderr, "CSS {} {}..{} produced <{}>", pretty ? "Pretty" : "Compress", first, last,
+                             actual);
+            Require(valid(actual), "CSS formatting preserves required token separators");
+            if (actual != input) editor->Send(Undo);
+            Require(TestEditor::Text(frame) == input && !editor->Send(CanUndo), "one Undo restores the CSS input");
+        }
+    };
+    check(0, 0);
+    constexpr std::string_view gap = "   ";
+    for (auto pos = input.find(gap); pos != input.npos; pos = input.find(gap, pos + gap.size())) {
+        const auto start = static_cast<intptr_t>(pos);
+        const auto end = static_cast<intptr_t>(pos + gap.size());
+        check(start, end);
+        check(0, end);
+        check(start, static_cast<intptr_t>(input.size()));
+    }
 }
 void Availability(EditorFrame* frame) {
     auto* bar = frame->GetMenuBar();
@@ -151,6 +192,21 @@ FileEncoding Encoding(const std::string& name) {
     if (name == "windows-1252") return FileEncoding::Windows1252;
     return FileEncoding::Utf8;
 }
+#ifdef __WXMSW__
+void NativeTransforms(EditorFrame* frame) {
+    const auto directory = TestFiles::TemporaryDirectory("native-code-format");
+    std::filesystem::create_directory(directory);
+    TestFiles::CheckNativeTransform(
+        frame, directory / "native.js", "x   =   \"\xc2\x81\";", "x=\"\xc2\x81\";", [](EditorControl& editor) {
+            editor.FormatCode(CodeFormatting::Compress, SyntaxFor(SyntaxLanguage::JavaScript));
+        });
+    TestFiles::CheckNativeTransform(
+        frame, directory / "pretty.js", "x=\"\xc2\x81\";", "x = \"\xc2\x81\";\n", [](EditorControl& editor) {
+            editor.Send(SelectAll);
+            editor.FormatCode(CodeFormatting::Pretty, SyntaxFor(SyntaxLanguage::JavaScript));
+        });
+}
+#endif
 void CapturedFiles(EditorFrame* frame) {
     auto* editor = frame->Editor();
     editor->Send(SetReadOnly, 0);
@@ -217,6 +273,9 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "private compositor presents the owned application");
+#ifdef __WXMSW__
+                NativeTransforms(frame);
+#endif
                 auto* bar = frame->GetMenuBar();
                 TestSyntax::SelectScheme(frame, LanguageName(SyntaxLanguage::Json));
                 const int command = bar->FindMenuItem("Tools", "CSS/JS/JSON Compress");
@@ -232,6 +291,76 @@ public:
                 NativeSearch::Command(frame, pretty);
                 Require(TestEditor::Text(frame) == "{\n  \"a\": 1\n}\n", "original JSON pretty bytes");
                 Availability(frame);
+                Choose(frame, SyntaxLanguage::Css);
+                for (const auto* directive : {"@media screen and", "@supports not", "@container card"}) {
+                    const auto input = std::string(directive) + "   (width: 40em) { .test { color: red; } }";
+                    CheckCssSpacing(frame, input, [directive](const std::string& text) {
+                        return text.starts_with(std::string(directive) + " (") ||
+                               text.starts_with(std::string(directive) + "   (");
+                    });
+                }
+                for (const char sign : {'+', '-'}) {
+                    const auto expression = std::string("100%   ") + sign + "   2px";
+                    const auto input = "a { width: calc(" + expression + "); color: red; }";
+                    CheckCssSpacing(frame, input, [sign](const std::string& text) {
+                        return text.contains(std::string(" ") + sign + " ");
+                    });
+                }
+                for (const auto* selector : {"a:hover", "a:not(.off)", "button:focus-visible", "a   :hover"}) {
+                    const auto input = std::string("@media print { ") + selector + " { color: red; } }";
+                    CheckCssSpacing(frame, input, [selector](const std::string& text) {
+                        return text.contains(selector) ||
+                               (std::string_view(selector) == "a   :hover" && text.contains("a :hover"));
+                    });
+                }
+                bool selectorsCorrect = true;
+                for (const auto selector : {"div .card", ".menu :hover", "article [hidden]", ".grid *", "[open] a",
+                                            "nav #item", ":is(a) .icon", ".parent.card", ".parent:hover"}) {
+                    const auto input = std::string(selector) + " { color : red; }";
+                    for (const auto id : {command, pretty}) {
+                        TestEditor::ResetStream(frame->Editor(), input.c_str());
+                        NativeSearch::Command(frame, id);
+                        const auto actual = TestEditor::Text(frame);
+                        const auto expected = std::string(selector) + (id == pretty ? " {" : "{");
+                        if (!actual.starts_with(expected)) {
+                            std::println(stderr, "{} changed selector <{}> to <{}>",
+                                         id == pretty ? "Pretty" : "Compress", selector, actual);
+                            selectorsCorrect = false;
+                        }
+                        frame->Editor()->Send(Undo);
+                        Require(TestEditor::Text(frame) == input, "one Undo restores CSS selection and rule");
+                    }
+                }
+                for (const auto& [input, expected] : {
+                         std::pair{"a/**/.b { color:red; }", "a.b{"},
+                         std::pair{"a /**/.b { color:red; }", "a .b{"},
+                         std::pair{"a/**/\n.b { color:red; }", "a .b{"},
+                         std::pair{"a > .b { color:red; }", "a>.b{"},
+                     }) {
+                    TestEditor::ResetStream(frame->Editor(), input);
+                    NativeSearch::Command(frame, command);
+                    Require(TestEditor::Text(frame).starts_with(expected), "CSS comments alone do not imply descent");
+                }
+                for (const auto* suffix : {".card", ":hover", "[hidden]", "span"}) {
+                    const auto rule = std::string("div   ") + suffix + " { color : red; }";
+                    const auto ruleEnd = static_cast<intptr_t>(rule.size());
+                    for (const auto& [first, last] : {std::pair<intptr_t, intptr_t>{3, 6}, {0, 6}, {3, ruleEnd}}) {
+                        for (const auto id : {command, pretty}) {
+                            TestEditor::ResetStream(frame->Editor(), rule.c_str(), last, first);
+                            NativeSearch::Command(frame, id);
+                            const auto actual = TestEditor::Text(frame);
+                            if (!actual.starts_with(std::string(id == pretty ? "div   " : "div ") + suffix)) {
+                                std::println(stderr, "Partial CSS {} {}..{} produced <{}>",
+                                             id == pretty ? "Pretty" : "Compress", first, last, actual);
+                                selectorsCorrect = false;
+                            }
+                            if (actual != rule) frame->Editor()->Send(Undo);
+                            Require(TestEditor::Text(frame) == rule && !frame->Editor()->Send(CanUndo),
+                                    "one Undo restores a partially formatted descendant selector");
+                        }
+                    }
+                }
+                Require(selectorsCorrect, "CSS formatting distinguishes descendants from compound selectors");
                 Choose(frame, SyntaxLanguage::JavaScript);
                 for (const char* newline : {"\n", "\r\n", "\r", "/*\n*/"}) {
                     const auto input = std::string("function f() { return") + newline + " 42; }";
@@ -247,6 +376,116 @@ public:
                     NativeSearch::Command(frame, command);
                     Require(TestEditor::Text(frame) == std::string("let a=1") + separator + "++b;",
                             "a Unicode line separator in a block comment keeps prefix increment on the next line");
+                }
+                bool prettyCorrect = true;
+                for (const auto& [source, expected] : {
+                         std::pair{"function f(){return\n42;}", "return\n  42;"},
+                         std::pair{"function f(){return\r\n(x);}", "return\n  (x);"},
+                         std::pair{"let x=1\n++x;", "1\n++x;"},
+                         std::pair{"const s=1 .toString();", "1 .toString()"},
+                         std::pair{"const ok=/a/ instanceof RegExp;", "/a/ instanceof RegExp"},
+                         std::pair{"const ok=value$ instanceof Object;", "value$ instanceof Object"},
+                         std::pair{R"(const \u0061=1;)", R"(const \u0061)"},
+                         std::pair{R"(const ok=\u{61} instanceof Map;)", R"(\u{61} instanceof Map)"},
+                         std::pair{R"(const a\u{62}c=2;)", R"(a\u{62}c)"},
+                         std::pair{"const x=1\rconst y=2;", "1\nconst y"},
+                         std::pair{"function* f(){yield\nvalue;}", "yield\n  value;"},
+                         std::pair{"function f(){return /*note*/\nvalue;}", "/*note*/\n  value;"},
+                     }) {
+                    TestEditor::ResetStream(frame->Editor(), source, 0, 0, Scintilla::EndOfLine::Lf);
+                    frame->Editor()->Send(SetUseTabs, 0);
+                    frame->Editor()->Send(SetTabWidth, 2);
+                    NativeSearch::Command(frame, pretty);
+                    const auto actual = TestEditor::Text(frame);
+                    if (!actual.contains(expected)) {
+                        std::println(stderr, "Pretty <{}> lost <{}>", actual, expected);
+                        prettyCorrect = false;
+                    }
+                    frame->Editor()->Send(Undo);
+                    Require(TestEditor::Text(frame) == source, "one Undo restores the unformatted JavaScript");
+                }
+                Require(prettyCorrect, "Pretty retains JavaScript statement and token boundaries");
+                bool edgesCorrect = true;
+                for (const auto& [selection, expected] : {
+                         std::pair{"const[   ]item=1;", "const   item=1;"},
+                         std::pair{"const[ item=123;]next();", "const item = 123;\nnext();"},
+                         std::pair{"[const ok=value ]instanceof Map;", "const ok = value instanceof Map;"},
+                         std::pair{"[let x=1;\n  ]use(x);", "let x = 1;\n  use(x);"},
+                         std::pair{"function f(){return[\n  1+2;]}", "function f(){return\n  1 + 2;\n}"},
+                         std::pair{"function f(){[return\n]42;}", "function f(){return\n42;}"},
+                     }) {
+                    std::string input(selection);
+                    const auto start = input.find('[');
+                    const auto end = input.find(']') - 1;
+                    input.erase(start, 1);
+                    input.erase(end, 1);
+                    TestEditor::ResetStream(frame->Editor(), input.c_str(), end, start, Scintilla::EndOfLine::Lf);
+                    NativeSearch::Command(frame, pretty);
+                    const auto actual = TestEditor::Text(frame);
+                    if (actual != expected) {
+                        std::println(stderr, "Partial Pretty <{}>, expected <{}>", actual, expected);
+                        edgesCorrect = false;
+                    }
+                    if (actual != input) frame->Editor()->Send(Undo);
+                    Require(TestEditor::Text(frame) == input && !frame->Editor()->Send(CanUndo),
+                            "partial Pretty preserves history or undoes in one step");
+                }
+                Require(edgesCorrect, "partial Pretty retains the separators next to unformatted JavaScript");
+                struct Compression {
+                    const char* source;
+                    const char* expected;
+                };
+                const std::array boundaries = {
+                    Compression{"const s = 1 .toString();", "const s=1 .toString();"},
+                    Compression{"const s = 42/**/.toFixed(1);", "const s=42 .toFixed(1);"},
+                    Compression{"const n = a / /b/.test(s);", "const n=a/ /b/.test(s);"},
+                    Compression{"const n = a / /* gap */ /b/.test(s);", "const n=a/ /b/.test(s);"},
+                    Compression{"const ok = /a/ instanceof RegExp;", "const ok=/a/ instanceof RegExp;"},
+                    Compression{"const ok = value$ instanceof Object;", "const ok=value$ instanceof Object;"},
+                    Compression{"for (let $/**/of list) use($);", "for(let $ of list)use($);"},
+                    Compression{R"(const \u0061 = 1;)", R"(const \u0061=1;)"},
+                    Compression{R"(const ok = \u{61} instanceof Map;)", R"(const ok=\u{61} instanceof Map;)"},
+                    Compression{"const ok = a < !--b;", "const ok=a< !--b;"},
+                    Compression{"const ok = a <! --b;", "const ok=a<! --b;"},
+                    Compression{"const x = 3.14 / 2;", "const x=3.14/2;"},
+                    Compression{"const y = 1..toString();", "const y=1..toString();"},
+                };
+                bool correct = true;
+                for (const auto& sample : boundaries) {
+                    TestEditor::ResetStream(frame->Editor(), sample.source);
+                    NativeSearch::Command(frame, command);
+                    const auto actual = TestEditor::Text(frame);
+                    if (actual != sample.expected) {
+                        std::println(stderr, "Compressed <{}>, expected <{}>", actual, sample.expected);
+                        correct = false;
+                    }
+                }
+                Require(correct, "JavaScript compression preserves token boundaries across whitespace and comments");
+                for (const auto& sample : {
+                         Compression{"const[   value = 1 ];", "const value=1;"},
+                         Compression{"const[/**/]value = 1;", "const value = 1;"},
+                         Compression{R"(const[/**/]\u0061 = 1;)", R"(const \u0061 = 1;)"},
+                         Compression{R"(\u{61}[/**/]instanceof Map;)", R"(\u{61} instanceof Map;)"},
+                         Compression{"a <[/**/]!--b;", "a < !--b;"},
+                         Compression{"a <![/**/]--b;", "a <! --b;"},
+                         Compression{"a +[/**/]+b;", "a + +b;"},
+                         Compression{"[const n = 12  ].toString();", "const n=12 .toString();"},
+                         Compression{"const n = a /[   /b/.test(s) ];", "const n = a / /b/.test(s);"},
+                         Compression{"const[  \n  ]name = 42;", "const\nname = 42;"},
+                     }) {
+                    std::string source(sample.source);
+                    const auto start = source.find('[');
+                    const auto end = source.find(']') - 1;
+                    source.erase(start, 1);
+                    source.erase(end, 1);
+                    TestEditor::ResetStream(frame->Editor(), source.c_str(), end, start);
+                    NativeSearch::Command(frame, command);
+                    const auto actual = TestEditor::Text(frame);
+                    if (actual != sample.expected)
+                        std::println(stderr, "Compressed <{}>, expected <{}>", actual, sample.expected);
+                    Require(actual == sample.expected, "partial compression preserves JavaScript separators");
+                    frame->Editor()->Send(Undo);
+                    Require(TestEditor::Text(frame) == source, "one Undo restores the selected source");
                 }
                 CapturedFiles(frame);
                 CapturedCommands(frame);

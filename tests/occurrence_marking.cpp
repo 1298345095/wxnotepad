@@ -1,4 +1,6 @@
 #include "syntax_menu_helpers.h"
+#include "editor/editor_ids.h"
+#include "ILoader.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include "native_paint_helpers.h"
@@ -65,6 +67,255 @@ void Ranges(EditorControl* editor, const std::vector<std::pair<intptr_t, intptr_
     }
     Require(actual == expected, message);
 }
+void CheckDocumentTransitions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    auto& marks = editor.Occurrences();
+    const auto find = [&](const char* query) { marks.FindAll(query, Scintilla::FindOption::MatchCase, false, false); };
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("one two"));
+    editor.Send(SetReadOnly, 1);
+    for (const auto command : {ClearAll, SetText}) {
+        find("one");
+        const auto revision = editor.DocumentRevision();
+        editor.Send(command, 0, reinterpret_cast<intptr_t>("rejected"));
+        Require(Text(&editor) == "one two" && revision == editor.DocumentRevision(),
+                "rejected edits retain read-only content and revision");
+        find("two");
+        Ranges(&editor, {{4, 7}}, "rejected edits do not orphan the previous search indicators");
+    }
+    editor.Send(SetReadOnly, 0);
+    editor.SetLineNumbersVisible(true);
+    const auto narrow = editor.Send(GetMarginWidthN, 0);
+    const auto original = editor.Send(GetDocPointer);
+    editor.Send(AddRefDocument, 0, original);
+    const auto replacement = editor.Send(CreateDocument);
+    Require(replacement != 0, "create a new empty editor document");
+    const auto revision = editor.DocumentRevision();
+    editor.Send(SetDocPointer, 0, replacement);
+    editor.Send(ReleaseDocument, 0, replacement);
+    Require(revision != editor.DocumentRevision(), "switching documents invalidates revision-based results");
+    const auto empty = editor.DocumentRevision();
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>(""));
+    Require(editor.DocumentRevision() != empty, "empty replacements invalidate results without a text notification");
+    editor.Send(SetCodePage, Scintilla::CpUtf8);
+    const auto manyLines = "中" + std::string(100, '\n');
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>(manyLines.c_str()));
+    editor.Send(SetSel, 0, 3);
+    Require(editor.SelectionCharacterCount() == 1 && editor.Send(GetMarginWidthN, 0) > narrow,
+            "cache a three-byte selection and the three-digit line number margin");
+    editor.Send(SetDocPointer, 0, original);
+    editor.Send(ReleaseDocument, 0, original);
+    Ranges(&editor, {}, "reattaching the original document does not revive stale search indicators");
+    editor.Send(SetSel, 0, 3);
+    Require(editor.SelectionCharacterCount() == 3,
+            "selection character count uses the reattached document at identical byte offsets");
+    Require(editor.Send(GetMarginWidthN, 0) == narrow, "a document switch remeasures the line number margin");
+}
+
+void CheckDetachedDocuments(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("one\ntwo\nthree"));
+    editor.Send(SetSel, 3, 1);
+    editor.Send(HideLines, 1, 1);
+    const auto active = editor.Send(GetDocPointer);
+    const auto revision = editor.DocumentRevision();
+    Require(!editor.Send(GetLineVisible, 1), "hide the middle line of the active document");
+
+    const auto spare = editor.Send(CreateDocument, 32);
+    Require(spare != 0, "create detached storage");
+    editor.Send(ReleaseDocument, 0, spare);
+    const bool hidden = !editor.Send(GetLineVisible, 1);
+    if (!hidden) std::println(stderr, "Creating a detached document revealed a hidden line");
+
+    // Hold an independent reference while checking an idempotent attachment.
+    editor.Send(AddRefDocument, 0, active);
+    editor.Send(SetDocPointer, 0, active);
+    editor.Send(ReleaseDocument, 0, active);
+    const bool selected = editor.Send(GetAnchor) == 3 && editor.Send(GetCurrentPos) == 1;
+    if (!selected) std::println(stderr, "Reattaching the active document reset its selection");
+    Require(hidden && selected && !editor.Send(GetLineVisible, 1) && editor.DocumentRevision() == revision,
+            "creating spare storage or retaining the same document keeps the active view");
+
+    auto* loader = reinterpret_cast<Scintilla::ILoader*>(editor.Send(CreateLoader, 32));
+    Require(loader && loader->AddData("new\n", 4) == 0 && loader->AddData("text", 4) == 0,
+            "the loader accepts successive chunks through its public interface");
+    const auto loaded = reinterpret_cast<intptr_t>(loader->ConvertToDocument());
+    Require(loaded && !editor.Send(GetLineVisible, 1) && editor.Send(GetDocPointer) == active,
+            "creating and filling a loader preserves the current document and view");
+    editor.Send(SetDocPointer, 0, loaded);
+    editor.Send(ReleaseDocument, 0, loaded);
+    Require(Text(&editor) == "new\ntext" && editor.Send(GetLineVisible, 1),
+            "the new document has its own unfolded view");
+}
+
+void CheckBookmarkReuse(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    auto& marks = editor.Occurrences();
+    marks.SetOptions(0);
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("one one\none\nmanual"));
+    const auto manual = editor.Send(MarkerAdd, 0, EditorMarker::Bookmark);
+    const auto other = editor.Send(MarkerAdd, 2, EditorMarker::Bookmark);
+    const auto select = [&] { marks.FindAll("one", Scintilla::FindOption::MatchCase, false, true, true); };
+    select();
+    const auto first = editor.Send(MarkerHandleFromLine, 1, 0);
+    const bool reused =
+        editor.Send(MarkerHandleFromLine, 0, 0) == manual && editor.Send(MarkerNumberFromLine, 0, 1) < 0;
+    select();
+    const bool stable = editor.Send(MarkerHandleFromLine, 1, 0) == first && editor.Send(MarkerNumberFromLine, 1, 1) < 0;
+    if (!reused || !stable) std::println(stderr, "Bookmark reuse: manual={} repeated={}", reused, stable);
+    Require(reused && stable && first >= 0 && editor.Send(MarkerHandleFromLine, 2, 0) == other,
+            "Select All reuses existing manual and matching bookmarks without stacking new handles");
+    editor.Send(MarkerDelete, 1, EditorMarker::Bookmark);
+    select();
+    Require((editor.Send(MarkerGet, 1) & EditorMarker::BookmarkMask) && editor.Send(GetSelections) == 3,
+            "a repeated Select All still restores a missing bookmark and selects every match");
+}
+
+void CheckFindAllBookmarkLifetime(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    auto& marks = editor.Occurrences();
+    marks.SetOptions(0);
+    const auto find = [&] { marks.FindAll("hit", Scintilla::FindOption::MatchCase, false, true); };
+    constexpr char text[] = "hit\nmanual";
+    const auto load = [&] { editor.Send(SetText, 0, reinterpret_cast<intptr_t>(text)); };
+    const auto checkManual = [&] {
+        const auto manual = editor.Send(MarkerAdd, 1, EditorMarker::Bookmark);
+        find();
+        return manual >= 0 && editor.Send(MarkerHandleFromLine, 1, 0) == manual;
+    };
+    load();
+    find();
+    editor.Send(MarkerDeleteAll, EditorMarker::Bookmark);
+    find();
+    const bool restored = editor.Send(MarkerGet, 0) & EditorMarker::BookmarkMask;
+    load();
+    const bool replaced = checkManual();
+    const auto original = editor.Send(GetDocPointer);
+    editor.Send(AddRefDocument, 0, original);
+    const auto other = editor.Send(CreateDocument);
+    Require(other != 0, "create a separate search document");
+    editor.Send(SetDocPointer, 0, other);
+    editor.Send(ReleaseDocument, 0, other);
+    editor.Send(AddText, sizeof(text) - 1, reinterpret_cast<intptr_t>(text));
+    const bool switched = checkManual();
+    editor.Send(SetDocPointer, 0, original);
+    editor.Send(ReleaseDocument, 0, original);
+    if (!restored || !replaced || !switched)
+        std::println(stderr, "Find All bookmarks: repeat={} replaced={} switched={}", restored, replaced, switched);
+    Require(restored, "repeating a bookmarked Find All after Clear All restores the missing markers");
+    Require(replaced && switched, "the first bookmarked search of a new document retains its manual bookmarks");
+}
+
+void CheckBatchChanges(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    auto& marks = editor.Occurrences();
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\nb"));
+    marks.FindAll("a\nb", Scintilla::FindOption::MatchCase, true, false);
+    Require(marks.FindAllCount() == 1, "the original LF match is recorded");
+    auto revision = editor.DocumentRevision();
+    editor.Send(ConvertEOLs, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    editor.FlushPendingUIUpdate();
+    Require(Text(&editor) == "a\r\nb", "the core performed batched line ending conversion");
+    const bool converted = editor.DocumentRevision() != revision && !marks.FindAllCount();
+    if (!converted) std::println(stderr, "Line ending conversion retained a stale revision or Find All count");
+    revision = editor.DocumentRevision();
+    editor.Send(ConvertEOLs, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    Require(editor.DocumentRevision() == revision, "a no-op conversion preserves the revision");
+
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc"));
+    editor.Send(SetSel, 0, 3);
+    Require(editor.SelectionCharacterCount() == 3, "cache the original three characters");
+    revision = editor.DocumentRevision();
+    editor.Send(BeginUndoAction, 0, 1);
+    editor.Send(TargetWholeDocument);
+    editor.Send(ReplaceTarget, 3, reinterpret_cast<intptr_t>("中"));
+    editor.Send(EndUndoAction, 0, 1);
+    editor.Send(SetSel, 0, 3);
+    const auto characters = editor.SelectionCharacterCount();
+    const bool counted = editor.DocumentRevision() != revision && characters == 1;
+    if (!counted) std::println(stderr, "Batched replacement retained an incorrect selection count");
+
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("A \nB \nC "));
+    editor.Send(BeginUndoAction, 0, 1);
+    editor.StripTrailingBlanks(true);
+    editor.Send(EndUndoAction, 0, 1);
+    const bool stripped = Text(&editor) == "A\nB\nC";
+    if (!stripped) std::println(stderr, "Batch cleanup stopped after one successful deletion");
+    Require(converted && counted && stripped, "batching UI notifications must retain document change tracking");
+}
+
+void CheckPendingSelection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    auto& marks = editor->Occurrences();
+    constexpr intptr_t prefixBytes = 3 * 1024 * 1024;
+    std::string text(prefixBytes, ' ');
+    for (size_t i = 1023; i < text.size(); i += 1024)
+        text[i] = '\n';
+    text += "late\n";
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text.c_str()));
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    const auto start = [&] {
+        editor->Send(SetSel, prefixBytes, prefixBytes + 4);
+        editor->FlushPendingUIUpdate();
+        Require(marks.Pending() && !marks.MatchCount(), "the first slice precedes the selected word");
+    };
+    constexpr auto outside = std::to_underlying(Scintilla::Status::OutsideDocument);
+    editor->Send(SetStatus, outside);
+    start();
+    Require(editor->Send(GetStatus) == outside, "automatic marking preserves a preceding command failure");
+    editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+    editor->Send(SetSel, prefixBytes, prefixBytes);
+    editor->FlushPendingUIUpdate();
+    Require(!marks.Pending(), "collapsing a selection cancels the unfinished scan before its first match");
+    start();
+    editor->Send(AppendText, 4, reinterpret_cast<intptr_t>("late"));
+    editor->FlushPendingUIUpdate();
+    editor->Send(SetStatus, outside);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (marks.Pending() && std::chrono::steady_clock::now() < deadline) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    Require(!marks.Pending() && marks.MatchCount() == 2 && editor->Send(IndicatorValueAt, 8, prefixBytes) &&
+                editor->Send(IndicatorValueAt, 8, prefixBytes + 5),
+            "an edit while the first match is pending restarts automatic marking");
+    Require(editor->Send(GetStatus) == outside, "timer slices preserve intervening command failures");
+    editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+    editor->Send(SetSavePoint);
+
+    const auto options = marks.Options();
+    marks.SetOptions(0);
+    bool retained = true;
+    for (const bool earlyMatch : {false, true}) {
+        if (earlyMatch) editor->Send(InsertText, 0, reinterpret_cast<intptr_t>("late "));
+        editor->Send(SetSel, 9, 9);
+        marks.FindAll("late", Scintilla::FindOption::MatchCase, false, false, true);
+        Require(marks.Pending() && marks.MatchCount() == (earlyMatch ? 1u : 0u),
+                "Select All yields before the final two matches");
+        editor->Send(SetSel, 12, 8);
+        editor->FlushPendingUIUpdate();
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (marks.Pending() && std::chrono::steady_clock::now() < end) {
+            wxYield();
+            wxMilliSleep(1);
+        }
+        if (marks.Pending() || marks.FindAllCount() || editor->Send(GetSelections) != 1 ||
+            editor->Send(GetAnchor) != 12 || editor->Send(GetCurrentPos) != 8) {
+            std::println(stderr, "Interrupted Select All: early match={} selections={}", earlyMatch,
+                         editor->Send(GetSelections));
+            retained = false;
+        }
+    }
+    marks.SetOptions(options);
+    editor->Send(SetSavePoint);
+    Require(retained, "an unfinished Select All must not overwrite or extend a later manual selection");
+}
+
 class OccurrenceApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -148,6 +399,18 @@ public:
                     editor->Send(SetSel, anchor, caret);
                     NativePaint::Complete(editor);
                 };
+                load("one\ntwo one two", 0, 3);
+                editor->Send(Message::MarkerAdd, 1, 0);
+                editor->GoToBookmark(true);
+                editor->Send(Message::SetSel, 4, 7);
+                editor->FlushPendingUIUpdate();
+                Ranges(editor, {{4, 7}, {12, 15}},
+                       "a selection made before the bookmark jump is painted updates the needle");
+                editor->Send(Message::MarkerDeleteAll, 0);
+                load("one two", 0, 3);
+                editor->Send(Message::AppendText, 4, reinterpret_cast<intptr_t>(" one"));
+                editor->FlushPendingUIUpdate();
+                Ranges(editor, {{0, 3}, {8, 11}}, "an append refreshes a completed scan without moving the selection");
                 load("a  b  c", 1, 3);
                 Ranges(editor, {{1, 3}, {4, 6}}, "whitespace is a valid automatic needle");
                 load("one\none\n", 0, 4);
@@ -156,8 +419,18 @@ public:
                 Ranges(editor, {{3, 6}, {10, 13}, {14, 17}}, "Unicode selection uses original UTF-8 byte boundaries");
                 load("ä Ä ä", 0, 2);
                 Ranges(editor, {{0, 2}, {3, 5}, {6, 8}}, "Unicode case folding uses the pinned editor matcher");
+                load("\U00010400 \U00010428", 0, 4);
+                Ranges(editor, {{0, 4}, {5, 9}}, "automatic marking folds supplementary Deseret letters");
                 load("one ONE one", 7, 4);
                 Ranges(editor, {{0, 3}, {4, 7}, {8, 11}}, "reversed selection retains the same needle");
+                load("one two one two", 0, 3);
+                editor->Send(Message::SetSelection, 7, 4);
+                editor->FlushPendingUIUpdate();
+                Ranges(editor, {{4, 7}, {12, 15}}, "SetSelection updates automatic occurrences");
+                editor->Send(Message::SetRectangularSelectionAnchor, 0);
+                editor->Send(Message::SetRectangularSelectionCaret, 3);
+                editor->FlushPendingUIUpdate();
+                Ranges(editor, {{0, 3}, {8, 11}}, "a single-line rectangle updates automatic occurrences");
                 load("one two one two", 0, 3);
                 editor->Send(Message::AddSelection, 7, 4);
                 NativePaint::Complete(editor);
@@ -215,6 +488,7 @@ public:
                             !editor->Send(Message::IndicatorValueAt, 8, lastNeedle + 3) && Text(editor) == large &&
                             !editor->Send(Message::GetModify) && !editor->Send(Message::CanUndo),
                         "original incremental marking reaches beyond 1 MiB without changing large-document state");
+                CheckPendingSelection(editor);
                 Require(frame->NewDocument(), "new document succeeds");
                 NativePaint::Complete(editor);
                 Ranges(editor, {}, "new document stops and clears occurrence work");
@@ -257,6 +531,11 @@ public:
                 Require(!search.MatchCount().has_value(), "a later selection releases explicit Find All count");
                 std::puts("PASS: original option bits, Unicode/white/multiple/rectangular needles, edits, native "
                           "mouse/paint and large-document lifecycle");
+                CheckDocumentTransitions(frame);
+                CheckDetachedDocuments(frame);
+                CheckBatchChanges(frame);
+                CheckBookmarkReuse(frame);
+                CheckFindAllBookmarkLifetime(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

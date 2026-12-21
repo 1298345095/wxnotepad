@@ -23,15 +23,15 @@ std::u16string Utf16(std::string_view text) {
     }
     return result;
 }
-bool ReadHexEscape(std::u16string_view input, size_t& position, uint32_t& unit) {
-    if (position == input.size()) return false;
-    if (!((unit == '\\' && (input[position] == 'x' || input[position] == 'u' || input[position] == 'U')) ||
-          (unit == 'U' && input[position] == '+')))
+bool ReadHexEscape(std::string_view input, size_t& position, uint32_t& unit) {
+    if (input.size() - position < 2) return false;
+    const char prefix = input[position];
+    const char form = input[position + 1];
+    if (!((prefix == '\\' && (form == 'x' || form == 'u' || form == 'U')) || (prefix == 'U' && form == '+')))
         return false;
-    const auto form = input[position];
     const unsigned minimum = form == 'x' ? 2 : form == 'U' ? 8 : 4;
     const unsigned maximum = form == 'U' ? 8 : form == '+' ? 6 : 4;
-    size_t end = position + 1;
+    size_t end = position + 2;
     uint32_t value = 0;
     unsigned count = 0;
     while (end < input.size() && count < maximum) {
@@ -50,18 +50,6 @@ bool ReadHexEscape(std::u16string_view input, size_t& position, uint32_t& unit) 
     position = end;
     unit = value;
     return true;
-}
-std::string Utf8(std::u16string_view text) {
-    std::string result;
-    for (size_t index = 0; index < text.size(); ++index) {
-        uint32_t value = text[index];
-        if (value >= 0xd800 && value <= 0xdbff && index + 1 < text.size() && text[index + 1] >= 0xdc00 &&
-            text[index + 1] <= 0xdfff) {
-            value = 0x10000 + ((value - 0xd800) << 10) + text[++index] - 0xdc00;
-        }
-        WindowsUtf8::AppendScalar(result, value);
-    }
-    return result;
 }
 } // namespace
 
@@ -84,13 +72,25 @@ std::string CharacterToHex(std::string_view text) {
 }
 
 std::string HexToCharacter(std::string_view text) {
-    const auto input = Utf16(text);
-    std::u16string result;
-    bool changed = false;
-    for (size_t position = 0; position < input.size();) {
-        uint32_t unit = input[position++];
-        if (ReadHexEscape(input, position, unit)) changed = true;
-        AppendUtf16Scalar(result, unit);
+    // Escape syntax is ASCII. Copy all other bytes verbatim, including
+    // incomplete UTF-8 at either end of a selection.
+    std::string result;
+    result.reserve(text.size());
+    for (size_t position = 0; position < text.size();) {
+        uint32_t value;
+        if (!ReadHexEscape(text, position, value)) {
+            result += text[position++];
+            continue;
+        }
+        if (value >= 0xd800 && value <= 0xdbff) {
+            auto next = position;
+            uint32_t trail;
+            if (ReadHexEscape(text, next, trail) && trail >= 0xdc00 && trail <= 0xdfff) {
+                value = 0x10000 + ((value - 0xd800) << 10) + trail - 0xdc00;
+                position = next;
+            }
+        }
+        WindowsUtf8::AppendScalar(result, value);
     }
-    return changed ? Utf8(result) : std::string(text);
+    return result;
 }

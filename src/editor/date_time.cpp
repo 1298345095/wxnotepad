@@ -106,6 +106,8 @@ wxString LocalizedDateTime(const std::tm& time, bool shortDate, const wxString& 
     std::array<wchar_t, 256> output{};
 #ifdef __WXMSW__
     if (!format.empty()) {
+        // Custom insert and update formats share the thread-local CRT guard.
+        const TimestampFormatHandler handler;
         if (!std::wcsftime(output.data(), output.size(), format.wc_str(), &time)) return {};
     } else {
         const SYSTEMTIME local{static_cast<WORD>(time.tm_year + 1900), static_cast<WORD>(time.tm_mon + 1),
@@ -204,16 +206,13 @@ wxString FormatDateTimeInsertion(DateTimeInsertion command, const DateTimeInsert
 }
 
 wxString FormatTimestampUpdate(const wxString& format) {
-#ifdef __WXMSW__
-    // The original CRT terminates for malformed directives. Limit containment
-    // to this command, restoring the caller's thread handler even on exception.
-    const TimestampFormatHandler handler;
-#endif
     return FormatDateTimeInsertion(DateTimeInsertion::Short, DateTimeInsertionClock(), format);
 }
 
-void EditorControl::InsertDateTime(DateTimeInsertion command, const wxString& format) {
+bool EditorControl::InsertDateTime(DateTimeInsertion command, const wxString& format) {
     const auto bytes = FormatDateTimeInsertion(command, DateTimeInsertionClock(), format).ToStdString(wxConvUTF8);
+    if (bytes.empty()) return false;
     // Original Notepad4 calls SCI_REPLACESEL once, also for rectangles and multiple selections.
     Send(Scintilla::Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(bytes.c_str()));
+    return true;
 }

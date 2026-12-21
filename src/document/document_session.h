@@ -2,6 +2,7 @@
 
 #include <wx/string.h>
 #include "document/backup_schedule.h"
+#include "document/document_file.h"
 #include <cstdint>
 #include "ScintillaTypes.h"
 #include "syntax/syntax_detection.h"
@@ -34,6 +35,8 @@ enum class FileNamePart { BaseName, FileName, FullPath };
 struct SaveResult {
     SaveStatus status;
     wxString error;
+    wxString savedPath{};
+    DocumentFiles::FileVersion savedVersion{};
 };
 enum class OpenStatus { Opened, Cancelled, Failed };
 namespace DocumentLoad {
@@ -89,6 +92,7 @@ struct OpenResult {
     wxString error;
     LineEndingCounts lineEndings;
     bool unknownLanguage = false;
+    std::optional<DocumentFiles::FileVersion> sourceVersion;
 };
 
 // File identity belongs to the session; the original core owns text and history.
@@ -111,22 +115,24 @@ public:
     SaveResult SaveFirst(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {},
                          SaveFileType fileType = SaveType::CurrentScheme,
                          SaveTimeMode timeMode = SaveTimeMode::Current);
-    SaveResult Save(const EncodingLossDecision& decideLoss = {}, SaveTimeMode timeMode = SaveTimeMode::Current);
+    SaveResult Save(const EncodingLossDecision& decideLoss = {}, SaveTimeMode timeMode = SaveTimeMode::Current,
+                    DocumentFiles::SaveDisposition disposition = DocumentFiles::SaveDisposition::Replace);
     SaveResult SaveAs(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {},
                       SaveFileType fileType = SaveType::CurrentScheme, SaveTimeMode timeMode = SaveTimeMode::Current);
     SaveResult SaveCopy(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {});
     void SaveBackup(bool automatic = false) { backups_.Save(automatic); }
     void ConfigureAutoSave(AutoSaveOptions options) { backups_.Configure(options); }
     void DocumentChanged() { backups_.DocumentChanged(); }
+    [[nodiscard]] auto ProtectLoadSource(const wxString& path) { return backups_.ProtectLoadSource(path); }
     void DiscardBackups() { backups_.Reset(BackupSchedule::Retention::CleanManaged); }
-    bool UpdateFileTime();
+    std::optional<DocumentFiles::WriteTimeUpdate> UpdateFileTime();
     // Reload intents obtain their path and any current-encoding hint from this
     // session. Loaded settings are applied before restoring the same-path view.
     OpenResult Load(const DocumentLoad::Intent& intent, const std::function<void()>& configureLoadedDocument = {});
     // Original /ro is consumed by the next successful file load, even when the
     // command starts without a file. New and unsuccessful loads do not consume it.
     void SetReadOnlyOnNextLoad(bool readOnly) { pendingReadOnly_ = readOnly; }
-    void New();
+    OpenResult New();
     void SetEncodingOptions(EncodingOptions options) { encodingOptions_ = options; }
     SaveCleanupOptions SaveCleanup() const { return saveCleanup_; }
     void SetSaveCleanup(SaveCleanupOptions options) { saveCleanup_ = options; }
@@ -135,6 +141,11 @@ public:
     FileEncoding Encoding() const { return currentEncoding_.encoding; }
     bool HasBom() const { return currentEncoding_.bom; }
     bool IsDefaultEncoding() const { return currentEncoding_.systemDefault; }
+    // An ANSI reload can use a legacy code page even on a UTF-8 system.
+    std::optional<unsigned> NativeBufferCodePage() const {
+        if (!IsDefaultEncoding()) return std::nullopt;
+        return FindFileEncodingInfo(Encoding()).codePage;
+    }
     bool IsOemEncoding() const { return currentEncoding_.systemOem; }
     EncodingChoice CurrentEncoding() const { return currentEncoding_; }
     // Last successful disk read/write format; unlike the save point this
@@ -162,9 +173,10 @@ public:
     void SetSyntaxDetectionOptions(SyntaxDetectionOptions options) { detection_ = std::move(options); }
 
 private:
-    wxString WriteBackup(bool automatic);
+    std::optional<DocumentBackups::CreatedBackup> WriteBackup(bool automatic);
     EditorControl& editor_;
     wxString path_;
+    void SetCurrentEncoding(EncodingChoice choice);
     EncodingChoice currentEncoding_{FileEncoding::Utf8};
     bool readOnlyFile_ = false;
     bool readOnlyFileFlag_ = false;
@@ -190,7 +202,8 @@ private:
     void CommitSaveState(const wxString& destination, std::optional<SaveFileType> fileType);
     SaveResult SaveTo(wxString destination, const EncodingLossDecision& decideLoss,
                       std::optional<SaveFileType> fileType = std::nullopt, bool copy = false,
-                      SaveTimeMode timeMode = SaveTimeMode::Current);
+                      SaveTimeMode timeMode = SaveTimeMode::Current,
+                      DocumentFiles::SaveDisposition disposition = DocumentFiles::SaveDisposition::Replace);
     OpenResult Replace(const std::string& bytes, const wxString& path, EncodingChoice encoding,
                        bool keepLanguage = false, NativeByteRanges raw = {}, bool largeFileMode = false,
                        OriginalFileVariables variables = {});

@@ -2,22 +2,6 @@
 #include "settings/ini_preference_writer.h"
 #include <algorithm>
 
-namespace {
-void WriteScopes(IniDocument& document, const WordCompletionSettings& values, const WordCompletionSettings* previous,
-                 const WordCompletionSettings& stored) {
-    const bool completeChanged = !previous || values.completeScope != previous->completeScope;
-    const bool scanChanged = !previous || values.scanWordScope != previous->scanWordScope;
-    if (!completeChanged && !scanChanged &&
-        (values.completeScope != stored.completeScope || values.scanWordScope != stored.scanWordScope))
-        return;
-    // The two independently editable scopes share one INI key.
-    const int completeScope = completeChanged ? values.completeScope : stored.completeScope;
-    const int scanScope = scanChanged ? values.scanWordScope : stored.scanWordScope;
-    document.WriteInt("AutoCompleteScope", completeScope | (scanScope << WordCompletionLimits::ScanScopeShift),
-                      WordCompletionLimits::DefaultScopes);
-}
-} // namespace
-
 namespace WordCompletionIO {
 WordCompletionSettings Read(const IniDocument& document) {
     WordCompletionSettings completion;
@@ -43,13 +27,20 @@ WordCompletionSettings Read(const IniDocument& document) {
 void Write(IniDocument& document, const WordCompletionSettings& completion, const WordCompletionSettings* previous) {
     const WordCompletionSettings defaults;
     WordCompletionSettings stored;
+    auto merged = completion;
     if (previous) {
         document.IndexValues();
         stored = Read(document);
+        for (const auto field : {&WordCompletionSettings::completeOption, &WordCompletionSettings::fillUpMask,
+                                 &WordCompletionSettings::completeScope, &WordCompletionSettings::scanWordScope}) {
+            merged.*field = MergePreferenceFlags(completion.*field, previous->*field, stored.*field);
+        }
     }
-    const IniPreferenceWriter write{document, completion, defaults, previous, stored};
+    const IniPreferenceWriter write{document, merged, defaults, previous, stored};
     write("AutoCompleteOption", &WordCompletionSettings::completeOption);
-    WriteScopes(document, completion, previous, stored);
+    document.WriteInt("AutoCompleteScope",
+                      merged.completeScope | (merged.scanWordScope << WordCompletionLimits::ScanScopeShift),
+                      WordCompletionLimits::DefaultScopes);
     write("AutoCScanWordsTimeout", &WordCompletionSettings::scanWordsTimeout);
     write("AutoCIgnoreCase", &WordCompletionSettings::ignoreCase);
     write("LaTeXInputMethod", &WordCompletionSettings::latexInputMethod);

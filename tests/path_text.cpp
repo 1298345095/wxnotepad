@@ -265,6 +265,13 @@ public:
                 IdentityCases(frame, directory);
                 EncodedCases(frame, directory);
                 DefaultEncodingCase(directory);
+#ifdef __WXMSW__
+                for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+                    const auto path = directory / std::filesystem::path(u8"中.txt");
+                    TestFiles::OpenEmptyAnsi(frame, path, page);
+                    CheckInsertion(frame, "File Name and Extension", page == FileEncoding::Gbk ? "中.txt" : "?.txt");
+                }
+#endif
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

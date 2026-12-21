@@ -286,18 +286,21 @@ void EditorFrame::ShowRunCommand() {
     update();
     DialogLayout::Fit(dialog, contents, DialogLayout::Resize::Horizontal);
     const auto minimum = dialog.GetSize();
-    if (preferences.runCommandWidthDIP > 0)
-        dialog.SetSize(wxSize(std::max(minimum.x, dialog.FromDIP(preferences.runCommandWidthDIP)), minimum.y));
-    else if (settings_) {
-        const int displayIndex = wxDisplay::GetFromWindow(this);
-        const auto screen =
-            wxDisplay(displayIndex == wxNOT_FOUND ? 0 : static_cast<unsigned>(displayIndex)).GetGeometry().GetSize();
+    const wxDisplay display(this);
+    const int maximum = std::max(minimum.x, display.GetClientArea().width);
+    if (preferences.runCommandWidthDIP) {
+        const int width = std::min(*preferences.runCommandWidthDIP, dialog.ToDIP(maximum));
+        dialog.SetSize(wxSize(std::clamp(dialog.FromDIP(width), minimum.x, maximum), minimum.y));
+    } else if (settings_) {
+        const auto screen = display.GetGeometry().GetSize();
         const int original = settings_->OriginalRunCommandWidth(screen.x, screen.y);
         if (original > 0) {
-            // ResizeDlg_InitEx/WM_DESTROY stores client width in dialog units
-            // (MapDialogRect({4,8})); convert with the native dialog font/DPI.
-            const int nativeClient = dialog.ConvertDialogToPixels(wxSize(original, 0)).x;
-            dialog.SetClientSize(wxSize(std::max(dialog.GetClientSize().x, nativeClient), dialog.GetClientSize().y));
+            // ResizeDlg_InitEx/WM_DESTROY stores client width in dialog units.
+            // Bound the input before native font/DPI conversion, then allow for the frame.
+            const int units = std::min(original, dialog.ConvertPixelsToDialog(wxSize(maximum, 0)).x);
+            const int nativeClient = dialog.ConvertDialogToPixels(wxSize(units, 0)).x;
+            const int decoration = minimum.x - dialog.GetClientSize().x;
+            dialog.SetSize(wxSize(std::clamp(nativeClient + decoration, minimum.x, maximum), minimum.y));
         }
     }
     input->SetSelection(-1, -1);
@@ -319,7 +322,11 @@ void EditorFrame::ShowRunCommand() {
             }
         },
         wxID_OK);
+    const int initialWidth = dialog.GetSize().x;
     dialog.ShowModal();
-    preferences.runCommandWidthDIP = dialog.GetSize().x > minimum.x ? dialog.ToDIP(dialog.GetSize().x) : 0;
+    if (dialog.GetSize().x > minimum.x)
+        preferences.runCommandWidthDIP = dialog.ToDIP(dialog.GetSize().x);
+    else if (initialWidth > minimum.x)
+        preferences.runCommandWidthDIP = 0;
     editor_->SetFocus();
 }

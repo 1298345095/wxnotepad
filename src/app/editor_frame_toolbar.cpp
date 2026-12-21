@@ -188,7 +188,15 @@ wxImage ExternalToolbarImage(const wxString& configured, const wxFileName& iniFi
     filename.Replace("\\", "/");
 #endif
     wxFileName path(filename);
-    if (path.IsRelative()) path.MakeAbsolute(iniFile.GetPath());
+    if (path.IsRelative()) {
+#ifdef __WXMSW__
+        if (!path.MakeAbsolute(iniFile.GetPath())) return {};
+#else
+        // Let the filesystem resolve ".." after directory links and reject
+        // missing components, including when reopening the BMP for alpha.
+        if (!path.Normalize(wxPATH_NORM_TILDE | wxPATH_NORM_ABSOLUTE, iniFile.GetPath())) return {};
+#endif
+    }
     const wxLogNull noGuiLog;
     wxImage image;
     if (!image.LoadFile(path.GetFullPath(), wxBITMAP_TYPE_BMP)) return {};

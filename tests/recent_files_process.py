@@ -64,6 +64,21 @@ def main():
 
         restart([first])
         if os.name != "nt":
+            actual = folder / "real"
+            (actual / "child").mkdir(parents=True)
+            alias = folder / "alias"
+            alias.symlink_to(actual / "child", target_is_directory=True)
+            selected = actual / "same.txt"
+            selected.write_bytes(b"selected")
+            (folder / "same.txt").write_bytes(b"wrong")
+            app = Application(executable, folder, environment, alias / ".." / "same.txt")
+            try:
+                assert app.state["length"] == "8", app.state
+                app.close()
+                restart([selected, first])
+            finally:
+                app.stop()
+
             # POSIX keeps this final space as part of the filename. The literal
             # bytes distinguish it from the otherwise identical unspaced path.
             spaced = folder / "report "

@@ -203,4 +203,6 @@ def main():
 
 
 if __name__ == "__main__":
+    # Keep Unicode paths in native failure logs printable through CTest on Windows.
+    sys.stdout.reconfigure(encoding="utf-8")
     main()

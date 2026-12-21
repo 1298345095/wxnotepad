@@ -178,6 +178,13 @@ void Behavior(EditorFrame* frame) {
     reset("\"pri");
     Type(editor, 'n');
     Require(!editor->Send(Message::AutoCActive), "string completion scope is honored");
+    TestEditor::ResetStream(editor, "// pri", 6, 6);
+    wxKeyEvent event(wxEVT_CHAR);
+    event.m_keyCode = event.m_uniChar = 'n';
+    event.SetEventObject(editor);
+    editor->GetEventHandler()->ProcessEvent(event);
+    Require(TestEditor::Text(editor) == "// prin" && !editor->Send(Message::AutoCActive),
+            "typing before paint still respects disabled completion in comments");
     settings.completeScope = 15;
     settings.scanWordScope = 8;
     settings.completeOption = WordCompletionOption::CompleteWord | WordCompletionOption::ScanWordsInDocument |

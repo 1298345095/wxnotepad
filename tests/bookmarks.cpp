@@ -2,6 +2,7 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "editor/editor_ids.h"
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
 #include "native_paint_helpers.h"
@@ -97,7 +98,11 @@ void WholeLineSelections(EditorFrame* frame, int toggle, int clear, int select) 
             "Select All selects reverse whole lines including EOL and final line without EOL");
     Require(editor->Send(GetMainSelection) == 0, "equidistant bookmarks choose the earlier line as main selection");
     editor->Send(GotoPos, 14);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
     Command(frame, select);
+    Require(!editor->Send(SelectionIsRectangle) && editor->Send(GetSelectionStart) == 13 &&
+                editor->Send(GetSelectionEnd) == 17,
+            "selecting bookmarked lines replaces the old rectangular bounds");
     Require(editor->Send(GetMainSelection) == 2 && editor->Send(GetCurrentPos) == 13,
             "nearest bookmark selects the original main caret at line start");
     Command(frame, clear);
@@ -206,6 +211,11 @@ void FindAllBookmarks(EditorFrame* frame, int toggle, int clear) {
     Click(query->GetParent(), findAll->GetId());
     Require((editor->Send(MarkerGet, 0) & 1) && (editor->Send(MarkerGet, 1) & 1) && (editor->Send(MarkerGet, 2) & 1),
             "first bookmarked Find All shares the existing manual marker set");
+    Command(frame, BookmarkCommand(frame, "Select All"));
+    NativePaint::Complete(editor);
+    Require(editor->Send(GetSelections) == 3 && editor->Send(IndicatorValueAt, 8, 0) &&
+                editor->Send(IndicatorValueAt, 8, 10) && result->GetLabel() == "2 matches",
+            "selecting bookmarked lines preserves the Find All indicators and count");
     Command(frame, clear);
     Require(editor->Send(MarkerNext, 0, 1) == -1 && editor->Send(IndicatorValueAt, 8, 0) &&
                 result->GetLabel() == "2 matches",
@@ -256,6 +266,20 @@ void RunBookmarkCases(EditorFrame* frame) {
     const auto next = BookmarkCommand(frame, "Goto Next");
     const auto previous = BookmarkCommand(frame, "Goto Previous");
     const auto clear = BookmarkCommand(frame, "Clear All");
+    {
+        using enum Scintilla::Message;
+        auto* editor = frame->Editor();
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a\nb"));
+        editor->Send(MarkerAdd, 0, EditorMarker::Bookmark);
+        editor->Send(MarkerAdd, 1, EditorMarker::Bookmark);
+        editor->Send(DeleteRange, 1, 1);
+        editor->Send(GotoPos, 0);
+        Require(Text(editor) == "ab" && (editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask),
+                "merge two bookmarked lines");
+        Command(frame, toggle);
+        Require(!(editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask),
+                "one Toggle clears a bookmark after merging marked lines");
+    }
     BookmarkMenus(frame, toggle, next, previous, clear);
     const auto select = BookmarkCommand(frame, "Select All");
     WholeLineSelections(frame, toggle, clear, select);

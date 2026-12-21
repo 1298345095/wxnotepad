@@ -336,8 +336,9 @@ struct WindowRouting::Impl final : wxEvtHandler {
         if (!activate && !request) return DeliveryReply::Unacknowledged;
         wxString startupId;
         if (activate) {
-            const auto decoded = wxBase64Decode(command.Mid(9));
-            startupId = wxString::FromUTF8(static_cast<const char*>(decoded.GetData()), decoded.GetDataLen());
+            const auto decoded = WindowRequestProtocol::DecodeText(command.Mid(9));
+            if (!decoded) return DeliveryReply::Unacknowledged;
+            startupId = *decoded;
         } else
             startupId = request->startupId;
         receiving = true;

@@ -8,6 +8,16 @@
 #include <string>
 
 namespace TestFiles {
+#ifdef __WXMSW__
+// Exercise both sides of the ANSI boundary independently of the machine's ACP.
+inline void OpenEmptyAnsi(EditorFrame* frame, const std::filesystem::path& path, FileEncoding encoding) {
+    frame->Editor()->Send(Scintilla::Message::SetSavePoint);
+    WriteBytes(path, "");
+    const EncodingChoice native(encoding, false, true);
+    if (frame->OpenRestartDocument(Filename(path), native, std::nullopt, false, 0, 0).status != OpenStatus::Opened)
+        throw std::runtime_error("open empty ANSI document with specified buffer encoding");
+}
+#endif
 struct EncodedFixture {
     const char* name;
     FileEncoding encoding;

@@ -1,5 +1,6 @@
 #include "document/encoding/document_codec.h"
 #include "document/encoding/gbk_codec.h"
+#include "document/encoding/wx_conversion.h"
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
 #include "document/encoding/euc_jp_codec.h"
@@ -92,7 +93,8 @@ wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& opt
     if (loaded.systemDefault && (loaded.encoding != Utf8 || nativeAnsiCodePage.has_value())) {
         // Native ANSI keeps arbitrary bytes and aliases that cannot round-trip
         // through Unicode, just like the native Base64 Decode boundary.
-        bytes = NativeDefaultEncodingBuffer(bytes, loaded.raw, nativeAnsiCodePage);
+        const auto page = nativeAnsiCodePage.value_or(FindFileEncodingInfo(loaded.encoding).codePage);
+        bytes = NativeDefaultEncodingBuffer(bytes, loaded.raw, page);
         return {};
     }
     const auto& info = FindFileEncodingInfo(loaded.encoding);
@@ -122,9 +124,12 @@ wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& opt
         break;
     }
     case CodecFamily::Iso2022Jp:
-    case CodecFamily::Iso2022KrCn:
-        bytes = DecodeIso2022(bytes, info.codePage, &loaded.raw).value();
+    case CodecFamily::Iso2022KrCn: {
+        auto decoded = DecodeIso2022(bytes, info.codePage, &loaded.raw);
+        if (!decoded) return _("Could not apply the requested document encoding.");
+        bytes = std::move(*decoded);
         break;
+    }
     case CodecFamily::SingleByte:
         bytes = DecodeSingleByte(bytes, loaded.encoding);
         break;
@@ -156,7 +161,11 @@ std::expected<LegacyEncoded, wxString> EncodeDocument(std::string bytes, Encodin
     const auto encoding = current.encoding;
     using enum FileEncoding;
     if (FindFileEncodingInfo(encoding).family != CodecFamily::Unicode) {
-        return EncodeLegacyForSave(bytes, encoding, current.systemDefault, raw);
+        try {
+            return EncodeLegacyForSave(bytes, encoding, current.systemDefault, raw);
+        } catch (const EncodingConversion::ConversionFailure&) {
+            return std::unexpected(_("Could not apply the requested document encoding."));
+        }
     } else if (encoding == Utf16Le || encoding == Utf16Be) {
         auto encoded = encoding == Utf16Be ? EncodeUtf16Be(bytes) : EncodeUtf16Le(bytes);
         if (!encoded)

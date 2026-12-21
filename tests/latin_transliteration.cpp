@@ -3,6 +3,8 @@
 #include "editor_test_helpers.h"
 #include "els_failure_test_helpers.h"
 #include "encoded_file_helpers.h"
+#include "editor/platform/custom_case.h"
+#include "native_transform_helpers.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
 #include "settings/settings_store.h"
@@ -135,6 +137,44 @@ void SavedBytes(EditorFrame* frame) {
     std::filesystem::remove_all(directory);
     std::puts("PASS: 128 exact Latin saved-byte workflows");
 }
+void NativeTransliteration(EditorFrame* frame) {
+    EditorControl editor(frame);
+    const std::string before = "Привет \xc2\x81 Москва";
+    const std::string after = "Privet \xc2\x81 Moskva";
+    EditorCoreObservation::SetNativeText(editor, before, {{13, 15}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetSel, before.size(), 0);
+    Require(editor.Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin), "Windows ELS maps the native selection");
+    Require(TestEditor::Text(&editor) == after && *editor.RawNativeBytes() == NativeByteRanges{{7, 9}},
+            "Latin conversion preserves native bytes between translated words");
+    TestEditor::RequireSelection(&editor, after.size(), 0, "Latin conversion keeps the reversed selection");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == NativeByteRanges{{13, 15}} &&
+                !editor.Send(GetModify),
+            "one Undo restores the native range and save point");
+    editor.Send(Redo);
+    Require(TestEditor::Text(&editor) == after && *editor.RawNativeBytes() == NativeByteRanges{{7, 9}},
+            "Redo restores the shifted native range");
+
+    editor.Send(Undo);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetSelection, 15, 0);
+    editor.Send(AddSelection, before.size(), 16);
+    {
+        TestEls::LaterRecognitionFailure failSecond;
+        Require(!editor.Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && failSecond.calls == 2 &&
+                    failSecond.firstChanges,
+                "a later recognition error aborts the whole native conversion");
+    }
+    Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == NativeByteRanges{{13, 15}} &&
+                !editor.Send(GetModify) && !editor.Send(CanUndo) && editor.Send(CanRedo),
+            "failed recognition preserves native ranges and pending Redo");
+    editor.Send(Redo);
+    Require(TestEditor::Text(&editor) == after && *editor.RawNativeBytes() == NativeByteRanges{{7, 9}},
+            "pending Redo remains usable after failed recognition");
+}
+
 void Failures(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const auto& [command, sample] :
@@ -250,6 +290,7 @@ public:
                     Reference(frame);
                     SavedBytes(frame);
                     Failures(frame);
+                    NativeTransliteration(frame);
                 }
                 result_ = 0;
             } catch (const std::exception& error) {

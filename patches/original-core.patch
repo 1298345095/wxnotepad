@@ -465,6 +465,78 @@
  		charInfo.lenCharacters = len;
  		charInfo.lenBytes = charExtracted.widthBytes;
  	} else {
+@@ -2505,9 +2522,9 @@
+ 	return -1;
+ }
+ 
+-const char *Document::SubstituteByPosition(const char *text, Sci::Position *length) {
++const char *Document::SubstituteByPosition(const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) {
+ 	if (regex)
+-		return regex->SubstituteByPosition(this, text, length);
++		return regex->SubstituteByPosition(this, text, length, captures);
+ 	return nullptr;
+ }
+ 
+@@ -3395,7 +3412,7 @@
+ 
+ 	Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, FindOption flags, Sci::Position *length) override;
+ 
+-	const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length) override;
++	const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) override;
+ 
+ #if defined(BOOST_REGEX_STANDALONE) || !defined(NO_CXX11_REGEX)
+ 	Sci::Position CxxRegexFindText(const Document *doc, const RESearchRange &resr, const char *pattern, FindOption flags, Sci::Position *length);
+@@ -3878,7 +3895,7 @@
+ 	return pos;
+ }
+ 
+-const char *BuiltinRegex::SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length) {
++const char *BuiltinRegex::SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) {
+ 	// boost::regex or std::regex version of this function should be substituted by wrapping format method of
+ 	// match_results for max compatibility. eg. catch group $0-$9. see detail:
+ 	// https://www.boost.org/doc/libs/release/libs/regex/doc/html/boost_regex/format/boost_format_syntax.html
+@@ -3934,6 +3951,7 @@
+ 				const Sci::Position len = search.eopat[patNum] - startPos;
+ 				if (len > 0) {	// Will be null if try for a match that did not occur
+ 					const size_t size = substituted.length();
++					if (captures) captures->push_back({startPos, len, size});
+ 					substituted.resize(size + len);
+ 					doc->GetCharRange(substituted.data() + size, startPos, len);
+ 				}
+--- a/scintilla/src/Document.h
++++ b/scintilla/src/Document.h
+@@ -131,6 +131,13 @@
+ 	}
+ };
+ 
++// Document span copied by a backreference and its byte offset in the expansion.
++struct RegexCapture {
++	Sci::Position start;
++	Sci::Position length;
++	size_t offset;
++};
++
+ /**
+  * Interface class for regular expression searching
+  */
+@@ -141,7 +148,7 @@
+ 	virtual Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, Scintilla::FindOption flags, Sci::Position *length) = 0;
+ 
+ 	///@return String with the substitutions, must remain valid until the next call or destruction
+-	virtual const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length) = 0;
++	virtual const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) = 0;
+ };
+ 
+ /// Factory function for RegexSearchBase
+@@ -686,7 +693,7 @@
+ 	bool HasCaseFolder() const noexcept;
+ 	void SetCaseFolder(std::unique_ptr<CaseFolder> pcf_) noexcept;
+ 	Sci::Position FindText(Sci::Position minPos, Sci::Position maxPos, const char *search, Scintilla::FindOption flags, Sci::Position *length);
+-	const char *SubstituteByPosition(const char *text, Sci::Position *length);
++	const char *SubstituteByPosition(const char *text, Sci::Position *length, std::vector<RegexCapture> *captures = nullptr);
+ 	Scintilla::LineCharacterIndexType LineCharacterIndex() const noexcept;
+ 	void AllocateLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
+ 	void ReleaseLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
 --- a/scintilla/src/ParallelSupport.h
 +++ b/scintilla/src/ParallelSupport.h
 @@ -1,3 +1,4 @@
@@ -521,10 +593,11 @@
  
  namespace Scintilla::Internal {
  
-@@ -560,6 +562,8 @@
+@@ -560,6 +562,9 @@
  
  	virtual void CopyToClipboard(const SelectionText &selectedText) const = 0;
  	std::string RangeText(Sci::Position start, Sci::Position end) const;
++	virtual NativeTextCopy PrepareDrop(std::string_view value) = 0;
 +	virtual NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const = 0;
 +	virtual Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) = 0;
  	bool CopyLineRange(SelectionText &ss, bool allowProtected = true) const;
@@ -603,7 +676,49 @@
  	static VOID CALLBACK WorkCallback([[maybe_unused]] PTP_CALLBACK_INSTANCE instance, PVOID context, [[maybe_unused]] PTP_WORK work) {
  		WrapBlockWorker *worker = static_cast<WrapBlockWorker *>(context);
  		worker->DoWork();
-@@ -2579,6 +2595,30 @@
+@@ -2204,17 +2220,20 @@
+ 			SelectionRange *currentSel = *rit;
+ 			if (!RangeContainsProtected(*currentSel)) {
+ 				Sci::Position positionInsert = currentSel->Start().Position();
+-				std::string text;
++				NativeTextCopy text;
+ 				bool forward = false;
+ 				if (!currentSel->Empty()) {
+ 					if (encloseCh) {
+ 						const Sci::Position selectionLength = currentSel->Length();
+ 						if (selectionLength) {
+ 							forward = currentSel->anchor < currentSel->caret;
+-							text.resize(selectionLength + 2);
+-							text[0] = sv[0];
+-							pdoc->GetCharRange(text.data() + 1, positionInsert, selectionLength);
+-							text[selectionLength + 1] = encloseCh;
++							text = CopyDocumentRange(positionInsert, positionInsert + selectionLength);
++							text.bytes.insert(text.bytes.begin(), sv[0]);
++							text.bytes.push_back(encloseCh);
++							for (auto &range : text.raw) {
++								++range.start;
++								++range.end;
++							}
+ 						}
+ 					}
+ 					ClearSelectionRange(*currentSel);
+@@ -2227,13 +2246,13 @@
+ 					}
+ 				}
+ 				positionInsert = RealizeVirtualSpace(positionInsert, currentSel->caret.VirtualSpace());
+-				if (text.empty()) {
++				if (text.bytes.empty()) {
+ 					const Sci::Position lengthInserted = pdoc->InsertString(positionInsert, sv);
+ 					if (lengthInserted > 0) {
+ 						*currentSel = SelectionRange(positionInsert + lengthInserted);
+ 					}
+ 				} else {
+-					const Sci::Position lengthInserted = pdoc->InsertString(positionInsert, text);
++					const Sci::Position lengthInserted = InsertDocumentCopy(positionInsert, std::move(text));
+ 					if (lengthInserted > 0) {
+ 						handled = true;
+ 						if (forward) {
+@@ -2579,6 +2598,30 @@
  }
  
  void Editor::RestoreSelection(Sci::Position newPos, UndoRedo history) {
@@ -634,7 +749,7 @@
  	EnsureModelState();
  	if (FlagSet(undoSelectionHistoryOption, UndoSelectionHistoryOption::Enabled) && modelState) {
  		// Undo wants the element after the current as it just undid it
-@@ -2586,14 +2626,17 @@
+@@ -2586,14 +2629,17 @@
  		const SelectionWithScroll selAndLine = modelState->SelectionFromStack(index, history);
  		if (!selAndLine.selection.empty()) {
  			if (FlagSet(undoSelectionHistoryOption, UndoSelectionHistoryOption::Scroll)) {
@@ -654,7 +769,7 @@
  				// Restore main if possible.
  				if (mainForRectangular < sel.Count()) {
  					sel.SetMain(mainForRectangular);
-@@ -2605,7 +2648,13 @@
+@@ -2605,7 +2651,13 @@
  	}
  	if (newPos >= 0)
  		SetEmptySelection(newPos);
@@ -669,7 +784,7 @@
  }
  
  void Editor::Undo() {
-@@ -2990,6 +3039,27 @@
+@@ -2990,6 +3042,27 @@
  }
  
  void Editor::NotifyModified(Document *, DocModification mh, void *) {
@@ -697,7 +812,7 @@
  	// omitted ContainerNeedsUpdate(Update::Content);
  	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
  		ContainerNeedsUpdate(Update::Text);
-@@ -3059,7 +3129,7 @@
+@@ -3059,7 +3132,7 @@
  		}
  		if (FlagSet(mh.modificationType, (ModificationFlags::BeforeInsert | ModificationFlags::BeforeDelete)) && pcs->HiddenLines()) {
  			// Some lines are hidden so may need shown.
@@ -706,7 +821,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Update contraction state for inserted and removed lines
-@@ -3078,7 +3148,7 @@
+@@ -3078,7 +3151,7 @@
  			const Sci::Line lineDoc = pdoc->SciLineFromPosition(mh.position);
  			if (vs.annotationVisible != AnnotationVisible::Hidden) {
  				if (pcs->SetHeight(lineDoc, pcs->GetHeight(lineDoc) + static_cast<int>(mh.annotationLinesAdded))) {
@@ -715,7 +830,7 @@
  				}
  				Redraw();
  			}
-@@ -3089,7 +3159,7 @@
+@@ -3089,7 +3162,7 @@
  			}
  		}
  		if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
@@ -724,7 +839,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Avoid scrolling of display if change before current display
-@@ -3097,7 +3167,7 @@
+@@ -3097,7 +3170,7 @@
  				const Sci::Line newTop = std::clamp<Sci::Line>(topLine + mh.linesAdded, 0, MaxScrollPos());
  				if (newTop != topLine) {
  					SetTopLine(newTop);
@@ -733,7 +848,7 @@
  				}
  			}
  
-@@ -3121,7 +3191,7 @@
+@@ -3121,7 +3194,7 @@
  	}
  
  	if (mh.linesAdded != 0 && !CanDeferToLastStep(mh)) {
@@ -742,7 +857,7 @@
  	}
  
  	if (FlagSet(mh.modificationType, (ModificationFlags::ChangeMarker | ModificationFlags::ChangeMargin))) {
-@@ -3135,12 +3205,12 @@
+@@ -3135,12 +3208,12 @@
  		}
  	}
  	if ((FlagSet(mh.modificationType, ModificationFlags::ChangeFold)) && (FlagSet(foldAutomatic, AutomaticFold::Change))) {
@@ -757,7 +872,7 @@
  		Redraw();
  	}
  
-@@ -3422,17 +3492,17 @@
+@@ -3422,17 +3495,17 @@
  		const UndoGroup ug(pdoc);
  
  		const Sci::Position startPrevious = pdoc->LineStart(line - 1);
@@ -784,7 +899,7 @@
  		// Move caret to start of current line
  		MovePositionTo(SelectionPosition(startCurrent));
  	}
-@@ -3452,15 +3522,15 @@
+@@ -3452,15 +3525,15 @@
  		const Sci::Line lineNum1 = lineStart + i;
  		Sci::Position lineStart2 = pdoc->LineStart(lineNum2);
  		const Sci::Position lineStart1 = pdoc->LineStart(lineNum1);
@@ -806,7 +921,7 @@
  	}
  	// Wholly select all affected lines
  	sel.RangeMain() = SelectionRange(pdoc->LineStart(lineStart),
-@@ -3484,11 +3554,11 @@
+@@ -3484,11 +3557,11 @@
  			start = SelectionPosition(pdoc->LineStart(line));
  			end = SelectionPosition(pdoc->LineEnd(line));
  		}
@@ -820,7 +935,35 @@
  	}
  	if (sel.Count() && sel.IsRectangular()) {
  		SelectionPosition last = sel.Last();
-@@ -6118,6 +6188,12 @@
+@@ -4744,6 +4817,7 @@
+ 
+ 		const UndoGroup ug(pdoc);
+ 
++		auto convertedText = PrepareDrop(value);
+ 		SelectionPosition positionAfterDeletion = position;
+ 		if ((inDragDrop == DragDrop::dragging) && moving) {
+ 			// Remove dragged out text
+@@ -4766,17 +4840,14 @@
+ 		}
+ 		position = positionAfterDeletion;
+ 
+-		const std::string convertedText = Document::TransformLineEnds(value, pdoc->eolMode);
+-
+ 		if (rectangular) {
+-			PasteRectangular(position, convertedText);
++			PasteRectangular(position, convertedText.bytes);
+ 			// Should try to select new rectangle but it may not be a rectangle now so just select the drop position
+ 			SetEmptySelection(position);
+ 		} else {
+ 			position = MovePositionOutsideChar(position, sel.MainCaret() - position.Position());
+ 			position = RealizeVirtualSpace(position);
+-			const Sci::Position lengthInserted = pdoc->InsertString(
+-				position.Position(), convertedText);
++			const Sci::Position lengthInserted = InsertDocumentCopy(position.Position(), std::move(convertedText));
+ 			if (lengthInserted > 0) {
+ 				SelectionPosition posAfterInsertion = position;
+ 				posAfterInsertion.Add(lengthInserted);
+@@ -6118,6 +6189,12 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(technology);
  	surf->Init(wMain.GetID());
@@ -833,7 +976,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -6128,6 +6204,11 @@
+@@ -6128,6 +6205,11 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(printing ? Technology::Default : technology);
  	surf->Init(sid, wMain.GetID(), printing);
@@ -845,6 +988,82 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
+@@ -8455,16 +8537,23 @@
+ 		return AsInteger<sptr_t>(pdoc->AsDocumentEditable());
+ 
+ 	case Message::SetDocPointer:
+-		CancelModes();
+-		SetDocPointer(static_cast<Document *>(AsPointer<IDocumentEditable *>(lParam)));
++		if (AsPointer<IDocumentEditable *>(lParam) != pdoc->AsDocumentEditable()) {
++			CancelModes();
++			SetDocPointer(static_cast<Document *>(AsPointer<IDocumentEditable *>(lParam)));
++		}
+ 		return 0;
+ 
+-	case Message::CreateDocument: {
+-			Document *doc = new Document(static_cast<DocumentOption>(lParam));
++	case Message::CreateDocument:
++	case Message::CreateLoader: {
++			// Detached storage must not reset the active view's contraction state.
++			auto doc = std::make_unique<Document>(static_cast<DocumentOption>(lParam));
++			doc->Allocate(PositionFromUPtr(wParam));
+ 			doc->AddRef();
+-			doc->Allocate(PositionFromUPtr(wParam));
+-			pcs = ContractionStateCreate(pdoc->IsLarge());
+-			return AsInteger<sptr_t>(doc->AsDocumentEditable());
++			if (iMessage == Message::CreateLoader) {
++				doc->SetUndoCollection(false);
++				return AsInteger<sptr_t>(static_cast<ILoader *>(doc.release()));
++			}
++			return AsInteger<sptr_t>(doc.release()->AsDocumentEditable());
+ 		}
+ 
+ 	case Message::AddRefDocument:
+@@ -8477,15 +8566,6 @@
+ 
+ 	case Message::GetDocumentOptions:
+ 		return static_cast<sptr_t>(pdoc->Options());
+-
+-	case Message::CreateLoader: {
+-			Document *doc = new Document(static_cast<DocumentOption>(lParam));
+-			doc->AddRef();
+-			doc->Allocate(PositionFromUPtr(wParam));
+-			doc->SetUndoCollection(false);
+-			pcs = ContractionStateCreate(pdoc->IsLarge());
+-			return AsInteger<sptr_t>(doc);
+-		}
+ 
+ 	case Message::SetModEventMask:
+ 		modEventMask = static_cast<ModificationFlags>(wParam);
+--- a/scintilla/src/SplitVector.h
++++ b/scintilla/src/SplitVector.h
+@@ -151,12 +151,14 @@
+ #endif
+ 			// Move the gap to the end
+ 			GapTo(lengthBody);
+-			gapLength += newSize - currentSize - sentinel;
+ 			// RoomFor implements a growth strategy but so does vector::resize so
+ 			// ensure vector::resize allocates exactly the amount wanted by
+ 			// calling reserve first.
+ 			body.reserve(newSize);
+ 			body.resize(newSize);
++			// Publish the usable gap only after successful growth. The previous
++			// allocation already included its sentinel bytes.
++			gapLength = static_cast<ptrdiff_t>(newSize - sentinel) - lengthBody;
+ #if ENABLE_SHOW_DEBUG_INFO
+ 			printf("after %s(%td, %zu) part1Length=%td, gapLength=%td, lengthBody=%td, growSize=%zu\n",
+ 				__func__, newSize, currentSize, part1Length, gapLength, lengthBody, growSize);
+@@ -405,6 +407,10 @@
+ 	/// passed to a function expecting a NUL terminated string.
+ 	const T *BufferPointer() noexcept {
+ 		static_assert(sizeof(T) == sizeof(char));
++		if (body.empty()) {
++			static constexpr T empty[sizeof(int)]{};
++			return empty;
++		}
+ 		GapTo(lengthBody);
+ 		T * const data = body.data();
+ 		memset(data + lengthBody, 0, sizeof(int));
 --- a/scintilla/src/Platform.h
 +++ b/scintilla/src/Platform.h
 @@ -172,6 +172,9 @@

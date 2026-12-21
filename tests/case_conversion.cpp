@@ -5,6 +5,8 @@
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
 #include "encoded_file_helpers.h"
+#include "native_transform_helpers.h"
+#include "editor/platform/custom_case.h"
 #include "settings/settings_store.h"
 #include <wx/wx.h>
 #include <memory>
@@ -203,6 +205,36 @@ void SavedBytes(EditorFrame* frame) {
     }};
     const auto directory = TestFiles::TemporaryDirectory("case-conversion");
     std::filesystem::create_directory(directory);
+#ifdef __WXMSW__
+    for (const auto [command, before, after] :
+         {std::tuple{CustomCaseCommand::Upper, "a \xc2\x81 z", "A \xc2\x81 Z"},
+          std::tuple{CustomCaseCommand::Lower, "A \xc2\x81 Z", "a \xc2\x81 z"},
+          std::tuple{CustomCaseCommand::Invert, "a \xc2\x81 Z", "A \xc2\x81 z"}}) {
+        TestFiles::CheckNativeTransform(
+            frame, directory / "native.txt", before, after, [command](EditorControl& control) {
+                control.Send(Message::SetSel, control.Send(Message::GetLength), 0);
+                control.Send(Message::CustomCaseMapping, command);
+                TestEditor::RequireSelection(&control, 6, 0, "case conversion preserves a reversed native selection");
+            });
+    }
+    {
+        EditorControl control(frame);
+        // Raw C3 A9 must not be treated as an accented Unicode letter.
+        EditorCoreObservation::SetNativeText(control, "ΐ\xc3\xa9x abc", {{2, 4}});
+        control.Send(Message::EmptyUndoBuffer);
+        control.Send(Message::SetSel, 5, 0);
+        control.Send(Message::AddSelection, 9, 6);
+        control.Send(Message::UpperCase);
+        Require(
+            TestEditor::Text(&control) == "Ϊ́\xc3\xa9X ABC" && *control.RawNativeBytes() == NativeByteRanges{{6, 8}} &&
+                control.Send(Message::GetSelectionNAnchor, 0) == 9 && control.Send(Message::GetSelectionNCaret, 0) == 0,
+            "expansion beside a native pair keeps those bytes opaque and shifts the other selection");
+        control.Send(Message::Undo);
+        Require(TestEditor::Text(&control) == "ΐ\xc3\xa9x abc" && !control.Send(Message::CanUndo) &&
+                    *control.RawNativeBytes() == NativeByteRanges{{2, 4}},
+                "one Undo restores all mappings around the native pair");
+    }
+#endif
     for (const auto& fixture : fixtures) {
         using enum Scintilla::Message;
         const auto path = directory / fixture.file.name;

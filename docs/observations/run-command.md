@@ -66,9 +66,12 @@ When no wx width exists, settings choose the original entry for the current
 monitor dimensions. If those dimensions are absent on the new desktop, the first
 saved positive original width is used. The dialog converts that client width
 with `ConvertDialogToPixels`, using its native font and DPI, and enforces its
-native minimum size. Original entries remain intact.
+native minimum size. Both imported and wx widths are bounded by the current
+monitor work area when the native minimum fits. Original entries remain intact.
 
 After closing, wxnotepad remembers the native outer width in device-independent
-pixels as `[wxnotepad] RunDlgSizeX`; zero means the template width. This follows
+pixels as `[wxnotepad] RunDlgSizeX`. Resizing back to the template stores an
+explicit zero so the imported width stays inactive after reopening. Opening and
+closing at the template size leaves an absent key absent. This follows
 the shared SaveSettings/explicit-save lifecycle. Cancel still remembers a resize,
 as in the original. No new per-monitor settings schema or history is introduced.

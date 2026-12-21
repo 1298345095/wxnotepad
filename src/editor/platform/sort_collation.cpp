@@ -166,15 +166,28 @@ std::string LogicalKey(std::wstring_view text) {
 
 OriginalLogicalKey::OriginalLogicalKey(std::wstring_view text)
 #ifdef _WIN32
-    : text_(text){}
+    : text_(text)
 #else
-    : key_(LogicalKey(text)) {
-}
+    : key_(LogicalKey(text))
 #endif
+{
+}
 
-      int OriginalLogicalKey::Compare(const OriginalLogicalKey& other) const {
+int OriginalLogicalKey::Compare(const OriginalLogicalKey& other) const {
 #ifdef _WIN32
-    return StrCmpLogicalW(text_.c_str(), other.text_.c_str());
+    // StrCmpLogicalW stops at NUL. Compare each remaining field before
+    // falling back to the caller's ordinal tie-breaker.
+    std::wstring_view left(text_);
+    std::wstring_view right(other.text_);
+    for (;;) {
+        const int result = StrCmpLogicalW(left.data(), right.data());
+        if (result != 0) return result;
+        const auto endLeft = left.find(L'\0');
+        const auto endRight = right.find(L'\0');
+        if (endLeft == left.npos || endRight == right.npos) return (endRight == right.npos) - (endLeft == left.npos);
+        left.remove_prefix(endLeft + 1);
+        right.remove_prefix(endRight + 1);
+    }
 #else
     return key_.compare(other.key_);
 #endif
@@ -182,8 +195,9 @@ OriginalLogicalKey::OriginalLogicalKey(std::wstring_view text)
 
 size_t OriginalExtensionOffset(const std::wstring& text) {
 #ifdef _WIN32
-    return static_cast<size_t>(PathFindExtensionW(text.c_str()) - text.c_str());
-#else
+    if (!text.contains(L'\0')) return static_cast<size_t>(PathFindExtensionW(text.c_str()) - text.c_str());
+#endif
+    // Use the length-aware scan for binary lines on both platforms.
     size_t extension = text.size();
     for (size_t i = 0; i < text.size(); ++i) {
         if (text[i] == L'\\' || text[i] == L' ')
@@ -192,5 +206,4 @@ size_t OriginalExtensionOffset(const std::wstring& text) {
             extension = i;
     }
     return extension;
-#endif
 }

@@ -210,10 +210,14 @@ def saves(executable, root):
 
     try:
         save_progress("create manual backup")
+        manual_pattern = "source.txt ???????? ??????.txt"
+        periodic_pattern = f"source.txt ???????? ?????? ???{app.process.pid}.txt"
         app.choose(menu_id(app.state, "Save Backup"))
-        manual_backups = list(root.glob("source.txt *.txt"))
+        startup_periodic = set(root.glob(periodic_pattern))
+        manual_backups = list(root.glob(manual_pattern))
         assert len(manual_backups) == 1
         assert manual_backups[0].read_bytes() == "café\nnext\n".encode()
+        assert all(backup.read_bytes() == "café\nnext\n".encode() for backup in startup_periodic)
         assert source.read_bytes() == disk
         save_progress("make native edit and observe periodic backup")
         native_edit(app.process, app.state)
@@ -222,7 +226,7 @@ def saves(executable, root):
         deadline = time.monotonic() + 5
         backups = []
         while not backups and time.monotonic() < deadline:
-            backups = list(root.glob(f"source.txt *{app.process.pid}.txt"))
+            backups = sorted(set(root.glob(periodic_pattern)) - startup_periodic)
             if not backups:
                 time.sleep(0.01)
         assert backups, "A real native edit with the startup current format must create a periodic backup"

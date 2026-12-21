@@ -3,6 +3,7 @@
 #include "app/editor_frame.h"
 #include <array>
 #include "editor/editor_control.h"
+#include "editor/font_settings.h"
 #include "encoded_file_helpers.h"
 #include "native_key_helpers.h"
 #include <wx/wx.h>
@@ -238,6 +239,21 @@ void WrapAndLifecycle(EditorFrame* frame, PixelReader& pixels) {
                 editor->Send(GetElementIsSet,
                              static_cast<uintptr_t>(std::to_underlying(Scintilla::Element::CaretLineBack))),
             "New retains the chosen highlight");
+    const auto original = editor->Fonts();
+    auto fonts = original;
+    fonts.globalStyles["Current Line"] = "fore:#123456; back:invalid";
+    editor->SetFontSettings(fonts);
+    editor->Send(SetZoom, 200);
+    Require(editor->Send(GetCaretLineFrame) == 1, "an omitted outline size uses the one-pixel minimum after scaling");
+    editor->SetCurrentLineHighlightMode(LineHighlightMode::BackgroundColor);
+    const auto element = std::to_underlying(Scintilla::Element::CaretLineBack);
+    Require(!editor->Send(GetElementIsSet, element), "invalid background disables the current line fill");
+    fonts.globalStyles["Current Line"] = "size:-1; fore:#123456";
+    editor->SetFontSettings(fonts);
+    editor->SetCurrentLineHighlightMode(LineHighlightMode::OutlineFrame);
+    Require(editor->Send(GetCaretLineFrame) == 1, "a negative outline size uses the unscaled minimum");
+    editor->SetFontSettings(original);
+    editor->Send(SetZoom, 100);
     std::puts("PASS: native wrapped row pixels, caret/focus, selection, read-only, language/New and zoom lifecycle");
 }
 void SavedState(EditorFrame* frame) {

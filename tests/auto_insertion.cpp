@@ -3,7 +3,7 @@
 #include "native_search_helpers.h"
 #include "syntax/syntax_scheme.h"
 #include "document/document_session.h"
-#include "file_helpers.h"
+#include "native_transform_helpers.h"
 #include <wx/wx.h>
 #include <wx/timer.h>
 #include <initializer_list>
@@ -41,6 +41,117 @@ void State(EditorControl* editor, const AutoInsertionReference::State& state) {
         bool(editor->Send(CanRedo)) != state.canRedo)
         throw std::runtime_error("original modification and history state");
 }
+void CheckNativeEnclosure(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
+    const NativeByteRanges before{{1, 3}, {6, 8}};
+    EditorCoreObservation::SetNativeText(*editor, "AéB CéD", before);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(SetSel, 4, 0);
+    editor->Send(AddSelection, 9, 5);
+    Character(editor, '(');
+    const NativeByteRanges after{{2, 4}, {9, 11}};
+    if (NativeSearch::Text(editor) != "(AéB) (CéD)" || *editor->RawNativeBytes() != after)
+        throw std::runtime_error("typing parentheses retains the native bytes in both directed selections");
+    editor->Send(Undo);
+    if (NativeSearch::Text(editor) != "AéB CéD" || *editor->RawNativeBytes() != before || editor->Send(CanUndo))
+        throw std::runtime_error("Undo restores native bytes before typed enclosure");
+    editor->Send(Redo);
+    if (*editor->RawNativeBytes() != after) throw std::runtime_error("Redo retains native bytes in both enclosures");
+    editor->Send(SetSel, 0, 0);
+}
+
+void CheckQuoteEscapes(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Cpp);
+    bool passed = true;
+    for (const bool native : {false, true}) {
+        const NativeByteRanges raw = native ? NativeByteRanges{{1, 3}} : NativeByteRanges{};
+        for (size_t count = 0; count <= 5; ++count) {
+            // GBK 81 5C is one character. Only literal backslashes escape the typed quote.
+            const std::string prefix = std::string(native ? "\"\x81\\" : "\"") + std::string(count, '\\');
+            EditorCoreObservation::SetNativeText(*editor, prefix, raw);
+            editor->Send(GotoPos, prefix.size());
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            Character(editor, '"');
+            const auto expected = prefix + (count % 2 ? "\"" : "\"\"");
+            if (NativeSearch::Text(editor) != expected || *editor->RawNativeBytes() != raw ||
+                editor->Send(GetCurrentPos) != static_cast<intptr_t>(prefix.size() + 1)) {
+                std::println(stderr, "quote after native={} slashes={} actual length={} expected={}", native, count,
+                             editor->Send(GetLength), expected.size());
+                passed = false;
+            }
+        }
+    }
+    if (!passed) throw std::runtime_error("quote pairing must respect literal escape runs");
+    EditorCoreObservation::SetNativeText(*editor, "\"\x81\\", {{1, 3}});
+    editor->Send(DeleteRange, 1, 1);
+    editor->Send(GotoPos, 2);
+    Character(editor, '"');
+    if (NativeSearch::Text(editor) != "\"\\\"")
+        throw std::runtime_error("a backslash escapes a typed quote after deletion of its native lead byte");
+}
+
+void CheckSingleQuotePrefixes(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Cpp);
+    const auto check = [&](std::string prefix, NativeByteRanges raw, bool pair) {
+        EditorCoreObservation::SetNativeText(*editor, prefix, raw);
+        editor->Send(GotoPos, prefix.size());
+        editor->Send(EmptyUndoBuffer);
+        Character(editor, '\'');
+        const bool matched =
+            NativeSearch::Text(editor) == prefix + (pair ? "''" : "'") && *editor->RawNativeBytes() == raw;
+        if (!matched) std::println(stderr, "single quote prefix bytes={} expected pair={}", prefix.size(), pair);
+        return matched;
+    };
+    // A GBK trail must not act as punctuation before L, or as the u in u8.
+    bool passed = check("丂", {}, false);
+    passed &= check("丂L", {}, false);
+    passed &= check("u8", {}, true);
+    passed &= check("@L", {}, true);
+    passed &= check("\x81@", {{0, 2}}, false);
+    passed &= check("\x81@L", {{0, 2}}, false);
+    passed &= check("\x81u8", {{0, 2}}, false);
+    if (!passed) throw std::runtime_error("single quote pairing must distinguish native trails from C++ prefixes");
+}
+
+void CheckBeforePaint(EditorControl* editor) {
+    using enum Scintilla::Message;
+    struct Scene {
+        SyntaxLanguage language;
+        const char* before;
+        intptr_t caret;
+        char typed;
+        const char* after;
+    };
+    // Same cases as the styled reference fixtures, but the next key
+    // arrives before paint has styled a paste or other preceding edit.
+    constexpr Scene scenes[] = {
+        {SyntaxLanguage::Cpp, "vector", 6, '<', "vector<>"},
+        {SyntaxLanguage::Cpp, "'a'", 2, '(', "'a('"},
+        {SyntaxLanguage::Cpp, R"("\")", 2, '"', R"("\"")"},
+        {SyntaxLanguage::Html, "<script>a<b", 11, '>', "<script>a<b>"},
+        {SyntaxLanguage::Html, "<style>a<b", 10, '>', "<style>a<b>"},
+    };
+    bool passed = true;
+    for (const auto& scene : scenes) {
+        ApplySyntaxLanguage(*editor, scene.language);
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(scene.before));
+        editor->Send(GotoPos, scene.caret);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        Character(editor, scene.typed);
+        if (NativeSearch::Text(editor) != scene.after) {
+            std::println(stderr, "before paint: actual='{}' expected='{}'", NativeSearch::Text(editor), scene.after);
+            passed = false;
+        }
+    }
+    if (!passed) throw std::runtime_error("typing before repaint must use the current syntax context");
+}
+
 class AutoInsertionApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -63,6 +174,19 @@ private:
         try {
             using enum Scintilla::Message;
             auto* editor = frame_->Editor();
+            if (!next_) {
+                CheckBeforePaint(editor);
+                CheckQuoteEscapes(editor);
+                CheckSingleQuotePrefixes(editor);
+                CheckNativeEnclosure(editor);
+#ifdef __WXMSW__
+                TestFiles::CheckNativeTransform(frame_, TestFiles::TemporaryDirectory("typed-quote.txt"), "a\xc2\x81z",
+                                                "\"a\xc2\x81z\"", [](EditorControl& control) {
+                                                    control.Send(SelectAll);
+                                                    Character(&control, '"');
+                                                });
+#endif
+            }
             const auto& item = AutoInsertionReference::cases[next_];
             std::println("case {:d} language={:d} ch={:d}", next_++,
                          static_cast<int>(std::to_underlying(item.language)), item.character);

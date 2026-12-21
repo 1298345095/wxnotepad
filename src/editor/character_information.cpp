@@ -64,11 +64,11 @@ private:
 };
 } // namespace
 
-bool ShowHexCode(EditorControl& editor, bool nativeDefaultEncoding) {
+bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage) {
     using enum Scintilla::Message;
     // Notepad4 89b8b36 EditShowHex: the binary selection getter preserves NUL,
     // and multiple selections retain the original inter-selection EOL bytes.
-    const auto bytes = editor.SelectedBytes(nativeDefaultEncoding, SelectionFormat::Binary);
+    const auto bytes = editor.SelectedBytes(nativeCodePage, SelectionFormat::Binary);
     if (bytes.empty()) return true;
     if (editor.Send(SelectionIsRectangle)) return false;
     std::string output("[");
@@ -79,18 +79,23 @@ bool ShowHexCode(EditorControl& editor, bool nativeDefaultEncoding) {
     }
     output.back() = ']';
     const auto end = editor.Send(GetSelectionEnd);
+    const auto revision = editor.DocumentRevision();
     editor.Send(InsertText, end, reinterpret_cast<intptr_t>(output.c_str()));
+    // Read-only Show Hex retains the original clamped selection movement.
+    if (editor.DocumentRevision() == revision && !editor.Send(GetReadOnly)) return true;
     editor.Send(SetSel, end, end + static_cast<intptr_t>(output.size()));
     return true;
 }
 
-std::string CharacterInformation(EditorControl& editor, bool nativeDefaultEncoding) {
+std::string CharacterInformation(EditorControl& editor, std::optional<unsigned> nativeCodePage) {
     using enum Scintilla::Message;
     // Adapted from Notepad4 89b8b36 EditShowCharacterInfo. GetCharacterAndWidth
     // supplies the scalar at the *selection start*, including zero at EOF.
     const auto position = editor.Send(GetSelectionStart);
-    const auto character = nativeDefaultEncoding ? NativeDefaultEncodingCharacter(editor.NativeBytesAfter(position))
-                                                 : static_cast<uint32_t>(editor.Send(GetCharacterAndWidth, position));
+    const auto character =
+        nativeCodePage
+            ? NativeDefaultEncodingCharacter(editor.NativeBytesAfter(position, nativeCodePage), *nativeCodePage)
+            : static_cast<uint32_t>(editor.Send(GetCharacterAndWidth, position));
     std::string output = character < 0x10000 ? std::format("Unicode: U+{:04X}\nUTF-16:", character)
                                              : std::format("Unicode: U+{:06X}\nUTF-16:", character);
     if (character >= 0x10000) {

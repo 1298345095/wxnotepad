@@ -5,9 +5,12 @@
 #include "editor/platform/windows_els.h"
 #endif
 #include "editor/display_units.h"
+#include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
+#include "editor/latex_input.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/platform/utf8_scalar.h"
 #include "editor/platform/native_drawing_error.h"
 #include "editor/platform/print_surface.h"
 #include "editor/platform/clipboard.h"
@@ -175,6 +178,9 @@ public:
     bool OnDrop(wxCoord, wxCoord) override { return FilesOffered() || !editor_.pdoc->IsReadOnly(); }
     wxDragResult OnData(wxCoord x, wxCoord y, wxDragResult result) override {
         const auto action = OnDragOver(x, y, result);
+        // OnDragOver resolved the drop caret before any scroll or delayed rendering.
+        const TextDropPosition target{editor_.window_.DocumentRevision(), editor_.posDrop.Position(),
+                                      editor_.posDrop.VirtualSpace()};
         editor_.ClearDropFeedback();
         if (action == wxDragNone || !GetData()) return wxDragNone;
         const auto* data = static_cast<wxDataObjectComposite*>(GetDataObject());
@@ -189,13 +195,9 @@ public:
         const auto& value = static_cast<wxTextDataObject*>(data->GetObject(data->GetReceivedFormat()))->GetText();
         const auto utf8 = value.ToUTF8();
         if (utf8.length() == 0) return wxDragNone;
-        if (!editor_.RunNativeOperation([&] {
-                const auto position =
-                    editor_.SPositionFromLocation(core::Point(x, y), false, false, editor_.UserVirtualSpace());
-                editor_.DropAt(position, std::string_view(utf8.data(), utf8.length()), action == wxDragMove, false);
-            }))
-            return wxDragNone;
-        return action;
+        return editor_.DropTextAt(target, std::string_view(utf8.data(), utf8.length()), action == wxDragMove)
+                   ? action
+                   : wxDragNone;
     }
 
 private:
@@ -257,11 +259,79 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
 #endif
+        // The pinned CR <-> LF loop retries the same byte forever when both
+        // insertion and deletion are refused. Keep protected selections intact.
+        if (message == Message::ConvertEOLs && pdoc->IsReadOnly()) return 0;
+        if (message == Message::CutAllowLine || message == Message::CopyAllowLine) {
+            ClipboardAllowLine(message == Message::CutAllowLine);
+            return 0;
+        }
+        if ((message == Message::CopyRange || message == Message::LineCopy) && window_.nativeBufferCodePage_ &&
+            !nativeBytes_.Snapshot()->empty()) {
+            // Keep CopyText (caller-supplied UTF-8) separate from document ranges.
+            const bool lines = message == Message::LineCopy;
+            const auto start = lines ? pdoc->LineStart(pdoc->SciLineFromPosition(SelectionStart().Position()))
+                                     : pdoc->ClampPositionIntoDocument(static_cast<Sci::Position>(wParam));
+            const auto end = lines ? pdoc->LineStart(pdoc->SciLineFromPosition(SelectionEnd().Position()) + 1)
+                                   : pdoc->ClampPositionIntoDocument(lParam);
+            core::SelectionText text;
+            text.Copy(ClipboardRange(start, end), pdoc->dbcsCodePage, false, lines && wParam != 0);
+            CopyToClipboard(text);
+            return 0;
+        }
+        if (message == Message::CustomCaseMapping && MapAroundNativeBytes(static_cast<CaseMapping>(wParam))) {
+            RememberCurrentSelectionForRedoOntoStack();
+            return 0;
+        }
+        if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly()) {
+            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+            nativeBytes_.ReserveReplacement(targetRange.start.Position(), targetRange.end.Position(),
+                                            pdoc->IsCollectingUndo());
+            return ScintillaBase::WndProc(message, wParam, lParam);
+        }
+        if (message == Message::ReplaceSel && lParam && *reinterpret_cast<const char*>(lParam) &&
+            !nativeBytes_.Snapshot()->empty()) {
+            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+            ReserveSelectionReplacement();
+            return ScintillaBase::WndProc(message, wParam, lParam);
+        }
+        switch (message) {
+        case Message::SetSelectionNCaret:
+        case Message::SetSelectionNAnchor:
+        case Message::SetSelectionNCaretVirtualSpace:
+        case Message::SetSelectionNAnchorVirtualSpace:
+        case Message::SetSelectionNStart:
+        case Message::SetSelectionNEnd:
+            // Track individual secondary edits without scanning all ranges on every Send.
+            if (wParam < sel.Count() && wParam != sel.Main()) {
+                const auto before = sel.Range(wParam);
+                const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+                if (before != sel.Range(wParam)) ++selectionRevision_;
+                return result;
+            }
+            break;
+        case Message::SetSelection:
+        case Message::SetRectangularSelectionCaret:
+        case Message::SetRectangularSelectionAnchor:
+        case Message::SetRectangularSelectionCaretVirtualSpace:
+        case Message::SetRectangularSelectionAnchorVirtualSpace: {
+            // These setters redraw without notifying the container in the pinned core.
+            const auto before = SelectionRevision();
+            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+            if (before != SelectionRevision()) ContainerNeedsUpdate(Scintilla::Update::Selection);
+            return result;
+        }
+        default:
+            break;
+        }
         const auto* previousDocument = pdoc;
         const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-        if (pdoc != previousDocument)
+        if (pdoc != previousDocument) {
+            // Attaching an existing document emits no text or line changes.
             nativeBytes_.Reset();
-        else if (message == Message::EmptyUndoBuffer)
+            selectionCountDirty_ = true;
+            window_.lineNumberWidthDirty_ = true;
+        } else if (message == Message::EmptyUndoBuffer)
             nativeBytes_.ClearHistory();
         if ((message == Message::SetText || message == Message::ClearAll) && !pdoc->IsReadOnly())
             ScintillaBase::WndProc(Message::SetScrollWidth, 1, 0);
@@ -273,6 +343,11 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
     } catch (const std::runtime_error&) {
         RecoverFromResourceFailure(Scintilla::Status::Failure);
     }
+    // Zero is a valid match at the start of the document. On failure the
+    // untouched target still spans the entire search range.
+    if (message == Message::SearchInTarget || message == Message::FindTextFull || message == Message::SearchNext ||
+        message == Message::SearchPrev)
+        return -1;
     return 0;
 }
 
@@ -378,22 +453,27 @@ EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_
     WndProc(Message::SetUndoSelectionHistory, history, 0);
 #ifdef __WXGTK__
     gtkDragDrop_ = std::make_unique<GtkTextDragDrop>(
-        window_,
-        GtkTextDragDrop::Callbacks{[this] { return pdoc->IsReadOnly(); },
-                                   [this](int x, int y) { return RunNativeOperation([&] { ShowDropFeedback(x, y); }); },
-                                   [this] { ClearDropFeedback(); },
-                                   [this](int x, int y, std::string_view text, bool move) {
-                                       return RunNativeOperation([&] {
-                                           const auto position = SPositionFromLocation(core::Point(x, y), false, false,
-                                                                                       UserVirtualSpace());
-                                           DropAt(position, text, move, false);
-                                       });
-                                   },
-                                   [this](const wxString& path) {
-                                       auto* event = new wxDropFilesEvent(wxEVT_DROP_FILES, 1, new wxString[1]{path});
-                                       event->SetEventObject(&window_);
-                                       wxQueueEvent(window_.GetEventHandler(), event);
-                                   }});
+        window_, GtkTextDragDrop::Callbacks{
+                     [this] { return pdoc->IsReadOnly(); },
+                     [this](int x, int y) {
+                         std::optional<TextDropPosition> target;
+                         RunNativeOperation([&] {
+                             const auto pos =
+                                 SPositionFromLocation(core::Point(x, y), false, false, UserVirtualSpace());
+                             target = TextDropPosition{window_.DocumentRevision(), pos.Position(), pos.VirtualSpace()};
+                         });
+                         return target;
+                     },
+                     [this](int x, int y) { return RunNativeOperation([&] { ShowDropFeedback(x, y); }); },
+                     [this] { ClearDropFeedback(); },
+                     [this](TextDropPosition target, std::string_view text, bool move) {
+                         return DropTextAt(target, text, move);
+                     },
+                     [this](const wxString& path) {
+                         auto* event = new wxDropFilesEvent(wxEVT_DROP_FILES, 1, new wxString[1]{path});
+                         event->SetEventObject(&window_);
+                         wxQueueEvent(window_.GetEventHandler(), event);
+                     }});
 #else
     window_.SetDropTarget(new TextDropTarget(*this));
 #endif
@@ -417,23 +497,25 @@ EditorControl::Core::~Core() {
 }
 
 uint64_t EditorControl::Core::SelectionRevision() const noexcept {
-    const auto anchor = sel.MainAnchor();
-    const auto caretPosition = sel.MainCaret();
-    if (anchor != observedAnchor_ || caretPosition != observedCaret_) {
-        observedAnchor_ = anchor;
-        observedCaret_ = caretPosition;
+    const ObservedSelection current{sel.RangeMain(),
+                                    sel.IsRectangular() ? sel.RectangularCopy() : core::SelectionRange{}, sel.selType,
+                                    sel.Main(), sel.Count()};
+    if (current != observedSelection_) {
+        observedSelection_ = current;
         ++selectionRevision_;
     }
     return selectionRevision_;
 }
 
+std::string_view EditorControl::Core::SelectionSeparator() const noexcept {
+    // CopySelectionRange uses the configured separator even for thin selections.
+    if (sel.selType == core::Selection::SelTypes::rectangle || copySeparator.empty()) return pdoc->EOLString();
+    return copySeparator;
+}
+
 uint64_t EditorControl::Core::SelectionByteCount() const noexcept {
     if (sel.Empty()) return 0;
-    // CopySelectionRange joins rectangles with the document EOL and other ranges with the configured separator.
-    const auto separator = sel.selType == core::Selection::SelTypes::rectangle || copySeparator.empty()
-                               ? pdoc->EOLString()
-                               : std::string_view(copySeparator);
-    return static_cast<uint64_t>(sel.Length()) + static_cast<uint64_t>(sel.Count() - 1) * separator.size();
+    return static_cast<uint64_t>(sel.Length()) + static_cast<uint64_t>(sel.Count() - 1) * SelectionSeparator().size();
 }
 
 intptr_t EditorControl::Core::SelectionCharacterCount() {
@@ -605,14 +687,31 @@ void EditorControl::Core::DpiChanged() {
     ChangeSize();
 }
 
+void EditorControl::Core::StyleBeforeInput(int ch) {
+    // A paste or rapid typing may leave the surrounding token unstyled.
+    // CharAdded needs the styles from before this keystroke, just as it
+    // would see them if a paint had already run.
+    if (sel.Count() == 1 && window_.typing_.NeedsStylesBeforeInput(ch) && !pdoc->IsReadOnly() &&
+        !Scintilla::FlagSet(pdoc->Options(), Scintilla::DocumentOption::StylesNone)) {
+        const auto line = pdoc->SciLineFromPosition(sel.RangeMain().End().Position());
+        // Keyword indentation also checks whether this line already has a folded body.
+        const auto lastLine = ch == '\n' ? line + 1 : line;
+        pdoc->EnsureStyledTo(pdoc->LineStart(lastLine + 1));
+    }
+}
+
 void EditorControl::Core::Character(std::string_view text) {
+    if (text.size() == 1) StyleBeforeInput(text.front());
     InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
     // Character events bypass WndProc's end-of-message selection snapshot.
     RememberCurrentSelectionForRedoOntoStack();
 }
 
 int EditorControl::Core::KeyCommand(Message message) {
-    const auto result = ScintillaBase::KeyCommand(message);
+    if (message == Message::NewLine) StyleBeforeInput('\n');
+    const bool mapped = (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
+                        (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower));
+    const auto result = mapped ? 0 : ScintillaBase::KeyCommand(message);
     // Editor::WndProc returns directly for key commands, bypassing its final
     // selection snapshot. Record it before navigation or a UI update can intervene.
     RememberCurrentSelectionForRedoOntoStack();
@@ -819,6 +918,10 @@ void EditorControl::Core::ClearDropFeedback() {
 
 bool EditorControl::Core::HandleApplicationKey(const wxKeyEvent& event) {
     if (HandleClipboardKey(window_, event)) return true;
+    // CMD_TAB_COMPLETION also handles pasted sequences and dismissed popups.
+    if (event.GetKeyCode() == WXK_TAB && !event.HasAnyModifiers() && window_.GetCompletionSettings().latexInputMethod &&
+        CompleteLatex(window_))
+        return true;
     if (event.GetKeyCode() == WXK_ESCAPE && !event.HasAnyModifiers()) {
         // CMD_ESCAPE cancels completion UI, not the core's selection modes.
         if (window_.Send(Message::AutoCActive))
@@ -889,7 +992,7 @@ void EditorControl::Core::SetVerticalScrollPos() {
 void EditorControl::Core::Copy(bool) const {
     if (sel.Empty()) return;
     core::SelectionText text;
-    CopySelectionRange(text);
+    ClipboardSelection(text);
     EditorClipboard::Write(window_, text);
 }
 
@@ -897,88 +1000,223 @@ void EditorControl::Core::CopyToClipboard(const core::SelectionText& text) const
     EditorClipboard::Write(window_, text);
 }
 
-void EditorControl::Core::Cut(bool, bool lineCopy) {
-    pdoc->CheckReadOnly();
-    if (pdoc->IsReadOnly() || SelectionContainsProtected()) return;
-    if (sel.Empty() && !lineCopy) {
-        // Original Cut skips Copy on an empty stream but still filters carets.
-        ClearSelection();
-        return;
+bool EditorControl::Core::ClipboardSelectionProtected() const noexcept {
+    // ClearSelection expands a single line selection through the final EOL.
+    if (sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1 && !sel.Empty()) {
+        const auto& range = sel.RangeMain();
+        return RangeContainsProtected(LineSelectionRange(range.caret, range.anchor, true));
     }
+    return SelectionContainsProtected();
+}
+
+EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
+    pdoc->CheckReadOnly();
+    if (pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Blocked;
+    // Original Cut skips Copy on an empty stream but still filters carets.
+    if (sel.Empty() && !lineCopy) return CutStatus::Ready;
+    const auto target = CaptureEditTarget();
     core::SelectionText text;
     if (lineCopy)
-        text.Copy(RangeText(sel.RangeMain().Start().Position(), sel.RangeMain().End().Position()), pdoc->dbcsCodePage,
-                  false, true);
+        text.Copy(ClipboardRange(sel.RangeMain().Start().Position(), sel.RangeMain().End().Position()),
+                  pdoc->dbcsCodePage, false, true);
     else
-        CopySelectionRange(text);
-    if (EditorClipboard::Write(window_, text)) ClearSelection();
+        ClipboardSelection(text);
+    // Releasing the previous offer can synchronously change the editor.
+    const bool written = EditorClipboard::Write(window_, text);
+    if (!IsCurrent(target) || pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Stale;
+    return written ? CutStatus::Ready : CutStatus::Blocked;
+}
+
+void EditorControl::Core::ClipboardAllowLine(bool cut) {
+    // Editor::CopyLineRange appends the document EOL even to a final line
+    // without a terminator. LineCopy instead copies the actual separators.
+    if (!sel.Empty()) {
+        if (cut) {
+            if (PrepareCut(false) == CutStatus::Ready) {
+                ClearSelection();
+                SetLastXChosen();
+            }
+        } else {
+            Copy(false);
+        }
+        return;
+    }
+    if (cut) {
+        pdoc->CheckReadOnly();
+        if (pdoc->IsReadOnly()) return;
+    }
+    const auto line = pdoc->SciLineFromPosition(sel.MainCaret());
+    const auto start = pdoc->LineStart(line);
+    const auto deleteEnd = pdoc->LineStart(line + 1);
+    if (cut && RangeContainsProtected(start, deleteEnd)) return;
+    const auto target = CaptureEditTarget();
+    auto bytes = ClipboardRange(start, pdoc->LineEnd(line));
+    bytes += pdoc->EOLString();
+    core::SelectionText text;
+    text.Copy(bytes, pdoc->dbcsCodePage, false, true);
+    if (!EditorClipboard::Write(window_, text) || !cut || !IsCurrent(target) || pdoc->IsReadOnly() ||
+        RangeContainsProtected(start, deleteEnd))
+        return;
+    LineDelete();
+    SetLastXChosen();
+}
+
+void EditorControl::Core::Cut(bool, bool lineCopy) {
+    if (PrepareCut(lineCopy) == CutStatus::Ready) ClearSelection();
+}
+
+void EditorControl::Core::ReserveSelectionReplacement() {
+    if (pdoc->IsReadOnly() || sel.Count() != 1 || sel.IsRectangular() || sel.Empty()) return;
+    // Mirror ClearSelection's single deletion before inserting the replacement.
+    auto range = sel.RangeMain();
+    if (sel.selType == core::Selection::SelTypes::lines) range = LineSelectionRange(range.caret, range.anchor, true);
+    nativeBytes_.ReserveReplacement(range.Start().Position(), range.End().Position(), pdoc->IsCollectingUndo());
+}
+
+void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replacementLength) {
+    // Publish before starting the undo group so a nested edit cannot become
+    // part of the swap. A protected Swap still repairs the original selection.
+    if (!pdoc->IsReadOnly() && PrepareCut(false) != CutStatus::Ready) return;
+    ApplySwap(text, replacementLength);
+}
+
+void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacementLength) {
+    const bool readOnly = pdoc->IsReadOnly();
+    // Rectangular endpoints span all rows, including when the main
+    // selection is only the last row.
+    auto caret = window_.Send(Message::GetCurrentPos);
+    auto anchor = window_.Send(Message::GetAnchor);
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+    if (!text.empty()) ReserveSelectionReplacement();
+    const core::UndoGroup group(pdoc);
+    if (!readOnly) ClearSelection();
+    SetLastXChosen();
+    // Let the outer RunNativeOperation stop the swap before selecting
+    // unrelated bytes if insertion fails after the cut.
+    ScintillaBase::WndProc(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
+    if (caret > anchor)
+        caret = anchor + replacementLength;
+    else
+        anchor = caret + replacementLength;
+    window_.Send(Message::SetSel, anchor, caret);
 }
 
 bool EditorControl::Core::CanPaste() const noexcept {
-    return core::Editor::CanPaste() && EditorClipboard::HasText();
+    return !pdoc->IsReadOnly() && !ClipboardSelectionProtected() && EditorClipboard::HasText();
 }
 
 bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
-    return core::Editor::CanPaste() && clipboardHasText;
+    return clipboardHasText && !pdoc->IsReadOnly() && !ClipboardSelectionProtected();
 }
 
 void EditorControl::Core::Paste(bool) {
-    PasteWithEncoding(false);
+    PasteWithEncoding(std::nullopt);
 }
 
-void EditorControl::Core::PasteWithEncoding(bool defaultEncoding) {
+EditorControl::Core::EditTarget EditorControl::Core::CaptureEditTarget() const {
+    return {window_.DocumentRevision(), pdoc->IsReadOnly(), sel};
+}
+
+bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
+    // Read-only changes need not move the selection or edit the text. A
+    // delayed clipboard command must keep the access mode it started with.
+    const auto& original = target.selection;
+    if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly() != target.readOnly ||
+        sel.selType != original.selType || sel.Main() != original.Main() || sel.Count() != original.Count())
+        return false;
+    // Selection::ToString only saves the rectangle corners. A callback can
+    // change a row independently, including its virtual space.
+    if (sel.IsRectangular() && sel.RectangularCopy() != original.RectangularCopy()) return false;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        if (sel.Range(i) != original.Range(i)) return false;
+    }
+    return true;
+}
+
+bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePage,
+                                            std::optional<intptr_t> selectFrom) {
     // Swap supplies the document's encoding context to the same native Paste
     // boundary; ordinary Paste keeps its existing UTF-8 behavior.
     // Original ScintillaWin::Paste repairs selections even when document writes
     // are rejected. Native Paste availability and its actual outcome differ.
-    if (!pdoc->IsReadOnly() && !core::Editor::CanPaste()) return;
+    if (!pdoc->IsReadOnly() && ClipboardSelectionProtected()) return false;
+    const auto target = CaptureEditTarget();
     auto text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
-    if (text) PasteText(*text, defaultEncoding, PastePlacement::Selection);
+    // A forced caret Swap clears non-text formats, but a failed read
+    // of an advertised text offer must leave it available for retry.
+    if (!text && selectFrom && EditorClipboard::HasText()) return false;
+    // Applying a protected style does not change the document revision.
+    if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected())) return false;
+    // Clipboard reads may dispatch events. Group Swap only after reading,
+    // through its final selection repair, so Redo selects the pasted span.
+    const core::UndoGroup group(pdoc, selectFrom && text);
+    if (text && !RunNativeOperation([&] { PasteText(*text, nativeCodePage, PastePlacement::Selection); })) return false;
+    if (selectFrom) window_.Send(Message::SetSel, *selectFrom, window_.Send(Message::GetCurrentPos));
+    return true;
 }
 
 StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoard) {
     if (!core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
-    auto text = EditorClipboard::ReadStartup(window_, [this] { return sel.Empty(); });
+    const auto revision = window_.DocumentRevision();
+    EditorClipboard::StartupReadResult text;
+    if (!RunNativeOperation([&] { text = EditorClipboard::ReadStartup(window_, [this] { return sel.Empty(); }); }))
+        return StartupClipboardResult::Failed;
+    // Append to the document that requested the offer. Rendering delayed
+    // data can replace that document or make it read-only.
+    if (window_.DocumentRevision() != revision || !core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
     if (text.status == EditorClipboard::StartupReadStatus::NoText) return StartupClipboardResult::Skipped;
     if (text.status != EditorClipboard::StartupReadStatus::Ready) return StartupClipboardResult::Failed;
-    PasteText(text.value, false, pasteBoard ? PastePlacement::PasteBoard : PastePlacement::AppendWithNewlines);
+    const auto placement = pasteBoard ? PastePlacement::PasteBoard : PastePlacement::AppendWithNewlines;
+    if (!RunNativeOperation([&] { PasteText(text.value, std::nullopt, placement); }))
+        return StartupClipboardResult::EditFailed;
     return StartupClipboardResult::Imported;
 }
 
-void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, bool defaultEncoding, PastePlacement placement) {
-    if (defaultEncoding) text.text = NativeDefaultEncodingText(wxString::FromUTF8(text.text)).ToStdString(wxConvUTF8);
+void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage,
+                                    PastePlacement placement) {
+    if (nativeCodePage)
+        text.text = NativeDefaultEncodingText(wxString::FromUTF8(text.text), *nativeCodePage).ToStdString(wxConvUTF8);
+    // Convert before removing the selection or appending a separator. The
+    // pinned InsertPasteShape otherwise allocates after these edits.
+    if (convertPastes) text.text = core::Document::TransformLineEnds(text.text, pdoc->eolMode);
+    const auto shape = text.rectangular ? PasteShape::rectangular
+                       : text.lineCopy  ? PasteShape::line
+                                        : PasteShape::stream;
     const bool append = placement != PastePlacement::Selection;
-    const bool autoIndent = window_.AutoIndentEnabled();
-    if (append) window_.SetAutoIndent(false);
-    {
-        const core::UndoGroup undo(pdoc);
-        if (append) {
-            window_.Send(Message::DocumentEnd);
-            if (pdoc->Length() != 0) window_.Send(Message::NewLine);
-        }
+    const auto insert = [&] {
         ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
-        auto shape = PasteShape::stream;
-        if (text.rectangular)
-            shape = PasteShape::rectangular;
-        else if (text.lineCopy)
-            shape = PasteShape::line;
+        wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
+        convertPastes = false;
         InsertPasteShape(text.text, shape);
-        if (append) {
-            // /c always inserts a final newline; pinned PasteBoardTimer only
-            // inserts one when the final document byte is not already an EOL.
-            const int last = pdoc->CharAt(pdoc->Length() - 1);
-            if (placement == PastePlacement::AppendWithNewlines || (last != '\r' && last != '\n'))
-                window_.Send(Message::NewLine);
-        }
+    };
+    if (!append) {
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        if (shape == PasteShape::stream && !text.text.empty()) ReserveSelectionReplacement();
+        const core::UndoGroup undo(pdoc);
+        insert();
+        return;
     }
-    if (append) {
-        window_.SetAutoIndent(autoIndent);
-        window_.JumpToInitialPosition(window_.Send(Message::GetCurrentPos));
+    {
+        wxON_BLOCK_EXIT_OBJ1(window_, EditorControl::SetAutoIndent, window_.AutoIndentEnabled());
+        window_.SetAutoIndent(false);
+        const core::UndoGroup undo(pdoc);
+        // Keep all three edits inside the same RunNativeOperation. Send
+        // catches failures at each message boundary and would resume past
+        // a failed separator or report a partial append as successful.
+        ScintillaBase::WndProc(Message::DocumentEnd, 0, 0);
+        if (pdoc->Length() != 0) ScintillaBase::WndProc(Message::NewLine, 0, 0);
+        insert();
+        // /c always inserts a final newline; pinned PasteBoardTimer only
+        // inserts one when the final document byte is not already an EOL.
+        const int last = pdoc->CharAt(pdoc->Length() - 1);
+        if (placement == PastePlacement::AppendWithNewlines || (last != '\r' && last != '\n'))
+            ScintillaBase::WndProc(Message::NewLine, 0, 0);
     }
+    window_.JumpToInitialPosition(window_.Send(Message::GetCurrentPos));
 }
 
 void EditorControl::Core::NotifyChange() const noexcept {
-    // NotifyParent handles document revisions and forwards wx state changes.
+    // NotifyModified tracks document edits. NotifyParent forwards wx state changes.
 }
 
 void EditorControl::Core::NotifyModified(core::Document* document, core::DocModification modification, void* userData) {
@@ -989,45 +1227,101 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
         if (has(BeforeInsert | BeforeDelete))
             nativeBytes_.BeforeChange(pdoc->UndoCurrent(), pdoc->IsCollectingUndo(), has(Undo), has(Redo),
                                       has(BeforeInsert), modification.position, modification.length);
-        else if (has(InsertText | DeleteText))
+        else if (has(InsertText | DeleteText)) {
+            // BatchUpdate can suppress parent notifications. Publish provenance
+            // and invalidate cached document state before any UI callbacks.
             nativeBytes_.AfterChange(has(InsertText), modification.position, modification.length);
+            ++window_.documentRevision_;
+            if (modification.position <= countedEnd_) selectionCountDirty_ = true;
+            if (modification.linesAdded != 0) window_.lineNumberWidthDirty_ = true;
+            if (has(DeleteText)) scrollWidthDirty_ = true;
+        }
+        if (has(ChangeStyle | LexerState)) braceStyleChanged_ = true;
     }
-    // This watcher runs even when BatchUpdate suppresses parent notifications.
-    // Publish provenance before callbacks can observe or save the changed text.
     ScintillaBase::NotifyModified(document, modification, userData);
 }
 
-std::string EditorControl::Core::SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format) {
+std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
     const bool binary = format == SelectionFormat::Binary;
-    if (nativeDefaultEncoding) return sel.Empty() ? std::string{} : NativeSelectedBytes(binary);
-    core::SelectionText selected;
-    selected.asBinary = binary;
-    if (!RunNativeOperation([this, &selected] { CopySelectionRange(selected); })) return {};
-    return std::string(selected.AsView());
+    if (nativeCodePage) return NativeSelectedBytes(binary, nativeCodePage);
+    std::string result;
+    RunNativeOperation([&] {
+        core::SelectionText selected;
+        selected.asBinary = binary;
+        CopySelectionRange(selected);
+        result.assign(selected.AsView());
+    });
+    return result;
 }
 
-std::string EditorControl::Core::NativeSelectedBytes(bool binary) {
-    std::string result;
-    const auto raw = nativeBytes_.Snapshot();
-    const auto ranges = sel.SortedRanges();
-    const bool separate = sel.IsRectangular() || ranges.size() > 1;
-    const std::string_view separator = sel.IsRectangular() || copySeparator.empty() ? pdoc->EOLString() : copySeparator;
+void EditorControl::Core::ForEachSelectedRange(const auto& append) const {
+    // As in Editor::CopySelectionRange, sorting only reorders the returned pointers.
+    const auto ranges = const_cast<core::Selection&>(sel).SortedRanges();
+    const auto separator = SelectionSeparator();
     for (size_t index = 0; index < ranges.size(); ++index) {
         const auto start = ranges[index]->Start().Position();
         const auto end = ranges[index]->End().Position();
-        result += NativeBytesFromRanges(RangeText(start, end), start, *raw);
-        if (separate && index + 1 != ranges.size()) result += separator;
+        append(start, end, index + 1 != ranges.size() ? separator : std::string_view{});
     }
+}
+
+std::string EditorControl::Core::ClipboardRange(Sci::Position start, Sci::Position end) const {
+    const auto page = window_.nativeBufferCodePage_;
+    if (!page || nativeBytes_.Snapshot()->empty() || start >= end) return RangeText(start, end);
+    auto copy = CopyDocumentRange(start, end);
+    if (copy.raw.empty()) return std::move(copy.bytes);
+    // Unmarked text is already UTF-8. Only decode literal native spans, even
+    // when adjacent raw bytes happen to form a valid UTF-8 character.
+    return DecodeNativeSpans(copy.bytes, copy.raw, *page);
+}
+
+void EditorControl::Core::ClipboardSelection(core::SelectionText& text) const {
+    if (!window_.nativeBufferCodePage_ || nativeBytes_.Snapshot()->empty() || sel.Empty()) {
+        CopySelectionRange(text);
+        return;
+    }
+    std::string bytes;
+    ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
+        bytes += ClipboardRange(start, end);
+        bytes += separator;
+    });
+    text.Copy(bytes, pdoc->dbcsCodePage, sel.IsRectangular(), sel.selType == core::Selection::SelTypes::lines);
+}
+
+NativeByteRanges EditorControl::Core::SelectedNativeRanges() {
+    NativeByteRanges result;
+    const auto raw = nativeBytes_.Snapshot();
+    if (raw->empty()) return result;
+    // Match GetSelText's sorted selections and intervening copy separators.
+    intptr_t offset = 0;
+    ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
+        NativeByteRuns::CopyRanges(result, *raw, start, end, offset);
+        offset += end - start + static_cast<intptr_t>(separator.size());
+    });
+    return result;
+}
+
+std::string EditorControl::Core::NativeSelectedBytes(bool binary, std::optional<unsigned> codePage) {
+    if (sel.Empty()) return {};
+    std::string result;
+    const auto raw = nativeBytes_.Snapshot();
+    if (!RunNativeOperation([&] {
+            ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
+                result += NativeBytesFromRanges(RangeText(start, end), start, *raw, codePage);
+                result += separator;
+            });
+        }))
+        return {};
     if (!binary) std::replace(result.begin(), result.end(), '\0', ' ');
     return result;
 }
 
-std::string EditorControl::Core::NativeBytesAfter(intptr_t position) const {
+std::string EditorControl::Core::NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const {
     // A native DBCS scalar consumes at most two bytes, each possibly stored as
     // a four-byte UTF-8 scalar in the migrated core.
     constexpr intptr_t characterLookaheadBytes = 8;
     const auto end = std::min(position + characterLookaheadBytes, pdoc->Length());
-    return NativeBytesFromRanges(RangeText(position, end), position, *nativeBytes_.Snapshot());
+    return NativeBytesFromRanges(RangeText(position, end), position, *nativeBytes_.Snapshot(), codePage);
 }
 
 NativeTextCopy EditorControl::Core::CopyDocumentRange(Sci::Position start, Sci::Position end) const {
@@ -1043,10 +1337,10 @@ Sci::Position EditorControl::Core::InsertDocumentCopy(Sci::Position position, Na
     return pdoc->InsertString(position, copy.bytes);
 }
 
-void EditorControl::Core::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {
+intptr_t EditorControl::Core::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {
     nativeBytes_.ExpectInsertion(targetRange.start.Position(), static_cast<intptr_t>(text.size()), std::move(ranges));
-    WndProc(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
-    nativeBytes_.FinishInsertion();
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+    return WndProc(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
 }
 
 void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification) const noexcept {
@@ -1075,28 +1369,11 @@ void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification
 }
 
 void EditorControl::Core::RecordNotificationChanges(const Scintilla::NotificationData& notification) const noexcept {
-    if (notification.nmhdr.code == Scintilla::Notification::Modified &&
-        (static_cast<unsigned>(std::to_underlying(notification.modificationType)) &
-         static_cast<unsigned>(std::to_underlying(Scintilla::ModificationFlags::DeleteText))))
-        scrollWidthDirty_ = true;
-    if (notification.nmhdr.code == Scintilla::Notification::Modified &&
-        (static_cast<unsigned>(std::to_underlying(notification.modificationType)) &
-         static_cast<unsigned>(
-             std::to_underlying(Scintilla::ModificationFlags::ChangeStyle | Scintilla::ModificationFlags::LexerState))))
-        braceStyleChanged_ = true;
     SelectionRevision();
     if (notification.nmhdr.code == Scintilla::Notification::Zoom) {
         window_.lineNumberWidthDirty_ = true;
         window_.bookmarkMarginWidthDirty_ = true;
         window_.foldMarginWidthDirty_ = true;
-    }
-    if (notification.nmhdr.code == Scintilla::Notification::Modified &&
-        (std::to_underlying(notification.modificationType) &
-         std::to_underlying(Scintilla::ModificationFlags::InsertText | Scintilla::ModificationFlags::DeleteText))) {
-        ++window_.documentRevision_;
-        // An edit before or inside the cached range invalidates its count.
-        if (notification.position <= countedEnd_) selectionCountDirty_ = true;
-        if (notification.linesAdded != 0) window_.lineNumberWidthDirty_ = true;
     }
 }
 
@@ -1106,9 +1383,7 @@ void EditorControl::Core::UpdateNotificationState(const Scintilla::NotificationD
     if (notification.nmhdr.code == Scintilla::Notification::MarginClick &&
         notification.margin == EditorMargin::Bookmark && window_.BookmarkMarginVisible()) {
         const auto line = window_.Send(Message::LineFromPosition, notification.position);
-        window_.Send((window_.Send(Message::MarkerGet, line) & EditorMarker::BookmarkMask) ? Message::MarkerDelete
-                                                                                           : Message::MarkerAdd,
-                     line, EditorMarker::Bookmark);
+        EditorBookmarks::Toggle(window_, line);
     }
     using enum Scintilla::Notification;
     switch (notification.nmhdr.code) {
@@ -1142,6 +1417,132 @@ std::unique_ptr<core::CaseFolder> EditorControl::Core::CaseFolderForEncoding() c
     return std::make_unique<core::CaseFolderUnicode>();
 }
 
+namespace {
+std::optional<NativeTextCopy> MapNativeSelection(const NativeTextCopy& source, const auto& map) {
+    // Keep sentence boundaries, word context and the original comparison
+    // through the first NUL across the whole selection. These mappings
+    // preserve the UTF-8 SUBSTITUTE control, including literal occurrences.
+    constexpr char substitute = '\x1a';
+    auto masked = source.bytes;
+    for (const auto range : source.raw)
+        std::fill(masked.begin() + range.start, masked.begin() + range.end, substitute);
+    auto mapped = map(masked);
+    if (!mapped) return std::nullopt;
+    if (*mapped == masked) return source;
+    NativeTextCopy result{std::move(*mapped), {}};
+    if (std::ranges::count(result.bytes, substitute) != std::ranges::count(masked, substitute)) return std::nullopt;
+
+    size_t input = 0;
+    size_t output = 0;
+    for (const auto range : source.raw) {
+        // Skip literal substitutes before this run in both strings.
+        while ((input = masked.find(substitute, input)) < static_cast<size_t>(range.start)) {
+            ++input;
+            output = result.bytes.find(substitute, output) + 1;
+        }
+        output = result.bytes.find(substitute, output);
+        const auto length = static_cast<size_t>(range.end - range.start);
+        if (result.bytes.compare(output, length, masked, input, length) != 0) return std::nullopt;
+        result.bytes.replace(output, length, source.bytes, input, length);
+        result.raw.push_back({static_cast<intptr_t>(output), static_cast<intptr_t>(output + length)});
+        input += length;
+        output += length;
+    }
+    return result;
+}
+
+NativeTextCopy MapNativeSpans(const NativeTextCopy& source, int command) {
+    if (command >= CustomCaseCommand::Sentence && command <= CustomCaseCommand::Katakana)
+        return MapNativeSelection(
+                   source, [command](std::string_view text) { return std::optional{MapCustomCase(text, command)}; })
+            .value_or(source);
+    NativeTextCopy result;
+    const auto appendMapped = [&](std::string_view part) {
+        if (part.empty()) return;
+        if (command != CustomCaseCommand::Upper && command != CustomCaseCommand::Lower) {
+            result.bytes += MapCustomCase(part, command);
+            return;
+        }
+        // The pinned converter rejects a full buffer. A single span can
+        // expand threefold without filling the complete selection buffer.
+        const auto offset = result.bytes.size();
+        const auto capacity = part.size() * core::maxExpansionCaseConversion + 1;
+        result.bytes.resize(offset + capacity);
+        const auto conversion =
+            command == CustomCaseCommand::Upper ? core::CaseConversion::upper : core::CaseConversion::lower;
+        const auto count =
+            core::CaseConvertString(result.bytes.data() + offset, capacity, part.data(), part.size(), conversion);
+        result.bytes.resize(offset + count);
+    };
+    const std::string_view text = source.bytes;
+    intptr_t offset = 0;
+    for (const auto range : source.raw) {
+        appendMapped(text.substr(offset, range.start - offset));
+        const auto first = static_cast<intptr_t>(result.bytes.size());
+        result.bytes += text.substr(range.start, range.end - range.start);
+        result.raw.push_back({first, static_cast<intptr_t>(result.bytes.size())});
+        offset = range.end;
+    }
+    appendMapped(text.substr(offset));
+    return result;
+}
+} // namespace
+
+bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<NativeTextCopy> prepared) {
+    if (nativeBytes_.Snapshot()->empty() || pdoc->IsReadOnly()) return false;
+    const auto command = std::to_underlying(mapping);
+    const bool letterCase = mapping == CaseMapping::upper || mapping == CaseMapping::lower;
+    const bool encodeHex = command == CustomCaseCommand::CharacterToHex && window_.nativeBufferCodePage_;
+    if (prepared.empty() && !letterCase && !encodeHex &&
+        !(command >= CustomCaseCommand::HexToCharacter && command <= CustomCaseCommand::Katakana))
+        return false;
+
+    // Adapt Editor::ChangeCaseOfSelection for native text. Even two raw
+    // bytes that spell a valid UTF-8 letter must survive mapping unchanged.
+    const core::UndoGroup undo(pdoc);
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        auto current = sel.Range(i);
+        const auto start = current.Start().Position();
+        const auto end = current.End().Position();
+        if (start == end) continue;
+        const auto source = CopyDocumentRange(start, end);
+        NativeTextCopy result;
+        if (!prepared.empty()) {
+            result = std::move(prepared.front());
+            prepared = prepared.subspan(1);
+        } else if (source.raw.empty()) {
+            result.bytes = CaseMapString(source.bytes, mapping);
+        } else if (encodeHex) {
+            // Character to Hex consumes every character, including marked
+            // native runs. Map the whole selection for the single-scalar annotation.
+            result.bytes =
+                CaseMapString(DecodeNativeSpans(source.bytes, source.raw, *window_.nativeBufferCodePage_), mapping);
+        } else {
+            result = MapNativeSpans(source, command);
+        }
+        if (result.bytes == source.bytes) continue;
+        core::Range range(start, end);
+        std::string_view replacement = result.bytes;
+        pdoc->TrimReplacement(replacement, range);
+        const auto prefix = range.start - start;
+        NativeByteRanges raw;
+        const auto length = static_cast<intptr_t>(replacement.size());
+        NativeByteRuns::CopyRanges(raw, result.raw, prefix, prefix + length, 0);
+        nativeBytes_.ExpectInsertion(range.start, length, std::move(raw));
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        const auto removed = range.end - range.start;
+        if (length) nativeBytes_.ReserveReplacement(range.start, range.end, pdoc->IsCollectingUndo());
+        pdoc->DeleteChars(range.start, removed);
+        const auto inserted = pdoc->InsertString(range.start, replacement);
+        if (current.anchor > current.caret)
+            current.anchor.Add(inserted - removed);
+        else
+            current.caret.Add(inserted - removed);
+        sel.Range(i) = current;
+    }
+    return true;
+}
+
 std::string EditorControl::Core::CaseMapString(const std::string& value, CaseMapping mapping) const {
 #ifdef __WXMSW__
     if (IsElsTransliteration(std::to_underlying(mapping)) && !preparedElsMappings_.empty()) {
@@ -1159,16 +1560,28 @@ std::string EditorControl::Core::CaseMapString(const std::string& value, CaseMap
 bool EditorControl::Core::TransliterateSelections(int command) {
     // ELS must finish every range before the original core opens its UndoGroup:
     // a failed later service call must retain text, save point and pending Redo.
+    const bool preserveNative = !nativeBytes_.Snapshot()->empty() && !pdoc->IsReadOnly();
+    std::vector<NativeTextCopy> native;
     std::vector<std::string> mapped;
     for (size_t index = 0; index < sel.Count(); ++index) {
         auto range = sel.Range(index);
         range.ClearVirtualSpace();
         if (!range.Length()) continue;
-        const auto text = RangeText(range.Start().Position(), range.End().Position());
-        auto result = MapElsTransliteration(text, command);
-        if (!result) return false;
-        mapped.push_back(std::move(*result));
+        const auto start = range.Start().Position();
+        const auto end = range.End().Position();
+        if (preserveNative) {
+            auto source = CopyDocumentRange(start, end);
+            auto result = MapNativeSelection(
+                source, [command](std::string_view text) { return MapElsTransliteration(text, command); });
+            if (!result) return false;
+            native.push_back(std::move(*result));
+        } else {
+            auto result = MapElsTransliteration(RangeText(start, end), command);
+            if (!result) return false;
+            mapped.push_back(std::move(*result));
+        }
     }
+    if (!native.empty()) return MapAroundNativeBytes(static_cast<CaseMapping>(command), native);
     preparedElsMappings_ = mapped;
     struct ClearMappings {
         std::span<const std::string>& mappings;
@@ -1191,9 +1604,70 @@ bool SCICALL EditorControl::Core::DragThreshold(core::Point start, core::Point n
 #endif
 }
 
+bool EditorControl::Core::DragSourceUnchanged() const {
+    // The native drag loop can dispatch a reload or a selection change
+    // before either a self-drop or an external move deletes the source.
+    return dragSource_ && IsCurrent(*dragSource_);
+}
+
+bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view text, bool move) {
+    if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly()) return false;
+    bool accepted = false;
+    return RunNativeOperation([&] {
+               if (inDragDrop == DragDrop::dragging && !DragSourceUnchanged()) return;
+               DropAt(core::SelectionPosition(target.offset, target.virtualSpace), text, move, false);
+               accepted = true;
+           }) &&
+           accepted;
+}
+
+NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
+    if (inDragDrop != DragDrop::dragging || !dragSource_)
+        return {core::Document::TransformLineEnds(value, pdoc->eolMode), {}};
+
+    // Only a single stream can start a drag. Its plain-text offer replaces
+    // NULs with spaces and may repair UTF-8. Read the verified source before
+    // DropAt deletes it, converting line endings without stopping at NUL.
+    auto source = CopyDocumentRange(SelectionStart().Position(), SelectionEnd().Position());
+    value = source.bytes;
+    if (value.find_first_of("\r\n") == std::string_view::npos) return source;
+
+    NativeByteRuns::OrderedCopy ranges(source.raw);
+    std::string text;
+    text.reserve(value.size());
+    size_t start = 0;
+    while (start < value.size()) {
+        const auto end = value.find_first_of("\r\n", start);
+        const auto length = (end == std::string_view::npos ? value.size() : end) - start;
+        if (length) {
+            ranges.Copy(start, text.size(), length);
+            text.append(value.substr(start, length));
+        }
+        if (end == std::string_view::npos) break;
+        text.append(pdoc->EOLString());
+        start = end + (value.substr(end).starts_with("\r\n") ? 2 : 1);
+    }
+    if (text == value) return source;
+    return {std::move(text), std::move(ranges.output)};
+}
+
+std::string_view EditorControl::Core::DragOffer(std::string& repaired) {
+    // CopySelectionRange has no native byte metadata. Decode the marked
+    // spans before offering Unicode, even if their bytes look like UTF-8.
+    // PrepareDrop still reads the original bytes for an internal transfer.
+    if (window_.nativeBufferCodePage_ && !nativeBytes_.Snapshot()->empty()) ClipboardSelection(drag);
+    const auto offer = drag.AsView();
+    if (core::UTF8IsValid(offer)) return offer;
+    repaired = WindowsUtf8::ReplaceInvalid(offer);
+    return repaired;
+}
+
 void EditorControl::Core::StartDrag() {
     // DropAt owns internal deletion/position adjustment and its undo group.
     // Only a completed native move outside this control deletes the source.
+    dragSource_ = CaptureEditTarget();
+    std::string repaired;
+    const auto offer = DragOffer(repaired);
     inDragDrop = DragDrop::dragging;
     dropWentOutside = true;
 #ifdef __WXGTK__
@@ -1201,18 +1675,19 @@ void EditorControl::Core::StartDrag() {
     // acknowledges asynchronous transfers. Retain native GTK ownership
     // through drag-end, including failed and cancelled drops.
     const wxWeakRef<EditorControl> source(&window_);
-    const auto result = gtkDragDrop_->Start(drag.AsView());
+    const auto result = gtkDragDrop_->Start(offer);
     if (!source) return;
 #else
-    wxTextDataObject data(wxString::FromUTF8(drag.Data(), drag.Length()));
+    wxTextDataObject data(wxString::FromUTF8(offer.data(), offer.size()));
     wxDropSource source(&window_);
     source.SetData(data);
     const auto result = source.DoDragDrop(wxDrag_DefaultMove);
 #endif
-    if (result == wxDragMove && dropWentOutside) ClearSelection();
+    if (result == wxDragMove && dropWentOutside && DragSourceUnchanged()) ClearSelection();
     inDragDrop = DragDrop::none;
     ClearDropFeedback();
     drag.Clear();
+    dragSource_.reset();
 }
 
 bool EditorControl::Core::FineTickerRunning(TickReason reason) const noexcept {

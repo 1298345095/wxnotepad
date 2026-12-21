@@ -5,6 +5,7 @@
 #include <wx/dcclient.h>
 #include <wx/dcmemory.h>
 #include <array>
+#include <algorithm>
 #include <cstdio>
 #include <print>
 #include <exception>
@@ -191,6 +192,49 @@ void CheckWorkers(core::Surface& surface, const SurfaceCase& test) {
     MeasurementWorkers::Run([&surface, &test](int worker) { CheckWorker(surface, test, worker); });
 }
 
+void CheckTextEncoding(wxFrame& frame) {
+    const auto font = core::Font::Allocate(core::FontParameters(core::Platform::DefaultFont(), 12));
+    const core::PRectangle area(0, 0, BitmapWidth, BitmapHeight);
+    const core::ColourRGBA black(0, 0, 0);
+    constexpr std::string_view latin = "A\x{c3}\x{a9}Z";
+    constexpr std::string_view damaged = "A\x{ff}B\x{e2}\x{82}Z";
+    constexpr std::string_view repaired = "A\uFFFDB\uFFFDZ";
+    const auto render = [&](std::string_view text) {
+        wxBitmap bitmap(BitmapWidth, BitmapHeight);
+        {
+            wxMemoryDC dc(bitmap);
+            dc.SetBackground(*wxWHITE_BRUSH);
+            dc.Clear();
+            auto surface = core::Surface::Allocate(Scintilla::Technology::Default);
+            surface->Init(&dc, &frame);
+            surface->SetMode({0});
+            const auto before = Measure(*surface, *font, latin, false);
+            surface->DrawTextTransparentUTF8(area, font.get(), 40, text, black);
+            const auto after = Measure(*surface, *font, latin, false);
+            Require(before.positions == after.positions && before.width == after.width,
+                    "explicit UTF-8 drawing does not change the single-byte surface mode");
+            surface->SetMode({Scintilla::CpUtf8});
+            const auto raw = Measure(*surface, *font, damaged, false);
+            const auto expected = Measure(*surface, *font, repaired, false);
+            Require(raw.width == expected.width && raw.width > 0,
+                    "malformed UTF-8 does not erase surrounding glyph widths");
+            constexpr std::array<size_t, 6> offsets{0, 3, 4, 7, 7, 8};
+            for (size_t byte = 0; byte < offsets.size(); ++byte)
+                Require(raw.positions[byte] == expected.positions[offsets[byte]],
+                        "replacement glyphs retain original byte offsets");
+        }
+        return bitmap.ConvertToImage();
+    };
+    const auto actual = render(damaged);
+    const auto reference = render(repaired);
+    constexpr size_t RgbBytes = BitmapWidth * BitmapHeight * 3;
+    Require(actual.IsOk() && reference.IsOk() &&
+                std::any_of(reference.GetData(), reference.GetData() + RgbBytes,
+                            [](unsigned char c) { return c != 255; }) &&
+                std::equal(reference.GetData(), reference.GetData() + RgbBytes, actual.GetData()),
+            "drawing malformed UTF-8 retains valid text and replacement glyphs");
+}
+
 void CheckSurface(wxFrame& frame, int context, bool utf8, bool serialOnly) {
     wxBitmap bitmap;
     auto dc = DrawingContext(frame, context, bitmap);
@@ -221,6 +265,7 @@ public:
         frame->Show();
         CallAfter([this, frame, serialOnly] {
             try {
+                CheckTextEncoding(*frame);
                 for (int context = 0; context <= 2; ++context)
                     for (const bool utf8 : {true, false})
                         CheckSurface(*frame, context, utf8, serialOnly);

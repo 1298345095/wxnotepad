@@ -41,6 +41,20 @@ inline Scalar ReadScalar(std::string_view text) {
     return {valid ? value : 0xfffd, consumed, valid};
 }
 
+inline std::string ReplaceInvalid(std::string_view text) {
+    std::string result;
+    result.reserve(text.size());
+    for (size_t index = 0; index < text.size();) {
+        const auto scalar = ReadScalar(text.substr(index));
+        if (scalar.valid)
+            result.append(text.substr(index, scalar.consumed));
+        else
+            result += "\x{ef}\x{bf}\x{bd}";
+        index += scalar.consumed;
+    }
+    return result;
+}
+
 // Append a UTF-16-derived scalar, replacing lone surrogates as Win32 does.
 inline void AppendScalar(std::string& output, uint32_t value) {
     using namespace Scintilla::Internal;

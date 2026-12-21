@@ -2,6 +2,7 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "search/search_session.h"
 #include "document/document_session.h"
 #include "native_search_helpers.h"
 #include "native_paint_helpers.h"
@@ -76,6 +77,57 @@ void SlicedFindAll(EditorControl* editor, wxTextCtrl* query, const wxButton* act
     Require(result->GetLabel() == "1 match" && editor->Send(Message::IndicatorValueAt, 8, start) &&
                 editor->Send(Message::IndicatorValueAt, 8, end + 2),
             "a multiline Boost pattern can span the first search slice with dot-all off");
+
+    constexpr auto boundary = firstSlice + ShortLineBytes;
+    constexpr auto crossing = boundary - 4;
+    slicedText.replace(crossing, 6, "AB\r\nCD");
+    slicedText.replace(end, 6, "AB\r\nCD");
+    Load(editor, slicedText);
+    SearchSession search(*editor);
+    search.Configure({"", "", {}, true, true});
+    editor->Send(Message::SetSel, end, end + 6);
+    Require(search.SaveSelectionAsFindText(false), "capture the literal multiline selection");
+    search.FindAll();
+    const auto timeout = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (editor->Occurrences().Pending() && std::chrono::steady_clock::now() < timeout) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    Require(!editor->Occurrences().Pending() && search.MatchCount() == 2 &&
+                editor->Send(Message::IndicatorValueAt, 8, crossing) &&
+                editor->Send(Message::IndicatorValueAt, 8, boundary + 1) &&
+                editor->Send(Message::IndicatorValueAt, 8, end),
+            "a literal multiline selection crossing a slice is marked exactly once");
+    const auto line = editor->Send(Message::LineFromPosition, crossing);
+    Require((editor->Send(Message::MarkerGet, line) & 1) && (editor->Send(Message::MarkerGet, line + 1) & 1),
+            "literal newlines bookmark the same lines as transformed escapes");
+
+    // Each Kelvin sign folds to one ASCII k. The matched prefix extends
+    // farther back from the slice boundary than the entire query length.
+    constexpr intptr_t foldedStart = boundary - 8;
+    slicedText.replace(foldedStart, 10, "\u212a\u212a\r\nCD");
+    slicedText.replace(end, 6, "kk\r\nCD");
+    Load(editor, slicedText);
+    search.Configure({"kk\r\nCD", "", {}, true, true});
+    for (const bool select : {false, true}) {
+        search.FindAll(select);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (editor->Occurrences().Pending() && std::chrono::steady_clock::now() < deadline) {
+            wxYield();
+            wxMilliSleep(1);
+        }
+        Require(!editor->Occurrences().Pending() && search.MatchCount() == 2,
+                "folded multiline matches across a search slice count once each");
+        if (select)
+            Require(editor->Send(Message::GetSelections) == 2 &&
+                        editor->Send(Message::GetSelectionNAnchor, 0) == foldedStart &&
+                        editor->Send(Message::GetSelectionNCaret, 0) == boundary + 2,
+                    "Select All keeps the full folded range across slices");
+        else
+            Require(editor->Send(Message::IndicatorValueAt, 8, foldedStart) &&
+                        editor->Send(Message::IndicatorValueAt, 8, boundary + 1),
+                    "Find All highlights the full folded range across slices");
+    }
 }
 class FindAllApp final : public wxApp {
 public:
@@ -146,6 +198,12 @@ public:
                 editor->Send(Message::Redo);
                 Require(Text(editor) == "!one one\none", "marking retains original redo edit");
                 std::puts("PASS: bookmark default, enable/disable, query/edit invalidation and redo");
+
+                load("\U00010400 \U00010428");
+                query->SetValue(wxString::FromUTF8("\U00010400"));
+                run();
+                Require(result->GetLabel() == "2 matches" && marked(0) && marked(5),
+                        "Find All folds supplementary Deseret letters");
 
                 load("one one\none");
                 Toggle(regex, true);
@@ -238,6 +296,13 @@ public:
                 Require(result->GetLabel().empty() && editor->Send(Message::MarkerNext, 0, 1) == -1 && !marked(0),
                         "document replacement clears count, marks and bookmarks");
                 Toggle(regex, true);
+                query->SetValue("(");
+                run();
+                Require(result->GetLabel() == "Invalid regular expression",
+                        "Find All validates a regex even when the document is empty");
+                query->SetValue(R"(\A\z)");
+                run();
+                Require(result->GetLabel() == "1 match", "Find All counts an empty-document assertion once");
                 query->SetValue("$");
                 run();
                 Require(result->GetLabel() == "1 match", "original dollar anchor counts an empty document");

@@ -44,13 +44,53 @@ public:
 private:
     IniDocument document_;
     std::optional<OriginalSettings> savedValues_;
+    struct HistoryOptions {
+        explicit HistoryOptions(const OriginalSettings& settings)
+            : saveFiles(settings.saveRecentFiles), capacity(settings.maxRecentFiles),
+              saveSearch(settings.saveFindReplace), dialogOptions(settings.findReplaceOption),
+              searchFlags(settings.findReplaceFlag) {}
+        void MergeStored(const IniDocument& document, const HistoryOptions& previous, const OriginalSettings& current,
+                         const OriginalSettings& saved);
+        void Write(IniDocument& document, const OriginalSettings& defaults) const;
+        bool saveFiles;
+        int capacity;
+        bool saveSearch;
+        int dialogOptions;
+        int searchFlags;
+    };
+    struct SchemePreferences {
+        explicit SchemePreferences(const OriginalSettings& settings)
+            : theme(settings.fonts.theme), autoSelect(settings.autoSelect), defaultScheme(settings.defaultScheme),
+              favorites(settings.favoriteSchemes) {}
+        StyleTheme theme;
+        bool autoSelect;
+        int defaultScheme;
+        wxString favorites;
+    };
+    struct ToolPreferences {
+        explicit ToolPreferences(const OriginalSettings& settings)
+            : saveBeforeRunning(settings.saveBeforeRunningTools), openWith(settings.openWithDirectory),
+              favorites(settings.favoritesDirectory), runWidth(settings.runCommandWidthDIP) {}
+        bool saveBeforeRunning;
+        wxString openWith;
+        wxString favorites;
+        std::optional<int> runWidth;
+    };
+
     // SaveSettings off can acknowledge runtime changes without writing these INI keys.
     struct PersistedPreferences {
         explicit PersistedPreferences(const OriginalSettings& settings)
-            : view(static_cast<const ViewPreferences&>(settings)), printing(settings.printing),
+            : view(static_cast<const ViewPreferences&>(settings)),
+              editing(static_cast<const EditingPreferences&>(settings)), history(settings), schemes(settings),
+              colorMode(settings.colorMode), tools(settings), printing(settings.printing),
               indentation(settings.indentation), autoSave(settings.autoSave), completion(settings.completion),
               encoding(settings.encoding), fileWatching(settings.fileWatching) {}
         ViewPreferences view;
+        EditingPreferences editing;
+        HistoryOptions history;
+        SchemePreferences schemes;
+        ColorMode colorMode;
+        ToolPreferences tools;
         PrintOptions printing;
         IndentationPreferences indentation;
         AutoSaveOptions autoSave;
@@ -81,8 +121,9 @@ private:
     FontSettings loadedFonts_;
     SyntaxExtensions loadedExtensions_;
     void WriteExtensions();
-    bool SaveStyleProfile(const IniDirectoryUpdate& update);
-    bool WritePreferences(const IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll);
+    void WriteSchemePreferences(const SchemePreferences* previous);
+    bool SaveStyleProfile(IniDirectoryUpdate& update);
+    bool WritePreferences(IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll);
     int recentFileCapacity_ = OriginalSettingLimits::MinRecentFiles;
     wxString ReadDateTimeFormat(const wxString& key) const;
     using HistoryEntries = std::vector<wxString>;

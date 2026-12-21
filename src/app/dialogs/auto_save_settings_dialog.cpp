@@ -60,19 +60,23 @@ bool ShowAutoSaveSettingsDialog(wxWindow* parent, AutoSaveOptions& options) {
     dialog.CentreOnParent();
     dialog.Bind(
         wxEVT_BUTTON,
-        [&dialog, enabled, retain, input, &options](wxCommandEvent&) {
-            // Original StrToFloat/wcstof accepts a numeric prefix and converts using
-            // float precision before truncating milliseconds to a signed int.
-            const float seconds = std::wcstof(input->GetValue().wc_str(), nullptr);
-            const float milliseconds = seconds * 1000;
-            if (!std::isfinite(milliseconds) ||
-                static_cast<double>(milliseconds) < std::numeric_limits<int32_t>::min() ||
-                static_cast<double>(milliseconds) > std::numeric_limits<int32_t>::max()) {
-                input->SetFocus();
-                input->SelectAll();
-                return;
+        [&dialog, enabled, retain, input, text, &options](wxCommandEvent&) {
+            // Re-parsing displayed milliseconds can round down or reject a
+            // stored signed INI value when only a checkbox changed.
+            if (const auto value = input->GetValue(); value != text) {
+                // Original StrToFloat/wcstof accepts a numeric prefix and converts using
+                // float precision before truncating milliseconds to a signed int.
+                const float seconds = std::wcstof(value.wc_str(), nullptr);
+                const float milliseconds = seconds * 1000;
+                if (!std::isfinite(milliseconds) ||
+                    static_cast<double>(milliseconds) < std::numeric_limits<int32_t>::min() ||
+                    static_cast<double>(milliseconds) > std::numeric_limits<int32_t>::max()) {
+                    input->SetFocus();
+                    input->SelectAll();
+                    return;
+                }
+                options.periodMilliseconds = static_cast<uint32_t>(static_cast<int32_t>(milliseconds));
             }
-            options.periodMilliseconds = static_cast<uint32_t>(static_cast<int32_t>(milliseconds));
             options.flags &= ~(AutoSaveOption::Periodic | AutoSaveOption::ManuallyDelete);
             if (enabled->GetValue()) options.flags |= AutoSaveOption::Periodic;
             if (retain->GetValue()) options.flags |= AutoSaveOption::ManuallyDelete;

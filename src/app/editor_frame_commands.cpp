@@ -147,7 +147,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateToolsMenu() {
         Bind(
             wxEVT_MENU,
             [this, command](wxCommandEvent&) {
-                if (!editor_->ConvertBase64(command, document_.Path(), document_.IsDefaultEncoding()))
+                if (!editor_->ConvertBase64(command, document_.Path(), document_.NativeBufferCodePage()))
                     ShowRectangularSelectionWarning(this);
             },
             id);
@@ -534,8 +534,7 @@ void EditorFrame::AppendLineEndingCommands(wxMenu* edit) {
         Bind(
             wxEVT_MENU,
             [this, mode](wxCommandEvent&) {
-                editor_->Send(Scintilla::Message::ConvertEOLs, static_cast<uintptr_t>(std::to_underlying(mode)));
-                editor_->Send(Scintilla::Message::SetEOLMode, static_cast<uintptr_t>(std::to_underlying(mode)));
+                ConvertLineEndings(mode);
                 UpdateDocumentState();
                 UpdateWindowUI(wxUPDATE_UI_RECURSE);
             },

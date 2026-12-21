@@ -1050,10 +1050,13 @@ make relaunch fail. It closes the original editor and removes the temporary
 package without renaming that unused executable back while it is still running.
 The real failure feedback and document-preservation checks remain required.
 
-The navigation fixture moves the private Wayland pointer to the display origin
-before starting its original executable. Otherwise a delayed toolbar enter event
-can replace search feedback with command help. Windows retains its direct test
-command; all navigation assertions and the 30-second timeout remain unchanged.
+The search feedback fixtures (`folded_search_replace`, `find_literal_next`,
+`find_literal_navigation`, `live_position_selection_status`,
+`find_regular_expression`, and `replace_regular_expression`) move the private
+Wayland pointer to the display origin before starting their original executables.
+Otherwise a delayed toolbar enter event can replace search feedback with command
+help. Windows retains their direct test commands; all search assertions and
+timeouts remain unchanged.
 
 The GTK encoding picker timers wait for the opening F9 or F8 release before
 selecting an encoding and dismissing the dialog. On Wayland the compositor can

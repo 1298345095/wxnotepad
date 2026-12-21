@@ -48,8 +48,18 @@ void EditorControl::MatchBrace(bool select) {
     auto position = caret;
     if (!isBrace(Send(Message::GetCharAt, position))) position = Send(Message::PositionBefore, position);
     if (!isBrace(Send(Message::GetCharAt, position))) return;
-    // The pinned core accepts a start position here; the original wrapper uses -1.
-    const auto match = Send(Message::BraceMatch, position, -1);
+    // The core treats unstyled delimiters as candidates regardless of lexer style.
+    // Style the source line first. Only a forward scan past the styled prefix
+    // can still mistake delimiters inside strings or comments for code.
+    if (position >= Send(Message::GetEndStyled)) Send(Message::Colourise, 0, position + 1);
+    auto match = Send(Message::BraceMatch, position, -1);
+    const auto styled = Send(Message::GetEndStyled);
+    const auto ch = Send(Message::GetCharAt, position);
+    if ((ch == '(' || ch == '[' || ch == '{' || ch == '<') && styled < Send(Message::GetLength) &&
+        (match < 0 || match >= styled)) {
+        Send(Message::Colourise, 0, -1);
+        match = Send(Message::BraceMatch, position, -1);
+    }
     if (match < 0) return;
     if (!select) {
         Send(Message::GotoPos, match);

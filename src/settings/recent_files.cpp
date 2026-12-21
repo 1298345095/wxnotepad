@@ -1,10 +1,12 @@
 #include "settings/recent_files.h"
+#include "document/document_file.h"
 #include "settings/environment_expansion.h"
 #include <wx/config.h>
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 #include <wx/utils.h>
 #include <algorithm>
+#include <string>
 #ifdef __WXMSW__
 #include <windows.h>
 #include <shlobj.h>
@@ -26,6 +28,25 @@ wxString DocumentsDirectory() {
     return wxStandardPaths::Get().GetDocumentsDir();
 #endif
 }
+#ifndef __WXMSW__
+// wxFileName::FileNameToURL collapses ".." even when a missing directory
+// prevents resolving the path. Escape the absolute spelling without changing it.
+wxString LiteralFileURL(const wxString& absolute) {
+    constexpr char hex[] = "0123456789abcdef";
+    std::string url = "file://";
+    for (const unsigned char byte : absolute.utf8_string()) {
+        if ((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
+            byte == '/' || byte == '-' || byte == '_' || byte == '.' || byte == '~') {
+            url += byte;
+        } else {
+            url += '%';
+            url += hex[byte >> 4];
+            url += hex[byte & 15];
+        }
+    }
+    return wxString::FromUTF8(url);
+}
+#endif
 } // namespace
 
 bool RecentFiles::Equal(const wxString& left, const wxString& right) {
@@ -63,17 +84,19 @@ std::optional<wxString> RecentFiles::RemoveAt(std::vector<wxString>& history, si
 }
 
 wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
+#ifndef __WXMSW__
+    // Literal file URLs bypass portable tokens and environment expansion.
+    if (path.StartsWith("file:///") && !path.Contains("%00")) return wxFileName::URLToFileName(path).GetFullPath();
+#endif
     constexpr auto documentsToken = "%CSIDL:MYDOCUMENTS%";
-    int flags = wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
+    int flags = wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
     if (path.StartsWith(documentsToken)) {
         path = path.Mid(wxString(documentsToken).length());
         if (path.StartsWith("\\") || path.StartsWith("/")) path = path.Mid(1);
         path = wxFileName::DirName(DocumentsDirectory()).GetPathWithSep() + path;
     }
     if (kind == PathKind::Directory) {
-#ifdef __WXMSW__
         path = ExpandWindowsEnvironment(path);
-#endif
         flags |= wxPATH_NORM_ENV_VARS;
     } else if (path.StartsWith("%") || path.StartsWith("$")) {
         // Portable file history substitutes only a leading directory. The
@@ -82,11 +105,26 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
         if (separator != wxString::npos) path = wxExpandEnvVars(path.Left(separator)) + path.Mid(separator);
     }
     wxFileName filename(path);
-    filename.Normalize(flags, ApplicationDirectory());
+#ifdef __WXMSW__
+    filename.Normalize(flags | wxPATH_NORM_DOTS, ApplicationDirectory());
     return filename.GetFullPath();
+#else
+    filename.Normalize(flags, ApplicationDirectory());
+    return DocumentFiles::AbsoluteDocumentPath(filename.GetFullPath());
+#endif
 }
 
 wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool portableDocuments, PathKind kind) {
+#ifndef __WXMSW__
+    // Resolve linked parents first: their target spelling can itself contain
+    // line breaks or environment references that need escaping in the INI.
+    const auto resolved = DocumentFiles::AbsoluteDocumentPath(path);
+    if (resolved.empty()) return path;
+    if (path.find_first_of("\r\n") != wxString::npos || resolved.find_first_of("\r\n") != wxString::npos ||
+        (kind == PathKind::Directory &&
+         (resolved.find_first_of(R"($%")") != wxString::npos || resolved.Strip(wxString::both) != resolved)))
+        return LiteralFileURL(resolved);
+#endif
     if (!relative) return path;
     const wxString application = ApplicationDirectory();
     const wxString documents = DocumentsDirectory();
@@ -113,16 +151,19 @@ wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool por
     if (PathUnExpandEnvStringsW(result.wc_str(), converted, MAX_PATH)) result = converted;
     return result;
 #else
-    wxFileName filename(path);
+    // MakeRelativeTo collapses parent components lexically. Keep an
+    // unresolved name literal if its parent directory does not yet exist.
+    if (resolved.Contains("/../") || resolved.EndsWith("/..")) return path;
+    wxFileName filename(resolved);
     const wxString prefix = documents + wxFileName::GetPathSeparator();
     if (portableDocuments && !documents.empty() && application != documents && !application.StartsWith(prefix)) {
-        if (kind == PathKind::Directory && path == documents) return "%CSIDL:MYDOCUMENTS%";
-        if (path.StartsWith(prefix)) return "%CSIDL:MYDOCUMENTS%/" + path.Mid(prefix.length());
+        if (kind == PathKind::Directory && resolved == documents) return "%CSIDL:MYDOCUMENTS%";
+        if (resolved.StartsWith(prefix)) return "%CSIDL:MYDOCUMENTS%/" + resolved.Mid(prefix.length());
     }
     if (filename.MakeRelativeTo(application)) {
         const wxString relativePath = filename.GetFullPath();
-        if (kind == PathKind::File &&
-            (relativePath.StartsWith("$") || relativePath.StartsWith("%") || relativePath.StartsWith("~")))
+        if (relativePath.StartsWith("$") || relativePath.StartsWith("%") || relativePath.StartsWith("~") ||
+            (kind == PathKind::Directory && relativePath.Strip(wxString::both) != relativePath))
             return "./" + relativePath;
         return relativePath;
     }

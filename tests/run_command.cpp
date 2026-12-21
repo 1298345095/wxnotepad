@@ -329,20 +329,53 @@ void WidthPersistence(EditorFrame* frame, SettingsStore& settings) {
     TestFiles::WriteBytes(importedPath, originalSection.utf8_string());
     SettingsStore imported(TestFiles::Filename(importedPath));
     auto* importedFrame = new EditorFrame(&imported);
-    DialogDriver importedWidth([](wxDialog* dialog) {
+    const auto checkWidth = [](EditorFrame* owner, std::function<void(wxDialog*)> check) {
+        DialogDriver driver([&](wxDialog* dialog) {
+            check(dialog);
+            NativeSearch::Click(dialog, wxID_CANCEL);
+        });
+        NativeSearch::Command(owner, owner->GetMenuBar()->FindMenuItem("Tools", "Run Command..."));
+        driver.Check();
+        Require(driver.opened, "open Run Command to check stored width");
+    };
+    checkWidth(importedFrame, [](wxDialog* dialog) {
         Require(dialog->GetClientSize().x == dialog->ConvertDialogToPixels(wxSize(500, 0)).x,
                 "import original normalized client width through native dialog units");
-        NativeSearch::Click(dialog, wxID_CANCEL);
     });
-    NativeSearch::Command(importedFrame, importedFrame->GetMenuBar()->FindMenuItem("Tools", "Run Command..."));
-    importedWidth.Check();
     Require(imported.Save(true), "save imported width through shared settings");
     const auto savedBytes = TestFiles::Bytes(importedPath);
     const wxString savedOriginal(savedBytes.data(), wxMBConvUTF16LE(), savedBytes.size());
     auto preserved = originalSection;
     preserved.Replace("\n", "\r\n");
     Require(savedOriginal.Contains(preserved), "original per-monitor width entry remains preserved");
+    const auto oversizedPath = TestFiles::TemporaryDirectory() / "oversized-width.ini";
+    for (const auto& group : {wxString("wxnotepad"), wxString("Window Position 1x1")}) {
+        const auto oversized = wxString::Format("[%s]\nRunDlgSizeX=%d\n", group, screen.x * 2);
+        TestFiles::WriteBytes(oversizedPath, oversized.utf8_string());
+        SettingsStore large(TestFiles::Filename(oversizedPath));
+        auto* largeFrame = new EditorFrame(&large);
+        checkWidth(largeFrame, [](wxDialog* dialog) {
+            const auto work = wxDisplay(dialog).GetClientArea();
+            Require(dialog->GetSize().x <= std::max(work.width, dialog->GetMinSize().x),
+                    "oversized saved Run width fits the current work area");
+        });
+        largeFrame->Destroy();
+    }
+    checkWidth(importedFrame, [](wxDialog* dialog) { dialog->SetSize(dialog->GetMinSize()); });
+    const auto templateWidth = [](wxDialog* dialog) {
+        Require(dialog->GetSize().x == dialog->GetMinSize().x,
+                "resetting to the template width overrides the original imported width");
+    };
+    checkWidth(importedFrame, templateWidth);
+    Require(imported.Save(true), "save the reset Run width");
     importedFrame->Destroy();
+    SettingsStore reset(TestFiles::Filename(importedPath));
+    auto* resetFrame = new EditorFrame(&reset);
+    checkWidth(resetFrame, templateWidth);
+    Require(reset.OriginalRunCommandWidth(screen.x, screen.y) == 500,
+            "reset leaves the original per-monitor width available");
+    resetFrame->Destroy();
+
     const auto id = frame->GetMenuBar()->FindMenuItem("Tools", "Run Command...");
     int wanted = 0;
     DialogDriver resize([&wanted](wxDialog* dialog) {
@@ -526,6 +559,7 @@ public:
             try {
                 Require(presented, "compositor presents owned frame");
                 InitialCommand(frame);
+                Require(!settings_->values.runCommandWidthDIP, "opening at template size alone is not a width reset");
                 LaunchArguments(frame);
                 WidthPersistence(frame, *settings_);
                 BrowseProgram(frame);

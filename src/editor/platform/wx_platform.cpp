@@ -7,6 +7,7 @@
 #include "editor/print_font.h"
 #include "print_surface.h"
 #include "text_measurement.h"
+#include "utf8_scalar.h"
 #include "native_drawing_error.h"
 #include "popup_placement.h"
 #include "diagnostics/print.h"
@@ -108,9 +109,6 @@ class WxSurface final : public Surface {
             printerFont_ = FontForPrinter(font, *dc_);
         }
         dc_->SetFont(printerFont_);
-    }
-    wxString String(std::string_view s) const {
-        return utf8_ ? wxString::FromUTF8(s.data(), s.size()) : wxString::From8BitData(s.data(), s.size());
     }
     void StrokeSet(Stroke s) {
         dc_->SetPen(wxPen(Color(s.colour), std::max(1, static_cast<int>(std::lround(s.width)))));
@@ -333,17 +331,25 @@ public:
     }
     void SCICALL DrawTextTransparent(PRectangle r, const Font* f, XYPOSITION base, std::string_view text,
                                      ColourRGBA fore) override {
+        DrawEncodedText(r, f, base, text, fore, utf8_);
+    }
+    void DrawEncodedText(PRectangle r, const Font* f, XYPOSITION base, std::string_view text, ColourRGBA fore,
+                         bool utf8) {
         FontSet(f);
         dc_->SetTextForeground(Color(fore));
         dc_->SetBackgroundMode(wxBRUSHSTYLE_TRANSPARENT);
 #ifdef __WXGTK__
         if (const auto* font = static_cast<const WxFont*>(f); font->languageSpecific) {
-            measurement_->DrawText(*dc_, font->measurement, text, utf8_, static_cast<int>(r.left),
+            measurement_->DrawText(*dc_, font->measurement, text, utf8, static_cast<int>(r.left),
                                    static_cast<int>(base - Metrics(f).ascent));
             return;
         }
 #endif
-        dc_->DrawText(String(text), r.left, base - Metrics(f).ascent);
+        auto characters =
+            utf8 ? wxString::FromUTF8(text.data(), text.size()) : wxString::From8BitData(text.data(), text.size());
+        if (utf8 && characters.empty() && !text.empty())
+            characters = wxString::FromUTF8(WindowsUtf8::ReplaceInvalid(text));
+        dc_->DrawText(characters, r.left, base - Metrics(f).ascent);
     }
     void SCICALL DrawTextNoClip(PRectangle r, const Font* f, XYPOSITION base, std::string_view text, ColourRGBA fore,
                                 ColourRGBA back) override {
@@ -364,18 +370,17 @@ public:
     }
     void SCICALL DrawTextNoClipUTF8(PRectangle r, const Font* f, XYPOSITION y, std::string_view t, ColourRGBA a,
                                     ColourRGBA b) override {
-        utf8_ = true;
-        DrawTextNoClip(r, f, y, t, a, b);
+        FillRectangle(r, Fill(b));
+        DrawEncodedText(r, f, y, t, a, true);
     }
     void SCICALL DrawTextClippedUTF8(PRectangle r, const Font* f, XYPOSITION y, std::string_view t, ColourRGBA a,
                                      ColourRGBA b) override {
-        utf8_ = true;
-        DrawTextClipped(r, f, y, t, a, b);
+        wxDCClipper clip(*dc_, Rect(r));
+        DrawTextNoClipUTF8(r, f, y, t, a, b);
     }
     void SCICALL DrawTextTransparentUTF8(PRectangle r, const Font* f, XYPOSITION y, std::string_view t,
                                          ColourRGBA a) override {
-        utf8_ = true;
-        DrawTextTransparent(r, f, y, t, a);
+        DrawEncodedText(r, f, y, t, a, true);
     }
     void SCICALL MeasureWidthsUTF8(const Font* f, std::string_view t, XYPOSITION* p) override {
         measurement_->MeasureWidths(static_cast<const WxFont*>(f)->measurement, t, true, p);

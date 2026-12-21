@@ -151,6 +151,17 @@ void JoinedSelectionText(const EditorFrame* frame) {
     TestEditor::ResetStream(editor, "a b");
     editor->Send(AddSelection, 2, 2);
     Require(!search.SelectionAsFindText(joined.size()), "multiple empty carets supply no separator or find text");
+
+    TestEditor::ResetStream(editor, "");
+    constexpr char malformed[] = "A\x{ff}x中\x{e2}\x{82}Z";
+    editor->Send(AddText, sizeof(malformed) - 1, reinterpret_cast<intptr_t>(malformed));
+    editor->Send(SetSel, sizeof(malformed) - 1, 3);
+    editor->Send(AddSelection, 0, 2);
+    const wxString repaired = wxString::FromUTF8("A\u{fffd}:::中\u{fffd}Z");
+    Require(!search.SelectionAsFindText(10) && search.SelectionAsFindText(11) == repaired,
+            "joined find text uses the original byte limit before repairing malformed UTF-8");
+    Require(search.SaveSelectionAsFindText(false) && search.Request().query == repaired,
+            "Save Find Text keeps valid text on both sides of invalid sequences");
 }
 
 void ImplicitNext(EditorFrame* frame) {

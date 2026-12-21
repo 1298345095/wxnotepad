@@ -11,6 +11,15 @@
 inline constexpr unsigned CompletionWordLimit = 124;
 inline constexpr unsigned CompletionWordBufferSize = 128;
 
+// Include at least one byte beyond the limit when the source is longer.
+// A continuation byte at the cut means the preceding scalar is incomplete.
+inline size_t CompletionPrefixLength(std::string_view text, size_t limit) noexcept {
+    if (text.size() <= limit) return text.size();
+    while (limit && (static_cast<unsigned char>(text[limit]) & 0xc0) == 0x80)
+        --limit;
+    return limit;
+}
+
 // A completion attempt's sorted, exact-duplicate-free candidates. The root is
 // borrowed, must stay unchanged and must outlive this object; no NUL terminator
 // or padding is needed. Root and candidate text contain no embedded NUL bytes.

@@ -4,6 +4,7 @@
 #include <array>
 #include "settings/settings_store.h"
 #include "encoded_file_helpers.h"
+#include "native_transform_helpers.h"
 #include <fstream>
 #include <utility>
 #include <sstream>
@@ -40,6 +41,55 @@ std::string Unhex(std::string_view text) {
         result += static_cast<char>(high * 16 + low);
     }
     return result;
+}
+void PathEncoding(EditorFrame* frame) {
+    // Additional UrlEscapeW(URL_ESCAPE_AS_UTF8) results checked on Windows.
+    const auto check = [frame](const std::string& input, const std::string& expected) {
+        auto* editor = frame->Editor();
+        TestEditor::ResetStream(editor, input.c_str(), input.size(), 0);
+        const auto actual = editor->UrlEncodedSelection();
+        if (actual != expected)
+            throw std::runtime_error("URL path " + input + " encoded as " + actual + ", expected " + expected);
+        Menu(frame, "URL Encode");
+        Require(TestEditor::Text(editor) == expected, "URL Encode uses Windows path and authority rules");
+        TestEditor::RequireSelection(editor, expected.size(), 0, "normalized URL keeps its reversed selection");
+        editor->Send(Message::Undo);
+        Require(TestEditor::Text(editor) == input && !editor->Send(Message::GetModify),
+                "Undo restores the original URL");
+    };
+    check(R"(/\foo bar/a b)", "/foo%20bar/a%20b");
+    check(R"(foo:/\/host name/path x)", "foo://host%20name/path%20x");
+    check(R"(foo:/foo/\a b)", "foo:/foo/%5Ca%20b");
+    check(R"(https:/\foo bar/a b)", "https://foo bar/a%20b");
+    check(R"(SNEWS://n.example\group name\article?a b)", "snews://n.example/group%20name/article?a b");
+    check(R"(snews:a\b/c?d e#f g)", "snews:a%2Fb%2Fc?d e#f g");
+    check(R"(mk:\a b\c)", "mk:/a%20b%5Cc");
+    check("mk://help topic", "mk://help%20topic");
+    check("mk:abc/def?x y#1", "mk:abc/def?x y#1");
+    check(R"(MK:@MSITStore:C:\a b.chm::/a b)", R"(mk:@MSITStore:C:\a b.chm::/a%20b)");
+    check("mk:@a b", "mk:@a b");
+    check("file:C:/a b", "file:///C:/a%20b");
+    check("file:/tmp/a b", "file:///tmp/a%20b");
+    check("FILE://Z|/a b", "file:///Z%7C/a%20b");
+    check("file://1:/a b", "file://1:/a%20b");
+    check("file://LOCALHOST/a b", "file:///a%20b");
+    check("file://localhost", "file:///");
+    check("file:///localhost/a b", "file:///localhost/a%20b");
+    check("file:////server/share a", "file://server/share%20a");
+    check("file://///server/share a", "file://server/share%20a");
+    check("file://host name/a b", "file://host name/a%20b");
+    check("file:relative/a b", "file:relative/a%20b");
+    check("file://localhost///a b", "file:////a%20b");
+    check("file:///tmp/A.TXT#1?x y", "file:///tmp/A.TXT%231?x y");
+    check("file:#foo bar", "file:%23foo%20bar");
+    check("file://abc.txt#x/doc z", "file://abc.txt#x/doc%20z");
+    check("file:///tmp/a.XBAP#part one?x y", "file:///tmp/a.XBAP?x y#part one");
+    check("file:///tmp/a.xhtml#x y", "file:///tmp/a.xhtml%23x%20y");
+    check("file:///tmp/a.hTmL#foo bar?x y", "file:///tmp/a.hTmL?x y#foo bar");
+    check("file:///tmp/a#b?x#y#z", "file:///tmp/a%23b?x#y#z");
+    check("file:///tmp/a.txt#b#c.pdf#d", "file:///tmp/a.txt%23b%23c.pdf#d");
+    check("file:///folder/中#文.docx#sec 2", "file:///folder/%E4%B8%AD%23%E6%96%87.docx#sec 2");
+    check("file://host/share #example.html#section one?a#b", "file://host/share%20%23example.html?a#b#section one");
 }
 void Fixtures(EditorFrame* frame) {
     struct Fixture {
@@ -219,9 +269,131 @@ void Shortcuts(EditorFrame* frame) {
     NativeKeys::Shortcut(frame, 'U', true);
     Require(TestEditor::Text(editor) == "abc", "existing Ctrl+U remains available alongside URL shortcuts");
 }
+void EncodeNativeBytes(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    const auto check = [&](const std::string& input, const NativeByteRanges& raw, const std::string& expected,
+                           const NativeByteRanges& after) {
+        EditorCoreObservation::SetNativeText(editor, input, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, input.size(), 0);
+        Require(editor.ConvertUrl(UrlConversion::Encode), "URL Encode accepts a native selection");
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == after,
+                "URL Encode keeps native bytes only in literal regions");
+        TestEditor::RequireSelection(&editor, expected.size(), 0, "encoded native selection remains reversed");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "Undo restores untrimmed text and native ranges");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == after,
+                "Redo restores native ranges in encoded output");
+    };
+    check(" a b#é?é ", {{5, 7}}, "a%20b?é#é", {{9, 11}});
+    check("http://é/é?é", {{7, 9}, {10, 12}, {13, 15}}, "http://é/%C3%A9?é", {{7, 9}, {17, 19}});
+    check("file:////é/a b#é?q=\xff", {{9, 11}, {16, 18}, {21, 22}}, "file://é/a%20b%23%C3%A9?q=\xff",
+          {{7, 9}, {27, 28}});
+    check("mailto:x?é", {{9, 11}}, "mailto:x%3F%C3%A9", {});
+    check("mk:@é/a b", {{4, 6}}, "mk:@é/a%20b", {{4, 6}});
+    check("a?\xffé", {{3, 5}}, "a?\x{ef}\x{bf}\x{bd}é", {{5, 7}});
+}
+
+void DecodeNativeBytes(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    const auto check = [&](const std::string& input, const NativeByteRanges& raw, const std::string& expected,
+                           const NativeByteRanges& after) {
+        EditorCoreObservation::SetNativeText(editor, input, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, input.size(), 0);
+        Require(editor.ConvertUrl(UrlConversion::Decode), "URL Decode accepts a native selection");
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == after,
+                "URL Decode preserves literal native spans while decoding neighboring escapes");
+        TestEditor::RequireSelection(&editor, expected.size(), 0, "decoded native selection remains reversed");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo restores the original escaped text and native ranges");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == after,
+                "Redo preserves native spans after URL Decode");
+    };
+    check("%41é%C3%A9é", {{3, 5}, {11, 13}}, "Aééé", {{1, 3}, {5, 7}});
+    check("%20\xff%2B", {{3, 4}}, " \xff+", {{1, 2}});
+    check("é", {{0, 2}}, "é", {{0, 2}});
+    check("é%00", {{0, 2}}, std::string(48, '\0'), {});
+
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    EditorCoreObservation::SetNativeText(editor, "%41é|%42é", {{3, 5}, {9, 11}});
+    editor.Send(SetSel, 0, 5);
+    editor.Send(AddSelection, 11, 6);
+    Require(editor.ConvertUrl(UrlConversion::Decode) && TestEditor::Text(&editor) == "%41é|Aé\nBé" &&
+                *editor.RawNativeBytes() == NativeByteRanges{{3, 5}, {7, 9}, {11, 13}},
+            "decoding gathered ranges accounts for separators and preserves the original unedited range");
+}
+
 void SavedBytes(EditorFrame* frame) {
     const auto directory = TestFiles::TemporaryDirectory("wxnotepad-url-conversion");
     std::filesystem::create_directory(directory);
+    {
+        EditorControl editor(frame);
+        DocumentSession document(editor);
+        const auto path = directory / "native.txt";
+        TestFiles::WriteBytes(path, "seed");
+        const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+                "open a native GBK document for URL decoding");
+        EditorCoreObservation::SetNativeText(editor, "é%20%C3%A9", {{0, 2}});
+        editor.Send(Message::SelectAll);
+        Require(editor.ConvertUrl(UrlConversion::Decode) && document.Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == "\xc3\xa9 \xa8\xa6",
+                "URL Decode saves literal native bytes and decoded Unicode with separate encodings");
+        EditorCoreObservation::SetNativeText(editor, "a b?éé", {{4, 6}});
+        editor.Send(Message::SelectAll);
+        Require(editor.ConvertUrl(UrlConversion::Encode) && document.Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == "a%20b?\xc3\xa9\xa8\xa6",
+                "URL Encode saves untouched native query bytes independently of adjacent Unicode");
+#ifdef __WXMSW__
+        // C3 A9 is GBK for 茅 when marked, and UTF-8 for é elsewhere.
+        const std::string mixed = " http://é/éé#é?é ";
+        const NativeByteRanges raw{{8, 10}, {11, 13}, {16, 18}, {19, 21}};
+        EditorCoreObservation::SetNativeText(editor, mixed, raw);
+        editor.Send(Message::SetSel, mixed.size(), 0);
+        editor.Send(Message::EmptyUndoBuffer);
+        const auto action = editor.UrlEncodedSelection();
+        Require(editor.ConvertUrl(UrlConversion::Encode), "encode a mixed GBK and UTF-8 selection");
+        Require(TestEditor::Text(&editor) == "http://é/%E8%8C%85%C3%A9?é#é" &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{7, 9}, {26, 28}, {29, 31}},
+                "URL Encode escapes decoded native path bytes and preserves literal host, query and fragment ranges");
+        Require(action == "http://茅/%E8%8C%85%C3%A9?茅#茅", "selection actions receive decoded native URL literals");
+        editor.Send(Message::Undo);
+        Require(TestEditor::Text(&editor) == mixed && *editor.RawNativeBytes() == raw,
+                "one Undo restores all native spans and trimmed whitespace");
+        EditorCoreObservation::SetNativeText(editor, "éé", {{0, 2}});
+        editor.Send(Message::SelectAll);
+        Require(editor.ConvertUrl(UrlConversion::ComponentEncode) && TestEditor::Text(&editor) == "%E8%8C%85%C3%A9" &&
+                    editor.RawNativeBytes()->empty(),
+                "component encoding uses the native page only for marked bytes");
+        for (const bool marked : {false, true}) {
+            const std::string input = marked ? "é中中中中%00" : "中中中中中%00";
+            const NativeByteRanges ranges = marked ? NativeByteRanges{{0, 2}} : NativeByteRanges{};
+            EditorCoreObservation::SetNativeText(editor, input, ranges);
+            editor.Send(Message::SetSel, input.size(), 0);
+            editor.Send(Message::EmptyUndoBuffer);
+            Require(editor.ConvertUrl(UrlConversion::Decode) && TestEditor::Text(&editor) == std::string(48, '\0') &&
+                        editor.RawNativeBytes()->empty(),
+                    "decoded NUL uses 13 original GBK bytes instead of 17 or 18 core bytes");
+            TestEditor::RequireSelection(&editor, 48, 0, "NUL replacement keeps the direction and native length");
+            editor.Send(Message::Undo);
+            Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == ranges,
+                    "one Undo restores all native bytes after a decoded NUL");
+        }
+        EditorCoreObservation::SetNativeText(editor, "file:///a.xbap#é", {{15, 17}});
+        editor.Send(Message::SelectAll);
+        Require(editor.ConvertUrl(UrlConversion::Encode) && TestEditor::Text(&editor) == "file:///a.xbap#é" &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{15, 17}},
+                "XBAP fragments retain their literal GBK bytes");
+#endif
+    }
     const std::array<TestFiles::EncodedFixture, 3> fixtures = {{
         {"utf8", FileEncoding::Utf8,
          "\x{ef}\x{bb}\x{bf}"
@@ -264,8 +436,11 @@ public:
                 Require(presented, "private compositor must present the owned editor before native scenarios");
                 Encoding(frame);
                 Fixtures(frame);
+                PathEncoding(frame);
                 State(frame);
                 Shortcuts(frame);
+                EncodeNativeBytes(frame);
+                DecodeNativeBytes(frame);
                 SavedBytes(frame);
                 std::puts("PASS: original URL conversion");
                 result_ = 0;

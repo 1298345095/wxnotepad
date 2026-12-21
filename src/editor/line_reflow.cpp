@@ -15,12 +15,13 @@ bool IsHorizontalSpace(char ch) {
     return ch == ' ' || ch == '\t';
 }
 
-intptr_t NextWordLength(std::string_view text, size_t index) {
+intptr_t NextWordLength(const auto& edit, size_t index) {
+    const auto text = edit.Bytes();
     intptr_t length = 0;
     while (index < text.size()) {
         const char ch = text[index];
         if (ch == '\0' || ch == ' ' || (ch >= '\t' && ch <= '\r')) break;
-        length += ConsumeUtf16Columns(text, index);
+        length += edit.ConsumeColumns(index);
     }
     return length;
 }
@@ -88,7 +89,7 @@ bool EditorControl::WrapToColumn(int column) {
     for (size_t index = 0; index < text.size();) {
         const char ch = text[index];
         if (!IsHorizontalSpace(ch)) {
-            lineLength += ConsumeUtf16Columns(text, index);
+            lineLength += edit.ConsumeColumns(index);
             if (IsLineEnd(ch)) lineLength = 0;
             continue;
         }
@@ -97,7 +98,7 @@ bool EditorControl::WrapToColumn(int column) {
             ++index;
         } while (index < text.size() && IsHorizontalSpace(text[index]));
         if (index - first > 1) modified = true;
-        const auto word = NextWordLength(text, index);
+        const auto word = NextWordLength(edit, index);
         std::string_view boundary;
         if (word > 0) {
             if (lineLength + word + 1 > column) {

@@ -26,7 +26,7 @@ bool EditorControl::TabsToSpaces(bool onlyIndent) {
             ++index;
             column = 0;
         } else {
-            column += ConsumeUtf16Columns(input, index);
+            column += edit.ConsumeColumns(index);
             if (ch == '\n' || ch == '\r') {
                 column = 0;
                 lineStart = true;
@@ -61,7 +61,7 @@ bool EditorControl::SpacesToTabs(bool onlyIndent) {
                 column = 0;
             }
         } else {
-            column += static_cast<intptr_t>(pending) + ConsumeUtf16Columns(input, index);
+            column += static_cast<intptr_t>(pending) + edit.ConsumeColumns(index);
             pending = 0;
             lineStart = ch == '\n' || ch == '\r';
             if (lineStart) column = 0;

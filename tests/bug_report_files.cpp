@@ -52,6 +52,14 @@ void SymbolicLinks(const fs::path& root) {
     Save(missing, "created target");
     Require(fs::is_symlink(missing) && TestFiles::Bytes(targets / "created.txt") == "created target",
             "saving a dangling symbolic link creates its target without replacing the link");
+    const auto copy = links / "copy.txt";
+    fs::create_symlink("../targets/copy-target.txt", copy);
+    Require(DocumentFiles::PrepareSaveCopy(TestFiles::Filename(copy)).empty() && fs::is_symlink(copy) &&
+                fs::is_regular_file(targets / "copy-target.txt") && fs::file_size(targets / "copy-target.txt") == 0,
+            "Save Copy creates a missing target through a relative symbolic link without replacing the link");
+    Save(copy, "copy bytes");
+    Require(fs::is_symlink(copy) && TestFiles::Bytes(targets / "copy-target.txt") == "copy bytes",
+            "Save Copy commits through the original symbolic link");
     for (const auto& directory : {targets, links})
         for (const auto& entry : fs::directory_iterator(directory))
             Require(!entry.path().filename().string().contains(".wxnotepad-"),

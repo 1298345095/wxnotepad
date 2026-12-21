@@ -138,6 +138,7 @@ void Triple(EditorFrame* frame) {
             "one Undo restores enclosure and save point");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "A'''中文'''B", "one Redo restores both delimiters");
+    Range(editor, 10, 4);
 }
 class DialogDriver final : public wxModalDialogHook {
 public:
@@ -297,6 +298,9 @@ void PublicBehavior(EditorFrame* frame) {
     TestEditor::ResetStream(editor, "ab", 1, 1);
     Require(editor->EncloseSelection(wxString::FromUTF8("😀"), ")"), "empty selection accepts Unicode prefix");
     Require(TestEditor::Text(editor) == "a😀)b", "empty selection inserts before/after at caret");
+    Range(editor, 5, 5);
+    editor->Send(Undo);
+    editor->Send(Redo);
     Range(editor, 5, 5);
     TestEditor::ResetStream(editor, "ab", 1, 1);
     editor->EncloseSelection("", ")");

@@ -1,6 +1,7 @@
 // Native measurement follows Notepad4 89b8b36 SurfaceGDI.cxx. Font scaling and
 // italic bounds retain wxWidgets 3.3.3's MSW DC/text-measurement conventions.
 #include "text_measurement.h"
+#include "utf8_scalar.h"
 #include "editor/display_units.h"
 #include "native_drawing_error.h"
 #include <wx/dc.h>
@@ -39,11 +40,10 @@ std::wstring Characters(std::string_view text, bool utf8) {
         throw std::length_error("GDI text measurement exceeds its native length limit");
     std::wstring result(text.size(), L'\0');
     if (utf8 && !text.empty()) {
-        // wxString::FromUTF8 returns an empty string for invalid UTF-8 too.
-        const int length =
-            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
-                                result.data(), static_cast<int>(result.size()));
-        if (!length && GetLastError() != ERROR_NO_UNICODE_TRANSLATION) ThrowLastError("MultiByteToWideChar");
+        // Replace malformed sequences while retaining the rest of the run.
+        const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(),
+                                               static_cast<int>(result.size()));
+        if (!length) ThrowLastError("MultiByteToWideChar");
         result.resize(static_cast<size_t>(length));
     } else {
         std::transform(text.begin(), text.end(), result.begin(), [](unsigned char ch) { return wchar_t(ch); });
@@ -229,11 +229,8 @@ void TextMeasurement::MeasureWidths(const MeasurementFont& font, std::string_vie
     // surrogate pairs, following the original SurfaceGDI measurement path.
     size_t character = 0;
     for (size_t byte = 0; byte < text.size();) {
-        const unsigned char lead = text[byte];
-        size_t width = 1;
-        if (utf8 && lead >= 0xc0) width = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
-        width = std::min(width, text.size() - byte);
-        character += utf8 && width == 4 ? 2 : 1;
+        const auto width = utf8 ? WindowsUtf8::ReadScalar(text.substr(byte)).consumed : 1;
+        character += width == 4 ? 2 : 1;
         const double x = character <= extents.size() ? extents[character - 1] : 0;
         std::fill_n(positions + byte, width, x);
         byte += width;

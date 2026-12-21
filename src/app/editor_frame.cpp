@@ -3,6 +3,7 @@
 #endif
 #include "app/editor_frame.h"
 #include "app/dialogs/message_layout.h"
+#include "app/dialogs/selection_warning.h"
 #include "app/paste_board.h"
 #include <wx/app.h>
 #include <wx/settings.h>
@@ -38,6 +39,7 @@
 #include <gdk/gdkx.h>
 #include <X11/Xatom.h>
 #undef None
+#undef Status
 #endif
 #include <wx/msgdlg.h>
 #include <wx/statusbr.h>
@@ -719,7 +721,11 @@ void EditorFrame::ReplaceNext() {
         ShowFind(true);
         return;
     }
-    if (const auto result = search_.ReplaceNext(); result.next) ReportFind(*result.next);
+    const auto result = search_.ReplaceNext();
+    if (result.editFailed)
+        ShowReplacementFailure(this);
+    else if (result.next)
+        ReportFind(*result.next);
 }
 
 void EditorFrame::Search(bool forward, bool extendSelection) {
@@ -743,6 +749,10 @@ void EditorFrame::ReportFind(const FindResult& result) {
     case NotFound:
         SetStatusText(_("No match found"), StatusField::Feedback);
         ShowFeedbackMessage(Feedback::NotFound, _("The specified text was not found."));
+        break;
+    case Failed:
+        // TRANSLATORS: The search engine could not complete the requested search.
+        SetStatusText(_("Search failed"), StatusField::Feedback);
         break;
     case InvalidPattern:
         SetStatusText(_("Invalid regular expression"), StatusField::Feedback);
@@ -912,7 +922,7 @@ SaveResult EditorFrame::FinishSave(SaveResult result, SaveAction action) {
         if (action != SaveAction::Current) indentation_.Apply(*editor_, document_.Language());
         if (action == SaveAction::As && fileWatchingOptions_.resetOnNewFile)
             fileWatchingOptions_.mode = FileWatchingMode::None;
-        RefreshFileWatching();
+        fileChangeMonitor_.Refresh(document_.Path(), fileWatchingOptions_, result.savedVersion);
     }
     if (action != SaveAction::Current) UpdateWindowUI(wxUPDATE_UI_RECURSE);
     UpdateDocumentState();
@@ -920,9 +930,9 @@ SaveResult EditorFrame::FinishSave(SaveResult result, SaveAction action) {
 }
 
 bool EditorFrame::UpdateFileTime() {
-    const bool updated = document_.UpdateFileTime();
-    if (updated) RefreshFileWatching();
-    return updated;
+    const auto update = document_.UpdateFileTime();
+    if (update) fileChangeMonitor_.AcknowledgeWriteTime(*update);
+    return update.has_value();
 }
 
 SaveResult EditorFrame::SaveAs() {
@@ -936,7 +946,10 @@ SaveResult EditorFrame::SaveAs() {
 SaveResult EditorFrame::SaveCopy(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss) {
     const auto result =
         document_.SaveCopy(destination, decideLoss ? decideLoss : [this] { return ConfirmEncodingLoss(); });
-    if (result.status == SaveStatus::Saved && destination) lastSaveCopyDirectory_ = wxFileName(*destination).GetPath();
+    if (result.status == SaveStatus::Saved) {
+        lastSaveCopyDirectory_ = wxFileName(result.savedPath).GetPath();
+        fileChangeMonitor_.AcknowledgeCopy(result.savedPath, result.savedVersion);
+    }
     return FinishSave(result, SaveAction::Copy);
 }
 
@@ -994,7 +1007,7 @@ OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
         if (!previous.SameAs(wxFileName(document_.Path()))) titleExcerpt_.clear();
         if (std::holds_alternative<DocumentLoad::Open>(intent) && fileWatchingOptions_.resetOnNewFile)
             fileWatchingOptions_.mode = FileWatchingMode::None;
-        RefreshFileWatching();
+        fileChangeMonitor_.Refresh(document_.Path(), fileWatchingOptions_, result.sourceVersion);
         RecordRecentFile();
         wrapColumn_ = 0;
         if (result.lineEndings.Mixed() && warnLineEndings_)
@@ -1099,7 +1112,12 @@ wxString EditorFrame::InitialFileDialogDirectory() const {
     if (!document_.Path().empty()) return wxFileName(document_.Path()).GetPath();
     if (!preferences.defaultDirectory.empty()) {
         const auto expanded = ExpandWindowsEnvironment(preferences.defaultDirectory);
-#ifndef __WXMSW__
+        const auto base = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
+#ifdef __WXMSW__
+        wxFileName directory(expanded);
+        directory.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE, base);
+        return directory.GetFullPath();
+#else
         // Imported Windows drives and backslash paths have no native Linux mapping.
         // Keep the load-only INI value and continue with the remaining priorities.
         const bool windowsDrive =
@@ -1108,15 +1126,9 @@ wxString EditorFrame::InitialFileDialogDirectory() const {
         const bool windowsPath =
             windowsDrive || expanded.StartsWith("//") || (!expanded.StartsWith("/") && expanded.Contains('\\'));
         if (!windowsPath) {
-#endif
             wxFileName directory(expanded);
-            int flags = wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE;
-#ifndef __WXMSW__
-            flags |= wxPATH_NORM_ENV_VARS | wxPATH_NORM_TILDE;
-#endif
-            directory.Normalize(flags, wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath());
-            return directory.GetFullPath();
-#ifndef __WXMSW__
+            directory.Normalize(wxPATH_NORM_ABSOLUTE | wxPATH_NORM_ENV_VARS | wxPATH_NORM_TILDE, base);
+            return DocumentFiles::AbsoluteDocumentPath(directory.GetFullPath());
         }
 #endif
     }
@@ -1169,7 +1181,11 @@ OpenResult EditorFrame::OpenAs(FileEncoding encoding) {
 bool EditorFrame::NewDocument() {
     if (!ConfirmDiscardChanges(_("Save changes to %s before creating a new document?"))) return false;
     wordWrap_.RememberBeforeLoad(document_.FileVariables().wordWrap);
-    document_.New();
+    const auto result = document_.New();
+    if (result.status != OpenStatus::Opened) {
+        wxMessageBox(result.error, GetTitle(), wxOK | wxICON_ERROR, this);
+        return false;
+    }
     titleExcerpt_.clear();
     wordWrap_.ApplyFileOverride(std::nullopt);
     if (fileWatchingOptions_.resetOnNewFile) fileWatchingOptions_.mode = FileWatchingMode::None;
@@ -1256,15 +1272,22 @@ EncodingLossChoice EditorFrame::ConfirmEncodingLoss() {
                : EncodingLossChoice::Cancel;
 }
 
+bool EditorFrame::ConvertLineEndings(Scintilla::EndOfLine mode) {
+    using enum Scintilla::Message;
+    const auto value = static_cast<uintptr_t>(std::to_underlying(mode));
+    editor_->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+    editor_->Send(ConvertEOLs, value);
+    if (editor_->Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok)) return false;
+    editor_->Send(SetEOLMode, value);
+    return true;
+}
+
 void EditorFrame::ConfirmLineEndingConversion(const LineEndingCounts& counts, bool defaultNo) {
     const auto current = static_cast<Scintilla::EndOfLine>(editor_->Send(Scintilla::Message::GetEOLMode));
     LineEndingConversionDialog dialog(this, counts, current, warnLineEndings_, defaultNo);
     const auto choice = dialog.Choose();
     warnLineEndings_ = choice.warn;
-    if (choice.convert) {
-        editor_->Send(Scintilla::Message::SetEOLMode, static_cast<uintptr_t>(std::to_underlying(choice.mode)));
-        editor_->Send(Scintilla::Message::ConvertEOLs, static_cast<uintptr_t>(std::to_underlying(choice.mode)));
-    }
+    if (choice.convert) ConvertLineEndings(choice.mode);
 }
 
 void EditorFrame::ApplyFontProfile(const FontSettings& fonts) {

@@ -605,7 +605,7 @@ void EditorFrame::AppendWindowTitleOptions(wxMenu* settings) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            titleExcerpt_ = editor_->CaptureTitleExcerpt(document_.IsDefaultEncoding());
+            titleExcerpt_ = editor_->CaptureTitleExcerpt(document_.NativeBufferCodePage());
             UpdateDocumentState();
         },
         excerpt);

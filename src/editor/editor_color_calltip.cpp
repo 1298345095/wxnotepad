@@ -56,7 +56,10 @@ bool ShiftHeld() noexcept {
 void EditorControl::ShowColorCallTip(intptr_t position) {
     using enum Scintilla::Message;
     if (colorCallTip_) {
-        if (Send(CallTipActive) && position >= colorCallTip_->start && position < colorCallTip_->end) return;
+        if (Send(CallTipActive) && colorCallTip_->revision == DocumentRevision() &&
+            colorCallTip_->mode == colorCallTipMode_ && position >= colorCallTip_->start &&
+            position < colorCallTip_->end)
+            return;
         colorCallTip_.reset();
         Send(CallTipCancel);
     }
@@ -83,13 +86,17 @@ void EditorControl::ShowColorCallTip(intptr_t position) {
     if (std::from_chars(prefix + 1, tail, value, 16).ec != std::errc{}) return;
     const auto color = PreviewColor(value, colorCallTipMode_, digits);
     const auto anchor = position - (hover - prefix);
-    colorCallTip_ = ColorCallTipRange{anchor, anchor + digits + (hash ? 1 : 2), color};
+    auto replacementEnd = anchor + digits + 1;
+    // The original 0x range includes a following delimiter. Do not take
+    // just the first byte of a UTF-8 character or CRLF pair.
+    if (!hash && Send(PositionAfter, replacementEnd) == replacementEnd + 1) ++replacementEnd;
+    colorCallTip_ = ColorCallTipRange{anchor, replacementEnd, DocumentRevision(), color, colorCallTipMode_};
     *tail++ = '\n';
     *tail = '\0';
     auto* label = prefix - (hash ? 1 : 2);
     *label = '\n';
     Send(CallTipSetBack, color);
-    Send(CallTipSetFore, ~color);
+    Send(CallTipSetFore, ~color & RgbMask);
     Send(CallTipShow, anchor, reinterpret_cast<intptr_t>(label));
 }
 
@@ -104,6 +111,9 @@ void EditorControl::QueueColorCallTipEdit() {
 
 void EditorControl::EditColorCallTip(ColorCallTipRange range) {
     using enum Scintilla::Message;
+    // A retained popup, queued click or modal chooser can outlive the text
+    // from which these offsets were captured.
+    if (range.revision != DocumentRevision()) return;
     const auto rgb = range.color & RgbMask;
     wxColour initial;
     initial.SetRGB(rgb);
@@ -112,13 +122,13 @@ void EditorControl::EditColorCallTip(ColorCallTipRange range) {
     data.SetChooseAlpha(false);
     data.SetColour(initial);
     wxColourDialog chooser(wxGetTopLevelParent(this), &data);
-    if (chooser.ShowModal() != wxID_OK) return;
+    if (chooser.ShowModal() != wxID_OK || range.revision != DocumentRevision()) return;
     const auto chosen = chooser.GetColourData().GetColour().GetRGB();
     if (chosen == rgb) return;
 
     const auto color = chosen | (range.color & ~RgbMask);
     const int digits = color > RgbMask ? 8 : 6;
-    const auto replacement = ReplacementColor(color, colorCallTipMode_, digits);
+    const auto replacement = ReplacementColor(color, range.mode, digits);
     const auto text =
         ShiftHeld() ? std::format("{:0{}X}", replacement, digits) : std::format("{:0{}x}", replacement, digits);
     Send(SetSel, range.start + 1, range.end);

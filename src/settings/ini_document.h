@@ -8,6 +8,8 @@
 #include <span>
 #include <vector>
 
+class IniDirectoryUpdate;
+
 // One file's original INI representation. Reads and updates preserve unrelated
 // lines, while saving retains the established UTF-16LE/BOM/CRLF format.
 class IniDocument final {
@@ -19,6 +21,8 @@ public:
     // Bulk readers can index the current snapshot. Mutations discard the index.
     void IndexValues();
     bool Update(const std::function<void()>& edit);
+    // A failed read, edit or commit restores the previous in-memory snapshot.
+    bool Update(IniDirectoryUpdate& update, const std::function<bool()>& edit);
     std::vector<wxString> SectionNames() const;
     enum class KeyCase { Exact, Insensitive };
     std::optional<wxString> FindValue(const wxString& key, const wxString& sectionName,

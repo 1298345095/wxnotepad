@@ -4,7 +4,7 @@
 #include "native_key_helpers.h"
 #include "settings/settings_store.h"
 #include "file_command_driver.h"
-#include "file_helpers.h"
+#include "encoded_file_helpers.h"
 #include "app/localization.h"
 #include <wx/filename.h>
 #include <wx/ffile.h>
@@ -165,9 +165,10 @@ void Lifecycle(EditorFrame* frame) {
     editor->Send(SetSavePoint);
     Require(frame->NewDocument(), "New succeeds without discarding unsaved content");
     Require(NativeTitle(frame) == "Untitled - wxnotepad", "New clears a transient captured excerpt");
-    const auto first = wxFileName::CreateTempFileName("excerpt first ");
-    const auto second = wxFileName::CreateTempFileName("excerpt second ");
-    const auto saved = wxFileName::CreateTempFileName("excerpt saved ");
+    const TestFiles::TemporaryRoot root;
+    const auto first = TestFiles::Filename(root.Path() / "excerpt first.txt");
+    const auto second = TestFiles::Filename(root.Path() / "excerpt second.txt");
+    const auto saved = TestFiles::Filename(root.Path() / "excerpt saved.txt");
     for (const auto& path : {first, second}) {
         wxFFile file(path, "wb");
         Require(file.Write("captured text") && file.Close(), "write excerpt lifecycle input");
@@ -212,8 +213,6 @@ void Lifecycle(EditorFrame* frame) {
     NativeSearch::Command(frame, readOnlyFile);
     Require(frame->SaveAs(saved).status == SaveStatus::Saved && !NativeTitle(frame).StartsWith("\""),
             "Save As clears the captured excerpt after success");
-    for (const auto& path : {first, second, saved})
-        wxRemoveFile(path);
 }
 void Localized(EditorFrame* frame, bool traditional) {
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
@@ -278,6 +277,14 @@ void NativeAnsi(EditorFrame* frame) {
     if (!chinese) expected += "...";
     Require(NativeTitle(frame) == "\"" + expected + "\" - wxnotepad", "native ANSI excerpt keeps original byte bound");
     Require(State(frame) == before, "native ANSI excerpt preserves exact text, directed selection and history");
+    for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+        TestFiles::OpenEmptyAnsi(frame, TestFiles::TemporaryDirectory("excerpt-ansi.txt"), page);
+        TestEditor::ResetStream(frame->Editor(), "中", 0, 3);
+        Menu(frame, "Text Excerpt");
+        Require(NativeTitle(frame) ==
+                    wxString::FromUTF8(page == FileEncoding::Gbk ? "\"中\" - wxnotepad" : "\"?\" - wxnotepad"),
+                "title excerpt uses the document ANSI code page");
+    }
 #else
     (void)frame;
 #endif

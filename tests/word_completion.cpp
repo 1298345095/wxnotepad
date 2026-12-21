@@ -1,9 +1,12 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_completion_helpers.h"
+#include "document/document_session.h"
+#include "file_helpers.h"
 #include <print>
 #include <wx/vlbox.h>
 #include "completion_reference.h"
+#include "editor/completion_candidates.h"
 #include "completion_behavior_reference.h"
 #include "settings/settings_store.h"
 #include "syntax/syntax_catalog.h"
@@ -101,6 +104,11 @@ void FrozenBehaviors(EditorFrame* frame, SettingsStore& store, int command) {
         settings.completeScope = ref.scopes & WordCompletionLimits::ScopeMask;
         settings.scanWordScope = ref.scopes >> WordCompletionLimits::ScanScopeShift;
         TestEditor::ResetStream(editor, ref.before, ref.initialCaret, ref.initialCaret);
+        NativeSearch::Command(frame, command);
+        RequireDocumentState(editor, ref.command);
+        Require(Candidates(editor) == ref.items, "original completion order before paint");
+        editor->Send(Message::AutoCCancel);
+        TestEditor::ResetStream(editor, ref.before, ref.initialCaret, ref.initialCaret);
         editor->Send(Message::Colourise, 0, -1);
         const auto* focus = wxWindow::FindFocus();
         NativeSearch::Command(frame, command);
@@ -131,6 +139,118 @@ void FrozenBehaviors(EditorFrame* frame, SettingsStore& store, int command) {
     store.values.completion = WordCompletionSettings{};
     std::puts("PASS: original document candidates, language prefixes, bytes, caret, save point, Undo/Redo and focus");
 }
+
+void CheckUnpaintedScopes(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
+    WordCompletionSettings settings;
+    settings.completeScope = WordCompletionScope::Other;
+    settings.scanWordScope = WordCompletionScope::Other;
+    settings.completeOption = WordCompletionOption::CompleteWord | WordCompletionOption::ScanWordsInDocument |
+                              WordCompletionOption::OnlyWordsInDocument;
+    struct Scene {
+        const char* text;
+        intptr_t caret;
+        const char* expected;
+    };
+    constexpr Scene scenes[] = {
+        {"alpha\n// al", 11, "alpha\n// al"},
+        {"alpha\n\"al", 9, "alpha\n\"al"},
+        {"// alpha\nal", 11, "// alpha\nal"},
+        {"al\n\"alpha\"", 2, "al\n\"alpha\""},
+        {"al\n// alpha\nalpine", 2, "alpine\n// alpha\nalpine"},
+    };
+    bool passed = true;
+    for (const auto& scene : scenes) {
+        editor->Send(AutoCCancel);
+        TestEditor::ResetStream(editor, scene.text, scene.caret, scene.caret);
+        CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
+        if (editor->Send(AutoCActive) || TestEditor::Text(editor) != scene.expected) {
+            std::println(stderr, "unpainted scope: text=[{}] active={}", TestEditor::Text(editor),
+                         editor->Send(AutoCActive));
+            passed = false;
+        }
+    }
+    editor->Send(AutoCCancel);
+    Require(passed, "completion respects comment and string exclusions on both sides of an unpainted caret");
+
+    settings.completeScope = WordCompletionScope::All;
+    std::string distant = "al\n/*\n";
+    for (int line = 0; line < 1024; ++line)
+        distant += std::string(80, 'x') + '\n';
+    distant += "alpha\n*/\nalpine\n";
+    TestEditor::ResetStream(editor, distant.c_str(), 2, 2);
+    CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
+    Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "alpine" + distant.substr(2),
+            "scan-only exclusions follow block comments across incremental styling chunks");
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
+void CheckFollowingMacros(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    WordCompletionSettings settings;
+    settings.completeOption = WordCompletionOption::ScanWordsInDocument | WordCompletionOption::OnlyWordsInDocument;
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
+    TestEditor::ResetStream(editor, "Thi\n#define Thing (x)", 3, 3);
+    CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
+    Require(TestEditor::Text(editor) == "Thing\n#define Thing (x)",
+            "a later object-like macro does not add function parentheses");
+    TestSyntax::SelectScheme(frame, "Rust", NativeSearch::Command);
+    TestEditor::ResetStream(editor, "us\nuser!=other;", 2, 2);
+    CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Rust), settings);
+    Require(TestEditor::Text(editor) == "user!\nuser!=other;",
+            "a later Rust macro keeps its original lexer-dependent suffix");
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
+#ifdef __WXMSW__
+void NativeDocumentCompletion(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    const auto path = TestFiles::TemporaryDirectory("gbk-completion.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a native GBK document for completion");
+    WordCompletionSettings settings;
+    settings.completeOption = WordCompletionOption::CompleteWord | WordCompletionOption::ScanWordsInDocument |
+                              WordCompletionOption::OnlyWordsInDocument;
+    bool passed = true;
+    for (bool nativePrefix : {false, true}) {
+        // C3 A9 is 茅 in GBK but é in UTF-8. A regular é is A8 A6 in this file.
+        const std::string input = nativePrefix ? "ab\xa8\xa6xyz ab\xc3\n\xa9" : "ab\xc3\n\xa9 ab";
+        TestFiles::WriteBytes(path, input);
+        Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened,
+                "load isolated GBK bytes for completion");
+        editor.Send(DeleteRange, editor.Send(GetLineEndPosition, 0), 1);
+        const auto before = TestEditor::Text(&editor);
+        const auto raw = editor.RawNativeBytes();
+        Require(before == (nativePrefix ? "abéxyz abé" : "abé ab") && !raw->empty(), "join native C3 A9");
+        editor.Send(GotoPos, editor.Send(GetLength));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        CompleteWord(editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
+        const auto expected = nativePrefix ? before : before + "茅";
+        const auto saved = nativePrefix ? "ab\xa8\xa6xyz ab\xc3\xa9" : "ab\xc3\xa9 ab\xc3\xa9";
+        if (document.Save().status != SaveStatus::Saved || TestFiles::Bytes(path) != saved ||
+            TestEditor::Text(&editor) != expected || *editor.RawNativeBytes() != *raw) {
+            std::println(stderr, "native prefix={} actual={} expected={}", nativePrefix, TestEditor::Text(&editor),
+                         expected);
+            passed = false;
+        }
+        if (nativePrefix) {
+            Require(!editor.Send(CanUndo) && !editor.Send(AutoCActive), "leave a native prefix untouched");
+        } else {
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == *raw && !editor.Send(CanUndo),
+                    "Undo restores the native candidate and typed prefix");
+        }
+    }
+    Require(passed, "completion must distinguish native GBK bytes from identical UTF-8");
+}
+#endif
 void EscapePrefixCompletion(EditorFrame* frame) {
     auto* editor = frame->Editor();
     struct Fixture {
@@ -145,6 +265,10 @@ void EscapePrefixCompletion(EditorFrame* frame) {
                 "<script>const name = 'alpha'; const suffix = '\\nal';</script>", js_style(SCE_JS_ESCAPECHAR), true},
         Fixture{"JavaScript", SyntaxLanguage::JavaScript, "const name = 'alpha'; const suffix = '\\nal';",
                 SCE_JS_ESCAPECHAR, true},
+        Fixture{"JavaScript", SyntaxLanguage::JavaScript, R"(const name = 'alpha'; const suffix = '\\\nal';)",
+                SCE_JS_ESCAPECHAR, true},
+        Fixture{"JavaScript", SyntaxLanguage::JavaScript, R"(const name = 'alpha'; const suffix = '\\\\nal';)",
+                SCE_JS_ESCAPECHAR, false},
         Fixture{"Web Source Code", SyntaxLanguage::Html,
                 R"(<script>const name = 'alpha'; const suffix = '\\nal';</script>)", js_style(SCE_JS_ESCAPECHAR),
                 false},
@@ -160,6 +284,10 @@ void EscapePrefixCompletion(EditorFrame* frame) {
         const auto escape = before.find("\\nal");
         Require(escape != std::string::npos, "escape completion fixture contains its explicit caret marker");
         const auto caret = escape + 4;
+        TestEditor::ResetStream(editor, before.c_str(), caret, caret);
+        CompleteWord(*editor, SyntaxFor(fixture.language), settings, false);
+        Require(bool(editor->Send(AutoCActive)) == fixture.completes, "escape prefixes are recognized before paint");
+        editor->Send(AutoCCancel);
         TestEditor::ResetStream(editor, before.c_str(), caret, caret);
         editor->Send(Colourise, 0, -1);
         Require(editor->Send(GetStyleIndexAt, escape) == fixture.escapeStyle,
@@ -266,8 +394,21 @@ public:
                     Require(TestEditor::Text(editor)=="alpha alpha","physical native Alt+/ and keypad Divide invoke completion");
                 }
 #endif
+                const std::string prefix(CompletionWordLimit - 1, 'x');
+                const auto document = prefix + "éclair xx";
+                TestEditor::ResetStream(editor, document.c_str(), document.size(), document.size());
+                NativeSearch::Command(frame, id);
+                Require(TestEditor::Text(editor) == document.substr(0, document.size() - 2) + prefix,
+                        "document completion clips a long identifier at a complete UTF-8 character");
+                editor->Send(Message::Undo);
+                Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
+                CheckFollowingMacros(frame);
                 FrozenBehaviors(frame, settings_, id);
+                CheckUnpaintedScopes(frame);
+#ifdef __WXMSW__
+                NativeDocumentCompletion(frame);
+#endif
                 EscapePrefixCompletion(frame);
                 LargeKeywordList(frame);
                 editor->Send(Message::AutoCCancel);

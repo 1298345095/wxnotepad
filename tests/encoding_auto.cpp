@@ -102,6 +102,23 @@ std::string Text(EditorControl& editor) {
     text.pop_back();
     return text;
 }
+#ifdef __WXMSW__
+void CheckAnsiBufferPage(EditorControl& editor, const std::filesystem::path& directory) {
+    const auto path = directory / "document-ansi.txt";
+    for (const auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+        const EncodingChoice native(page, false, true);
+        const std::string bytes = page == FileEncoding::Gbk ? "\x{d6}\x{d0}\x{81}" : "\x{e9}";
+        const std::string text = page == FileEncoding::Gbk ? "中\x{81}" : "é";
+        TestFiles::WriteBytes(path, bytes);
+        DocumentSession document(editor);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), native}).status == OpenStatus::Opened &&
+                    document.CurrentEncoding() == native && Text(editor) == text,
+                "loading an ANSI buffer respects its declared page even when different from the system ACP");
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == bytes,
+                "an ANSI buffer with a non-system code page saves the original bytes");
+    }
+}
+#endif
 class AutomaticFixture {
 public:
     AutomaticFixture(EditorControl* editor, const std::filesystem::path& directory)
@@ -500,6 +517,7 @@ public:
                 CheckQuickReloadWithUtf8SystemAnsi();
 #ifdef __WXMSW__
                 CheckNativeBlockBoundaries();
+                CheckAnsiBufferPage(*editor, directory);
 #endif
                 CheckJapaneseKoreanNativeCodePages();
                 result_ = 0;

@@ -2,14 +2,17 @@
 #include "editor/font_settings.h"
 #include "editor/display_units.h"
 #include "editor/editor_ids.h"
+#include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/editor_core.h"
+#include "editor/command_undo_group.h"
 #include "editor/platform/clipboard.h"
 #include "diagnostics/trace.h"
 #include <wx/dcclient.h>
 #include <wx/wupdlock.h>
 #include <wx/settings.h>
 #include <cmath>
+#include <limits>
 #include <algorithm>
 #include <type_traits>
 #include <utility>
@@ -22,6 +25,13 @@ namespace core = Scintilla::Internal;
 wxDEFINE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
 
 namespace {
+// Like Styles.cpp::ScaleStylePixel, round once and apply the minimum after
+// scaling. MulDiv returns -1 when the result cannot fit in a signed int.
+int ScaleStylePixel(double value, int dpi, intptr_t zoom) {
+    const double pixels = std::round(value * dpi * zoom / (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale));
+    if (pixels < std::numeric_limits<int>::min() || pixels > std::numeric_limits<int>::max()) return -1;
+    return static_cast<int>(pixels);
+}
 bool HandleControlDelete(EditorControl& editor, const wxKeyEvent& event) {
     if (!event.ControlDown() || event.ShiftDown() || event.AltDown() || event.MetaDown() ||
         (event.GetKeyCode() != WXK_BACK && event.GetKeyCode() != WXK_DELETE))
@@ -234,6 +244,11 @@ void EditorControl::SetLineSelectionMode(LineSelectionMode mode) {
 void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
     lineHighlightMode_ = mode;
     const auto element = static_cast<uintptr_t>(std::to_underlying(Scintilla::Element::CaretLineBack));
+    // Zoom and mode changes also reach this path outside a full profile refresh.
+    if (SystemHighContrast()) {
+        Send(Message::SetElementColour, element, 0);
+        return;
+    }
     if (mode == LineHighlightMode::None) {
         Send(Message::ResetElementColour, element);
         return;
@@ -242,21 +257,17 @@ void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
     // One rounding step preserves ScaleStylePixel's DPI * zoom scaling.
     const bool outline = mode == LineHighlightMode::OutlineFrame;
     const auto style = Fonts().GlobalStyle("Current Line");
-    if (StyleProperty(style, outline ? "fore" : "back").empty()) {
+    const auto colour = StyleColour(style, outline ? "fore" : "back");
+    if (!colour) {
         Send(Message::ResetElementColour, element);
         return;
     }
-    const int frameSize = std::max(1, StyleInteger(style, "size", 2));
-    const int width = outline ? std::max(1, static_cast<int>(std::lround(
-                                                static_cast<double>(frameSize) * GetDPI().y * Send(Message::GetZoom) /
-                                                (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale))))
-                              : 0;
+    const int width =
+        outline ? std::max(1, ScaleStylePixel(StyleInteger(style, "size", 0), GetDPI().y, Send(Message::GetZoom))) : 0;
     Send(Message::SetCaretLineFrame, width);
     Send(Message::SetCaretLineLayer, static_cast<uintptr_t>(std::to_underlying(Scintilla::Layer::UnderText)));
     const auto alpha = std::clamp(StyleInteger(style, outline ? "outline" : "alpha", 255), 0, 255);
-    Send(Message::SetElementColour, element,
-         StyleColour(style, outline ? "fore" : "back", outline ? 0x00C3C0C2 : 0x0000FFFF) |
-             (static_cast<unsigned>(alpha) << 24U));
+    Send(Message::SetElementColour, element, *colour | (static_cast<unsigned>(alpha) << 24U));
 }
 
 void EditorControl::ApplyStylePixelSettings(std::optional<SyntaxLanguage> language) {
@@ -265,25 +276,25 @@ void EditorControl::ApplyStylePixelSettings(std::optional<SyntaxLanguage> langua
         QueueStateChange(EditorStateChange::Font);
     }
     constexpr int StrokeWidthHundredthsPerPixel = 100;
-    const double scale = static_cast<double>(GetDPI().y * Send(Message::GetZoom)) /
-                         (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale);
+    const auto scale = [dpi = GetDPI().y, zoom = Send(Message::GetZoom)](double value) {
+        return ScaleStylePixel(value, dpi, zoom);
+    };
     const auto whitespace = Fonts().GlobalStyle("Whitespace");
-    Send(Message::SetWhitespaceSize,
-         std::max(1, static_cast<int>(std::lround(StyleInteger(whitespace, "size", 0) * scale))));
+    Send(Message::SetWhitespaceSize, std::max(1, scale(StyleInteger(whitespace, "size", 0))));
     auto lineSpacing = Fonts().GlobalStyle("Extra Line Spacing");
     if (styleLanguage_ == SyntaxLanguage::AnsiArt) {
         for (const auto& style : SyntaxStyleDefinitions(SyntaxLanguage::AnsiArt))
             if (wxString::FromUTF8(style.key) == "Extra Line Spacing")
                 lineSpacing = Fonts().TokenStyle(SyntaxLanguage::AnsiArt, style);
     }
-    const int spacing = static_cast<int>(std::lround(std::abs(StyleInteger(lineSpacing, "size", 0)) * scale));
+    const double spacingSize = StyleInteger(lineSpacing, "size", 0);
+    const int spacing = std::max(0, scale(std::abs(spacingSize)));
     Send(Message::SetExtraAscent, spacing - spacing / 2);
     Send(Message::SetExtraDescent, spacing / 2);
     for (auto id = std::to_underlying(Scintilla::MarkerOutline::FolderEnd);
          id <= std::to_underlying(Scintilla::MarkerOutline::FolderOpen); ++id)
         Send(Message::MarkerSetStrokeWidth, id,
-             std::max(StrokeWidthHundredthsPerPixel,
-                      static_cast<int>(std::lround(StrokeWidthHundredthsPerPixel * scale))));
+             std::max(StrokeWidthHundredthsPerPixel, scale(StrokeWidthHundredthsPerPixel)));
     SetCurrentLineHighlightMode(lineHighlightMode_);
     ApplyCaretAppearance();
 }
@@ -305,18 +316,23 @@ bool EditorControl::CopyAdd() {
     }
     const bool empty = Send(Message::GetSelectionEmpty);
     if (!empty && Send(Message::SelectionIsRectangle)) return false;
-    const auto length = empty ? Send(Message::GetLength) : Send(Message::GetSelText);
-    std::string added(static_cast<size_t>(length) + 1, '\0');
-    Send(empty ? Message::GetText : Message::GetSelText, empty ? length : 0, reinterpret_cast<intptr_t>(added.data()));
-    added.resize(added.find('\0'));
-    if (added.empty()) return true;
-    auto old = EditorClipboard::ReadPlainText(*GetParent());
-    if (!old) return true;
-    old->append("\r\n\r\n");
-    old->append(added);
-    core::SelectionText text;
-    text.Copy(*old, Scintilla::CpUtf8, false, false);
-    EditorClipboard::Write(*GetParent(), text);
+    core_->RunNativeOperation([&] {
+        std::string added;
+        if (empty) {
+            added = core_->ClipboardRange(0, Send(Message::GetLength));
+            if (const auto nul = added.find('\0'); nul != std::string::npos) added.resize(nul);
+        } else {
+            added = SelectionUtf8();
+        }
+        if (added.empty()) return;
+        auto old = EditorClipboard::ReadPlainText(*GetParent());
+        if (!old) return;
+        old->append("\r\n\r\n");
+        old->append(added);
+        core::SelectionText text;
+        text.Copy(*old, Scintilla::CpUtf8, false, false);
+        EditorClipboard::Write(*GetParent(), text);
+    });
     return true;
 }
 
@@ -328,37 +344,29 @@ StartupClipboardResult EditorControl::CapturePasteBoardClipboard() {
     return core_->ImportStartupClipboard(true);
 }
 
-void EditorControl::SwapClipboard(bool defaultEncoding) {
+void EditorControl::SwapClipboard(std::optional<unsigned> nativeCodePage) {
     // Notepad4.cpp::IDM_EDIT_SWAP at 89b8b36; see licenses/Notepad4.txt.
-    if (Send(Message::GetSelectionEmpty)) {
-        const auto position = Send(Message::GetCurrentPos);
-        core_->PasteWithEncoding(defaultEncoding);
-        Send(Message::SetSel, position, Send(Message::GetCurrentPos));
-        EditorClipboard::Clear(*GetParent());
-        return;
-    }
-    auto text = EditorClipboard::ReadPlainText(*GetParent());
-    if (!text || text->empty()) return;
-    text = core::Document::TransformLineEnds(*text, static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode)));
-    const bool protectedDefault = defaultEncoding && Send(Message::GetReadOnly);
-    size_t nativeLength = 0;
-    if (defaultEncoding)
-        text = NativeDefaultEncodingText(wxString::FromUTF8(*text), protectedDefault ? &nativeLength : nullptr)
-                   .ToStdString(wxConvUTF8);
-    // Protected writes insert nothing: retain the original raw native-byte
-    // displacement and SetSel's clamp. Writable replacements use UTF-8 bytes.
-    const auto replacementLength = static_cast<intptr_t>(protectedDefault ? nativeLength : text->size());
-    auto caret = Send(Message::GetCurrentPos);
-    auto anchor = Send(Message::GetAnchor);
-    Send(Message::BeginUndoAction);
-    Send(Message::Cut);
-    Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text->c_str()));
-    if (caret > anchor)
-        caret = anchor + replacementLength;
-    else
-        anchor = caret + replacementLength;
-    Send(Message::SetSel, anchor, caret);
-    Send(Message::EndUndoAction);
+    core_->RunNativeOperation([&] {
+        if (Send(Message::GetSelectionEmpty)) {
+            if (core_->PasteWithEncoding(nativeCodePage, Send(Message::GetCurrentPos)))
+                EditorClipboard::Clear(*GetParent());
+            return;
+        }
+        const auto target = core_->CaptureEditTarget();
+        auto text = EditorClipboard::ReadPlainText(*GetParent());
+        if (!text || text->empty() || !core_->IsCurrent(target)) return;
+        text = core::Document::TransformLineEnds(*text, static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode)));
+        const bool protectedDefault = nativeCodePage && Send(Message::GetReadOnly);
+        size_t nativeLength = 0;
+        if (nativeCodePage)
+            text = NativeDefaultEncodingText(wxString::FromUTF8(*text), *nativeCodePage,
+                                             protectedDefault ? &nativeLength : nullptr)
+                       .ToStdString(wxConvUTF8);
+        // Protected writes insert nothing: retain the original raw native-byte
+        // displacement and SetSel's clamp. Writable replacements use UTF-8 bytes.
+        const auto replacementLength = static_cast<intptr_t>(protectedDefault ? nativeLength : text->size());
+        core_->SwapSelection(*text, replacementLength);
+    });
 }
 
 void EditorControl::Cut() {
@@ -367,15 +375,33 @@ void EditorControl::Cut() {
         Send(Message::Cut);
         return;
     }
+    // Whole-line cuts bypass WndProc's resource failure handling.
     const auto column = Send(Message::GetColumn, Send(Message::GetCurrentPos), -1);
-    Send(Message::LineCut, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
-    auto line = Send(Message::LineFromPosition, Send(Message::GetCurrentPos));
-    if (lineSelectionMode_ == LineSelectionMode::OldVisualStudio && line > 0) --line;
-    const Scintilla::CharacterRangeFull range{line, column};
+    core_->RunNativeOperation([&] { core_->CutLines(column); });
+}
+
+void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
+    const auto mode = window_.GetLineSelectionMode();
+    auto initial = CommandUndoGroup::Capture(*this);
+    // Match Editor::WndProc(LineCut), including its inclusive last line
+    // and reversed endpoints. Clipboard callbacks must run outside our undo group.
+    const auto first = pdoc->SciLineFromPosition(SelectionStart().Position());
+    const auto last = pdoc->SciLineFromPosition(SelectionEnd().Position());
+    SetSelection(pdoc->LineStart(first), pdoc->LineStart(last + 1));
+    const auto status = PrepareCut((std::to_underlying(mode) & 1) != 0);
+    if (status == CutStatus::Stale) return;
+
+    const CommandUndoGroup group(*this, std::move(initial));
+    if (status == CutStatus::Ready) ClearSelection();
+    SetLastXChosen();
+    if (!column) return;
+    auto line = window_.Send(Message::LineFromPosition, window_.Send(Message::GetCurrentPos));
+    if (mode == LineSelectionMode::OldVisualStudio && line > 0) --line;
+    const Scintilla::CharacterRangeFull range{line, *column};
     const auto position =
-        Send(Message::FindColumnEx, static_cast<uintptr_t>(std::to_underlying(Scintilla::ColumnType::Default)),
-             reinterpret_cast<intptr_t>(&range));
-    JumpToPosition(position);
+        window_.Send(Message::FindColumnEx, static_cast<uintptr_t>(std::to_underlying(Scintilla::ColumnType::Default)),
+                     reinterpret_cast<intptr_t>(&range));
+    window_.JumpToPosition(position);
 }
 
 void EditorControl::CopyLine() {
@@ -385,7 +411,7 @@ void EditorControl::CopyLine() {
 
 void EditorControl::CutLine() {
     // Explicit Cut Line retains the core's position, unlike caret-only Cut.
-    Send(Message::LineCut, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
+    core_->RunNativeOperation([&] { core_->CutLines(std::nullopt); });
 }
 
 void EditorControl::DeleteLine() {
@@ -536,10 +562,16 @@ void EditorControl::QueueStateChange(EditorStateChange change) {
 intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam) {
     if (message == Message::SetBidirectional && wParam <= std::to_underlying(Scintilla::Bidirectional::R2L))
         bidirectional_ = static_cast<Scintilla::Bidirectional>(wParam);
-    if (message == Message::ClearAll || message == Message::SetText || message == Message::SetDocPointer) {
+    const bool switchDocument =
+        message == Message::SetDocPointer && lParam != core_->WndProc(Message::GetDocPointer, 0, 0);
+    const bool replaceText =
+        (message == Message::ClearAll || (message == Message::SetText && lParam)) && !core_->pdoc->IsReadOnly();
+    const auto revision = documentRevision_;
+    if (switchDocument || replaceText) {
         core_->WndProc(Message::AutoCCancel, 0, 0);
         typing_.ResetCompletionState();
-        occurrences_.Stop();
+        // A detached document can be reattached later.
+        if (switchDocument) occurrences_.Stop();
     }
     core_->SelectionRevision();
     const auto result = core_->WndProc(message, wParam, lParam);
@@ -549,9 +581,15 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
         ApplyEditLayoutDirection();
 #endif
     }
-    if (message == Message::ClearAll) {
-        // A document replacement also invalidates search state when both the
-        // old and new document are empty, so no text notification was emitted.
+    // A rejected deletion leaves the original text and its indicators intact.
+    const bool replaced = replaceText && (documentRevision_ != revision || !core_->pdoc->LengthNoExcept());
+    if (replaced) occurrences_.Stop();
+    if (message == Message::MarkerDelete || message == Message::MarkerDeleteAll ||
+        message == Message::MarkerDeleteHandle)
+        occurrences_.BookmarksRemoved();
+    if ((switchDocument || replaced) && documentRevision_ == revision) {
+        // Switching buffers or replacing an empty document may emit no
+        // insertion or deletion notification. Invalidate revision-based state.
         ++documentRevision_;
         QueueStateChange(EditorStateChange::Text);
     }
@@ -573,24 +611,62 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
     return result;
 }
 
+std::string EditorControl::RangeUtf8(intptr_t start, intptr_t end) {
+    if (start < 0 || end <= start || end > Send(Message::GetLength)) return {};
+    std::string text;
+    core_->RunNativeOperation([&] { text = core_->ClipboardRange(start, end); });
+    return text;
+}
+
+std::string EditorControl::SelectionUtf8(size_t maxBufferBytes) {
+    if (maxBufferBytes != std::string::npos) {
+        const auto length = SelectionByteCount();
+        if (!length) return {};
+        if (!nativeBufferCodePage_ || *nativeBufferCodePage_ == Scintilla::CpUtf8) {
+            if (length > maxBufferBytes) return {};
+        } else {
+            // The UTF-8 core and supported native encodings use at most
+            // four bytes per scalar. Only materialize native bytes near
+            // the bound, keeping the returned Unicode text lossless.
+            constexpr size_t maxWidth = 4;
+            if ((length - 1) / maxWidth >= maxBufferBytes) return {};
+            if (length > maxBufferBytes / maxWidth) {
+                const auto native = core_->NativeSelectedBytes(false, nativeBufferCodePage_);
+                if (native.empty() || native.size() > maxBufferBytes) return {};
+            }
+        }
+    }
+    std::string result;
+    core_->RunNativeOperation([&] {
+        core::SelectionText selection;
+        core_->ClipboardSelection(selection);
+        result.assign(selection.AsView());
+    });
+    return result;
+}
+
+void EditorControl::SetInitialNativeBytes(NativeByteSnapshot ranges) {
+    core_->SetInitialNativeBytes(std::move(ranges));
+}
+
 NativeByteSnapshot EditorControl::RawNativeBytes() const {
     return core_->RawNativeBytes();
 }
 
-std::string EditorControl::SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format) {
-    return core_->SelectedBytes(nativeDefaultEncoding, format);
+std::string EditorControl::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
+    return core_->SelectedBytes(nativeCodePage, format);
 }
 
 std::string EditorControl::NativeSelectedBytes(bool binary) {
-    return core_->NativeSelectedBytes(binary);
+    return core_->NativeSelectedBytes(binary, std::nullopt);
 }
 
-std::string EditorControl::NativeBytesAfter(intptr_t position) {
-    return core_->NativeBytesAfter(position);
+std::string EditorControl::NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) {
+    return core_->NativeBytesAfter(position, codePage);
 }
 
-void EditorControl::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {
-    core_->ReplaceTargetWithNativeBytes(text, std::move(ranges));
+intptr_t EditorControl::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {
+    return core_->ReplaceTargetWithNativeBytes(text, std::move(ranges));
 }
 
 uint64_t EditorControl::SelectionRevision() const {
@@ -690,13 +766,16 @@ void EditorControl::FinishBatchFold() {
 void EditorControl::UpdateFoldMargin() {
     if (deferStyleMetrics_ || !foldMarginWidthDirty_) return;
     foldMarginWidthDirty_ = false;
-    // Original Styles.cpp::UpdateFoldMarginWidth, default CodeFolding size 0.
-    const auto width =
-        codeFoldingVisible_
-            ? core_->WndProc(Message::TextWidth,
-                             static_cast<uintptr_t>(std::to_underlying(Scintilla::StylesCommon::LineNumber)),
-                             reinterpret_cast<intptr_t>("+_"))
-            : 0;
+    // Styles.cpp::UpdateFoldMarginWidth adds signed padding to the measured label.
+    intptr_t width = 0;
+    if (codeFoldingVisible_) {
+        width = core_->WndProc(Message::TextWidth,
+                               static_cast<uintptr_t>(std::to_underlying(Scintilla::StylesCommon::LineNumber)),
+                               reinterpret_cast<intptr_t>("+_"));
+        const int size = StyleInteger(Fonts().GlobalStyle("Code Folding"), "size", 0);
+        const int padding = ScaleStylePixel(size, GetDPI().y, core_->WndProc(Message::GetZoom, 0, 0));
+        if (padding <= std::numeric_limits<int>::max() - width) width = std::max<intptr_t>(0, width + padding);
+    }
     if (core_->WndProc(Message::GetMarginWidthN, EditorMargin::Folding, 0) != width) {
         core_->WndProc(Message::SetMarginWidthN, EditorMargin::Folding, width);
         core_->UpdateWrapLayout();
@@ -732,11 +811,64 @@ void EditorControl::UpdateLineNumberMargin() {
     }
 }
 
-std::optional<std::string> EditorControl::ExpandRegexReplacement(const std::string& replacement) {
-    Sci::Position length = static_cast<Sci::Position>(replacement.size());
-    const char* expanded = core_->pdoc->SubstituteByPosition(replacement.c_str(), &length);
-    if (!expanded) return std::nullopt;
-    return std::string(expanded, static_cast<size_t>(length));
+void EditorControl::PrepareHexReplacement(NativeTextCopy& replacement) const {
+    if (replacement.raw.empty()) return;
+    const auto page = static_cast<int>(nativeBufferCodePage_.value_or(Scintilla::CpUtf8));
+    NativeByteRanges escaped;
+    escaped.swap(replacement.raw);
+    if (page == Scintilla::CpUtf8) return;
+
+    // Keep escaped ASCII syntax such as $0 available to the formatter,
+    // except when it belongs to a double-byte character (e.g. GBK 81 5C).
+    const bool dbcs = core::IsDBCSCodePage(page);
+    for (const auto& span : escaped) {
+        for (auto pos = span.start; pos < span.end;) {
+            const auto start = pos;
+            const auto lead = static_cast<unsigned char>(replacement.bytes[pos++]);
+            if (lead <= 0x7f) continue;
+            if (dbcs && core::DBCSIsLeadByte(page, lead) && static_cast<size_t>(pos) < replacement.bytes.size()) {
+                // An ASCII trail may be typed directly. Never consume the
+                // first byte of a neighbouring Unicode scalar as a trail.
+                const auto trail = static_cast<unsigned char>(replacement.bytes[pos]);
+                if ((pos < span.end || trail <= 0x7f) && core::DBCSIsTrailByte(page, trail)) ++pos;
+            }
+            if (!replacement.raw.empty() && replacement.raw.back().end == start)
+                replacement.raw.back().end = pos;
+            else
+                replacement.raw.push_back({start, pos});
+        }
+    }
+}
+
+std::optional<NativeTextCopy> EditorControl::ExpandRegexReplacement(const NativeTextCopy& replacement) {
+    const auto raw = RawNativeBytes();
+    NativeTextCopy result;
+    std::vector<core::RegexCapture> captures;
+    size_t offset = 0;
+    const auto expandUntil = [&](size_t end) {
+        if (offset == end) return true;
+        auto length = static_cast<Sci::Position>(end - offset);
+        captures.clear();
+        const auto* expanded = core_->pdoc->SubstituteByPosition(replacement.bytes.c_str() + offset, &length,
+                                                                 raw->empty() ? nullptr : &captures);
+        if (!expanded) return false;
+        for (const auto& capture : captures)
+            NativeByteRuns::CopyRanges(result.raw, *raw, capture.start, capture.start + capture.length,
+                                       static_cast<intptr_t>(result.bytes.size() + capture.offset));
+        result.bytes.append(expanded, static_cast<size_t>(length));
+        return true;
+    };
+    // Native characters, including any backslash trail byte, are literal.
+    // Expand the intervening templates with the same current match.
+    for (const auto& span : replacement.raw) {
+        if (!expandUntil(span.start)) return std::nullopt;
+        NativeByteRuns::CopyRanges(result.raw, replacement.raw, span.start, span.end,
+                                   static_cast<intptr_t>(result.bytes.size()));
+        result.bytes.append(replacement.bytes, span.start, span.end - span.start);
+        offset = span.end;
+    }
+    if (!expandUntil(replacement.bytes.size())) return std::nullopt;
+    return result;
 }
 
 #ifdef __WXGTK__

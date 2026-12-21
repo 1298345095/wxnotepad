@@ -52,6 +52,23 @@ void CheckCommand(EditorFrame* frame, const Sample& sample, bool grouped) {
                                  "Redo restores the completed command's selection despite intervening navigation");
 }
 
+void CheckGroupedEdits(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (bool first : {true, false}) {
+        TestEditor::ResetStream(editor, "abc\ndef", 7, 0);
+        if (first)
+            editor->StripFirstCharacter();
+        else
+            editor->StripLastCharacter();
+        TestEditor::RequireSelection(editor, 5, 0, "stripping keeps a reverse selection");
+        editor->Send(SetSel, 1, 1);
+        editor->Send(Undo);
+        TestEditor::RequireSelection(editor, 7, 0, "Undo restores the original range");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, 5, 0, "Redo restores the range before navigation");
+    }
+}
+
 class UndoSelectionFixture {
 public:
     bool Start() {
@@ -60,6 +77,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
             try {
                 Require(ready, "the owned editor is natively presented");
+                CheckGroupedEdits(frame->Editor());
                 for (const auto& sample : samples)
                     for (const bool grouped : {false, true})
                         CheckCommand(frame, sample, grouped);

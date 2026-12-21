@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "settings/settings_store.h"
+#include "settings/recent_files.h"
 #include "file_helpers.h"
 #include <wx/wx.h>
 #include <wx/ffile.h>
@@ -7,6 +8,11 @@
 #include <cstdio>
 #include <print>
 #include <stdexcept>
+#ifdef __WXMSW__
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 namespace {
 void Require(bool condition, const char* message) {
@@ -24,6 +30,145 @@ wxString ReadSettings(const wxString& path) {
     wxString text;
     Require(input.IsOpened() && input.ReadAll(&text, wxMBConvUTF16LE()), "read saved settings");
     return text;
+}
+
+void CheckSettingsReplacement() {
+    namespace fs = std::filesystem;
+    const auto folder = TestFiles::TemporaryDirectory("replace");
+    fs::create_directory(folder);
+    const auto target = folder / "settings.ini";
+    const auto path = TestFiles::Filename(target);
+    WriteSettings(path, "[Unrelated]\nKeep=original\n");
+    const wxLogNull quiet;
+#ifdef __WXMSW__
+    SettingsStore settings(path);
+    const auto before = TestFiles::Bytes(target);
+    const auto reader = CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    Require(reader != INVALID_HANDLE_VALUE, "hold INI open without delete sharing");
+    const bool saved = settings.SuppressMessage("Test");
+    CloseHandle(reader);
+    Require(!saved && TestFiles::Bytes(target) == before &&
+                std::distance(fs::directory_iterator(folder), fs::directory_iterator{}) == 1,
+            "a blocked INI replacement leaves the original intact and no temporary files");
+    Require(settings.SuppressMessage("Test") && ReadSettings(path).Contains("Keep=original"),
+            "retry succeeds after the reader releases the INI");
+#else
+    const auto link = folder / "linked.ini";
+    fs::create_symlink(target.filename(), link);
+    const bool linked = SettingsStore(TestFiles::Filename(link)).SuppressMessage("Test");
+    Require(linked && fs::is_symlink(link) && ReadSettings(path).Contains("Test=") &&
+                ReadSettings(path).Contains("Keep=original"),
+            "saving through an INI symlink updates its target and preserves the link");
+    const auto file = folder / std::string(255, 's');
+    WriteSettings(TestFiles::Filename(file), "[Unrelated]\nKeep=long\n");
+    const bool longSaved = SettingsStore(TestFiles::Filename(file)).SuppressMessage("Test");
+    Require(longSaved && ReadSettings(TestFiles::Filename(file)).Contains("Keep=long"),
+            "an INI at the component length limit does not need a longer sibling name");
+    const auto fifo = folder / "pipe.ini";
+    Require(::mkfifo(fifo.c_str(), S_IRUSR | S_IWUSR) == 0, "prepare a non-regular INI destination");
+    Require(!SettingsStore(TestFiles::Filename(fifo)).SuppressMessage("Test") && fs::is_fifo(fifo),
+            "settings updates reject a named pipe without replacing it");
+#endif
+}
+
+void CheckExternalChanges() {
+    namespace fs = std::filesystem;
+    const auto folder = TestFiles::TemporaryDirectory("external");
+    fs::create_directory(folder);
+    enum class Change { Replace, Create, Remove, Edit };
+    for (const auto change : {Change::Replace, Change::Create, Change::Remove, Change::Edit}) {
+        const auto file = folder / (std::to_string(static_cast<int>(change)) + ".ini");
+        const auto path = TestFiles::Filename(file);
+        if (change != Change::Create) WriteSettings(path, "[Other]\nKey=old\n");
+        IniDocument document(path);
+        Require(document.Load(), "read initial INI snapshot");
+        const bool saved = document.Update([&] {
+            document.WriteInt("Local", 1, 0);
+            if (change == Change::Remove) {
+                fs::remove(file);
+            } else if (change == Change::Replace) {
+                const auto moved = folder / "moved.ini";
+                fs::rename(file, moved);
+                WriteSettings(path, "[Other]\nKey=new\n");
+                fs::last_write_time(file, fs::last_write_time(moved));
+            } else {
+                WriteSettings(path, "[Other]\nKey=external\n");
+            }
+        });
+        Require(!saved && !document.FindValue("Local", "Settings"),
+                "a stale INI update fails and rolls back its in-memory edit");
+        if (change == Change::Remove) {
+            Require(!fs::exists(file), "an external deletion is not silently undone");
+        } else {
+            const auto expected = change == Change::Replace ? "Key=new" : "Key=external";
+            Require(ReadSettings(path).Contains(expected) && !ReadSettings(path).Contains("Local="),
+                    "the external INI contents survive a stale commit");
+            Require(document.Update([&] { document.WriteInt("Local", 1, 0); }) &&
+                        ReadSettings(path).Contains(expected) && ReadSettings(path).Contains("Local=1"),
+                    "retry merges the local edit into the latest INI");
+        }
+    }
+}
+
+void CheckDamagedSettings() {
+    const auto file = TestFiles::TemporaryDirectory("damaged.ini");
+    const auto path = TestFiles::Filename(file);
+    WriteSettings(path, "[Unrelated]\nKeep=original\n");
+    const auto valid = TestFiles::Bytes(file);
+    const auto truncated = valid.substr(0, valid.size() - 1);
+    const std::string invalidUtf8 = "\x{ef}\x{bb}\x{bf}[Unrelated]\nKeep=\x{ff}";
+    using namespace std::string_literals;
+    const auto lead = valid + "\0\xd8"s;
+    const auto trail = valid + "\0\xdc"s;
+    const auto bigEndianLead = "\xfe\xff\0A\xd8\0"s;
+    const auto embeddedNull = valid + "\0\0X\0"s;
+    const auto utf8Null = "\xef\xbb\xbf[Other]\nK=a\0b\n"s;
+    for (const auto& bytes : {truncated, invalidUtf8, lead, trail, bigEndianLead, embeddedNull, utf8Null}) {
+        TestFiles::WriteBytes(file, bytes);
+        SettingsStore settings(path);
+        Require(!settings.Save(true) && !settings.SuppressMessage("Test") && TestFiles::Bytes(file) == bytes,
+                "a decoding failure must block explicit and immediate writes without replacing the damaged INI");
+        TestFiles::WriteBytes(file, valid);
+        Require(settings.Save(false) && ReadSettings(path).Contains("Keep=original"),
+                "a repaired file accepts the pending save and retains unrelated settings");
+    }
+    IniDocument document(path);
+    Require(document.Load(), "reload the repaired settings before an invalid edit");
+    const auto before = TestFiles::Bytes(file);
+    const wxString withNull = "a" + wxString(wxUniChar(0)) + "b";
+    Require(withNull.size() == 3 && !document.Update([&] { document.WriteString("Invalid", withNull, {}); }) &&
+                TestFiles::Bytes(file) == before && !document.FindValue("Invalid", "Settings"),
+            "a new embedded NUL cannot create unreadable settings or change the loaded snapshot");
+    for (const auto* bytes : {"", "\x{ff}\x{fe}", "\x{ef}\x{bb}\x{bf}"}) {
+        TestFiles::WriteBytes(file, bytes);
+        Require(SettingsStore(path).SuppressMessage("Test"), "empty and BOM-only files remain writable");
+    }
+}
+
+void CheckUtf16Bounds(const wxString& path) {
+    const auto emoji = wxString::FromUTF8("😀");
+    const auto replacement = wxString(wxUniChar(0xfffd));
+    const wxString format('d', 254);
+    const wxString directory('x', 258);
+    const wxString action('y', 518);
+    const wxString fits('a', 253);
+    WriteSettings(path, "[Settings2]\nDateTimeShort=" + format + emoji + "\nDateTimeLong=" + fits + emoji +
+                            "z\nDefaultDirectory=" + directory + emoji + "\nTimeStamp=" + format + emoji +
+                            "\nCustomAction1=" + action + emoji + "\n");
+    SettingsStore settings(path);
+    Require(settings.values.dateTimeLong == fits + emoji, "a complete surrogate pair fits at the date format limit");
+    bool correct = true;
+    const auto check = [&](const char* key, const wxString& actual, const wxString& prefix) {
+        if (actual == prefix + replacement) return;
+        std::println(stderr, "{} did not replace the partial surrogate pair", key);
+        correct = false;
+    };
+    check("DateTimeShort", settings.values.dateTimeShort, format);
+    check("DefaultDirectory", settings.values.defaultDirectory, directory);
+    check("TimeStamp", settings.TimestampTemplate(), format);
+    check("CustomAction1", settings.SelectionActionTemplate(SelectionAction::Custom1), action);
+    Require(correct, "fixed-width INI reads yield valid Unicode at a split UTF-16 pair");
 }
 
 void CheckScalarSettings(const wxString& path) {
@@ -147,6 +292,81 @@ void CheckHistorySections(const wxString& path) {
             "clearing file history retains adjacent sections and search history");
 }
 
+#ifndef __WXMSW__
+void CheckLiteralPaths() {
+    const auto root = TestFiles::TemporaryDirectory();
+    const auto file = root / "报告 #1%20\nsecond line.txt";
+    const auto real = root / "actual";
+    std::filesystem::create_directories(real / "child");
+    std::filesystem::create_directory_symlink(real / "child", root / "alias");
+    const auto linked = TestFiles::Filename(root / "alias" / ".." / "item.txt");
+    const auto selected = TestFiles::Filename(real / "item.txt");
+    Require(RecentFiles::ExpandPath(linked) == selected &&
+                RecentFiles::ExpandPath(RecentFiles::PortablePath(linked, true, false)) == selected,
+            "a recent file with a linked parent keeps the filesystem target when loaded and stored");
+    const auto linkedFile = TestFiles::Filename(root / "alias" / ".." / "item\nname.txt");
+    const auto linkedDirectory = TestFiles::Filename(root / "alias" / ".." / "$HOME");
+    const auto missing = TestFiles::Filename(root / "missing" / ".." / "item\nname.txt");
+    const auto missingParent = TestFiles::Filename(root / "missing" / "..");
+    const auto special = root / "linked\nparent";
+    std::filesystem::create_directories(special / "child");
+    std::filesystem::create_directory_symlink(special / "child", root / "plain");
+    for (const bool relative : {false, true}) {
+        using enum RecentFiles::PathKind;
+        const auto roundTrip = [&](const wxString& name, RecentFiles::PathKind kind) {
+            return RecentFiles::ExpandPath(RecentFiles::PortablePath(name, relative, false, kind), kind);
+        };
+        Require(roundTrip(linkedFile, File) == TestFiles::Filename(real / "item\nname.txt"),
+                "encoding a multiline path preserves the linked parent");
+        Require(roundTrip(linkedDirectory, Directory) == TestFiles::Filename(real / "$HOME"),
+                "encoding a literal directory preserves the linked parent");
+        const auto plain = TestFiles::Filename(root / "plain" / ".." / "item.txt");
+        Require(!RecentFiles::PortablePath(plain, relative, false).Contains("\n") &&
+                    roundTrip(plain, File) == TestFiles::Filename(special / "item.txt"),
+                "a linked parent cannot introduce extra INI lines");
+        Require(roundTrip(missing, File) == missing && roundTrip(missingParent, Directory) == missingParent,
+                "unresolved parents cannot turn into unrelated valid paths during serialization");
+    }
+    const auto programs = root / "open with ";
+    const auto quoted = root / R"("quoted")";
+    const auto multiline = root / "line\r\nbreak";
+    std::filesystem::create_directory(quoted);
+    std::filesystem::create_directory(multiline);
+    const auto favorites = root / "literal-$HOME-%HOME%";
+    TestFiles::WriteBytes(file, "document");
+    std::filesystem::create_directory(programs);
+    std::filesystem::create_directory(favorites);
+    bool correct = true;
+    for (const bool relative : {false, true}) {
+        const auto path = TestFiles::Filename(root / (relative ? "relative.ini" : "absolute.ini"));
+        WriteSettings(path, wxString::Format("[Settings]\nSaveRecentFiles=65\n[Settings2]\nRelativeFileMRU=%d\n",
+                                             static_cast<int>(relative)));
+        SettingsStore settings(path);
+        settings.AddRecentFile(TestFiles::Filename(file));
+        settings.values.openWithDirectory = TestFiles::Filename(programs);
+        settings.values.favoritesDirectory = TestFiles::Filename(favorites);
+        Require(settings.Save(false), "save literal POSIX paths");
+        const SettingsStore restarted(path);
+        const bool files = restarted.values.recentFiles == settings.values.recentFiles;
+        const bool tools = restarted.values.openWithDirectory == settings.values.openWithDirectory;
+        const bool folders = restarted.values.favoritesDirectory == settings.values.favoritesDirectory;
+        if (!files || !tools || !folders) {
+            std::println(stderr, "relative {}: recent {}, open with {}, favorites {}", relative, files, tools, folders);
+            correct = false;
+        }
+        settings.values.openWithDirectory = TestFiles::Filename(quoted);
+        settings.values.favoritesDirectory = TestFiles::Filename(multiline);
+        Require(settings.Save(true), "save literal directory names explicitly");
+        const SettingsStore saved(path);
+        Require(saved.values.openWithDirectory == settings.values.openWithDirectory &&
+                    saved.values.favoritesDirectory == settings.values.favoritesDirectory &&
+                    saved.values.recentFiles == settings.values.recentFiles,
+                "quoted and multiline directory names round-trip without adding INI lines");
+    }
+    Require(correct, "newlines, trailing spaces and environment-like names survive a settings restart");
+}
+#endif
+
 void CheckBulkFields(const wxString& path) {
     const auto referencePath = TestFiles::Filename(TestFiles::TemporaryDirectory("sequential-fields.ini"));
     const wxString original = "; preamble\n [STYLES] \n ; keep\nComment=old\ncomment=lower-case\n"
@@ -175,6 +395,68 @@ void CheckBulkFields(const wxString& path) {
             "bulk write invalidates the old index");
     Require(ReadSettings(path) == ReadSettings(referencePath),
             "bulk and sequential writes preserve identical section order, duplicate handling and unknown lines");
+}
+
+void CheckSharedStyleDestination() {
+    namespace fs = std::filesystem;
+    const auto folder = TestFiles::TemporaryDirectory("shared-theme");
+    fs::create_directory(folder);
+    const auto profile = folder / "Notepad4 DarkTheme.ini";
+    const auto check = [&](const fs::path& main, bool switchTheme) {
+        const auto path = TestFiles::Filename(main);
+        WriteSettings(path, "[Styles]\nStyleTheme=1\n[Unrelated]\nKeep=original\n");
+        SettingsStore settings(path);
+        Require(settings.values.fonts.theme == StyleTheme::Dark, "open the selected dark configuration");
+        const wxString style = "font:$(Code); size:16";
+        settings.values.fonts.codeStyle = style;
+        settings.values.schemeExtensions[SyntaxLanguage::Python] = "shared";
+        settings.values.showToolbar = false;
+        const bool saved = switchTheme ? settings.SwitchStyleTheme(StyleTheme::Default) : settings.Save(true);
+        const SettingsStore restarted(path);
+        const bool complete =
+            saved && restarted.values.fonts.codeStyle == style &&
+            SyntaxExtensionsFor(SyntaxLanguage::Python, restarted.values.schemeExtensions) == "shared" &&
+            (switchTheme || !restarted.values.showToolbar) && ReadSettings(path).Contains("Keep=original");
+        if (!complete) std::println(stderr, "shared theme switch {} saved {}", switchTheme, saved);
+        return complete;
+    };
+    bool complete = check(profile, false);
+    complete &= check(profile, true);
+#ifndef __WXMSW__
+    const auto alias = folder / "alias.ini";
+    fs::create_symlink(profile.filename(), alias);
+    complete &= check(alias, false);
+    complete &= check(alias, true);
+    Require(fs::is_symlink(alias), "a shared style save keeps the configuration symlink");
+#endif
+    Require(complete, "style and configuration edits sharing one destination are committed together");
+}
+
+void CheckStyleBounds() {
+    const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("bounded-styles.ini"));
+    const auto source = TestFiles::Filename(TestFiles::TemporaryDirectory("bounded-import.ini"));
+    const auto target = TestFiles::Filename(TestFiles::TemporaryDirectory("bounded-export.ini"));
+    const auto emoji = wxString::FromUTF8("😀");
+    const auto replacement = wxString(wxUniChar(0xfffd));
+    const wxString style('a', 126);
+    const wxString fits('b', 125);
+    const wxString extensions('c', 254);
+    WriteSettings(source, "[Global Styles]\nDefault Code Style=" + style + emoji + "x\nDefault Text Style=" + fits +
+                              emoji + "x\n[Python Script]\nDefault=" + style + emoji +
+                              "\n[File Extensions]\nPython Script=" + extensions + emoji + "\n");
+    SettingsStore settings(path);
+    Require(settings.ImportStyles(source), "import styles near the original UTF-16 limits");
+    const auto check = [&](const SettingsStore& store) {
+        const auto& fonts = store.values.fonts;
+        Require(fonts.codeStyle == style + replacement && fonts.textStyle == fits + emoji &&
+                    fonts.Scheme(SyntaxLanguage::Python).defaultStyle == style + replacement &&
+                    store.values.schemeExtensions.at(SyntaxLanguage::Python) == extensions + replacement,
+                "style and extension limits count UTF-16 units and replace only split pairs");
+    };
+    Require(settings.Save(false) && settings.ExportStyles(target), "persist and export valid bounded styles");
+    check(settings);
+    check(SettingsStore(path));
+    check(SettingsStore(target));
 }
 
 void CheckStyleFileIsolation(const wxString& path) {
@@ -251,11 +533,20 @@ public:
     int OnRun() override {
         try {
             const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("settings.ini"));
+            CheckSettingsReplacement();
+            CheckExternalChanges();
+            CheckDamagedSettings();
+            CheckUtf16Bounds(path);
             CheckScalarSettings(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
             CheckHistorySections(path);
+#ifndef __WXMSW__
+            CheckLiteralPaths();
+#endif
             CheckBulkFields(path);
+            CheckSharedStyleDestination();
+            CheckStyleBounds();
             CheckStyleFileIsolation(path);
             std::puts("PASS: settings INI semantics, history replacement and profile file isolation");
             return 0;

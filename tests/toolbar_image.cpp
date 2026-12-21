@@ -412,6 +412,18 @@ public:
         if (mode_ == "corrupt") TestFiles::WriteBytes(strip, "invalid BMP file");
         if (mode_ == "missing") std::filesystem::remove(strip);
         std::string imageField = filename;
+#ifndef __WXMSW__
+        if (mode_ == "linked-parent") {
+            std::filesystem::create_directories(root / "art" / "nested");
+            std::filesystem::create_directory_symlink("art/nested", root / "alias");
+            std::filesystem::rename(strip, root / "art" / strip.filename());
+            TestFiles::WriteBytes(strip, "wrong BMP");
+            imageField = "alias/../" + filename;
+        } else if (mode_ == "missing-parent") {
+            imageField = "missing/../" + filename;
+            short_ = true;
+        }
+#endif
         if (mode_ == "environment") {
             wxSetEnv("WXNOTEPAD_TOOLBAR_ART", TestFiles::Filename(root));
             imageField = "%WXNOTEPAD_TOOLBAR_ART%\\" + filename;

@@ -1,9 +1,12 @@
 #include "diagnostics/print.h"
 #include "file_helpers.h"
 #include "native_completion_helpers.h"
+#include "native_transform_helpers.h"
 #include "syntax_menu_helpers.h"
 #include "settings/settings_store.h"
+#include <array>
 #include <print>
+#include <string>
 
 namespace {
 using Scintilla::Message;
@@ -95,6 +98,95 @@ void Check(EditorFrame* frame, bool enabled) {
     editor->Send(Message::Undo);
     Require(TestEditor::Text(editor) == "alpha alpine al", "ordinary completion remains one undo action");
 }
+void CheckWithoutPopup(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    auto settings = editor->GetCompletionSettings();
+    Reset(editor, "\\i", 2);
+    Character(frame, 'n');
+    Require(editor->Send(Message::AutoCActive), "LaTeX candidates appear before dismissal");
+    editor->Send(Message::AutoCCancel);
+    Tab(frame);
+    Require(TestEditor::Text(editor) == "\u{2208}", "Tab converts a sequence after dismissing candidates");
+
+    const auto saved = settings;
+    settings.completeOption &= ~WordCompletionOption::CompleteWord;
+    editor->SetCompletionSettings(settings);
+    struct Sequence {
+        std::string input;
+        std::string output;
+    };
+    const std::array<Sequence, 4> sequences = {{
+        {"x \\alpha", "x \u{03B1}"},
+        {"\\:smile:", "\u{1F604}"},
+        {"\\gvertneqq", "\u{2269}\u{FE00}"},
+        {"\\unknowncommand", "\\unknowncommand\t"},
+    }};
+    for (const auto& sequence : sequences) {
+        const auto caret = sequence.input.size();
+        Reset(editor, sequence.input.c_str(), caret);
+        Tab(frame);
+        Require(TestEditor::Text(editor) == sequence.output, "Tab resolves pasted sequences without automatic words");
+        const auto end = sequence.output.size();
+        TestEditor::RequireSelection(editor, end, end, "Tab places the caret after the complete UTF-8 output");
+        editor->Send(Message::Undo);
+        Require(TestEditor::Text(editor) == sequence.input && !editor->Send(Message::CanUndo),
+                "one Undo restores the pasted sequence");
+        TestEditor::RequireSelection(editor, caret, caret, "Undo restores the pasted sequence caret");
+    }
+    editor->SetCompletionSettings(saved);
+}
+
+void CheckNativeBackslash(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    // The backslash is the trail of a GBK character inserted by a hex replacement.
+    const std::string pair = "\x81\\";
+    const NativeByteRanges raw{{0, 2}};
+    const auto prepare = [&](const std::string& input) {
+        editor->Send(AutoCCancel);
+        EditorCoreObservation::SetNativeText(*editor, input, raw);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(SetSel, input.size(), static_cast<intptr_t>(input.size()));
+    };
+    prepare(pair + "i");
+    Character(frame, 'n');
+    const bool popup = editor->Send(AutoCActive);
+    editor->Send(AutoCCancel);
+    prepare(pair + "alpha");
+    ::Tab(frame);
+    const bool intact = TestEditor::Text(editor) == pair + "alpha\t" && *editor->RawNativeBytes() == raw;
+    if (popup || !intact) std::println(stderr, "GBK trail: popup={}, intact={}", popup, intact);
+    Require(!popup && intact, "a native backslash trail neither starts LaTeX completion nor gets replaced on Tab");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == pair + "alpha" && *editor->RawNativeBytes() == raw && !editor->Send(GetModify),
+            "Undo removes just the ordinary Tab");
+    prepare(pair + "\\alpha");
+    ::Tab(frame);
+    Require(TestEditor::Text(editor) == pair + "α" && *editor->RawNativeBytes() == raw,
+            "a literal backslash after a GBK character still starts a command");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == pair + "\\alpha" && *editor->RawNativeBytes() == raw,
+            "Undo restores the literal command after a GBK character");
+    // Deleting only the lead byte leaves a marked but standalone backslash.
+    const auto removeLead = [&](const std::string& command) {
+        prepare(pair + command);
+        editor->Send(DeleteRange, 0, 1);
+        editor->Send(GotoPos, editor->Send(GetLength));
+        Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 1}}, "retain the remaining byte after deletion");
+    };
+    removeLead("i");
+    Character(frame, 'n');
+    const bool asciiPopup = editor->Send(AutoCActive);
+    editor->Send(AutoCCancel);
+    removeLead("alpha");
+    ::Tab(frame);
+    Require(asciiPopup && TestEditor::Text(editor) == "α",
+            "a marked ASCII backslash still starts LaTeX completion and Tab replacement");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "\\alpha" && *editor->RawNativeBytes() == NativeByteRanges{{0, 1}},
+            "Undo restores the standalone backslash");
+}
 void Toggle(EditorFrame* frame, int id, bool enabled) {
     auto* editor = frame->Editor();
     Reset(editor, "selected command", 16);
@@ -145,6 +237,8 @@ public:
                 Check(frame, false);
                 Toggle(frame, id, true);
                 Check(frame, true);
+                CheckWithoutPopup(frame);
+                CheckNativeBackslash(frame);
                 Require(TestFiles::Bytes(config) == OriginalSettings,
                         "opening Settings and toggling input do not write configuration");
                 Reset(frame->Editor(), "\\i", 2);

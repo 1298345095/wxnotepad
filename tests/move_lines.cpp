@@ -112,14 +112,38 @@ void Fixtures(EditorFrame* frame) {
         Require(editor->Send(GetModify) && editor->Send(CanUndo), "move modifies with undo");
         Require(editor->Send(GetEOLMode) == eol && frame->DocumentEncoding() == encoding,
                 "move preserves EOL mode and encoding");
+        editor->Send(SetSel, 0, 0);
         Menu(frame, "Undo");
         Require(NativeSearch::Text(editor) == fixture.before && !editor->Send(CanUndo) && !editor->Send(GetModify),
                 "one Undo restores bytes and save point");
+        Require(editor->Send(GetAnchor) == fixture.anchor && editor->Send(GetCurrentPos) == fixture.caret,
+                "Undo restores the directed selection before moving lines");
+        editor->Send(SetSel, 0, 0);
         Menu(frame, "Redo");
         Require(NativeSearch::Text(editor) == fixture.after && editor->Send(GetModify),
                 "one Redo restores moved bytes");
+        Require(editor->Send(GetAnchor) == fixture.movedAnchor && editor->Send(GetCurrentPos) == fixture.movedCaret,
+                "Redo restores the directed selection after moving lines");
         std::println("PASS: {}, anchor/caret, one-step Undo/Redo, mode preservation", fixture.name);
     }
+}
+void NestedMove(EditorControl* editor) {
+    using enum Scintilla::Message;
+    Reset(editor, "A\nBB\nlast", 4, 2);
+    editor->Send(BeginUndoAction);
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    editor->Send(SetSel, 0, 1);
+    editor->MoveLines(false);
+    editor->Send(SetSel, 2, 1);
+    editor->Send(EndUndoAction);
+    editor->Send(Undo);
+    Require(NativeSearch::Text(editor) == "A\nBB\nlast" && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 4 &&
+                editor->Send(GetCurrentPos) == 2,
+            "a nested move preserves the outer group's initial selection");
+    editor->Send(Redo);
+    Require(NativeSearch::Text(editor) == "BB\nA\nlast!" && editor->Send(GetAnchor) == 2 &&
+                editor->Send(GetCurrentPos) == 1,
+            "a nested move preserves the outer group's final selection");
 }
 void NoOps(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -222,6 +246,7 @@ public:
                         "multiline movement selects complete moved lines with original orientation");
                 std::puts("PASS: native Move Down excludes next-line-start endpoint");
                 Fixtures(frame);
+                NestedMove(editor);
                 NoOps(frame);
                 Reset(editor, "A\nBB\nlast", 3, 4);
                 NativeAlt(frame, true);

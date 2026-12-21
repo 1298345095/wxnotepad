@@ -15,7 +15,9 @@ AutoSaveOptions Read(const IniDocument& document) {
 void Write(IniDocument& document, const AutoSaveOptions& values, const AutoSaveOptions* previous) {
     const AutoSaveOptions defaults;
     const auto stored = previous ? Read(document) : defaults;
-    const IniPreferenceWriter write{document, values, defaults, previous, stored};
+    auto merged = values;
+    if (previous) merged.flags = MergePreferenceFlags(values.flags, previous->flags, stored.flags);
+    const IniPreferenceWriter write{document, merged, defaults, previous, stored};
     write(FlagsKey, &AutoSaveOptions::flags);
     write(PeriodKey, &AutoSaveOptions::periodMilliseconds);
 }

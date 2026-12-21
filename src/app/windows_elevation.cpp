@@ -1,5 +1,6 @@
 #include "app/windows_elevation.h"
 #ifdef __WXMSW__
+#include "app/native_launch.h"
 #include <wx/app.h>
 #include <wx/window.h>
 #include <wx/utils.h>
@@ -27,24 +28,6 @@ bool IsProcessElevated(HANDLE process) {
     DWORD size = 0;
     return GetTokenInformation(token.get(), TokenElevation, &elevation, sizeof(elevation), &size) &&
            elevation.TokenIsElevated;
-}
-
-wxString Quote(const wxString& value) {
-    // Windows argv quoting: double backslashes before a quote or closing quote.
-    wxString result = "\"";
-    size_t backslashes = 0;
-    for (const auto character : value) {
-        if (character == '\\') {
-            ++backslashes;
-            continue;
-        }
-        result += wxString('\\', backslashes * (character == '"' ? 2 : 1));
-        backslashes = 0;
-        if (character == '"') result += '\\';
-        result += character;
-    }
-    result += wxString('\\', backslashes * 2);
-    return result + '"';
 }
 } // namespace
 
@@ -85,7 +68,7 @@ WindowsElevation::Result WindowsElevation::Launch(wxWindow& owner, std::vector<w
     wxString parameters;
     for (size_t index = 1; index < arguments.size(); ++index) {
         if (index != 1) parameters += ' ';
-        parameters += Quote(arguments[index]);
+        parameters += NativeLaunch::QuoteWindowsArgument(arguments[index]);
     }
     SHELLEXECUTEINFOW launch{};
     launch.cbSize = sizeof(launch);

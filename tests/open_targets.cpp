@@ -1,9 +1,12 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "app/file_favorites.h"
 #include <print>
 #include "editor/editor_control.h"
 #include "SciLexer.h"
 #include "editor_test_helpers.h"
+#include "encoded_file_helpers.h"
+#include "native_transform_helpers.h"
 #include "native_key_helpers.h"
 #include "file_helpers.h"
 #include "open_target_windows.h"
@@ -22,6 +25,8 @@
 #ifdef __WXMSW__
 #include <objbase.h>
 #include "native_published_file.h"
+#else
+#include <sys/stat.h>
 #endif
 #ifdef __WXGTK__
 #include <gio/gio.h>
@@ -64,6 +69,35 @@ std::string PublishedTargetBytes(const std::filesystem::path& marker) {
     return TestFiles::Bytes(marker);
 #endif
 }
+#ifndef __WXMSW__
+void FavoriteTargets(const std::filesystem::path& folder) {
+    const auto name = TestFiles::Filename(folder);
+    const auto document = TestFiles::Filename(folder / "parent.txt");
+    Require(FileFavorites::Add(name, "label.lnk", document).empty(), "add a POSIX favorite with a shortcut suffix");
+    const auto restored = FileFavorites::Resolve(TestFiles::Filename(folder / "label.lnk"));
+    TestFiles::WriteBytes(folder / "imported.lnk", "Windows shortcut data");
+    std::filesystem::create_symlink("imported.lnk", folder / "indirect");
+    const auto imported = FileFavorites::Resolve(TestFiles::Filename(folder / "indirect"));
+    std::filesystem::create_symlink("missing/../parent.txt", folder / "invalid");
+    const auto invalid = FileFavorites::Resolve(TestFiles::Filename(folder / "invalid"));
+    const auto pipe = folder / "named-pipe";
+    Require(mkfifo(pipe.c_str(), 0600) == 0, "create a named pipe without opening it");
+    std::filesystem::create_symlink(pipe, folder / "pipe-favorite");
+    std::filesystem::create_symlink(std::string("invalid-\xff"), folder / "encoding-favorite");
+    const auto special = FileFavorites::Resolve(TestFiles::Filename(folder / "pipe-favorite"));
+    const auto malformed = FileFavorites::Resolve(TestFiles::Filename(folder / "encoding-favorite"));
+    if (special || malformed)
+        std::println(stderr, "Unsupported favorites: pipe={} invalid encoding={}", special.has_value(),
+                     malformed.has_value());
+    Require(!special && !malformed, "unsupported favorites must not reach file opening or missing-file creation");
+    if (restored != document || imported || invalid)
+        std::println(stderr, "Favorite: restored={} imported={} invalid={}", restored == document, imported.has_value(),
+                     invalid.has_value());
+    Require(restored == document && !imported && !invalid,
+            "resolve favorite targets without confusing link labels, imported shortcuts or missing parents");
+}
+#endif
+
 void FileTarget(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto folder = Directory();
@@ -77,11 +111,16 @@ void FileTarget(EditorFrame* frame) {
             "source document opens normally");
     const int command = frame->GetMenuBar()->FindMenuItem("Tools", "Open File, Folder, Link, etc.");
     const auto run = [&](const wxString& input, intptr_t anchor, intptr_t caret, const std::string& filename,
-                         int expectedPosition, bool hotspot = false) {
+                         int expectedPosition, bool hotspot = false, NativeByteRanges raw = {}) {
         std::println("BEGIN: native file target {}", input.utf8_str().data());
         std::filesystem::remove(folder / "child-received");
         const auto source = input.utf8_string();
-        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
+        if (raw.empty()) {
+            editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
+        } else {
+            editor->Send(Message::ClearAll);
+            EditorCoreObservation::SetNativeText(*editor, source, raw);
+        }
         editor->Send(Message::EmptyUndoBuffer);
         editor->Send(Message::SetSavePoint);
         if (!hotspot) editor->Send(Message::AppendText, 2, reinterpret_cast<intptr_t>("\n!"));
@@ -109,6 +148,7 @@ void FileTarget(EditorFrame* frame) {
                     editor->Send(Message::CanRedo),
                 "launch retains source bytes, dirty state and pending redo");
         TestEditor::RequireSelection(editor, anchor, caret, "launch retains source selection");
+        Require(*editor->RawNativeBytes() == raw, "opening a target preserves literal native bytes");
         editor->Send(Message::Redo);
         Require(TestEditor::Text(frame) == retained + "?", "launch preserves usable source undo/redo history");
         if (hotspot) editor->Send(Message::StyleSetHotSpot, 0, false);
@@ -126,10 +166,28 @@ void FileTarget(EditorFrame* frame) {
     run("prefix target.txt:2:4 suffix", 10, 10, "target.txt", 9);
     run("[alt](./target.txt)", 12, 12, "target.txt", 0);
     run("[a](./)[b](./target.txt)", 16, 16, "target.txt", 0);
+    for (const std::string filename : {",log42", "log42;"}) {
+        std::ofstream(folder / filename, std::ios::binary) << contents;
+        run(wxString::FromUTF8(filename), 0, filename.size(), filename, 0);
+        run(wxString::FromUTF8(filename + ":2"), 0, filename.size() + 2, filename, 6);
+    }
 #ifndef __WXMSW__
     std::ofstream(folder / "note", std::ios::binary) << contents;
     std::ofstream(folder / "note.", std::ios::binary) << contents;
     run("note.", 0, 5, "note.", 0);
+    std::ofstream(folder / "note ", std::ios::binary) << contents;
+    run("note ", 0, 5, "note ", 0);
+    FavoriteTargets(folder);
+    const auto real = folder / "actual";
+    std::filesystem::create_directories(real / "child");
+    std::filesystem::create_directory_symlink(real / "child", folder / "alias");
+    std::ofstream(real / "through-link.txt", std::ios::binary) << contents;
+    std::ofstream(folder / "through-link.txt", std::ios::binary) << "wrong file";
+    const wxString linked = "alias/../through-link.txt";
+    run(linked, 0, linked.size(), "through-link.txt", 0);
+    wxSetEnv("WXNOTEPAD_OPEN_ALIAS", TestFiles::Filename(folder / "alias"));
+    const wxString expanded = "$WXNOTEPAD_OPEN_ALIAS/../through-link.txt";
+    run(expanded, 0, expanded.size(), "through-link.txt", 0);
 #endif
     run("target.cpp", 0, 10, "target.cpp", 0);
     run("name)", 0, 5, "name)", 0);
@@ -143,6 +201,16 @@ void FileTarget(EditorFrame* frame) {
     const wxString variable = "$WXNOTEPAD_OPEN_DIR/target.txt";
 #endif
     run(variable, 0, static_cast<intptr_t>(variable.utf8_string().size()), "target.txt", 0);
+#ifdef __WXMSW__
+    // Both files exist. Only the first apparent UTF-8 character is literal CP1252.
+    TestFiles::OpenEmptyAnsi(frame, folder / "native.txt", FileEncoding::Windows1252);
+    const auto input = wxString::FromUTF8("xéé.txt");
+    const std::string expected = "x\u00c3\u00a9é.txt";
+    TestFiles::WriteBytes(folder / NativePath(input), contents);
+    TestFiles::WriteBytes(folder / NativePath(wxString::FromUTF8(expected)), contents);
+    run(input, 5, 5, expected, 0, false, {{1, 3}});
+    run(input, 9, 0, expected, 0, false, {{1, 3}});
+#endif
     editor->Send(Message::SetSavePoint);
     Require(frame->Open(TestFiles::Filename(folder / "documents" / "parent.txt")).status == OpenStatus::Opened,
             "relative-target source opens in its own directory");
@@ -184,6 +252,17 @@ void Anchor(EditorFrame* frame) {
     const auto attribute = static_cast<intptr_t>(similar.find("ID=target"));
     TestEditor::RequireSelection(editor, attribute, attribute + 9,
                                  "anchor navigation selects the exact attribute and ID");
+    for (const std::string name : {"part:two", "part@two", "part:", "part;", "part."}) {
+        const auto fragment = "#" + name + "\n<i id='" + name + "'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(fragment.c_str()));
+        const auto start = static_cast<intptr_t>(fragment.find("id="));
+        for (const bool containingFolder : {true, false}) {
+            editor->Send(Message::SetSel, 0, static_cast<intptr_t>(name.size() + 1));
+            Require(frame->OpenSelection(containingFolder), "local fragment handled without a desktop handler");
+            TestEditor::RequireSelection(editor, start, static_cast<intptr_t>(fragment.size() - 1),
+                                         "URI punctuation is part of the local anchor");
+        }
+    }
     editor->Send(Message::SetSavePoint);
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }
@@ -231,7 +310,13 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
         run("[alt](https://example.invalid/path(one))", "https://example.invalid/path(one)", 12);
         run("prefix(https://example.invalid/target", "https://example.invalid/target");
         run("//example.invalid/path%20name", "http://example.invalid/path%20name");
+        run("//example.invalid/next?url=https://other.invalid/page",
+            "http://example.invalid/next?url=https://other.invalid/page");
+        run("www.example.invalid/next?url=https://other.invalid/page",
+            "http://www.example.invalid/next?url=https://other.invalid/page");
         run("www.example.invalid/path", "http://www.example.invalid/path");
+        run("www.example.invalid:1234/path?q=a@b", "http://www.example.invalid:1234/path?q=a@b");
+        run("www.reader@example.invalid", "mailto:www.reader@example.invalid");
         MailTargets(frame);
         std::puts(
             "PASS: real standard-scheme handlers preserve explicit URLs, Markdown, mail, www and relative protocols");
@@ -244,6 +329,20 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
     const auto directory = TestFiles::Filename(Directory() / "documents");
     run(directory.utf8_string(), directory.utf8_string());
 #endif
+    const auto marker = Directory() / "desktop-received";
+    std::filesystem::remove(marker);
+    const auto uri = protocol + "://host/has-no-containing-folder";
+    auto* editor = frame->Editor();
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(uri.c_str()));
+    editor->Send(Message::SetSel, 0, static_cast<intptr_t>(uri.size()));
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Tools", "Open Containing Folder"));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (!std::filesystem::exists(marker) && std::chrono::steady_clock::now() < deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
+    Require(!std::filesystem::exists(marker), "Open Containing Folder must not launch a URI handler");
+    TestEditor::RequireSelection(editor, 0, static_cast<intptr_t>(uri.size()), "a non-file retains its selection");
     std::puts("PASS: controlled real desktop handlers preserve URI ports, encoding and unsupported files");
 }
 #ifdef __WXMSW__
@@ -481,8 +580,6 @@ void NoopAndFailure(EditorFrame* frame, TargetFeedback& feedback) {
                 "no-op preserves source, caret and history");
     }
     const std::string target = "target.txt\n!";
-    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(target.c_str()));
-    editor->Send(Message::SetSel, 0, 10);
     const auto executable = wxStandardPaths::Get().GetExecutablePath();
 #ifdef __WXMSW__
     const auto moved = executable + ".moved";
@@ -492,6 +589,17 @@ void NoopAndFailure(EditorFrame* frame, TargetFeedback& feedback) {
     const auto permissions = std::filesystem::status(binary).permissions();
     std::filesystem::permissions(binary, std::filesystem::perms::none);
 #endif
+    // No editor can launch here. Dropping a prefix would turn either
+    // missing path into an attempt to open the real sibling target.txt.
+    const auto missing = [&](const char* name) {
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(name));
+        editor->Send(Message::SelectAll);
+        return frame->OpenSelection();
+    };
+    const bool keptDirectory = missing("absent/target.txt:2:4");
+    const bool keptName = missing("absent target.txt:2");
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(target.c_str()));
+    editor->Send(Message::SetSel, 0, 10);
     const bool launched = frame->OpenSelection();
     const int before = feedback.shown;
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Tools", "Open File, Folder, Link, etc."));
@@ -506,6 +614,7 @@ void NoopAndFailure(EditorFrame* frame, TargetFeedback& feedback) {
     Require(TestEditor::Text(frame) == target && editor->Send(Message::GetModify),
             "failed launch preserves dirty source bytes");
     TestEditor::RequireSelection(editor, 0, 10, "failed launch preserves source selection");
+    Require(keptDirectory && keptName, "missing location targets must not open a different sibling file");
     std::puts("PASS: original no-op shapes and observable launch failure retain a usable source document");
 }
 void OpenChildDocument(EditorFrame* frame, const wxString& path, const std::optional<wxString>& caret) {

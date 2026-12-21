@@ -1,8 +1,10 @@
 #include "diagnostics/print.h"
 #include "document/document_session.h"
+#include "completion_allocation_fault.h"
 #include "document_load.h"
 #include "document_files.h"
 #include "editor/editor_control.h"
+#include "editor/editor_ids.h"
 #include "search/search_session.h"
 #include <wx/wx.h>
 #include <wx/filename.h>
@@ -11,6 +13,8 @@
 #include <cstdio>
 #include <print>
 #include <optional>
+#include <new>
+#include <utility>
 #include <stdexcept>
 
 namespace {
@@ -253,6 +257,74 @@ void RejectedEncodingDecisionEdits(EditorControl& editor, EncodingChoice native)
     Require(Text(editor) == "old" && !document.IsModified(), "the decision's edit retains its original Undo step");
 }
 
+void EncodingWithRawBytes(EditorControl& editor, EncodingChoice native) {
+    if (native.encoding == FileEncoding::Utf8) return;
+    using enum Scintilla::Message;
+    DocumentSession document(editor);
+    document.New();
+    // Byte escapes and binary decoding can insert incomplete UTF-8 without a native range.
+    constexpr std::string_view bytes("ab\0\x{ff}cd", 6);
+    editor.Send(AppendText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
+    Require(document.SelectEncoding(native) && Text(editor).starts_with(std::string_view("ab\0", 3)) &&
+                Text(editor).ends_with("cd") && IsUtf8(Text(editor)),
+            "switching to ANSI preserves the text surrounding invalid UTF-8 and embedded NUL");
+    editor.Send(ClearAll);
+    editor.Send(AppendText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
+    Require(document.SelectEncoding(EncodingChoice(FileEncoding::Utf8)) &&
+                Text(editor).starts_with(std::string_view("ab\0", 3)) && Text(editor).ends_with("cd") &&
+                IsUtf8(Text(editor)),
+            "switching from ANSI decodes unmarked native bytes into valid UTF-8");
+}
+
+#ifdef __WXMSW__
+void DocumentEncodingChanges(EditorControl& editor) {
+    using enum Scintilla::Message;
+    const EncodingChoice utf8(FileEncoding::Utf8);
+    const EncodingChoice nativeUtf8(FileEncoding::Utf8, false, true);
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    DocumentSession document(editor);
+    document.New();
+    Load(editor, "中é");
+    Require(document.SelectEncoding(western) && Text(editor) == "?é",
+            "conversion to ANSI uses the selected page for unsupported text");
+    Load(editor, "A\x{e9}Z");
+    Require(document.SelectEncoding(utf8) && Text(editor) == "AéZ" && editor.RawNativeBytes()->empty(),
+            "leaving ANSI decodes binary edits with the previous buffer code page");
+    Load(editor, "");
+    Require(document.SelectEncoding(western), "select a western ANSI buffer for raw byte edits");
+    editor.Send(SetTargetStart, 0);
+    editor.Send(SetTargetEnd, 0);
+    editor.ReplaceTargetWithNativeBytes("é", {{0, 2}});
+    Require(document.SelectEncoding(utf8) && Text(editor) == "\x{c3}\x{83}\x{c2}\x{a9}" &&
+                editor.RawNativeBytes()->empty(),
+            "raw bytes spelling UTF-8 are decoded individually with the previous single-byte page");
+
+    Load(editor, "中");
+    editor.Send(InsertText, 3, reinterpret_cast<intptr_t>("!"));
+    editor.Send(SetSel, 0, 3);
+    Require(document.SelectEncoding(nativeUtf8) && Text(editor) == "中!" && editor.Send(CanUndo) &&
+                editor.Send(GetCurrentPos) == 3,
+            "a UTF-8 native buffer needs no conversion or history reset");
+    const EncodingState before(document, editor);
+    int decisions = 0;
+    Require(!document.SelectEncoding(gbk,
+                                     [&](EncodingChangeWarning warning) {
+                                         ++decisions;
+                                         Require(warning == EncodingChangeWarning::AnsiConversion,
+                                                 "switching native pages warns before conversion");
+                                         return false;
+                                     }) &&
+                decisions == 1 && EncodingState(document, editor) == before,
+            "declining a native page change preserves the text, selection and history");
+    Require(document.SelectEncoding(gbk) && Text(editor) == "中!" && !editor.Send(CanUndo),
+            "switching native pages performs the actual buffer conversion");
+    Load(editor, "A\x{d6}\x{d0}Z");
+    Require(document.SelectEncoding(nativeUtf8) && Text(editor) == "A中Z",
+            "changing the ANSI page decodes the previous page before adopting native UTF-8");
+}
+#endif
+
 void EncodingSelection(EditorControl& editor) {
     const auto native = NativeEncodingChoice();
     if (!native) {
@@ -265,7 +337,95 @@ void EncodingSelection(EditorControl& editor) {
     EncodingTextAfterDecision(editor, *native);
     EncodingIdentityAfterDecision(editor, *native);
     RejectedEncodingDecisionEdits(editor, *native);
+    EncodingWithRawBytes(editor, *native);
+#ifdef __WXMSW__
+    DocumentEncodingChanges(editor);
+#endif
     std::puts("PASS: session encoding confirmation, retained history and live state after decisions");
+}
+
+void SearchPreparationFailures(EditorControl& editor) {
+    using enum Scintilla::Message;
+    SearchSession search(editor);
+    Load(editor, "one one");
+    editor.Send(InsertText, 7, reinterpret_cast<intptr_t>("!"));
+    editor.Send(Undo);
+    editor.Send(SetSel, 3, 0);
+    const std::string payload(1041, 'x');
+    const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(payload.capacity() + 1);
+    bool safe = true;
+    const auto reject = [&](const char* name, const auto& operation) {
+        editor.Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        bool rejected = false;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            try {
+                rejected = operation();
+            } catch (const std::bad_alloc&) {
+                std::fprintf(stderr, "Uncaught search allocation in %s\n", name);
+            }
+            injected = failure.Injected();
+        }
+        if (!injected || !rejected || editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::BadAlloc) ||
+            Text(editor) != "one one" || editor.Send(GetAnchor) != 3 || editor.Send(GetCurrentPos) != 0 ||
+            editor.Send(CanUndo) || !editor.Send(CanRedo) || editor.Send(GetModify)) {
+            std::fprintf(stderr, "Rejected %s: injected=%d handled=%d\n", name, injected, rejected);
+            safe = false;
+        }
+    };
+    search.Configure({wxString::FromUTF8(payload), "x", {}, false});
+    reject("find", [&] { return search.Find(SearchDirection::Forward).status == FindStatus::Failed; });
+    for (const bool select : {false, true}) {
+        search.Configure({"one", "", {}, false});
+        Require(search.FindAll().count == 2 && editor.Send(IndicatorValueAt, EditorIndicator::Occurrence, 0),
+                "seed a successful search before failing the next query");
+        search.Configure({wxString::FromUTF8(payload), "x", {}, false});
+        reject(select ? "select all" : "find all", [&] {
+            return search.FindAll(select).status == FindStatus::Failed && !search.MatchCount() &&
+                   !editor.Occurrences().Pending() && !editor.Send(IndicatorValueAt, EditorIndicator::Occurrence, 0);
+        });
+    }
+    const auto rejectedRange = [](ReplaceAllResult result) {
+        return result.status == ReplaceAllStatus::EditFailed && !result.changed && !result.count;
+    };
+    reject("replace all query", [&] { return rejectedRange(search.ReplaceAll()); });
+    search.Configure({"one", wxString::FromUTF8(payload), {}, false});
+    reject("replace", [&] {
+        const auto result = search.ReplaceOne();
+        return result.editFailed && !result.changed && !result.next;
+    });
+    reject("replace all", [&] { return rejectedRange(search.ReplaceAll()); });
+    reject("replace selection", [&] { return rejectedRange(search.ReplaceInSelection()); });
+    for (size_t skip : {0, 1}) {
+        SearchSession history(editor);
+        history.Configure({"one", "two", {}, false});
+        history.RestoreHistory({}, {}, true);
+        editor.Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        bool injected = false;
+        bool escaped = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(
+                CompletionAllocationFault::ByteVectorAllocationSize(sizeof(wxString)), skip);
+            try {
+                history.Remember(true);
+            } catch (const std::bad_alloc&) {
+                escaped = true;
+            }
+            injected = failure.Injected();
+        }
+        if (!injected || escaped || history.LastReplaceEmpty() || !history.ReplacementInitialized() ||
+            editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::BadAlloc)) {
+            std::fprintf(stderr, "History allocation %zu: injected=%d escaped=%d\n", skip, injected, escaped);
+            safe = false;
+        }
+        history.Remember(true);
+        Require(history.RecentFind() == std::vector<wxString>{"one"} &&
+                    history.RecentReplace() == std::vector<wxString>{"two"},
+                "a later submission can retry either history entry");
+    }
+    Require(safe && search.ReplaceInSelection().count == 1 && Text(editor) == payload + " one",
+            "failed search preparation preserves the selection and Redo and permits retry");
 }
 
 class SessionApp final : public wxApp {
@@ -390,6 +550,7 @@ public:
                             Text(*editor).empty() && search.Request().query == "(",
                         "New resets document identity/language while retaining search preferences");
                 std::puts("PASS: independent DocumentSession language transitions and saved bytes");
+                SearchPreparationFailures(*editor);
                 EncodingSelection(*editor);
                 CheckDocumentLoadIntents(*editor);
                 CheckDocumentFileTransactions();

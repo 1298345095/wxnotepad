@@ -278,6 +278,10 @@ void SelectionAndHistory(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == "PRE\na\nb\nTAIL",
                 "partial selection expands to lines and excludes a next-line-start endpoint");
         TestEditor::RequireSelection(editor, reverse ? 8 : 4, reverse ? 4 : 8, "sorting restores stream direction");
+        editor->Send(Undo);
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, reverse ? 8 : 4, reverse ? 4 : 8,
+                                     "Redo restores sorted lines and direction");
     }
     for (const unsigned flags : {0u, unsigned(SortOption::Descending), unsigned(SortOption::DontSort),
                                  unsigned(SortOption::Shuffle), unsigned(SortOption::RemoveUnique)}) {
@@ -332,6 +336,26 @@ void SelectionAndHistory(EditorFrame* frame) {
             "sort and duplicate comparison preserve bytes after an embedded NUL");
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == embedded, "Undo restores embedded NUL bytes");
+    const auto binarySort = [&](unsigned options, const std::string& before, const std::string& after) {
+        TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(AddText, before.size(), reinterpret_cast<intptr_t>(before.data()));
+        editor->Send(SelectAll);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->SortLines(options);
+        const bool sorted = TestEditor::Text(editor) == after;
+        if (!sorted) std::println(stderr, "embedded NUL sort failed for options {}", options);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(GetModify), "Undo restores binary sort input");
+        editor->Send(Redo);
+        return sorted && TestEditor::Text(editor) == after;
+    };
+    using namespace std::string_literals;
+    const bool numeric = binarySort(SortOption::LogicalNumber, "a\0x10\na\0x2"s, "a\0x2\na\0x10"s);
+    const bool extension = binarySort(SortOption::FileType, "a\0a.z\nb\0b.a"s, "b\0b.a\na\0a.z"s);
+    const bool repeated = binarySort(SortOption::LogicalNumber | SortOption::MergeDuplicate,
+                                     "a\0\0x10\na\0\0x2\na\0\0x10"s, "a\0\0x2\na\0\0x10"s);
+    Require(numeric && extension && repeated, "numeric and file-type sort keys include text after embedded NULs");
     TestEditor::ResetStream(editor, "b\nA\xff!\na\n", 0, 8, Scintilla::EndOfLine::Lf);
     editor->SortLines();
     Require(TestEditor::Text(editor) == "A\xff!\na\nb\n", "sort moves each original byte without recoding it");
@@ -342,7 +366,9 @@ void SelectionAndHistory(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "\xc3\xbf\n\xff",
             "merging duplicates distinguishes raw FF from Unicode U+00FF");
     TestEditor::ResetStream(editor, "b\nA/w==", 3, 7, Scintilla::EndOfLine::Lf);
-    Require(editor->ConvertBase64(Base64Conversion::Decode, {}, true), "decode one byte in the native encoding");
+    const auto page = NativeEncodingChoice().value_or(EncodingChoice(FileEncoding::Utf8));
+    Require(editor->ConvertBase64(Base64Conversion::Decode, {}, FindFileEncodingInfo(page.encoding).codePage),
+            "decode one byte in the native encoding");
     const auto beforeSort = TestEditor::Text(editor);
     const auto beforeRanges = *editor->RawNativeBytes();
     auto sortedRanges = beforeRanges;

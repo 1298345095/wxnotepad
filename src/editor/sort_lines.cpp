@@ -2,6 +2,7 @@
 #include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
+#include "editor/target_edit.h"
 #include "UniConversion.h"
 #include <ScintillaTypes.h>
 #include <algorithm>
@@ -54,15 +55,13 @@ size_t ColumnOffset(std::wstring_view text, intptr_t column, intptr_t tabWidth) 
     return offset;
 }
 
-std::wstring SortKey(std::string_view bytes) {
-    std::wstring text;
-    text.reserve(bytes.size());
+void AppendUnicodeKey(std::wstring& text, std::string_view bytes) {
     while (!bytes.empty()) {
         const auto width = UTF8Classify(bytes) & UTF8MaskWidth;
         if (width == 1) {
             const auto byte = static_cast<unsigned char>(bytes.front());
             // Lone low surrogates distinguish raw bytes from all valid Unicode scalars.
-            text += static_cast<wchar_t>(byte < 0x80 ? byte : 0xdc00 + byte);
+            text += static_cast<wchar_t>(byte < 0x80 ? byte : SURROGATE_TRAIL_FIRST + byte);
         } else {
             wchar_t units[2];
             const auto count = UTF16FromUTF8(bytes.substr(0, width), units, std::size(units));
@@ -70,16 +69,34 @@ std::wstring SortKey(std::string_view bytes) {
         }
         bytes.remove_prefix(width);
     }
+}
+
+std::wstring SortKey(std::string_view bytes, intptr_t start, const NativeByteRanges& raw) {
+    std::wstring text;
+    text.reserve(bytes.size());
+    const auto end = start + static_cast<intptr_t>(bytes.size());
+    auto position = start;
+    auto range = std::ranges::upper_bound(raw, start, {}, &NativeByteRange::end);
+    for (; range != raw.end() && range->start < end; ++range) {
+        const auto first = std::max(start, range->start);
+        AppendUnicodeKey(text, bytes.substr(position - start, first - position));
+        position = std::min(end, range->end);
+        // Joined native bytes can spell valid UTF-8. Keep them opaque to decoding and case folding.
+        for (unsigned char byte : bytes.substr(first - start, position - first))
+            text += static_cast<wchar_t>(SURROGATE_TRAIL_FIRST + byte);
+    }
+    AppendUnicodeKey(text, bytes.substr(position - start));
     return text;
 }
 
-SortLine ReadSortLine(EditorControl& editor, intptr_t line, unsigned options, intptr_t column) {
+SortLine ReadSortLine(EditorControl& editor, intptr_t line, unsigned options, intptr_t column,
+                      const NativeByteRanges& raw) {
     using enum Scintilla::Message;
     const auto start = editor.Send(PositionFromLine, line);
     const auto end = editor.Send(GetLineEndPosition, line);
     std::string_view bytes(reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, end - start)),
                            static_cast<size_t>(end - start));
-    auto text = SortKey(bytes);
+    auto text = SortKey(bytes, start, raw);
     SortLine entry{std::string(bytes), start, line};
     entry.sortText = options & SortOption::IgnoreCase ? OriginalNlsUppercase(text) : std::move(text);
     if (options & SortOption::Column) {
@@ -218,15 +235,16 @@ void EditorControl::SortLines(unsigned options) {
     }
     if (lastLine - firstLine + 1 < 2) return;
 
-    Send(Message::BeginUndoAction);
-    if (rectangular) PadWithSpaces(!(options & SortOption::Shuffle), true);
+    const TargetEditGroup group(*this);
+    if (rectangular && !PadWithSpaces(!(options & SortOption::Shuffle), true)) return;
     const auto targetStart = Send(Message::PositionFromLine, firstLine);
     const auto targetEnd = Send(Message::PositionFromLine, lastLine + 1);
     const auto column = rectangular ? std::min(caretColumn, anchorColumn) : caretColumn;
+    const auto raw = RawNativeBytes();
     std::vector<SortLine> lines;
     lines.reserve(static_cast<size_t>(lastLine - firstLine + 1));
     for (auto line = firstLine; line <= lastLine; ++line) {
-        lines.push_back(ReadSortLine(*this, line, options, column));
+        lines.push_back(ReadSortLine(*this, line, options, column, *raw));
     }
     OrderSortLines(lines, options);
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
@@ -234,13 +252,18 @@ void EditorControl::SortLines(unsigned options) {
                                  : mode == Scintilla::EndOfLine::Cr ? "\r"
                                                                     : "\n";
     NativeByteRanges outputRanges;
-    auto output = FormatSortLines(lines, eol, *RawNativeBytes(), outputRanges);
+    auto output = FormatSortLines(lines, eol, *raw, outputRanges);
     if (!output.empty() && Send(Message::GetLineEndPosition, lastLine) == targetEnd)
         output.resize(output.size() - eol.size());
     Send(Message::SetTargetRange, targetStart, targetEnd);
     // Ordinary replacement intentionally preserves the original identical-byte history.
-    ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
-    Send(Message::EndUndoAction);
+    const auto revision = DocumentRevision();
+    const auto inserted = ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
+    // Deleting the old lines alone changes the revision even when the
+    // sorted bytes could not be inserted.
+    if ((inserted != static_cast<intptr_t>(output.size()) || DocumentRevision() == revision) &&
+        !Send(Message::GetReadOnly))
+        return;
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         Send(Message::SetSel, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);

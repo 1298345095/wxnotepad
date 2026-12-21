@@ -1,4 +1,5 @@
 #include "syntax_menu_helpers.h"
+#include "syntax/syntax_scheme.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include <array>
@@ -77,6 +78,17 @@ void Marker(EditorFrame* frame) {
     Require(editor->Send(GetEdgeColour) == 0x00C0FF, "hiding a line marker retains its original color");
     NativeKeys::Shortcut(frame, 'L', true, false, true);
     Require(editor->Send(GetEdgeMode) == 1, "native Ctrl+Shift+L enables the marker exactly once");
+    const auto original = editor->Fonts();
+    auto fonts = original;
+    for (const auto* style : {"", "fore:invalid; back:#112233"}) {
+        fonts.globalStyles["Long Line Marker"] = style;
+        editor->SetFontSettings(fonts);
+        ApplyLongLineColour(*editor);
+        Require(editor->Send(GetEdgeColour) == StyleSystemColour(wxSYS_COLOUR_3DLIGHT).GetRGB(),
+                "missing or invalid line foreground uses the original system 3D-light fallback");
+    }
+    editor->SetFontSettings(original);
+    ApplyLongLineColour(*editor);
     NativeKeys::Shortcut(frame, 'L', true, false, true);
     Require(editor->Send(GetEdgeMode) == 0, "native Ctrl+Shift+L hides the marker exactly once");
 }

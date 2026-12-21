@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
 #include <ScintillaTypes.h>
 
@@ -22,18 +23,9 @@ bool EditorControl::EncloseSelection(const wxString& before, const wxString& aft
     const auto prefix = EnclosureBytes(before, mode);
     const auto suffix = EnclosureBytes(after, mode);
     const auto length = static_cast<intptr_t>(prefix.size());
-    Send(Message::BeginUndoAction);
-    if (!prefix.empty()) {
-        Send(Message::SetTargetStart, start);
-        Send(Message::SetTargetEnd, start);
-        Send(Message::ReplaceTarget, prefix.size(), reinterpret_cast<intptr_t>(prefix.c_str()));
-    }
-    if (!suffix.empty()) {
-        Send(Message::SetTargetStart, end + length);
-        Send(Message::SetTargetEnd, end + length);
-        Send(Message::ReplaceTarget, suffix.size(), reinterpret_cast<intptr_t>(suffix.c_str()));
-    }
-    Send(Message::EndUndoAction);
+    const TargetEditGroup group(*this);
+    if (!prefix.empty() && !group.Insert(start, prefix)) return true;
+    if (!suffix.empty() && !group.Insert(end + length, suffix)) return true;
     if (start == end) {
         Send(Message::SetSel, start + length, start + length);
     } else if (Send(Message::GetCurrentPos) < Send(Message::GetAnchor)) {

@@ -3,9 +3,11 @@
 #include "editor/word_completion.h"
 #include "editor/ascii_character.h"
 #include "editor/completion_candidates.h"
+#include "editor/completion_escape.h"
 #include "editor/completion_keywords.h"
 #include "editor/default_word_character.h"
 #include "editor/editor_control.h"
+#include "editor/native_byte_runs.h"
 #include "editor/completion_styles.h"
 #include <ScintillaTypes.h>
 #include <ILexer.h>
@@ -87,6 +89,20 @@ class Collector final {
     const SyntaxDefinition& definition_;
     const WordCompletionSettings& settings_;
     CompletionStyles styles_;
+    const NativeByteSnapshot raw_ = editor_.RawNativeBytes();
+    bool styleScan_ = false;
+
+    void PrepareStyles(Sci_Position caret) {
+        if (definition_.lexer == SCLEX_NULL ||
+            (definition_.original.lexerAttributes & SyntaxLexerAttribute::PlainTextFile) ||
+            (Call(Message::GetDocumentOptions) & std::to_underlying(Scintilla::DocumentOption::StylesNone)) ||
+            Call(Message::GetLexer) == SCLEX_CONTAINER)
+            return;
+        // Prefixes and embedded language keywords depend on the token even with all scopes enabled.
+        if (Call(Message::GetEndStyled) < caret) Call(Message::Colourise, 0, caret);
+        styleScan_ = true;
+    }
+
     template <class T> static intptr_t Parameter(T value) {
         if constexpr (std::is_pointer_v<T>)
             return reinterpret_cast<intptr_t>(value);
@@ -160,16 +176,7 @@ class Collector final {
             return false;
         }
 
-        if (!IsRawStringStyle(stylePrev)) {
-            int chPrev2 = 0;
-            if (const Sci_Position before2 = Call(Message::PositionBefore, before); before2 + 1 == before) {
-                chPrev2 = Call(Message::GetCharAt, before2);
-            }
-            // simply treat chPrev == chPrev2 as escape escapeCharacterStart self
-            return chPrev != chPrev2;
-        }
-
-        return false;
+        return !IsRawStringStyle(stylePrev) && HasOddEscapeRun(editor_, before, chPrev);
     }
 
     static inline bool NeedSpaceAfterKeyword(const char* word, Sci_Position length) noexcept {
@@ -285,8 +292,19 @@ class Collector final {
         if (wordEnd - iPosFind < iRootLen) return;
         std::array<char, CompletionWordBufferSize> wordBuf;
         char* pWord = wordBuf.data();
-        const Sci_TextRangeFull tr = {{iPosFind, std::min(iPosFind + CompletionWordLimit, wordEnd)}, pWord};
-        int wordLength = static_cast<int>(Call(Message::GetTextRangeFull, 0, &tr));
+        const Sci_TextRangeFull tr = {{iPosFind, std::min(iPosFind + CompletionWordLimit + 1, wordEnd)}, pWord};
+        size_t copied;
+        if (NativeByteRuns::Intersects(*raw_, iPosFind, tr.chrg.cpMax)) {
+            // Popup text and accepted candidates are UTF-8, even for native documents.
+            const auto text = editor_.RangeUtf8(iPosFind, tr.chrg.cpMax);
+            if (text.empty()) return;
+            copied = std::min<size_t>(text.size(), CompletionWordLimit + 1);
+            std::memcpy(pWord, text.data(), copied);
+        } else {
+            copied = static_cast<size_t>(Call(Message::GetTextRangeFull, 0, &tr));
+        }
+        int wordLength = static_cast<int>(CompletionPrefixLength({pWord, copied}, CompletionWordLimit));
+        pWord[wordLength] = '\0';
 
         SkipDocumentPrefix(pWord, wordLength, iPosFind, style, prefix);
         while (wordLength > 0 &&
@@ -321,11 +339,23 @@ class Collector final {
         const Sci_Position iDocLen = Call(Message::GetLength);
         Sci_TextToFindFull ft = {{0, iDocLen}, pFind.data(), textLength, {0, 0}};
 
+        Sci_Position styledTo = styleScan_ ? Call(Message::GetEndStyled) : iDocLen;
         Sci_Position iPosFind = Call(Message::FindTextFull, findFlag, &ft);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(settings_.scanWordsTimeout);
 
         while (iPosFind >= 0 && iPosFind < iDocLen && std::chrono::steady_clock::now() < deadline) {
             Sci_Position wordEnd = iPosFind + iRootLen;
+            // A distant match can require lexing many lines. Keep checking the scan budget between chunks.
+            constexpr Sci_Position styleChunkBytes = 64 * 1024;
+            while (styledTo < wordEnd) {
+                // Amortize lexing for dense matches on consecutive lines.
+                constexpr Sci_Position minimumBatchBytes = 4096;
+                const auto bytes = std::clamp(wordEnd - styledTo, minimumBatchBytes, styleChunkBytes);
+                Call(Message::Colourise, 0, styledTo + std::min(bytes, iDocLen - styledTo));
+                const auto end = Call(Message::GetEndStyled);
+                if (end <= styledTo || std::chrono::steady_clock::now() >= deadline) return;
+                styledTo = end;
+            }
             const int style = Call(Message::GetStyleIndexAt, wordEnd - 1);
             wordEnd = ft.chrgText.cpMax;
             if (iPosFind != iCurrentPos && !CompletionStyleContains(ignoredStyleMask, style)) {
@@ -375,9 +405,11 @@ class Collector final {
         if (ch >= 0x80 || iStartWordPos <= iLineStartPos) return;
         const Sci_Position before = Call(Message::PositionBefore, iStartWordPos);
         if (before + 1 != iStartWordPos) return;
+        // A native trail byte can look like a LaTeX or emoji command prefix.
+        if (MayBeNativeTrail(editor_, *raw_, before)) return;
         chPrev = CharacterAt(before);
         if (const Sci_Position before2 = Call(Message::PositionBefore, before);
-            before2 >= iLineStartPos && before2 + 1 == before)
+            before2 >= iLineStartPos && before2 + 1 == before && !MayBeNativeTrail(editor_, *raw_, before2))
             chPrev2 = CharacterAt(before2);
         // Word after an escape character or format specifier.
         if (chPrev == '%' || (chPrev == definition_.original.escapeCharacterStart &&
@@ -597,6 +629,11 @@ public:
         if (iStartWordPos == iCurrentPos) {
             return false;
         }
+        // AutoCShow uses the same byte count for matching and replacing the
+        // prefix. A native run can have a different length and meaning in UTF-8.
+        if (NativeByteRuns::Intersects(*raw_, iStartWordPos, iCurrentPos)) return false;
+
+        PrepareStyles(iCurrentPos);
 
         // beginning of word
         int ch = Call(Message::GetCharAt, iStartWordPos);

@@ -2,6 +2,7 @@
 #include "editor/editor_control.h"
 #include "ScintillaStructures.h"
 #include "app/native_launch.h"
+#include "document/document_file.h"
 #include "app/desktop_launch.h"
 #include "syntax/syntax_detection.h"
 #include "settings/environment_expansion.h"
@@ -24,14 +25,6 @@
 
 namespace {
 using Scintilla::Message;
-std::string Range(EditorControl& editor, intptr_t start, intptr_t end) {
-    if (end <= start) return {};
-    std::string text(static_cast<size_t>(end - start) + 1, '\0');
-    Scintilla::TextRangeFull range{{start, end}, text.data()};
-    editor.Send(Message::GetTextRangeFull, 0, reinterpret_cast<intptr_t>(&range));
-    text.pop_back();
-    return text;
-}
 std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end) {
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{};
@@ -45,10 +38,10 @@ std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start
         if (position < 0) break;
         const auto match = editor.Send(Message::BraceMatch, position, find.chrgText.cpMax);
         const auto linkEnd = match < 0 ? end : match;
-        if (caret > position && caret <= linkEnd) return Range(editor, position + 1, linkEnd);
+        if (caret > position && caret <= linkEnd) return editor.RangeUtf8(position + 1, linkEnd);
         searchStart = find.chrgText.cpMax;
     }
-    return Range(editor, start, end);
+    return editor.RangeUtf8(start, end);
 }
 std::string CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
@@ -65,7 +58,7 @@ std::string CaretTarget(EditorControl& editor) {
         const auto length = editor.Send(Message::GetLength);
         while (end < length && editor.Send(Message::GetStyleIndexAt, end) == style)
             ++end;
-        return Range(editor, start, end);
+        return editor.RangeUtf8(start, end);
     }
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{{caret, end}, "[\\s'`\"<>|*,;]", 0, {0, 0}};
@@ -83,12 +76,10 @@ std::string CaretTarget(EditorControl& editor) {
 }
 std::string SelectedTarget(EditorControl& editor) {
     // Adapted from Notepad4 89b8b36 EditGetStringAroundCaret/EditOpenSelection.
-    // See licenses/Notepad4.txt. The native core always exposes UTF-8 bytes.
-    const auto selectionLength = editor.Send(Message::GetSelText);
-    if (selectionLength == 0) return CaretTarget(editor);
-    std::string text(static_cast<size_t>(selectionLength) + 1, '\0');
-    editor.Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(text.data()));
-    text.resize(text.find_first_of("\r\n\t\0", 0, 4));
+    // See licenses/Notepad4.txt.
+    if (editor.Send(Message::GetSelectionEmpty)) return CaretTarget(editor);
+    auto text = editor.SelectionUtf8();
+    if (const auto end = text.find_first_of("\r\n\t\0", 0, 4); end != std::string::npos) text.resize(end);
     return text;
 }
 bool FindAnchor(EditorControl& editor, const wxString& target) {
@@ -145,9 +136,9 @@ std::optional<wxString> ExistingPath(const wxString& target, const wxString& doc
         return candidate;
 #else
         if (!wxFileExists(candidate) && !wxDirExists(candidate)) return {};
-        wxFileName path(candidate);
-        path.MakeAbsolute();
-        return path.GetFullPath();
+        const auto path = DocumentFiles::AbsoluteDocumentPath(candidate);
+        if (path.empty()) return {};
+        return path;
 #endif
     };
     if (const auto path = existing(target)) return path;
@@ -159,7 +150,7 @@ std::optional<wxString> ExistingPath(const wxString& target, const wxString& doc
 #else
     if (target.StartsWith("$") || target.StartsWith("~")) {
         wxFileName expanded(target);
-        expanded.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_TILDE | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
+        expanded.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_TILDE | wxPATH_NORM_ABSOLUTE);
         if (const auto path = existing(expanded.GetFullPath())) return path;
     }
 #endif
@@ -222,7 +213,16 @@ ResolvedPath ResolvePath(const wxString& target, const wxString& document) {
         location.present = false;
     return {std::move(path), std::move(location)};
 }
+bool IsBareWebAddress(const wxString& target) {
+    if (!target.StartsWith("www.")) return false;
+    const auto authority = target.substr(0, target.find_first_of("/?#"));
+    if (authority.Contains('@')) return false;
+    const auto port = authority.AfterFirst(':');
+    return !authority.Contains(':') || (!port.empty() && port.IsNumber());
+}
 wxString TrimSchemePrefix(wxString target) {
+    // A scheme inside the path or query belongs to the outer address.
+    if (target.StartsWith("//") || IsBareWebAddress(target)) return target;
     // Original EditOpenSelection ignores punctuation before a scheme/drive name.
     // Preserve absolute native paths that legitimately contain a location colon.
     if (const auto colon = target.find(':');
@@ -247,12 +247,12 @@ wxString ExternalTarget(const wxString& target, const std::optional<wxString>& p
         external = *path;
     else if (target.StartsWith("//"))
         external = "http:" + target;
+    else if (IsBareWebAddress(target))
+        external = "http://" + target;
     else if (target.Contains(':'))
         external = target;
     else if (target.Contains('@'))
         external = "mailto:" + target;
-    else if (target.StartsWith("www."))
-        external = "http://" + target;
     return external;
 }
 } // namespace
@@ -301,25 +301,46 @@ void EditorFrame::AppendOpenTargetCommands(wxMenu* menu) {
     }
 }
 bool EditorFrame::OpenSelection(bool containingFolder) {
-    auto target = TrimTarget(wxString::FromUTF8(SelectedTarget(*editor_)));
-    if (target.empty() || target == ".") return true;
-    // A selected filename with spaces can end in a location suffix. Resolve
-    // that existing file before interpreting its final word as a URI scheme.
+    auto target = wxString::FromUTF8(SelectedTarget(*editor_));
+    const auto trimmed = TrimTarget(target);
+    if (trimmed.empty() || trimmed == ".") return true;
+    // Prefer a literal file or fragment before stripping punctuation that
+    // could turn it into a different target. Keep location suffixes intact.
     auto resolved = ResolvePath(target, document_.Path());
+    if (!resolved.path && trimmed != target) {
+        if (FindAnchor(*editor_, target)) return true;
+        target = trimmed;
+        resolved = ResolvePath(target, document_.Path());
+    }
     if (!resolved.path && target.EndsWith(".")) {
+        if (FindAnchor(*editor_, target)) return true;
         target.RemoveLast();
         resolved = ResolvePath(target, document_.Path());
     }
     if (!resolved.path) {
+        // A local fragment can contain URI punctuation, including ':' and '@'.
+        if (target.StartsWith("#")) {
+            FindAnchor(*editor_, target);
+            return true;
+        }
         const auto normalized = TrimSchemePrefix(target);
         if (normalized != target) {
+            // A location colon cannot introduce a scheme after discarding
+            // the directory or the first words of a missing file name.
+            if (resolved.location.present && target.find(':') == resolved.location.file.length()) return true;
             target = normalized;
             resolved = ResolvePath(target, document_.Path());
         }
     }
     const auto& path = resolved.path;
     const auto& location = resolved.location;
-    if (containingFolder && path) return ShowContainingFolder(*path);
+    if (containingFolder) {
+        if (path) return ShowContainingFolder(*path);
+        // The original can still navigate a local anchor, but never hands
+        // an unresolved folder request to a browser or mail handler.
+        FindAnchor(*editor_, target);
+        return true;
+    }
     if (path && !wxDirExists(*path)) {
         const wxFileName name(*path);
         const auto extension = name.GetExt().Lower();

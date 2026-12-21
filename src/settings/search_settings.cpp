@@ -14,11 +14,24 @@ constexpr int DotAll = 0x100;
 constexpr int TransformBackslashes = 8 << 10;
 constexpr int WildcardSearch = 16 << 10;
 constexpr int LastReplaceEmpty = 32 << 10;
+constexpr int SearchMode = MatchCase | WholeWord | WordStart | Regex | PosixRegex | Cxx11Regex | DotAll |
+                           TransformBackslashes | WildcardSearch;
 constexpr int NoWrap = 4 << 4;
 constexpr int BookmarkMatches = 8;
 constexpr int CloseFind = 1 << 4;
 constexpr int CloseReplace = 2 << 4;
 } // namespace
+
+int MergeSearchFlags(const OriginalSettings& current, const OriginalSettings& saved, int previousFlags,
+                     int storedFlags) {
+    // The search engine and mode belong to the submitted query. A find-only
+    // action leaves the last replacement (including an empty one) independent.
+    int changed = current.findReplaceFlag ^ previousFlags;
+    if ((changed & SearchMode) || (!current.recentFind.empty() && current.recentFind != saved.recentFind))
+        changed |= SearchMode;
+    if (!current.recentReplace.empty() && current.recentReplace != saved.recentReplace) changed |= LastReplaceEmpty;
+    return (current.findReplaceFlag & changed) | (storedFlags & ~changed);
+}
 
 void RestoreSearchSettings(SearchSession& search, const OriginalSettings& settings) {
     SearchRequest request;
@@ -45,8 +58,7 @@ void CaptureSearchSettings(const SearchSession& search, OriginalSettings& settin
     // Preserve unrelated original bits. The global checkbox preference and the
     // submitted engine flags can differ after toggling Boost without searching.
     auto& flags = settings.findReplaceFlag;
-    flags &= ~(MatchCase | WholeWord | WordStart | Regex | PosixRegex | Cxx11Regex | DotAll | TransformBackslashes |
-               WildcardSearch | LastReplaceEmpty);
+    flags &= ~(SearchMode | LastReplaceEmpty);
     const int regexFlags = Regex | (request.options.boostRegex ? Cxx11Regex : PosixRegex);
     flags |= (request.options.matchCase ? MatchCase : 0) | (request.options.wholeWord ? WholeWord : 0) |
              (request.options.wordStart ? WordStart : 0) | (request.options.dotAll ? DotAll : 0) |

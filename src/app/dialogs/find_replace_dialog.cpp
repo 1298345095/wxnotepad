@@ -319,10 +319,11 @@ void FindReplaceDialog::FindAll(bool selectAll) {
     ConfigureSearch();
     CloseAfterAction();
     const auto result = search_.FindAll(selectAll);
-    findAllErrorRevision_ =
-        result.status == FindStatus::InvalidPattern ? std::optional(editor_.DocumentRevision()) : std::nullopt;
-    if (result.status == FindStatus::InvalidPattern) {
-        findAllResult_->SetLabel(_("Invalid regular expression"));
+    const bool failed = result.status == FindStatus::InvalidPattern || result.status == FindStatus::Failed;
+    findAllErrorRevision_ = failed ? std::optional(editor_.DocumentRevision()) : std::nullopt;
+    if (failed) {
+        findAllResult_->SetLabel(result.status == FindStatus::Failed ? _("Search failed")
+                                                                     : _("Invalid regular expression"));
         DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
     } else {
         UpdateFindAllCount(result.count);
@@ -388,7 +389,9 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
     selectAllButton_->Show(!replace);
     replaceSelectionButton_->Show(replace);
     replacementResult_->Show(replace);
-    DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+    // Reopening starts from the template when the stored width was reset.
+    // Switching modes in a visible dialog keeps the current resize.
+    DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, !opening);
     if (opening) RestoreAppearancePosition();
     Show();
     auto* focus = selected && replace ? replacement_ : query_;
@@ -491,7 +494,10 @@ void FindReplaceDialog::ReplaceOne() {
     ConfigureSearch();
     CloseAfterAction();
     const auto result = search_.ReplaceNext();
-    if (result.next) reportFind_(*result.next);
+    if (result.editFailed)
+        ShowReplacementFailure(IsShown() ? this : GetParent());
+    else if (result.next)
+        reportFind_(*result.next);
 }
 
 void FindReplaceDialog::ReplaceAll(bool inSelection) {
@@ -502,6 +508,11 @@ void FindReplaceDialog::ReplaceAll(bool inSelection) {
     const auto result = inSelection ? search_.ReplaceInSelection() : search_.ReplaceAll();
     if (result.status == RectangularSelection) {
         ShowReplaceSelectionWarning(IsShown() ? this : GetParent());
+        return;
+    }
+    if (result.status == EditFailed) {
+        replacementResult_->SetLabel({});
+        ShowReplacementFailure(IsShown() ? this : GetParent());
         return;
     }
     if (result.status == ExpansionFailed || result.status == ReadOnly) return;

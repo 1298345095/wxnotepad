@@ -26,7 +26,7 @@ std::u16string ExcerptUtf16(std::string_view input) {
 }
 } // namespace
 
-wxString EditorControl::CaptureTitleExcerpt(bool defaultEncoding) {
+wxString EditorControl::CaptureTitleExcerpt(std::optional<unsigned> nativeCodePage) {
     // Edit.cpp::EditGetExcerpt at Notepad4 89b8b36: preserve the byte bound,
     // UTF-16 character bound, trailing space and delayed ellipsis threshold.
     using enum Scintilla::Message;
@@ -36,16 +36,16 @@ wxString EditorControl::CaptureTitleExcerpt(bool defaultEncoding) {
     // A native byte can occupy up to four UTF-8 bytes in the migrated core.
     constexpr intptr_t MaximumCoreInputBytes = 4 * ExcerptInputBytes;
     const auto start = Send(GetSelectionStart);
-    const auto limit = defaultEncoding ? MaximumCoreInputBytes : ExcerptInputBytes;
+    const auto limit = nativeCodePage ? MaximumCoreInputBytes : ExcerptInputBytes;
     const auto end = std::min(Send(GetSelectionEnd), start + limit);
     std::array<char, MaximumCoreInputBytes + 1> bytes{};
     const Scintilla::TextRangeFull range{{start, end}, bytes.data()};
     Send(GetTextRangeFull, 0, reinterpret_cast<intptr_t>(&range));
     std::string input(bytes.data(), static_cast<size_t>(end - start));
-    if (defaultEncoding) {
-        input = NativeBytesFromRanges(input, start, *RawNativeBytes());
+    if (nativeCodePage) {
+        input = NativeBytesFromRanges(input, start, *RawNativeBytes(), nativeCodePage);
         input.resize(std::min(input.size(), static_cast<size_t>(ExcerptInputBytes)));
-        input = NativeDefaultEncodingUnicode(input);
+        input = NativeDefaultEncodingUnicode(input, nativeCodePage);
     }
     const auto text = ExcerptUtf16(input);
     std::u16string excerpt;

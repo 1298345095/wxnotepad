@@ -4,11 +4,6 @@
 #include <wx/evtloop.h>
 #include <wx/scopeguard.h>
 #include <algorithm>
-#ifdef __WXMSW__
-#include <windows.h>
-#else
-#include <sys/stat.h>
-#endif
 
 FileChangeMonitor::FileChangeMonitor(wxWindow& owner, std::function<Decision()> decide)
     : owner_(owner), decide_(std::move(decide)), checkTimer_(this), reloadTimer_(this) {
@@ -33,21 +28,52 @@ void FileChangeMonitor::Pause() {
     notified_ = false;
 }
 
-void FileChangeMonitor::Refresh(const wxString& path, const FileWatchingOptions& options) {
+void FileChangeMonitor::Refresh(const wxString& path, const FileWatchingOptions& options,
+                                std::optional<Identity> sourceVersion) {
     if (!deciding_) Pause();
     options_ = options;
     if (path.empty() || options.mode == FileWatchingMode::None) {
         path_.clear();
         return;
     }
-#ifdef __WXMSW__
-    path_ = path.ToStdWstring();
-#else
-    path_ = path.ToStdString(wxConvUTF8);
-#endif
+    path_ = path;
     directory_ = wxFileName(path).GetPath();
     // A load or save inside the decision can update the target. Decide resumes it once the UI returns.
-    if (!deciding_) Resume(ReadIdentity());
+    const auto current = sourceVersion ? *sourceVersion : DocumentFiles::ReadVersion(path_).value_or(Identity{});
+    if (deciding_)
+        baseline_ = current;
+    else
+        Resume(current);
+}
+
+void FileChangeMonitor::Reconfigure(const wxString& path, const FileWatchingOptions& options) {
+    if (path_.empty() || path != path_ || options.mode == FileWatchingMode::None) {
+        Refresh(path, options);
+        return;
+    }
+    // Changing the timer or watch mode does not acknowledge an external write.
+    if (options_ == options) return;
+    options_ = options;
+    if (deciding_) return;
+    Pause();
+    Resume(baseline_);
+}
+
+void FileChangeMonitor::AcknowledgeCopy(const wxString& destination, const DocumentFiles::FileVersion& saved) {
+    if (path_.empty() || !saved.exists) return;
+    // Compare after the safe write. Replacing one hard link may have
+    // separated it from the watched file, while a symbolic link still follows it.
+    if (destination == path_ || saved == DocumentFiles::ReadVersion(path_)) baseline_ = saved;
+}
+
+void FileChangeMonitor::AcknowledgeWriteTime(const DocumentFiles::WriteTimeUpdate& update) {
+    if (path_.empty() || !update.after) return;
+    // OPEN_ALWAYS may recreate the backing file. Otherwise a metadata-only
+    // operation must leave any previously unseen contents pending.
+    if (!update.before.exists && !update.after->size)
+        baseline_ = *update.after;
+    else if (baseline_ == update.before)
+        baseline_.lastWrite = update.after->lastWrite;
 }
 
 void FileChangeMonitor::Resume(Identity baseline) {
@@ -69,29 +95,6 @@ void FileChangeMonitor::InstallWatch() {
     notified_ = true;
 }
 
-FileChangeMonitor::Identity FileChangeMonitor::ReadIdentity() const {
-#ifdef __WXMSW__
-    const auto handle =
-        CreateFileW(path_.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) return {};
-    BY_HANDLE_FILE_INFORMATION info{};
-    const bool read = GetFileInformationByHandle(handle, &info) != 0;
-    CloseHandle(handle);
-    if (!read || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
-    const auto combine = [](DWORD high, DWORD low) { return (static_cast<uint64_t>(high) << 32) | low; };
-    return {true, info.dwVolumeSerialNumber, combine(info.nFileIndexHigh, info.nFileIndexLow),
-            combine(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime),
-            combine(info.nFileSizeHigh, info.nFileSizeLow)};
-#else
-    struct stat info{};
-    if (::stat(path_.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return {};
-    const auto modified = std::chrono::seconds(info.st_mtim.tv_sec) + std::chrono::nanoseconds(info.st_mtim.tv_nsec);
-    return {true, info.st_dev, info.st_ino, static_cast<uint64_t>(modified.count()),
-            static_cast<uintmax_t>(info.st_size)};
-#endif
-}
-
 void FileChangeMonitor::Check() {
     if (path_.empty() || deciding_) return;
     const auto now = std::chrono::steady_clock::now();
@@ -104,7 +107,10 @@ void FileChangeMonitor::Check() {
     }
     lastIdentityCheck_ = now;
     notified_ = false;
-    if (ReadIdentity() == baseline_) return;
+    // An unavailable version is not evidence of deletion. Keep the last
+    // known identity and try again on the next notification or poll.
+    const auto current = DocumentFiles::ReadVersion(path_);
+    if (!current || *current == baseline_) return;
     // One change owns one pending decision. Further writes are read together
     // after the original fixed delay, rather than restarting that delay.
     Pause();
@@ -122,13 +128,22 @@ void FileChangeMonitor::Decide() {
         reloadTimer_.StartOnce(std::max(options_.checkInterval, 1));
         return;
     }
-    const auto previousPath = path_;
-    const auto versionBeforeReload = ReadIdentity();
+    // The original file may have returned during the delay or a modal
+    // dialog. A redundant reload would discard the editor's undo history.
+    const auto current = DocumentFiles::ReadVersion(path_);
+    if (!current || *current == baseline_) {
+        Resume(baseline_);
+        return;
+    }
+    // A declined prompt only acknowledges the version that triggered it. A
+    // successful save can explicitly refresh this baseline inside the dialog.
+    baseline_ = *current;
     deciding_ = true;
     wxON_BLOCK_EXIT_SET(deciding_, false);
     const auto decision = decide_();
     if (decision == Decision::Stop) path_.clear();
     if (path_.empty() || owner_.IsBeingDeleted()) return;
-    // A later write during reload must still be observed by the next check.
-    Resume(decision == Decision::Reloaded && path_ == previousPath ? versionBeforeReload : ReadIdentity());
+    // Reload refreshes the baseline from the handle that supplied the text.
+    // This includes writes before the read and leaves later writes pending.
+    Resume(baseline_);
 }

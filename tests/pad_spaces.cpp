@@ -86,6 +86,7 @@ void StreamFixtures(EditorFrame* frame) {
         Selection(editor, fixture.resultAnchor, fixture.resultCaret, fixture.name);
         Require(editor->Send(Message::GetEOLMode) == mode, "padding preserves EOL mode");
         History(editor, fixture.before, fixture.after, fixture.anchor, fixture.caret);
+        Selection(editor, fixture.resultAnchor, fixture.resultCaret, "Redo restores the padded selection");
         std::println("PASS: {}, literal selection and single Undo/Redo", fixture.name);
     }
     Reset(editor, "\tX\n123456\nq", 0, 0);
