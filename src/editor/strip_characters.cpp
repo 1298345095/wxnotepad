@@ -1,3 +1,4 @@
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
@@ -5,7 +6,7 @@
 bool EditorControl::StripFirstCharacter() {
     using Scintilla::Message;
     // Notepad4 89b8b36 Edit.cpp::EditStripFirstCharacter.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     auto firstLine = Send(Message::LineFromPosition, start);
@@ -15,19 +16,22 @@ bool EditorControl::StripFirstCharacter() {
         if (end <= Send(Message::PositionFromLine, lastLine)) --lastLine;
     }
     const TargetEditGroup group(*this);
-    for (auto line = firstLine; line <= lastLine; ++line) {
+    const auto lines = Send(Message::GetLineCount);
+    // Removing a lone character between CR and LF renumbers all later lines.
+    for (auto line = lastLine; line >= firstLine; --line) {
         const auto position = Send(Message::PositionFromLine, line);
-        if (Send(Message::GetLineEndPosition, line) > position &&
-            !DeleteTextRange(*this, position, Send(Message::PositionAfter, position)))
-            break;
+        if (Send(Message::GetLineEndPosition, line) <= position) continue;
+        const auto after = Send(Message::PositionAfter, position);
+        if (!DeleteTextRange(*this, position, after)) break;
     }
+    RepairJoinedLineEndings(*this, lines);
     return true;
 }
 
 bool EditorControl::StripLastCharacter() {
     using Scintilla::Message;
     // Notepad4 89b8b36 Edit.cpp::EditStripLastCharacter.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     auto firstLine = Send(Message::LineFromPosition, start);
@@ -37,7 +41,9 @@ bool EditorControl::StripLastCharacter() {
         if (end < Send(Message::GetLineEndPosition, lastLine)) --lastLine;
     }
     const TargetEditGroup group(*this);
-    for (auto line = firstLine; line <= lastLine; ++line) {
+    const auto lines = Send(Message::GetLineCount);
+    // As above, keep unvisited line numbers stable when CR and LF join.
+    for (auto line = lastLine; line >= firstLine; --line) {
         const auto lineStart = Send(Message::PositionFromLine, line);
         const auto lineEnd = Send(Message::GetLineEndPosition, line);
         if (lineEnd > lineStart) {
@@ -45,5 +51,6 @@ bool EditorControl::StripLastCharacter() {
             if (!DeleteTextRange(*this, position, lineEnd)) break;
         }
     }
+    RepairJoinedLineEndings(*this, lines);
     return true;
 }

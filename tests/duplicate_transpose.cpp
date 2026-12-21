@@ -62,7 +62,12 @@ void StreamFixtures(EditorFrame* frame) {
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
     // Literal outcomes from Editor::Duplicate/LineTranspose in pinned 89b8b36.
-    const std::array<Fixture, 22> fixtures = {{
+    const std::array<Fixture, 27> fixtures = {{
+        {"Duplicate", "A\r", 2, 2, "A\r\r\n", 2, 2},
+        {"Duplicate Line", "\nB", 0, 0, "\r\n\nB", 0, 0, Scintilla::EndOfLine::Cr},
+        {"Duplicate Line", "A\nB", 1, 1, "A\rA\nB", 1, 1, Scintilla::EndOfLine::Cr},
+        {"Transpose", "a\rB\n\nq", 4, 4, "a\r\r\nB\nq", 4, 4},
+        {"Transpose", "a\n\rB\nq", 3, 3, "a\nB\r\n\nq", 5, 5},
         {"Duplicate", "", 0, 0, "\n", 0, 0},
         {"Duplicate", "AB", 1, 1, "AB\nAB", 1, 1},
         {"Duplicate", "AB\nC", 1, 0, "AAB\nC", 1, 0},
@@ -187,9 +192,48 @@ void RectangleDuplication(EditorFrame* frame) {
     TestEditor::RequireSelection(editor, 4, 4, "transpose rectangle ends at logical line start");
     History(editor, "ABC\nDEF", "DEF\nABC");
 }
+void ThinDuplication(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::UseFixedWidthFont(editor);
+    for (const bool reverse : {false, true}) {
+        for (const auto label : {"Duplicate Line", "Duplicate"}) {
+            TestEditor::ResetStream(editor, "\nbX1\naX2\n\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+            Rectangle(editor, reverse ? 9 : 0, reverse ? 0 : 9);
+            editor->Send(SetRectangularSelectionAnchorVirtualSpace, 1);
+            editor->Send(SetRectangularSelectionCaretVirtualSpace, 2);
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" && editor->Send(GetSelections) == 4,
+                    "clearing a column leaves four carets including two empty rows");
+            Menu(frame, label);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "\n\nb1\nb1\na2\na2\n\n\nTAIL",
+                        "each row with a thin caret is duplicated once");
+                Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                            editor->Send(GetSelections) == 8 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetSelectionNCaret, reverse ? 5 : 2) == 3,
+                        "duplicated column carets stay in their original column and exclude TAIL");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" && editor->Send(GetSelections) == 4,
+                    "one Undo restores the original four carets");
+            editor->Send(Redo);
+            check();
+        }
+    }
+}
 void MultipleSelectionDuplication(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "A\r\rB", 2, 2, Scintilla::EndOfLine::Lf);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(AddSelection, 4, 4);
+    Menu(frame, "Duplicate Line");
+    Require(TestEditor::Text(editor) == "A\r\r\n\rB\nB", "only the empty line needs a wider separator");
+    Require(editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetSelectionNCaret, 1) == 6,
+            "carets track the widened and ordinary separators");
+    History(editor, "A\r\rB", "A\r\r\n\rB\nB");
     for (const bool line : {false, true}) {
         TestEditor::ResetStream(editor, "AB\nCD", 0, 1, Scintilla::EndOfLine::Lf);
         editor->Send(SetMultipleSelection, 1);
@@ -231,6 +275,32 @@ void VirtualSpaceDuplication(EditorFrame* frame) {
                     editor->Send(GetSelectionNCaretVirtualSpace, 0) == 0,
                 "original virtual columns become positions within inserted text");
         History(editor, "AB\nCD", "AB\nAB\nCD");
+        for (const auto spaces : {1, 3, 4}) {
+            TestEditor::ResetStream(editor, "中\nx", 3, 3, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, spaces);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, spaces);
+            Menu(frame, label);
+            const auto expected = spaces == 1 ? 5 : 8;
+            TestEditor::RequireSelection(editor, expected, expected,
+                                         "duplicating a line from virtual space keeps CRLF and UTF-8 intact");
+            History(editor, "中\nx", "中\r\n中\nx");
+            TestEditor::RequireSelection(editor, expected, expected, "redo restores a complete character boundary");
+        }
+    }
+    for (const bool reverse : {false, true}) {
+        for (const bool newline : {false, true}) {
+            const char* before = newline ? "A\r\n" : "中\nx";
+            const auto start = newline ? 1 : 0;
+            const auto end = newline ? 5 : 6;
+            TestEditor::ResetStream(editor, before, reverse ? 3 : start, reverse ? start : 3);
+            editor->Send(reverse ? SetSelectionNAnchorVirtualSpace : SetSelectionNCaretVirtualSpace, 0, 1);
+            Menu(frame, "Duplicate");
+            TestEditor::RequireSelection(editor, reverse ? end : start, reverse ? start : end,
+                                         "virtual selection endpoint consumes a complete duplicated character");
+            History(editor, before, newline ? "A\r\n\r\n" : "中中\nx");
+            TestEditor::RequireSelection(editor, reverse ? end : start, reverse ? start : end,
+                                         "Redo keeps the duplicated selection outside UTF-8 and CRLF");
+        }
     }
     TestEditor::ResetStream(editor, "AB\nCD", 2, 2);
     editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
@@ -263,6 +333,7 @@ void VirtualSpaceDuplication(EditorFrame* frame) {
 }
 void ShapedSelections(EditorFrame* frame) {
     RectangleDuplication(frame);
+    ThinDuplication(frame);
     MultipleSelectionDuplication(frame);
     VirtualSpaceDuplication(frame);
     std::puts("PASS: rectangle/multiple/virtual selections, exact endpoints and grouped history");

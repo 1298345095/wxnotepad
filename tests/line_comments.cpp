@@ -85,6 +85,12 @@ public:
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    {
+        RectangleFeedback feedback;
+        TestEditor::RequireThinRectangleUnchanged(
+            editor, [&] { Toggle(frame); }, "line comments preserve thin rectangular carets");
+        Require(feedback.count == 1, "line comments warn for a thin rectangle");
+    }
     const int id = frame->GetMenuBar()->FindMenuItem("Edit", "Toggle Line Comment");
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     Choose(frame, "Plain Text");
@@ -168,6 +174,12 @@ void SavedBytes(EditorFrame* frame) {
 void BlankLineComments(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "b\n\nq", 0, 2);
+    editor->SelectLines();
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "// b\n//\nq", "comment includes the last selected empty line");
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "b\n\nq", "uncomment restores both selected lines");
     editor->Send(SetTabWidth, 4);
     bool aligned = true;
     const auto check = [&](const char* original, std::string_view expected, bool tabs) {
@@ -220,6 +232,24 @@ void Selections(EditorFrame* frame) {
     Toggle(frame);
     Require(TestEditor::Text(editor) == "  alpha\n  plain\n     deep\n\nend",
             "first commented line deletes only comments and one pad");
+    const char* joined = "// a\r//\n// b\n// outside";
+    TestEditor::ResetStream(editor, joined);
+    editor->Send(SetSel, editor->Send(PositionFromLine, 3), 0);
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "a\r\nb\n// outside",
+            "uncommenting a marker between CR and LF never removes a comment beyond the selection");
+    Range(editor, 5, 0);
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == joined && !editor->Send(CanUndo), "one Undo restores all selected markers");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "a\r\nb\n// outside", "Redo leaves the unselected marker intact");
+    TestEditor::ResetStream(editor, "a\r//\nb", 3, 3);
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "a\r\nb", "uncommenting a marker-only line joins its two line endings");
+    Range(editor, 3, 3);
+    editor->Send(Undo);
+    editor->Send(Redo);
+    Range(editor, 3, 3);
     TestEditor::ResetStream(editor, "  plain\n  // existing\n");
     editor->Send(SelectAll);
     Toggle(frame);

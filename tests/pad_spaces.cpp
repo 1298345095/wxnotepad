@@ -55,6 +55,16 @@ void History(EditorControl* editor, const char* before, const char* after, intpt
 }
 void StreamFixtures(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    Reset(editor, "bb\n\nlong", 0, 3);
+    editor->SelectLines();
+    Menu(frame);
+    Require(NativeSearch::Text(editor) == "bb\n  \nlong", "pad the selected empty line to the selected width");
+    History(editor, "bb\n\nlong", "bb\n  \nlong", 0, 3);
+    Reset(editor, "bb\n\nlong", 3, 3);
+    editor->SelectLines();
+    Menu(frame);
+    Require(NativeSearch::Text(editor) == "bb\n\nlong" && !editor->Send(Message::CanUndo),
+            "padding one explicitly selected line leaves other lines unchanged");
     struct Fixture {
         const char* name;
         const char* before;
@@ -107,6 +117,8 @@ void Rectangle(EditorControl* editor, intptr_t anchor, intptr_t caret, intptr_t 
 }
 void Rectangles(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { Menu(frame); }, "padding a cleared first column leaves the blank rows and carets intact");
     const char* before = "LLLLLL\nabcd\nx\nabcde\nZ\nTAIL";
     const char* after = "LLLLLL\nabcd\nx   \nabcde\nZ   \nTAIL";
     for (const bool reverse : {false, true}) {

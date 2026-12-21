@@ -136,6 +136,18 @@ void SelectionAndHistory(EditorFrame* frame) {
             "read-only core preserves original bytes and save point");
     TestEditor::RequireSelection(editor, 0, 3, "read-only replacement retains captured formatted endpoint");
     editor->Send(SetReadOnly, 0);
+    for (const char* suffix : {"中", "😀", "\r\n"}) {
+        for (bool reverse : {true, false}) {
+            Reset(editor, std::string("12") + suffix, reverse ? 2 : 0, reverse ? 0 : 2);
+            editor->Send(SetReadOnly, 1);
+            Menu(frame, "To Hexadecimal");
+            editor->Send(SetReadOnly, 0);
+            TestEditor::RequireSelection(editor, reverse ? 2 : 0, reverse ? 0 : 2,
+                                         "read-only conversion does not split the next character or CRLF");
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == suffix, "deleting the selection preserves all adjacent bytes");
+        }
+    }
 
     TestEditor::ResetStream(editor, "head12tail", 4, 6);
     Menu(frame, "To Hexadecimal");
@@ -207,6 +219,22 @@ void SavedBytes(EditorFrame* frame) {
         const EncodingChoice gbk(FileEncoding::Gbk, false, true);
         Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
                 "open a native GBK document for numeric conversion");
+        EditorCoreObservation::SetNativeText(control, "12\x81Z", {{2, 4}});
+        control.Send(SetSel, 2, 0);
+        control.Send(SetReadOnly, 1);
+        Require(control.ConvertNumberRadix(16), "attempt read-only conversion beside a GBK character");
+        control.Send(SetReadOnly, 0);
+        TestEditor::RequireSelection(&control, 2, 0, "read-only conversion keeps the GBK pair together");
+        control.Send(Clear);
+        Require(TestEditor::Text(&control) == "\x81Z" && *control.RawNativeBytes() == NativeByteRanges{{0, 2}},
+                "deleting the selection preserves the adjacent GBK character and its byte range");
+        // The first three bytes of the two GBK pairs also encode a single UTF-8 character.
+        EditorCoreObservation::SetNativeText(control, "1\xe4\xb8\xadZ", {{1, 5}});
+        control.Send(SetSel, 0, 1);
+        control.Send(SetReadOnly, 1);
+        Require(control.ConvertNumberRadix(16), "attempt read-only conversion beside two GBK characters");
+        control.Send(SetReadOnly, 0);
+        TestEditor::RequireSelection(&control, 0, 3, "a valid boundary between GBK pairs stays selectable");
         NativeTextCopy source{"\x81Z15 \x81_16 id17", {{0, 1}, {5, 6}}};
         control.PrepareHexReplacement(source);
         Require(source.raw == NativeByteRanges{{0, 2}, {5, 7}}, "GBK lead bytes consume their ASCII trails");
@@ -225,6 +253,37 @@ void SavedBytes(EditorFrame* frame) {
         control.Send(Redo);
         Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
                 "Redo and Save retain GBK bytes alongside converted numbers");
+        // Removing just the lead bytes makes the remaining ASCII part of
+        // an identifier or a numeric prefix again, even though it stays marked.
+        NativeTextCopy joined{"\x81Z15 \x81_16 0\x81xFF \x81Z15", {{0, 1}, {5, 6}, {11, 12}, {16, 17}}};
+        control.PrepareHexReplacement(joined);
+        EditorCoreObservation::SetNativeText(control, joined.bytes, joined.raw);
+        for (const auto lead : {11, 5, 0})
+            control.Send(DeleteRange, lead, 1);
+        const std::string standalone = "Z15 _16 0xFF \x81Z15";
+        const auto remaining = control.RawNativeBytes();
+        Require(TestEditor::Text(&control) == standalone &&
+                    *remaining == NativeByteRanges{{0, 1}, {4, 5}, {9, 10}, {13, 15}},
+                "retain three standalone ASCII bytes and one complete native character");
+        control.Send(EmptyUndoBuffer);
+        control.Send(SetSavePoint);
+        control.Send(SelectAll);
+        const std::string binary = "Z15 _16 0b11111111 \x81Z0b1111";
+        Require(control.ConvertNumberRadix(2), "convert after deleting native leads");
+        Require(TestEditor::Text(&control) == binary && *control.RawNativeBytes() == NativeByteRanges{{19, 21}},
+                "respect restored identifiers and hexadecimal syntax while preserving the remaining GBK pair");
+        control.Send(Undo);
+        Require(TestEditor::Text(&control) == standalone && *control.RawNativeBytes() == *remaining &&
+                    !control.Send(GetModify),
+                "Undo restores the remaining marked bytes");
+        control.Send(Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == binary,
+                "save converted numbers without changing the intact native character");
+        EditorCoreObservation::SetNativeText(control, "\x81Z15", {{0, 2}});
+        control.Send(SetSel, 4, 1);
+        Require(control.ConvertNumberRadix(16) && TestEditor::Text(&control) == "\x81Z0xf" &&
+                    *control.RawNativeBytes() == NativeByteRanges{{0, 2}},
+                "a selection starting on a native trail keeps the original character intact");
     }
     TestFiles::CheckNativeTransform(frame, directory / "native.txt", "255 \xc2\x81", "0xff \xc2\x81",
                                     [](EditorControl& editor) {

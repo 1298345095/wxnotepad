@@ -37,6 +37,51 @@ void Case(EditorControl* editor, const char* before, intptr_t anchor, intptr_t c
     Require(NativeSearch::Text(editor) == after && !editor->Send(CanRedo), "one Redo restores edit");
     NativeSearch::Selection(editor, expectedCaret, expectedCaret, "Redo restores Enter caret");
 }
+void MultipleCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool reverse : {false, true}) {
+        for (const bool windows : {false, true}) {
+            const auto mode = windows ? Scintilla::EndOfLine::CrLf : Scintilla::EndOfLine::Lf;
+            editor->Send(SetEOLMode, std::to_underlying(mode));
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>("  aa\n\tbb"));
+            editor->Send(SetSel, reverse ? 7 : 3, reverse ? 7 : 3);
+            editor->Send(AddSelection, reverse ? 3 : 7, reverse ? 3 : 7);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            const auto check = [&] {
+                const int top = windows ? 7 : 6;
+                const int bottom = windows ? 14 : 12;
+                Require(NativeSearch::Text(editor) == (windows ? "  a\r\n  a\n\tb\r\n\tb" : "  a\n  a\n\tb\n\tb"),
+                        "each caret inserts its own leading whitespace exactly once");
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetSelectionNCaret, 0) == (reverse ? bottom : top) &&
+                            editor->Send(GetSelectionNCaret, 1) == (reverse ? top : bottom),
+                        "both Enter carets follow their own indentation");
+            };
+            editor->Send(NewLine);
+            check();
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == "  aa\n\tbb" && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == 2,
+                    "Undo restores both original carets and unindented lines");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabIndents, 1);
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a0\n  {}"));
+    editor->Send(SetSel, 1, 1);
+    editor->Send(AddSelection, 6, 6);
+    editor->Send(SetTargetRange, 1, 0);
+    editor->Send(NewLine);
+    Require(NativeSearch::Text(editor) == "a\n0\n  {\n  \t\n  }" && editor->Send(GetSelections) == 2 &&
+                editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetSelectionNCaret, 1) == 11,
+            "an unindented first caret leaves the closing brace and indentation for the second");
+    Require(editor->Send(GetTargetStart) == 1 && editor->Send(GetTargetEnd) == 0,
+            "multi-caret indentation retains the original search target");
+}
 void KeywordIndentBeforePaint(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
@@ -50,6 +95,17 @@ void KeywordIndentBeforePaint(EditorControl* editor) {
         ApplySyntaxLanguage(*editor, language);
         Case(editor, "function test()", 15, 15, "function test()\n\t", 17);
         Case(editor, "% function test()", 17, 17, "% function test()\n", 18);
+        for (const bool reverse : {false, true}) {
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>("% function test()\nfunction test()"));
+            editor->Send(SetSel, reverse ? 33 : 17, reverse ? 33 : 17);
+            editor->Send(AddSelection, reverse ? 17 : 33, reverse ? 17 : 33);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(NewLine);
+            Require(NativeSearch::Text(editor) == "% function test()\n\nfunction test()\n\t" &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 36 : 18) &&
+                        editor->Send(GetSelectionNCaret, 1) == (reverse ? 18 : 36),
+                    "before painting, only the real function keyword indents when multiple carets press Enter");
+        }
     }
 }
 
@@ -98,11 +154,15 @@ public:
                 }
                 std::puts("PASS: delivered schemes preserve delimiter, colon, comment, whitespace and selection rules");
                 TestSyntax::SelectScheme(frame, "JSON", NativeSearch::Command);
+                Case(editor, "a\rb", 2, 2, "a\r\r\nb", 4);
+                Case(editor, "a\rX\nb", 3, 2, "a\r\r\n\nb", 4);
                 Case(editor, "{}", 1, 1, "{\n  \n}", 4);
                 editor->Send(SetEOLMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::CrLf)));
                 Case(editor, "[]", 1, 1, "[\r\n  \r\n]", 5);
                 editor->Send(SetEOLMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::Cr)));
                 Case(editor, "()", 1, 1, "(\r  \r)", 4);
+                Case(editor, "a\nb", 1, 1, "a\r\n\nb", 3);
+                Case(editor, "  a\nb", 3, 3, "  a\r\n  \nb", 7);
                 editor->Send(SetTabWidth, 7);
                 editor->Send(SetIndent, 3);
                 Case(editor, "{", 1, 1, "{\r       ", 9);
@@ -118,6 +178,7 @@ public:
                 NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Auto Indent"));
                 Require(editor->AutoIndentEnabled(), "Auto Indent menu enables the original option");
                 std::puts("PASS: JSON defaults, CRLF/LF/CR, independent widths and enabled/disabled options");
+                MultipleCarets(editor);
                 KeywordIndentBeforePaint(editor);
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

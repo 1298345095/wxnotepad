@@ -3,6 +3,7 @@
 #include "app/status_fields.h"
 #include "editor/editor_control.h"
 #include "editor/occurrence_marking.h"
+#include "editor/selection_scope.h"
 #include "syntax/syntax_scheme.h"
 #include <ScintillaStructures.h>
 #include <wx/statusbr.h>
@@ -59,6 +60,15 @@ StatusTextMetrics MeasureStatusText(PangoLayout* layout, const wxString& text) {
 class BaselineStatusBar final : public wxStatusBar {
 public:
     using wxStatusBar::wxStatusBar;
+
+    bool GetFieldRect(int field, wxRect& rect) const override {
+        if (!wxStatusBar::GetFieldRect(field, rect)) return false;
+        // wxStatusBarGeneric subtracts both borders even for hidden panes.
+        // Its text update passes this rectangle straight to GDK for repaint.
+        rect.width = std::max(0, rect.width);
+        rect.height = std::max(0, rect.height);
+        return true;
+    }
 
 protected:
     void DrawField(wxDC& dc, int field, int textHeight) override {
@@ -230,7 +240,7 @@ void EditorFrame::UpdateCaretStatus() {
     const auto selectionStart = editor_->Send(GetSelectionStart);
     const auto selectionEnd = editor_->Send(GetSelectionEnd);
     const bool selected = selectionStart != selectionEnd;
-    const bool rectangle = editor_->Send(SelectionIsRectangle) != 0;
+    const bool rectangle = IsRectangularSelection(*editor_);
     const wxString characters = selected && rectangle ? wxString("--") : Number(editor_->SelectionCharacterCount());
     wxString bytes;
     if (selected && rectangle)
@@ -241,8 +251,9 @@ void EditorFrame::UpdateCaretStatus() {
     SetField(status, StatusField::Selection, wxString::Format(_("Sel %s / %s"), characters, bytes));
     const auto first = editor_->Send(LineFromPosition, selectionStart);
     const auto last = editor_->Send(LineFromPosition, selectionEnd);
-    const auto lines =
-        selected ? last - first + static_cast<intptr_t>(editor_->Send(PositionFromLine, last) != selectionEnd) : 0;
+    const bool includeLast =
+        selected ? !IsExclusiveLineStart(*editor_, selectionEnd, last) : IsWholeLineSelection(*editor_);
+    const auto lines = last - first + static_cast<intptr_t>(includeLast);
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; %s is the formatted number of selected logical lines.
     SetField(status, StatusField::SelectedLines, wxString::Format(_("SelLn %s"), Number(lines)));
     // Scintilla reports an overtype toggle as a selection update.

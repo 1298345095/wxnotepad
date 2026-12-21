@@ -224,6 +224,15 @@ public:
                 NativeSearch::Click(dialog.get(), wxID_REPLACE_ALL);
                 Require(NativeSearch::Text(editor) == "X X", "selected replacement history drives actual replacement");
                 PresentReady(*dialog, true);
+                replacement->Clear();
+                PresentReady(*dialog, false, true);
+                NativeSearch::Click(dialog.get(), wxID_CANCEL);
+                editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("target target"));
+                editor->Send(Scintilla::Message::SetSel, 0, 6);
+                search.ReplaceNext();
+                Require(NativeSearch::Text(editor) == "X target",
+                        "after switching and cancelling, repeat replacement uses the submitted text");
+                PresentReady(*dialog, true);
                 NativeSearch::Toggle(close, false);
                 for (int index = 0; index < 35; ++index) {
                     query->SetValue(wxString::Format("history-%d", index));
@@ -241,6 +250,14 @@ public:
                             history->GetCount() == 32 && history->GetString(0) == "history-34",
                         "long native query/replacement text survives unchanged without entering bounded MRUs");
                 std::puts("PASS: replacement history, all close actions, original capacity and full-length fields");
+                query->Clear();
+                replacement->Clear();
+                PresentReady(*dialog, false, true);
+                Require(query->IsEmpty() && !dialog->FindWindow(wxID_FORWARD)->IsEnabled(),
+                        "switching to Find keeps a cleared query empty despite previous history");
+                PresentReady(*dialog, true, true);
+                Require(query->IsEmpty() && replacement->IsEmpty() && !dialog->FindWindow(wxID_REPLACE)->IsEnabled(),
+                        "switching back to Replace retains both empty drafts");
                 NativeSearch::Click(dialog.get(), wxID_CANCEL);
                 editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("target target"));
                 PresentReady(*dialog, false);

@@ -21,6 +21,39 @@ void Range(EditorControl* editor, intptr_t anchor, intptr_t caret) {
     Require(editor->Send(Message::GetAnchor) == anchor && editor->Send(Message::GetCurrentPos) == caret,
             "blank-line deletion uses original core anchor/caret movement");
 }
+void WholeLines(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "A\r \n\nB", 2, 2);
+    editor->SelectLines();
+    Menu(frame, false);
+    Require(TestEditor::Text(editor) == "A\r\n\nB", "removal keeps the unselected empty line after a CR");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "A\r \n\nB" && !editor->Send(CanUndo), "undo restores the selected blanks");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "A\r\n\nB", "redo preserves the following empty line");
+    for (const bool merge : {false, true}) {
+        for (const auto [anchor, caret] : {std::pair{2, 2}, std::pair{2, 3}, std::pair{3, 2}}) {
+            constexpr auto before = "A\n\n\nB\n\n\nC";
+            TestEditor::ResetStream(editor, before, anchor, caret);
+            editor->SelectLines();
+            Require(editor->Send(GetSelectionMode) == lines, "whole-line selection on empty lines");
+            Menu(frame, merge);
+            if (merge && anchor == caret) {
+                Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                        "merging a single selected blank line leaves other runs alone");
+                continue;
+            }
+            const auto after = merge || anchor == caret ? "A\n\nB\n\n\nC" : "A\nB\n\n\nC";
+            Require(TestEditor::Text(editor) == after, "only selected whole blank lines are processed");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo whole blank lines once");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "redo changes only selected blank lines");
+        }
+    }
+}
 void Fixtures(EditorFrame* frame) {
     auto* editor = frame->Editor();
     struct Fixture {
@@ -34,7 +67,11 @@ void Fixtures(EditorFrame* frame) {
         intptr_t resultCaret;
     };
     // Literal outcomes of pinned EditRemoveBlankLines, including its final-line exception.
-    const std::array<Fixture, 14> fixtures = {{
+    const std::array<Fixture, 17> fixtures = {{
+        {"remove ends before an unselected LF", "A\r \n\nB", false, 4, 2, "A\r\nB", 3, 3},
+        {"merge retains the last empty line after CR", "A\r \r\n\nB", true, 0, 0, "A\r\n\nB", 0, 0},
+        {"merge retains one empty line and leaves the next run alone", "A\r \n\nB\n \n\nC", true, 0, 9,
+         "A\r\n\nB\n \n\nC", 0, 8},
         {"merge keeps final blank whitespace and EOL", "A\n \r\n\t\rB", true, 4, 4, "A\n\t\rB", 2, 2},
         {"remove whole document from caret", "A\n \r\n\t\rB", false, 4, 4, "A\nB", 2, 2},
         {"merge leading, interior, trailing runs", " \n\t\nA\n\n \r\nB\n \n\t", true, 0, 0, "\t\nA\n \r\nB\n\t", 0, 0},
@@ -71,6 +108,7 @@ void Fixtures(EditorFrame* frame) {
         editor->Send(Redo);
         Require(TestEditor::Text(editor) == fixture.after && editor->Send(GetModify),
                 "one Redo restores the complete blank-line operation");
+        Range(editor, fixture.resultAnchor, fixture.resultCaret);
         std::println("PASS: {}, selection, one-step Undo/Redo and save point", fixture.name);
     }
 }
@@ -121,6 +159,12 @@ void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const bool merge : {true, false}) {
         using enum Scintilla::Message;
+        {
+            RectangleFeedback feedback;
+            TestEditor::RequireThinRectangleUnchanged(
+                editor, [&] { Menu(frame, merge); }, "blank-line deletion cannot span a cleared column");
+            Require(feedback.count == 1, "blank-line commands warn for a thin rectangle");
+        }
         TestEditor::ResetStream(editor, "A\n\n\nB", 4, 1);
         editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);
@@ -263,6 +307,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "private compositor must present the owned editor before native scenarios");
+                WholeLines(frame);
                 Fixtures(frame);
                 NoChange(frame);
                 Protection(frame);

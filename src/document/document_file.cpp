@@ -116,7 +116,11 @@ std::optional<wxString> DocumentFiles::ResolveSaveDestination(const wxString& de
 #ifdef __WXMSW__
             return wxString(target.native());
 #else
-            return wxString::FromUTF8(target.native());
+            // A link may introduce non-UTF-8 bytes. An empty path would let
+            // save preparation create a sibling in the working directory.
+            const auto resolved = wxString::FromUTF8(target.native());
+            if (resolved.empty()) return std::nullopt;
+            return resolved;
 #endif
         }
         if (links == MaximumLinkTraversals) return std::nullopt;

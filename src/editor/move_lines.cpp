@@ -1,8 +1,88 @@
 #include "editor/command_undo_group.h"
 #include "editor/editor_core.h"
+#include "editor/target_edit.h"
+#include <wx/scopeguard.h>
 #include <algorithm>
 
 using Scintilla::Message;
+
+namespace {
+bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool upwards, Scintilla::EndOfLine& mode) {
+    using enum Scintilla::Message;
+    // The core rotates two adjacent blocks, deleting the selected one
+    // before finding its destination by line number. Keep each of the
+    // three new boundaries from joining CR to LF during that rotation.
+    const auto after = upwards ? last + 1 : last + 2;
+    if (editor.Send(GetReadOnly)) return true;
+    const auto left = editor.Send(PositionFromLine, upwards ? first - 1 : first);
+    const auto right = editor.Send(PositionFromLine, upwards ? first : last + 1);
+    const auto end = editor.Send(PositionFromLine, after);
+    const auto joins = [&](intptr_t before, intptr_t next) {
+        return before > 0 && editor.Send(GetCharAt, before - 1) == '\r' && editor.Send(GetCharAt, next) == '\n';
+    };
+    const TargetEditGroup edit(editor, false);
+    if (joins(left, right)) {
+        if (!edit.Insert(right, "\r")) return false;
+    } else if (after == editor.Send(GetLineCount)) {
+        // At EOF the core drops the left block's last separator and
+        // generates one after the right block in the current mode.
+        using enum Scintilla::EndOfLine;
+        if (!upwards && ((mode == Lf && right == end && left > 0 && editor.Send(GetCharAt, left - 1) == '\r') ||
+                         (mode == Cr && first < last && editor.Send(GetCharAt, left) == '\n')))
+            mode = CrLf;
+        return true;
+    } else if (joins(end, left)) {
+        if (!edit.Insert(end, "\n")) return false;
+    } else if (joins(right, end)) {
+        if (!edit.Insert(right, "\n")) return false;
+    } else {
+        return true;
+    }
+    // The original endpoint may now be inside the widened separator.
+    editor.Send(SetSel, editor.Send(PositionFromLine, first), editor.Send(PositionFromLine, last + 1));
+    return true;
+}
+} // namespace
+
+bool EditorControl::Core::TransposeAcrossMixedEndings() {
+    const auto line = pdoc->SciLineFromPosition(sel.MainCaret());
+    if (!line || pdoc->IsReadOnly()) return false;
+
+    // LineTranspose swaps content while leaving separators in place.
+    // Moving an empty line between CR and LF would collapse two lines.
+    const auto start = pdoc->LineStart(line);
+    const auto separator = pdoc->LineEnd(line - 1);
+    if (start - separator != 1) return false;
+    const auto previous = pdoc->LineStart(line - 1);
+    const auto end = pdoc->LineEnd(line);
+    const bool beforeLF =
+        start == end && previous > 0 && pdoc->CharAt(previous - 1) == '\r' && pdoc->CharAt(separator) == '\n';
+    const bool afterCR = previous == separator && pdoc->CharAt(separator) == '\r' && pdoc->CharAt(end) == '\n';
+    if (!beforeLF && !afterCR) return false;
+
+    const Scintilla::Internal::UndoGroup group(pdoc);
+    if (pdoc->InsertString(beforeLF ? separator : start, beforeLF ? "\r" : "\n")) {
+        // Appending LF at the caret can leave it inside the widened separator.
+        SetEmptySelection(start + 1);
+        ScintillaBase::KeyCommand(Message::LineTranspose);
+    }
+    return true;
+}
+
+bool EditorControl::Core::MoveStreamBlock(bool upwards) {
+    const auto first = pdoc->SciLineFromPosition(SelectionStart().Position());
+    const auto end = SelectionEnd().Position();
+    auto last = pdoc->SciLineFromPosition(end);
+    // A stream endpoint at the next line start excludes that row, even at EOF.
+    if (last > first && end == pdoc->LineStart(last)) --last;
+    if (upwards ? first == 0 : last + 1 >= pdoc->LinesTotal()) return false;
+
+    auto& mode = pdoc->eolMode;
+    wxON_BLOCK_EXIT_SET(mode, mode);
+    if (!PrepareLineMove(window_, first, last, upwards, mode)) return false;
+    return RunNativeOperation(
+        [&] { ScintillaBase::WndProc(upwards ? Message::MoveSelectedLinesUp : Message::MoveSelectedLinesDown, 0, 0); });
+}
 
 void EditorControl::MoveLines(bool upwards) {
     // Notepad4 Edit.cpp::EditMoveUp/EditMoveDown at 89b8b36.
@@ -11,9 +91,12 @@ void EditorControl::MoveLines(bool upwards) {
     const auto caretLine = Send(Message::LineFromPosition, caret);
     const auto anchorLine = Send(Message::LineFromPosition, anchor);
     const bool singleLine = caretLine == anchorLine;
+    // Only a stream selection excludes a final endpoint at column zero.
+    // Rectangular and thin selections include every row they span.
+    const bool includeLastRow = Send(Message::GetSelectionMode) != std::to_underlying(Scintilla::SelectionMode::Stream);
     auto first = std::min(caretLine, anchorLine);
     auto last = std::max(caretLine, anchorLine);
-    if (!singleLine && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
+    if (!singleLine && !includeLastRow && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
     if (upwards ? first == 0 : last + 1 >= Send(Message::GetLineCount)) return;
 
     const CommandUndoGroup group(*core_);
@@ -23,14 +106,28 @@ void EditorControl::MoveLines(bool upwards) {
         if (!upwards) Send(Message::GotoLine, destination);
         Send(Message::LineTranspose);
         const auto target = Send(Message::PositionFromLine, destination);
-        Send(Message::SetSel, target + anchor - start, target + caret - start);
+        SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
         Send(Message::ChooseCaretX);
     } else {
+        const bool finalBlank = includeLastRow && Send(Message::PositionFromLine, last) == Send(Message::GetLength);
+        // Line mode would expand the core's exclusive end to include the
+        // following line. Select the exact block once, including empty lines.
+        if (includeLastRow) {
+            Send(Message::SetSel, Send(Message::PositionFromLine, first), Send(Message::PositionFromLine, last + 1));
+        } else if (Send(Message::GetSelections) > 1) {
+            // ClearSelection would delete all ranges while copying only the main block.
+            Send(Message::SetSel, anchor, caret);
+        }
+        // An empty final line has no bytes to include in the stream range.
+        // Move the preceding part first, then swap the final two lines.
+        if (!core_->MoveStreamBlock(upwards)) return;
         if (upwards) {
-            Send(Message::MoveSelectedLinesUp);
+            if (finalBlank && !Send(Message::GetReadOnly)) {
+                Send(Message::GotoLine, last);
+                Send(Message::LineTranspose);
+            }
             --first;
         } else {
-            Send(Message::MoveSelectedLinesDown);
             ++first;
             last += 2;
         }

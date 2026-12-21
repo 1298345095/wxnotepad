@@ -74,10 +74,15 @@ std::optional<wxString> FileFavorites::Resolve(const wxString& entry) {
     if (wxFileName(entry).GetExt().CmpNoCase("lnk") == 0) {
         const auto target = ShellLinks::ReadTarget(entry, 0);
         if (!target) return {};
-        wxFileName targetPath(ExpandWindowsEnvironment(*target));
-        targetPath.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE, wxFileName(entry).GetPath());
-        const wxString resolved = targetPath.GetFullPath();
-        return resolved;
+        const auto resolve = [&](const wxString& path) {
+            wxFileName targetPath(path);
+            targetPath.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE, wxFileName(entry).GetPath());
+            return targetPath.GetFullPath();
+        };
+        const auto literal = resolve(*target);
+        // A new environment variable must not redirect an existing favorite.
+        if (!target->Contains('%') || wxFileExists(literal) || wxDirExists(literal)) return literal;
+        return resolve(ExpandWindowsEnvironment(*target));
     }
     return entry;
 #else

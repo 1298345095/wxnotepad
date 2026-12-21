@@ -4,8 +4,16 @@ Issue #71 retains the clipboard decisions of Notepad4 revision
 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`, specifically
 `scintilla/win32/ScintillaWin.cxx` (`CopyToClipboard`, `Paste`) and
 `scintilla/src/Editor.cxx` (`CopySelectionRange`, `InsertPasteShape`).
-The original core still owns selection extraction, rectangle insertion, line
+The original core still owns general selection extraction, rectangle insertion, line
 insertion, EOL conversion, multiple selections and undo groups.
+
+For a single nonempty whole-line selection, wxnotepad includes the actual final
+line ending in Copy, Cut and Swap. The pinned core's displayed selection stops
+before that ending, while ClearSelection deletes it. Copying the deletion range
+preserves a trailing blank row when the user pastes the lines back. A final
+line without a terminator still has none on the clipboard. Explicit Cut Line
+uses the same physical rows as Copy Line in whole-line mode, without expanding
+the exclusive end into the following row.
 
 Windows publishes `CF_UNICODETEXT` together with the original tags:
 

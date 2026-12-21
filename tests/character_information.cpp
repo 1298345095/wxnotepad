@@ -240,6 +240,10 @@ void HexSamples(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "A\nB" && !editor->Send(GetModify) && !editor->Send(CanUndo),
             "read-only Show Hex performs no edit and preserves history");
     TestEditor::RequireSelection(editor, 2, 3, "read-only command retains original clamped selection movement");
+    TestEditor::ResetStream(editor, "A123中", 0, 1);
+    editor->Send(SetReadOnly, 1);
+    NativeSearch::Command(frame, id);
+    TestEditor::RequireSelection(editor, 1, 4, "read-only Show Hex stops before a partial UTF-8 character");
     TestEditor::ResetStream(editor, "A", 1, 1);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(!frame->GetMenuBar()->IsEnabled(id), "Show Hex retains original empty-selection disablement");

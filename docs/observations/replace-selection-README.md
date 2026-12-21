@@ -15,8 +15,28 @@ match only if its end is at or before the live selection end, and stops at the
 first crossing match. Thus assertions retain document context, consuming matches
 cannot extend outside the selected range, and an empty match at the selection
 end can insert text there. Growth/shrinkage follows core byte-position updates.
-The original character/pattern-leading-caret progress rules remain shared with
-Replace All.
+Replace All and In Selection share the same progress rules. The wx adapter
+corrects a skip in the pinned commands when a pattern beginning with `^`
+consumes a complete line ending. The next original line remains eligible,
+even when deleting the match or replacing it with the same text. Deleting
+only a prefix still visits each original line start once.
+
+When a replacement joins two lines, the next Boost search also accepts the
+original line start at the beginning of the remaining range. For that search,
+`(?:^|\G)` replaces a leading `^` in ordinary branches and capturing or
+noncapturing groups, preserving capture numbers. The adapter skips quoted
+spans and character classes and recognizes lookarounds and common inline
+modifiers such as `(?i)` and `(?i:...)`. At modifiers that disable multiline
+mode, extended syntax or other unrecognized group prefixes it leaves the
+remaining pattern unchanged. Anchors in that suffix use the original
+engine's interpretation of the current search range.
+
+For Boost patterns with alternatives, skipping to the next line would miss
+other matches on the same line. After a consuming match exposes a line start
+without consuming a line ending, the next forward search suppresses `^` at
+that position only. For example, deleting `^x|y` from `xxyy` leaves `x` after
+three replacements. A following original line start remains eligible, and
+ordinary Find commands do not inherit the temporary option.
 
 Selection endpoints follow the original core: insertion at the beginning of a
 still-nonempty selection moves that endpoint past inserted bytes. After replacing

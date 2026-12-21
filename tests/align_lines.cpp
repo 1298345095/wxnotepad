@@ -19,6 +19,11 @@ void Require(bool condition, const char* message) {
 }
 void Left(EditorControl* editor) {
     using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "b  c\n\nq", 5, 0);
+    editor->SelectLines();
+    editor->AlignLines(AlignmentMode::Left);
+    Require(TestEditor::Text(editor) == "b c\n\nq", "align the selected lines");
+    TestEditor::RequireSelection(editor, 5, 0, "alignment keeps the selected empty line in the reverse selection");
     const std::string binary("x  y\0z  w", 9);
     TestEditor::ResetStream(editor, "");
     editor->Send(AddText, binary.size(), reinterpret_cast<intptr_t>(binary.data()));
@@ -41,6 +46,17 @@ void Left(EditorControl* editor) {
             "one Undo restores original bytes and save point");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "  one two\r\n  three\nTAIL", "Redo restores left alignment");
+    const char* joined = "a\r \t\nb   c\nout   side";
+    TestEditor::ResetStream(editor, joined);
+    editor->Send(SetSel, 0, editor->Send(PositionFromLine, 3));
+    Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete &&
+                TestEditor::Text(editor) == "a\r\nb c\nout   side",
+            "joining CR and LF never applies alignment outside the selected lines");
+    TestEditor::RequireSelection(editor, 0, 7, "alignment ends before the unselected line after a join");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == joined && !editor->Send(CanUndo), "one Undo restores the separate endings");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 0, 7, "Redo selects only the aligned lines after a join");
 }
 void Right(EditorControl* editor) {
     TestEditor::ResetStream(editor, "  a   b \n    c d\n  12345678", 26, 1);
@@ -341,6 +357,13 @@ void OriginalEdges(EditorControl* editor) {
 void HistoryAndProtection(EditorControl* editor) {
     using enum Scintilla::Message;
     using enum AlignmentMode;
+    TestEditor::RequireThinRectangleUnchanged(
+        editor,
+        [&] {
+            Require(editor->AlignLines(Left) == AlignmentResult::RectangularSelection,
+                    "alignment rejects a thin rectangle");
+        },
+        "alignment preserves thin rectangular carets");
     TestEditor::ResetStream(editor, "a b\nc d", 1, 6);
     editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
     editor->Send(Undo);
@@ -483,6 +506,29 @@ void NativeBufferBoundary(EditorFrame* frame, const std::filesystem::path& path)
     editor.Send(Redo);
     Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == after,
             "Redo and Save preserve both runs of native bytes");
+
+    const auto check = [&](AlignmentMode mode, std::string_view reference, const std::string& expected,
+                           intptr_t padding) {
+        TestFiles::WriteBytes(path, "\x81\n\x81 x\n" + std::string(reference));
+        Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened,
+                "load isolated GBK leads for alignment");
+        editor.Send(DeleteRange, 1, 1);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SelectAll);
+        Require(editor.AlignLines(mode) == AlignmentResult::Complete && TestEditor::Text(&editor) == expected &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{padding, padding + 2}},
+                "alignment counts a joined GBK pair as one column and keeps the word separator");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "\x81\x81 x\n" + std::string(reference) &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{0, 2}},
+                "Undo restores spacing and native character boundaries");
+        editor.Send(Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                "Redo and Save keep native alignment bytes");
+    };
+    check(AlignmentMode::Justify, "123", "\x81\x81 x\n123", 0);
+    check(AlignmentMode::Right, "12345", "  \x81\x81 x\n12345", 2);
+    check(AlignmentMode::Center, "12345", " \x81\x81 x\n12345", 1);
 }
 #endif
 void SavedBytes(EditorFrame* frame) {

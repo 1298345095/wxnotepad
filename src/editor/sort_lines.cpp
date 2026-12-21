@@ -2,6 +2,7 @@
 #include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "UniConversion.h"
 #include <ScintillaTypes.h>
@@ -184,25 +185,28 @@ std::string FormatSortLines(const std::vector<SortLine>& lines, std::string_view
     return output;
 }
 
-void RestoreSortRectangle(EditorControl& editor, intptr_t caretLine, intptr_t anchorLine, intptr_t caretColumn,
-                          intptr_t anchorColumn, size_t eolLength) {
+void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode selectionMode, bool backwards,
+                          SelectionColumns columns, size_t eolLength) {
     using enum Scintilla::Message;
     const auto targetStart = editor.Send(GetTargetStart);
     auto targetEnd = editor.Send(GetTargetEnd);
     editor.Send(ClearSelections);
     if (targetStart == targetEnd) {
-        editor.Send(SetSel, targetStart, targetStart);
+        SetSelectionAfterEdit(editor, targetStart, targetStart);
         return;
     }
-    // Preserve the original endpoint subtraction even for an unterminated result.
+    // A regular rectangle retains the original endpoint subtraction. For
+    // Thin, the caller counts only a terminator actually written after the last row.
     targetEnd -= static_cast<intptr_t>(eolLength);
     const auto firstLine = editor.Send(LineFromPosition, targetStart);
     const auto lastLine = editor.Send(LineFromPosition, targetEnd);
-    const auto caret = editor.Send(FindColumn, anchorLine > caretLine ? firstLine : lastLine, caretColumn);
-    const auto anchor = editor.Send(FindColumn, anchorLine > caretLine ? lastLine : firstLine, anchorColumn);
+    const auto caret = editor.Send(FindColumn, backwards ? firstLine : lastLine, columns.caret);
+    const auto anchor = editor.Send(FindColumn, backwards ? lastLine : firstLine, columns.anchor);
     if (caret != anchor) {
-        editor.Send(SetRectangularSelectionCaret, caret);
-        editor.Send(SetRectangularSelectionAnchor, anchor);
+        RestoreRectangle(editor, selectionMode, anchor, caret, columns.emptyRowSpace);
+    } else if (selectionMode == Scintilla::SelectionMode::Thin) {
+        // A single surviving row still has a column caret.
+        editor.Send(SetSel, caret, caret);
     } else {
         editor.Send(SetSel, targetStart, targetStart);
     }
@@ -222,24 +226,21 @@ void EditorControl::SortLines(unsigned options) {
     const auto caret = Send(Message::GetCurrentPos);
     const auto anchor = Send(Message::GetAnchor);
     if (caret == anchor) return;
-    const bool rectangular = Send(Message::SelectionIsRectangle);
+    const auto selectionMode = static_cast<Scintilla::SelectionMode>(Send(Message::GetSelectionMode));
+    const bool rectangular = IsRectangularSelection(selectionMode);
     const auto caretLine = Send(Message::LineFromPosition, caret);
     const auto anchorLine = Send(Message::LineFromPosition, anchor);
-    const auto caretColumn = Send(Message::GetColumn, caret, caretLine);
-    const auto anchorColumn = Send(Message::GetColumn, anchor, anchorLine);
+    const auto columns = GetSelectionColumns(*this, selectionMode, anchor, caret);
     const auto firstLine = std::min(caretLine, anchorLine);
     auto lastLine = std::max(caretLine, anchorLine);
-    if (!rectangular) {
-        const auto end = Send(Message::GetSelectionEnd);
-        if (end <= Send(Message::PositionFromLine, lastLine)) --lastLine;
-    }
+    if (IsExclusiveLineStart(*this, Send(Message::GetSelectionEnd), lastLine)) --lastLine;
     if (lastLine - firstLine + 1 < 2) return;
 
     const TargetEditGroup group(*this);
     if (rectangular && !PadWithSpaces(!(options & SortOption::Shuffle), true)) return;
     const auto targetStart = Send(Message::PositionFromLine, firstLine);
     const auto targetEnd = Send(Message::PositionFromLine, lastLine + 1);
-    const auto column = rectangular ? std::min(caretColumn, anchorColumn) : caretColumn;
+    const auto column = rectangular ? std::min(columns.caret, columns.anchor) : columns.caret;
     const auto raw = RawNativeBytes();
     std::vector<SortLine> lines;
     lines.reserve(static_cast<size_t>(lastLine - firstLine + 1));
@@ -253,9 +254,22 @@ void EditorControl::SortLines(unsigned options) {
                                                                     : "\n";
     NativeByteRanges outputRanges;
     auto output = FormatSortLines(lines, eol, *raw, outputRanges);
-    if (!output.empty() && Send(Message::GetLineEndPosition, lastLine) == targetEnd)
-        output.resize(output.size() - eol.size());
-    Send(Message::SetTargetRange, targetStart, targetEnd);
+    const bool unterminated = Send(Message::GetLineEndPosition, lastLine) == targetEnd;
+    if (!output.empty() && unterminated) output.resize(output.size() - eol.size());
+    // An LF after an outside CR, or a CR before an outside LF, would
+    // consume an empty line. Widen only that generated separator to CRLF.
+    if (output.starts_with('\n') && targetStart > 0 && Send(Message::GetCharAt, targetStart - 1) == '\r') {
+        output.insert(output.begin(), '\r');
+        for (auto& range : outputRanges) {
+            ++range.start;
+            ++range.end;
+        }
+    }
+    if (output.ends_with('\r') && Send(Message::GetCharAt, targetEnd) == '\n') output += '\n';
+    const auto replaceEnd = output.empty() && (rectangular || IsWholeLineSelection(*this))
+                                ? LineDeletionEnd(*this, targetStart, targetEnd)
+                                : targetEnd;
+    Send(Message::SetTargetRange, targetStart, replaceEnd);
     // Ordinary replacement intentionally preserves the original identical-byte history.
     const auto revision = DocumentRevision();
     const auto inserted = ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
@@ -266,8 +280,9 @@ void EditorControl::SortLines(unsigned options) {
         return;
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
-        Send(Message::SetSel, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
+        SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
     } else {
-        RestoreSortRectangle(*this, caretLine, anchorLine, caretColumn, anchorColumn, eol.size());
+        const auto trailingBytes = unterminated && selectionMode == Scintilla::SelectionMode::Thin ? 0 : eol.size();
+        RestoreSortRectangle(*this, selectionMode, anchorLine > caretLine, columns, trailingBytes);
     }
 }

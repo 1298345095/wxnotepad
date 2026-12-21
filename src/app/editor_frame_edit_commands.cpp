@@ -3,6 +3,7 @@
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
 #include "editor/editor_ids.h"
+#include "editor/selection_scope.h"
 #include "settings/settings_store.h"
 #include <utility>
 #include <wx/menu.h>
@@ -472,7 +473,7 @@ void EditorFrame::AppendLineCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (ShowSortLinesDialog(this, sortOptions_, editor_->Send(Scintilla::Message::SelectionIsRectangle)))
+            if (ShowSortLinesDialog(this, sortOptions_, IsRectangularSelection(*editor_)))
                 editor_->SortLines(sortOptions_);
             editor_->SetFocus();
         },
@@ -890,9 +891,11 @@ void EditorFrame::UpdateTimestamps() {
     request.options.boostRegex = false;
     request.options.legacyRegex = true;
     timestamps.Configure(std::move(request));
-    const auto result = editor_->Send(Scintilla::Message::GetSelectionEmpty)
-                            ? timestamps.ReplaceAll()
-                            : timestamps.ReplaceInSelection(SearchSession::SelectionRepair::AfterUndoGroup);
+    const bool wholeDocument =
+        editor_->Send(Scintilla::Message::GetSelectionEmpty) &&
+        editor_->Send(Scintilla::Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream);
+    const auto result = wholeDocument ? timestamps.ReplaceAll()
+                                      : timestamps.ReplaceInSelection(SearchSession::SelectionRepair::AfterUndoGroup);
     if (result.status == ReplaceAllStatus::EditFailed) {
         ShowReplacementFailure(this);
     } else if (result.status == ReplaceAllStatus::RectangularSelection) {

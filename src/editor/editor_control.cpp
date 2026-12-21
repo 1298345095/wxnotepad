@@ -7,6 +7,7 @@
 #include "editor/editor_core.h"
 #include "editor/command_undo_group.h"
 #include "editor/platform/clipboard.h"
+#include "editor/selection_scope.h"
 #include "diagnostics/trace.h"
 #include <wx/dcclient.h>
 #include <wx/wupdlock.h>
@@ -25,6 +26,10 @@ namespace core = Scintilla::Internal;
 wxDEFINE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
 
 namespace {
+bool UseLineClipboardTag(LineSelectionMode mode) {
+    return (std::to_underlying(mode) & std::to_underlying(LineSelectionMode::VisualStudio)) != 0;
+}
+
 // Like Styles.cpp::ScaleStylePixel, round once and apply the minimum after
 // scaling. MulDiv returns -1 when the result cannot fit in a signed int.
 int ScaleStylePixel(double value, int dpi, intptr_t zoom) {
@@ -302,7 +307,7 @@ void EditorControl::ApplyStylePixelSettings(std::optional<SyntaxLanguage> langua
 void EditorControl::Copy() {
     // Notepad4.cpp::IDM_EDIT_COPY at 89b8b36; see licenses/Notepad4.txt.
     if (Send(Message::GetSelectionEmpty) && lineSelectionMode_ != LineSelectionMode::None)
-        Send(Message::LineCopy, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
+        CopyLine();
     else
         Send(Message::Copy);
 }
@@ -315,6 +320,7 @@ bool EditorControl::CopyAdd() {
         return true;
     }
     const bool empty = Send(Message::GetSelectionEmpty);
+    if (empty && IsWholeLineSelection(*this)) return true;
     if (!empty && Send(Message::SelectionIsRectangle)) return false;
     core_->RunNativeOperation([&] {
         std::string added;
@@ -377,22 +383,29 @@ void EditorControl::Cut() {
     }
     // Whole-line cuts bypass WndProc's resource failure handling.
     const auto column = Send(Message::GetColumn, Send(Message::GetCurrentPos), -1);
-    core_->RunNativeOperation([&] { core_->CutLines(column); });
+    core_->RunNativeOperation([&] { core_->CutLines(UseLineClipboardTag(lineSelectionMode_), column); });
 }
 
-void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
+void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column) {
     const auto mode = window_.GetLineSelectionMode();
     auto initial = CommandUndoGroup::Capture(*this);
     // Match Editor::WndProc(LineCut), including its inclusive last line
     // and reversed endpoints. Clipboard callbacks must run outside our undo group.
     const auto first = pdoc->SciLineFromPosition(SelectionStart().Position());
     const auto last = pdoc->SciLineFromPosition(SelectionEnd().Position());
-    SetSelection(pdoc->LineStart(first), pdoc->LineStart(last + 1));
-    const auto status = PrepareCut((std::to_underlying(mode) & 1) != 0);
+    const auto start = pdoc->LineStart(first);
+    const auto end = pdoc->LineStart(last + 1);
+    // The exclusive end already includes the last EOL. Line mode would expand it into the next row.
+    const bool expandedRows = sel.selType == core::Selection::SelTypes::lines;
+    if (expandedRows)
+        window_.Send(Message::SetSel, end, start);
+    else
+        SetSelection(start, end);
+    const auto status = PrepareCut(lineCopy);
     if (status == CutStatus::Stale) return;
 
     const CommandUndoGroup group(*this, std::move(initial));
-    if (status == CutStatus::Ready) ClearSelection();
+    if (status == CutStatus::Ready) ClearCutSelection(expandedRows);
     SetLastXChosen();
     if (!column) return;
     auto line = window_.Send(Message::LineFromPosition, window_.Send(Message::GetCurrentPos));
@@ -406,12 +419,12 @@ void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
 
 void EditorControl::CopyLine() {
     // Original IDM_EDIT_COPYLINE: the low mode bit controls line-copy metadata.
-    Send(Message::LineCopy, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
+    Send(Message::LineCopy, UseLineClipboardTag(lineSelectionMode_));
 }
 
 void EditorControl::CutLine() {
     // Explicit Cut Line retains the core's position, unlike caret-only Cut.
-    core_->RunNativeOperation([&] { core_->CutLines(std::nullopt); });
+    Send(Message::LineCut, UseLineClipboardTag(lineSelectionMode_));
 }
 
 void EditorControl::DeleteLine() {
@@ -605,8 +618,11 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
     UpdateLineNumberMargin();
     UpdateBookmarkMargin();
     if (message == Message::FoldAll) core_->RepairFoldSelection();
-    if (message == Message::SetZoom || message == Message::ZoomIn || message == Message::ZoomOut)
+    if (message == Message::SetZoom || message == Message::ZoomIn || message == Message::ZoomOut) {
         ApplyStylePixelSettings();
+        // Margin and font measurements can each reproject the selection.
+        core_->RestoreNativeRectangleRanges(true);
+    }
     core_->SelectionRevision();
     return result;
 }
@@ -651,6 +667,28 @@ void EditorControl::SetInitialNativeBytes(NativeByteSnapshot ranges) {
 
 NativeByteSnapshot EditorControl::RawNativeBytes() const {
     return core_->RawNativeBytes();
+}
+
+bool EditorControl::IsNativeTrailByte(intptr_t position) {
+    const auto raw = RawNativeBytes();
+    const auto range = std::ranges::upper_bound(*raw, position, {}, &NativeByteRange::end);
+    const auto* doc = core_->pdoc;
+    if (range == raw->end() || range->start >= position || doc->UCharAt(position - 1) < 0x80) return false;
+    // Retained byte ranges without a known page can still contain a native pair.
+    if (!nativeBufferCodePage_) return true;
+    const int page = static_cast<int>(*nativeBufferCodePage_);
+    if (!core::IsDBCSCodePage(page)) return false;
+
+    // After a deletion a marked delimiter may follow a complete pair.
+    // An ASCII byte cannot lead a DBCS pair. Restart just after the last
+    // one so checking successive punctuation in a long run stays linear.
+    auto i = position;
+    while (i > range->start && doc->UCharAt(i - 1) >= 0x80)
+        --i;
+    while (i < position) {
+        i += core::DBCSIsLeadByte(page, doc->UCharAt(i)) && core::DBCSIsTrailByte(page, doc->UCharAt(i + 1)) ? 2 : 1;
+    }
+    return i > position;
 }
 
 std::string EditorControl::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
@@ -820,23 +858,13 @@ void EditorControl::PrepareHexReplacement(NativeTextCopy& replacement) const {
 
     // Keep escaped ASCII syntax such as $0 available to the formatter,
     // except when it belongs to a double-byte character (e.g. GBK 81 5C).
-    const bool dbcs = core::IsDBCSCodePage(page);
+    const std::string_view bytes(replacement.bytes);
     for (const auto& span : escaped) {
-        for (auto pos = span.start; pos < span.end;) {
-            const auto start = pos;
-            const auto lead = static_cast<unsigned char>(replacement.bytes[pos++]);
-            if (lead <= 0x7f) continue;
-            if (dbcs && core::DBCSIsLeadByte(page, lead) && static_cast<size_t>(pos) < replacement.bytes.size()) {
-                // An ASCII trail may be typed directly. Never consume the
-                // first byte of a neighbouring Unicode scalar as a trail.
-                const auto trail = static_cast<unsigned char>(replacement.bytes[pos]);
-                if ((pos < span.end || trail <= 0x7f) && core::DBCSIsTrailByte(page, trail)) ++pos;
-            }
-            if (!replacement.raw.empty() && replacement.raw.back().end == start)
-                replacement.raw.back().end = pos;
-            else
-                replacement.raw.push_back({start, pos});
-        }
+        // An ASCII trail may be typed directly. Never consume the first
+        // byte of a neighbouring Unicode scalar as a trail.
+        auto end = static_cast<size_t>(span.end);
+        if (end < bytes.size() && static_cast<unsigned char>(bytes[end]) <= 0x7f) ++end;
+        AppendNativeCharacters(replacement.raw, bytes.substr(span.start, end - span.start), span.start, page);
     }
 }
 

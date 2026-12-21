@@ -249,6 +249,40 @@ void NativeDocumentCompletion(EditorFrame* frame) {
         }
     }
     Require(passed, "completion must distinguish native GBK bytes from identical UTF-8");
+
+    const auto checkAsciiTrail = [&](bool candidate, bool deleteLead) {
+        // The apparent 'a' belongs to GBK 81 61 until the first byte is deleted.
+        const intptr_t lead = candidate ? 0 : 6;
+        NativeTextCopy text{candidate ? "\x81"
+                                        "alpha al"
+                                      : "alpha \x81"
+                                        "al",
+                            {{lead, lead + 2}}};
+        editor.PrepareHexReplacement(text);
+        editor.Send(TargetWholeDocument);
+        editor.ReplaceTargetWithNativeBytes(text.bytes, text.raw);
+        if (deleteLead) editor.Send(DeleteRange, lead, 1);
+        editor.Send(GotoPos, editor.Send(GetLength));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto before = TestEditor::Text(&editor);
+        const auto raw = editor.RawNativeBytes();
+        CompleteWord(editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
+        const auto expected = deleteLead ? "alpha alpha" : before;
+        if (TestEditor::Text(&editor) != expected || bool(editor.Send(CanUndo)) != deleteLead) {
+            std::println(stderr, "GBK word: candidate={} deleted={} length={} expected={}", candidate, deleteLead,
+                         editor.Send(GetLength), expected.size());
+            passed = false;
+        }
+        if (editor.Send(CanUndo)) editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == *raw && !editor.Send(GetModify),
+                "Undo restores the original marked word and input prefix");
+    };
+    for (bool candidate : {false, true}) {
+        checkAsciiTrail(candidate, false);
+        checkAsciiTrail(candidate, true);
+    }
+    Require(passed, "completion respects native word boundaries before and after lead-byte deletion");
 }
 #endif
 void EscapePrefixCompletion(EditorFrame* frame) {

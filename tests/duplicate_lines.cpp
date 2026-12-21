@@ -82,9 +82,37 @@ void NativeDuplicates(EditorFrame* frame) {
     check("é\né\né", {{3, 5}}, SortOption::RemoveUnique, "é\né", {});
     check("é\nÉ\né", {{0, 2}, {3, 5}, {6, 8}}, SortOption::IgnoreCase | SortOption::MergeDuplicate, "é\nÉ",
           {{0, 2}, {3, 5}});
+    EditorCoreObservation::SetNativeText(editor, "p\ré\n\nq", {{2, 4}});
+    editor.Send(SetSel, 2, 6);
+    editor.SortLines();
+    Require(TestEditor::Text(&editor) == "p\r\r\né\nq" && *editor.RawNativeBytes() == NativeByteRanges{{4, 6}},
+            "widening a leading blank separator shifts native bytes with their line");
+    editor.Send(Undo);
+    Require(*editor.RawNativeBytes() == NativeByteRanges{{2, 4}}, "Undo restores native offsets before the empty line");
+    editor.Send(Redo);
+    Require(*editor.RawNativeBytes() == NativeByteRanges{{4, 6}}, "Redo restores native offsets after the empty line");
 }
 
 void StreamFixtures(EditorFrame* frame) {
+    for (const bool reverse : {false, true}) {
+        auto* editor = frame->Editor();
+        Reset(editor, "A\rx\nx\n\nB", reverse ? 4 : 2, reverse ? 2 : 4);
+        editor->SelectLines();
+        Command(frame, false);
+        Require(TestEditor::Text(editor) == "A\r\n\nB", "dropping all selected rows keeps the next empty line");
+        Range(editor, 3, 3);
+        History(editor, "A\rx\nx\n\nB", "A\r\n\nB");
+        Range(editor, 3, 3);
+    }
+    for (const bool merge : {true, false}) {
+        auto* editor = frame->Editor();
+        Reset(editor, "p\n\n\nq", 2, 3);
+        editor->SelectLines();
+        Command(frame, merge);
+        const auto expected = merge ? "p\n\nq" : "p\nq";
+        Require(TestEditor::Text(editor) == expected, "both selected empty lines participate in duplicate filtering");
+        History(editor, "p\n\n\nq", expected);
+    }
     struct Fixture {
         bool merge;
         const char* before;
@@ -96,7 +124,9 @@ void StreamFixtures(EditorFrame* frame) {
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
     // Literal results from EditSortLines(DontSort | MergeDuplicate/RemoveDuplicate), 89b8b36.
-    const std::array<Fixture, 22> fixtures = {{
+    const std::array<Fixture, 24> fixtures = {{
+        {true, "x\nx\n\nB", 0, 4, "x\r\n\nB", 0, 3, Scintilla::EndOfLine::Cr},
+        {false, "A\rx\nx\n\nB", 6, 2, "A\r\nB", 3, 3},
         {true, "A\nB\nA\nC\nA", 0, 9, "A\nB\nC", 0, 5},
         {false, "A\nB\nA\nC\nA", 9, 0, "B\nC", 3, 0},
         {true, "PRE\nA\nB\nA\nTAIL", 5, 10, "PRE\nA\nB\nTAIL", 4, 8},
@@ -132,6 +162,7 @@ void StreamFixtures(EditorFrame* frame) {
         Require(editor->Send(Message::GetEOLMode) == static_cast<intptr_t>(std::to_underlying(fixture.mode)),
                 "current EOL mode survives");
         History(editor, fixture.before, fixture.after);
+        Range(editor, fixture.resultAnchor, fixture.resultCaret);
     }
     std::puts("PASS: case-sensitive nonadjacent groups, empty/Unicode lines, partial/reversed endpoints, current EOL "
               "construction, final termination and identical replacement history");
@@ -222,6 +253,35 @@ void Rectangles(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->SetIndentationWidths(4, 4);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "p\rab\nab\n\nq", 0, 0);
+        Rectangle(editor, reverse ? 7 : 3, reverse ? 3 : 7);
+        Command(frame, false);
+        Require(TestEditor::Text(editor) == "p\r\n\nq", "rectangle filtering keeps the next empty row");
+        Range(editor, 3, 3);
+        History(editor, "p\rab\nab\n\nq", "p\r\n\nq");
+        Range(editor, 3, 3);
+        for (const bool merge : {false, true}) {
+            Reset(editor, "p\rabX\nabX\n\nq", 0, 0);
+            Rectangle(editor, reverse ? 9 : 4, reverse ? 4 : 9);
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == "p\rab\nab\n\nq" && editor->Send(GetSelections) == 2,
+                    "clearing a column leaves two duplicate rows");
+            Command(frame, merge);
+            const auto expected = merge ? "p\rab\n\nq" : "p\r\n\nq";
+            const auto after = merge ? 4 : 3;
+            Require(TestEditor::Text(editor) == expected && editor->Send(GetSelections) == 1,
+                    "filtering column carets preserves the following unselected blank row");
+            Range(editor, after, after);
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "p\rab\nab\n\nq" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+                    "Undo restores both column carets");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == expected, "Redo preserves the outside row");
+            Range(editor, after, after);
+        }
+    }
     for (const bool reverse : {false, true})
         for (const bool merge : {true, false})
             RectangleDirection(frame, reverse, merge);

@@ -43,7 +43,8 @@ public:
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
-    NativeByteRanges SelectedNativeRanges();
+    // Pass selected text when parsing ASCII syntax across native byte marks.
+    NativeByteRanges SelectedNativeRanges(std::string_view syntaxText = {});
     std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
     void ClipboardSelection(Scintilla::Internal::SelectionText& text) const;
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const;
@@ -56,6 +57,7 @@ public:
     void RequestScrollWidthUpdate() noexcept { scrollWidthDirty_ = true; }
     void Resize();
     void UpdateWrapLayout();
+    void RestoreNativeRectangleRanges(bool refreshStyles = false);
     void FlushPendingUIUpdate() { NotifyUpdateUI(); }
     void DpiChanged();
     void Character(std::string_view text);
@@ -74,7 +76,9 @@ public:
     bool IsCurrent(const EditTarget& target) const;
     // A stale Swap must not clear the clipboard when its Paste was abandoned.
     bool PasteWithEncoding(std::optional<unsigned> nativeCodePage, std::optional<intptr_t> selectFrom = std::nullopt);
-    void CutLines(std::optional<intptr_t> column);
+    void CutLines(bool lineCopy, std::optional<intptr_t> column = std::nullopt);
+    void StripBlanks(bool leading, bool wholeDocument = false);
+    bool MoveStreamBlock(bool upwards);
     void SwapSelection(const std::string& text, intptr_t replacementLength);
     StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();
@@ -96,6 +100,25 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
+    void ConvertLineEndings(uintptr_t mode);
+    void SyncColumnCarets();
+    bool TransposeAcrossMixedEndings();
+    bool DeleteSelectedCaretLine();
+    bool DeleteColumn(Scintilla::Message message);
+    bool DeletionMayJoinLines(Scintilla::Message message);
+    bool DeleteNativeWordOrLine(Scintilla::Message message);
+    bool MoveNativeCharacter(Scintilla::Message message);
+    void AlignNativeRange(Scintilla::Internal::SelectionRange& range);
+    bool ExtendNativeRectangle(bool right);
+    bool MoveNativeWord(Scintilla::Message message);
+    intptr_t NativeWordPosition(intptr_t position, bool left, bool onlyWord);
+    bool IsNativeWordRange(intptr_t start, intptr_t end);
+    const Scintilla::Internal::DBCSCharClassify& NativeWordClasses(int page);
+    std::unique_ptr<Scintilla::Internal::DBCSCharClassify> nativeWordClasses_;
+    int nativeWordPage_ = 0;
+    intptr_t NativeColumn(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
+    void SplitNativeLines(int pixelWidth);
+    intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
     std::string_view SelectionSeparator() const noexcept;
     void ForEachSelectedRange(const auto& append) const;
     void ReserveSelectionReplacement();
@@ -127,6 +150,8 @@ private:
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
+    enum class LineBreakInsertion { None, NewLine, DuplicateLine };
+    LineBreakInsertion lineBreakInsertion_ = LineBreakInsertion::None;
     std::optional<EditTarget> dragSource_;
     bool DragSourceUnchanged() const;
     bool DropTextAt(TextDropPosition target, std::string_view text, bool move);
@@ -138,13 +163,17 @@ private:
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
     enum class CutStatus { Ready, Blocked, Stale };
-    bool ClipboardSelectionProtected() const noexcept;
+    std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool dropAdditional = false) const noexcept;
+    bool WriteClipboardSelection(bool lineCopy) const;
+    bool ClipboardSelectionProtected(Scintilla::MultiPaste mode = Scintilla::MultiPaste::Once) const noexcept;
     CutStatus PrepareCut(bool lineCopy);
+    void ClearCutSelection(bool expandedRows = false);
     void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;
     NativeTextCopy PrepareDrop(std::string_view value) override;
     NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const override;
     Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) override;
+    Sci::Position DeleteCharacterAt(Sci::Position position, bool backspace) override;
     void CopyToClipboard(const Scintilla::Internal::SelectionText& text) const override;
     void Cut(bool, bool lineCopy = false) override;
     bool CanPaste() const noexcept override;

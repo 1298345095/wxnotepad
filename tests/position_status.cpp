@@ -4,6 +4,8 @@
 #include "app/editor_frame.h"
 #include "steady_stopwatch.h"
 #include "editor/editor_control.h"
+#include "editor/go_to_location.h"
+#include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
 #include "tab_settings_helpers.h"
 #include "native_fold_helpers.h"
@@ -58,7 +60,317 @@ void Status(EditorFrame* frame, const wxString& expected) {
         std::println(stderr, "Status: {}; expected {}", actual.utf8_str().data(), expected.utf8_str().data());
     Require(actual == expected, "status must describe the active logical caret");
 }
-void PressRight(EditorControl* editor, bool shift = false) {
+void PressRight(EditorControl* editor, bool shift = false);
+void Mouse(EditorControl* editor, intptr_t position, bool shift = false);
+void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
+    using enum Scintilla::Message;
+    const auto original = TestEditor::Text(editor);
+    const auto raw = editor->RawNativeBytes();
+    const auto erased = original.substr(0, start) + original.substr(end);
+    for (const bool right : {true, false}) {
+        const auto from = right ? start : end;
+        const auto to = right ? end : start;
+        const auto exactRectangle = [&] {
+            return editor->Send(SelectionIsRectangle) && editor->Send(GetRectangularSelectionAnchor) == from &&
+                   editor->Send(GetRectangularSelectionCaret) == to && editor->Send(GetSelectionNAnchor, 0) == from &&
+                   editor->Send(GetSelectionNCaret, 0) == to;
+        };
+        editor->Send(SetSel, from, from);
+        editor->Send(SetRectangularSelectionAnchor, from);
+        editor->Send(SetRectangularSelectionCaret, to);
+        Require(exactRectangle(), "restoring rectangle endpoints selects exactly the requested native bytes");
+        editor->Send(SetRectangularSelectionAnchorVirtualSpace, 0);
+        editor->Send(SetRectangularSelectionCaretVirtualSpace, 0);
+        Require(exactRectangle(), "resetting virtual space preserves both native endpoints");
+        editor->Send(SetRectangularSelectionCaret, from);
+        editor->Send(SetRectangularSelectionAnchor, to);
+        Require(editor->Send(GetSelectionNAnchor, 0) == to && editor->Send(GetSelectionNCaret, 0) == from,
+                "moving the rectangle anchor also preserves native byte positions");
+        editor->Send(SetSel, from, from);
+        editor->Send(right ? CharRightRectExtend : CharLeftRectExtend);
+        Require(exactRectangle(), "rectangle extension selects one complete native character");
+        const auto zoom = editor->Send(GetZoom);
+        editor->Send(ZoomIn);
+        Require(editor->Send(GetZoom) != zoom, "zoom changes for the native rectangle");
+        if (!exactRectangle())
+            std::println(stderr, "Zoom {}..{} got corners {}..{} and range {}..{}", from, to,
+                         editor->Send(GetRectangularSelectionAnchor), editor->Send(GetRectangularSelectionCaret),
+                         editor->Send(GetSelectionNAnchor, 0), editor->Send(GetSelectionNCaret, 0));
+        Require(exactRectangle(), "zooming preserves the native rectangle before repaint");
+        NativeFold::Paint(editor);
+        Require(exactRectangle(), "zooming preserves the native rectangle byte range after repaint");
+        editor->Send(SetZoom, zoom);
+        NativeFold::Paint(editor);
+        Require(exactRectangle(), "resetting zoom preserves the selected native character");
+        editor->Send(right ? CharLeftRectExtend : CharRightRectExtend);
+        Require(editor->Send(GetSelectionEmpty) && editor->Send(GetRectangularSelectionCaret) == from &&
+                    editor->Send(GetSelectionNCaret, 0) == from,
+                "reversing a native rectangle step returns to its initial byte boundary");
+        editor->Send(right ? CharRightRectExtend : CharLeftRectExtend);
+        for (const auto command : {Clear, Redo, Clear}) {
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == erased, "only the selected native character is removed");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == original && *editor->RawNativeBytes() == *raw && exactRectangle(),
+                    "Undo restores the native bytes, markings and exact selection for another Delete");
+        }
+    }
+    editor->Send(SetSel, start, start);
+}
+void SplitNativePairs(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "split-native.txt";
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open a GBK file for measured splits");
+    std::string source;
+    for (int i = 0; i < 20; ++i)
+        source += "\x81]";
+    const NativeByteRanges raw{{0, static_cast<intptr_t>(source.size())}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(source, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(SelectAll);
+    constexpr auto bodyStyle = std::to_underlying(Scintilla::StylesCommon::Default);
+    const auto unit = editor->Send(TextWidth, bodyStyle, reinterpret_cast<intptr_t>("X"));
+    using enum Scintilla::EndOfLine;
+    for (const auto& [columns, mode] : {std::pair{2, Lf}, {3, CrLf}, {4, Cr}, {5, CrLf}, {6, Cr}, {7, Lf}}) {
+        editor->Send(SetEOLMode, std::to_underlying(mode));
+        editor->Send(TargetWholeDocument);
+        editor->Send(LinesSplit, columns * unit);
+        Require(editor->Send(GetLineCount) > 1, "a narrow view splits a line of native characters");
+        const auto split = TestEditor::Text(editor);
+        const std::string_view eol = mode == CrLf ? "\r\n" : mode == Cr ? "\r" : "\n";
+        std::string joined;
+        for (intptr_t line = 0; line < editor->Send(GetLineCount); ++line) {
+            const auto start = editor->Send(PositionFromLine, line);
+            const auto end = editor->Send(GetLineEndPosition, line);
+            Require(end > start && (end - start) % 2 == 0, "each line contains complete GBK characters");
+            joined.append(split, start, end - start);
+            if (end < editor->Send(GetLength))
+                Require(split.substr(end, eol.size()) == eol, "splitting uses the requested line ending");
+        }
+        Require(joined == source, "splitting neither drops nor duplicates a native character");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                "Undo restores one intact native line");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == split && frame->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == split,
+                "Redo saves the same native pairs and line endings");
+        editor->Send(Undo);
+    }
+    editor->Send(SetSavePoint);
+}
+void NativeWordParts(EditorControl* editor) {
+    using enum Scintilla::Message;
+    // The two GBK trail bytes look like a separator and a lowercase letter.
+    const std::string text = "id_\x81_\x81z中fooBar";
+    const NativeByteRanges raw{{3, 7}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(text, raw);
+    editor->Send(EmptyUndoBuffer);
+    for (const bool left : {false, true}) {
+        const auto start = left ? 10 : 3;
+        const auto end = left ? 3 : 10;
+        editor->Send(SetSel, start, start);
+        editor->Send(left ? WordPartLeftExtend : WordPartRightExtend);
+        TestEditor::RequireSelection(editor, start, end, "word part includes both complete GBK pairs and Unicode");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "id_fooBar", "deleting a selected word part leaves both neighbors");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "undo restores native word part");
+    }
+    editor->Send(SetSel, 2, 2);
+    editor->Send(WordPartRight);
+    TestEditor::RequireSelection(editor, 10, 10, "word part skips the ASCII underscore before native text");
+    editor->Send(WordPartRight);
+    TestEditor::RequireSelection(editor, 13, 13, "ASCII camel case still separates word parts");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("id\x81zfoo", {{2, 4}});
+    editor->Send(SetSel, 7, 7);
+    editor->Send(WordPartLeft);
+    TestEditor::RequireSelection(editor, 4, 4, "ASCII word part excludes a lowercase GBK trail");
+    editor->Send(WordPartLeft);
+    TestEditor::RequireSelection(editor, 2, 2, "backward word part consumes the entire pair");
+}
+void NativeMouseBoundaries(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string text = "x\x81]y\nx\x81]y\nx\x81]y";
+    const NativeByteRanges raw{{1, 3}, {6, 8}, {11, 13}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(text, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 0, 0);
+    NativeFold::Paint(editor);
+    Mouse(editor, 2);
+    TestEditor::RequireSelection(editor, 3, 3, "click inside a GBK character places the caret after it");
+    editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("!"));
+    Require(TestEditor::Text(editor) == "x\x81]!y\nx\x81]y\nx\x81]y", "insertion after a click preserves the pair");
+    editor->Send(Undo);
+    for (const bool backwards : {false, true}) {
+        const auto start = backwards ? 13 : 6;
+        const auto end = backwards ? 11 : 8;
+        editor->Send(SetSel, start, start);
+        Mouse(editor, backwards ? 12 : 7, true);
+        TestEditor::RequireSelection(editor, start, end, "Shift+click selects the entire GBK character");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == (backwards ? "x\x81]y\nx\x81]y\nxy" : "x\x81]y\nxy\nx\x81]y"),
+                "deleting a mouse selection removes the complete pair");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "undo restores clicked text");
+    }
+}
+void NativeColumns(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "columns.txt";
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open GBK column fixture");
+    editor->Send(SetTabWidth, 4);
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("\tab\x81]x", {{3, 5}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    const auto check = [&](const char* line, const char* column, intptr_t expected) {
+        Require(GoToLocation(*editor, line, column) == GoToResult::Moved, "accept native Go To fields");
+        const auto actual = editor->Send(GetCurrentPos);
+        if (actual != expected)
+            std::println(stderr, "GBK line={} column={} actual={} expected={}", line, column, actual, expected);
+        return actual == expected;
+    };
+    bool passed = check("1", "8", 5);
+    Require(editor->Send(PositionAfter, 3) == 5 && editor->Send(PositionBefore, 5) == 3,
+            "position queries step over a GBK character with an ASCII trail");
+    passed &= check("1", "-5", 5);
+    passed &= check("", "5", 3);
+    GoToInitialLocation(*editor, {1, 5, std::to_underlying(Scintilla::ColumnType::Byte)});
+    passed &= editor->Send(GetCurrentPos) == 3;
+    GoToInitialLocation(*editor, {1, 12, 8U << InitialLocation::TabWidthShift});
+    passed &= editor->Send(GetCurrentPos) == 5;
+    passed &= editor->Send(FindColumn, 0, 7) == 5 && editor->Send(GetColumn, 5, 0) == 7;
+    editor->Send(SetSel, 3, 5);
+    Status(frame, "Ln 1, Col 8 | Sel 1");
+    Require(frame->GetStatusBar()->GetStatusText(StatusField::Character) == "Ch 5 / 5" &&
+                frame->GetStatusBar()->GetStatusText(StatusField::Column) == "Col 8 / 8" &&
+                frame->GetStatusBar()->GetStatusText(StatusField::Selection) == "Sel 1 / 2",
+            "one native pair contributes one character, one column and two selected bytes");
+    Require(passed && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "native navigation must respect display, character and byte boundaries without editing");
+    editor->Send(DeleteRange, 3, 1);
+    Require(check("1", "8", 4), "standalone bracket counts as a column after deleting its lead byte");
+    editor->Send(Undo);
+    Require(check("1", "8", 5), "Undo restores the original column mapping");
+    editor->Send(SetSel, 3, 3);
+    editor->SetFocus();
+    PressRight(editor, true);
+    TestEditor::RequireSelection(editor, 3, 5, "Shift+Right selects the entire GBK character");
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "\tabx", "deleting a keyboard selection leaves no dangling GBK trail");
+    editor->Send(Undo);
+    editor->Send(SetSel, 5, 5);
+    editor->Send(CharLeftExtend);
+    TestEditor::RequireSelection(editor, 5, 3, "Shift+Left selects the entire GBK character in reverse");
+    NativeRectangleSteps(editor, 3, 5);
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("\xe4\xb8\xadZ\r\n中", {{0, 6}});
+    Require(editor->Send(PositionAfter, 0) == 2 && editor->Send(PositionBefore, 4) == 2 &&
+                editor->Send(PositionAfter, 2) == 4 && editor->Send(PositionBefore, 2) == 0,
+            "adjacent GBK pairs stay distinct when their first three bytes form valid UTF-8");
+    Require(editor->Send(PositionAfter, 4) == 6 && editor->Send(PositionBefore, 6) == 4 &&
+                editor->Send(PositionAfter, 6) == 9 && editor->Send(PositionBefore, 9) == 6,
+            "position queries preserve CRLF and unmarked Unicode alongside native pairs");
+    editor->Send(SetSel, 0, 0);
+    editor->Send(CharRight);
+    TestEditor::RequireSelection(editor, 2, 2, "Right steps to the boundary between adjacent native pairs");
+    editor->Send(CharLeft);
+    TestEditor::RequireSelection(editor, 0, 0, "Left returns to the first pair");
+    NativeRectangleSteps(editor, 0, 2);
+    NativeRectangleSteps(editor, 2, 4);
+    editor->Send(SetSel, 0, 0);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(AddSelection, 6, 6);
+    editor->Send(CharRightExtend);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                editor->Send(GetSelectionNCaret, 1) == 9,
+            "each caret extends by one character in mixed native and Unicode text");
+    editor->Send(CharLeft);
+    Require(editor->Send(GetSelectionNCaret, 0) == 0 && editor->Send(GetSelectionNCaret, 1) == 6,
+            "unshifted Left collapses the two ranges to their starts");
+    editor->Send(SetMultipleSelection, multiple);
+    NativeWordParts(editor);
+    NativeMouseBoundaries(editor);
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("!  \x81]\x81[  !", {{3, 7}});
+    editor->Send(SetSel, 3, 3);
+    editor->Send(WordRightExtend);
+    TestEditor::RequireSelection(editor, 3, 9, "word right extends over both native characters and trailing spaces");
+    editor->Send(WordLeft);
+    TestEditor::RequireSelection(editor, 3, 3, "word left skips spaces before the complete GBK word");
+    editor->Send(SetSel, 1, 1);
+    editor->Send(WordRightEnd);
+    TestEditor::RequireSelection(editor, 7, 7, "word end skips leading spaces and stops before trailing spaces");
+    editor->Send(WordLeftEndExtend);
+    TestEditor::RequireSelection(editor, 7, 1, "previous word end preserves a reversed native selection");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("!\x81]!", {{1, 3}});
+    editor->Send(SetSel, 1, 1);
+    editor->Send(WordRightExtend);
+    TestEditor::RequireSelection(editor, 1, 3, "a native word does not absorb neighboring punctuation");
+    editor->Send(SetSel, 3, 3);
+    editor->Send(WordLeftExtend);
+    TestEditor::RequireSelection(editor, 3, 1, "backward word selection excludes punctuation before the native pair");
+    for (const auto position : {1, 2, 3}) {
+        editor->Send(SetSel, position, position);
+        editor->SelectWord();
+        TestEditor::RequireSelection(editor, 1, 3, "Select Word isolates a native pair between punctuation marks");
+    }
+    Require(editor->Send(WordStartPosition, 3, true) == 1 && editor->Send(WordEndPosition, 1, true) == 3 &&
+                editor->Send(WordEndPosition, 0, false) == 1 && editor->Send(WordStartPosition, 4, false) == 3,
+            "word and punctuation queries respect native character classes in both directions");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("!\x81]!\n\x81]\x81[\n!\x81]!", {{1, 3}, {5, 9}, {11, 13}});
+    editor->Send(SetSel, 1, 3);
+    auto& marks = editor->Occurrences();
+    const auto options = marks.Options();
+    marks.SetOptions(MarkOccurrenceOption_Enabled | MarkOccurrenceOption_WholeWord);
+    const auto matches = marks.MatchCount();
+    marks.SetOptions(options);
+    Require(editor->Send(IsRangeWord, 1, 3) && !editor->Send(IsRangeWord, 5, 7) && !editor->Send(IsRangeWord, 1, 2) &&
+                editor->Send(IsRangeWord, 5, 9),
+            "whole-word checks reject partial pairs and prefixes of native words");
+    Require(matches == 2, "whole-word marking finds both standalone native pairs and excludes the longer word");
+    editor->Send(SetSavePoint);
+
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), western, {}, false, 0, 0).status ==
+                OpenStatus::Opened,
+            "open single-byte column fixture");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("é", {{0, 2}});
+    Require(editor->Send(PositionAfter, 0) == 1 && editor->Send(PositionBefore, 2) == 1,
+            "CP1252 position queries count individual marked bytes");
+    editor->Send(SetSel, 0, 0);
+    PressRight(editor);
+    TestEditor::RequireSelection(editor, 1, 1, "Right advances one marked CP1252 byte");
+    editor->Send(SetSel, 2, 2);
+    editor->Send(CharLeft);
+    TestEditor::RequireSelection(editor, 1, 1, "Left advances one marked CP1252 byte");
+    NativeRectangleSteps(editor, 0, 1);
+    NativeRectangleSteps(editor, 1, 2);
+    Require(check("1", "2", 1) && check("", "2", 1), "marked CP1252 bytes remain separate even when valid UTF-8");
+    editor->Send(SetSel, 0, 2);
+    Status(frame, "Ln 1, Col 3 | Sel 2");
+}
+void PressRight(EditorControl* editor, bool shift) {
 #ifdef __WXMSW__
     BYTE previous[256];
     Require(GetKeyboardState(previous), "read owned thread keyboard state");
@@ -81,7 +393,7 @@ void PressRight(EditorControl* editor, bool shift = false) {
 #endif
     wxYield();
 }
-void Mouse(EditorControl* editor, intptr_t position, bool shift = false) {
+void Mouse(EditorControl* editor, intptr_t position, bool shift) {
     const int x = static_cast<int>(editor->Send(Message::PointXFromPosition, 0, position)) + 2;
     const int y = static_cast<int>(editor->Send(Message::PointYFromPosition, 0, position) +
                                    editor->Send(Message::TextHeight, 0) / 2);
@@ -180,6 +492,18 @@ public:
                 editor->Send(Message::SetSel, 0, 500);
                 TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
                 Status(frame, "Ln 1, Col 501 | Sel 500");
+#ifdef __WXGTK__
+                for (int field = 0; field < StatusField::Count; ++field) {
+                    auto* bar = frame->GetStatusBar();
+                    wxRect bounds;
+                    Require(bar->GetFieldRect(field, bounds) && bounds.width >= 0 && bounds.height >= 0,
+                            "narrow status fields must supply valid GTK repaint rectangles");
+                    if (bar->GetStatusWidth(field) == 0)
+                        Require(bounds.width == 0, "hidden status fields have no clickable or painted width");
+                }
+                Require(frame->GetStatusBar()->GetStatusText(StatusField::Scheme).Contains("Python"),
+                        "narrow layouts retain the current scheme caption");
+#endif
                 for (int field : {StatusField::Line, StatusField::Column}) {
                     auto* status = frame->GetStatusBar();
                     wxRect rectangle;
@@ -328,6 +652,9 @@ public:
                 Status(frame, "Ln 1, Col 105 | Sel 4");
                 std::puts(
                     "PASS: batched edits moving a selection and returning its endpoints refresh selected contents");
+                NativeColumns(frame);
+                editor->Send(Message::SetSavePoint);
+                SplitNativePairs(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

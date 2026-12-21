@@ -329,6 +329,17 @@ public:
                 Require(off != wxNOT_FOUND, "native Mark Occurrences Off command exists");
                 frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
                 Require(!menus->FindItem(off)->IsChecked(), "original default enables occurrence marking");
+                constexpr char withNul[] = "a\0b a b A\0B";
+                editor->Send(Message::AddText, sizeof(withNul) - 1, reinterpret_cast<intptr_t>(withNul));
+                editor->Send(Message::SetSel, 0, 3);
+                NativePaint::Complete(editor);
+                Ranges(editor, {{0, 3}, {8, 11}}, "automatic marking distinguishes embedded NULs from spaces");
+                editor->Send(Message::SetSel, 1, 2);
+                NativePaint::Complete(editor);
+                Ranges(editor, {{1, 2}, {9, 10}}, "selecting a NUL highlights only other NUL bytes");
+                editor->Send(Message::SetSel, 6, 5);
+                NativePaint::Complete(editor);
+                Ranges(editor, {{3, 4}, {5, 6}, {7, 8}}, "switching from a NUL to a space refreshes the marks");
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>("one ONE stone one\nONE one\n"));
                 editor->Send(Message::EmptyUndoBuffer);
                 editor->Send(Message::SetSavePoint);

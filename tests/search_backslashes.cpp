@@ -37,6 +37,30 @@ void Load(EditorControl& editor, std::string_view text) {
     editor.Send(SetSavePoint);
     editor.Send(SetSel, 0, 0);
 }
+void CheckJoinedSeparators(EditorControl& editor, SearchSession& search) {
+    using enum Message;
+    for (const bool single : {true, false}) {
+        Load(editor, "a\rX\nb");
+        editor.Send(SetSel, 3, 2);
+        search.Configure({"X", "", {}, false});
+        const bool changed = single ? search.ReplaceOne().changed : search.ReplaceAll().changed;
+        Require(changed && Text(editor) == "a\r\nb", "replacement joins the surrounding CR and LF");
+        TestEditor::RequireSelection(&editor, 3, 3, "replacement leaves the caret after CRLF");
+        editor.Send(Undo);
+        TestEditor::RequireSelection(&editor, 3, 2, "Undo restores the selected match");
+        editor.Send(Redo);
+        TestEditor::RequireSelection(&editor, 3, 3, "Redo keeps the caret after CRLF");
+    }
+    Load(editor, "a\rX\nb");
+    editor.Send(SetSel, 3, 2);
+    search.Configure({"X", R"(\nZ\r)", {.transformBackslashes = true}, false});
+    Require(search.ReplaceInSelection().changed && Text(editor) == "a\r\nZ\r\nb",
+            "replacement joins both outer separators");
+    TestEditor::RequireSelection(&editor, 4, 3, "reverse selection excludes both new CRLFs");
+    editor.Send(Undo);
+    editor.Send(Redo);
+    TestEditor::RequireSelection(&editor, 4, 3, "Redo keeps both endpoints outside CRLF");
+}
 void CheckNativeCaptures(EditorControl& editor, SearchSession& search) {
     using enum Message;
     for (const bool boost : {true, false}) {
@@ -240,6 +264,103 @@ void CheckEscapeForms(EditorControl& editor, SearchSession& search) {
     }
     std::puts("PASS: controls, raw hex/NUL, Unicode/surrogates and invalid/incomplete escapes");
 }
+
+void CheckHistoryEscapes(EditorControl& editor) {
+    SearchSession search(editor);
+    for (const bool wildcard : {false, true}) {
+        const SearchOptions options{.wildcardSearch = wildcard};
+        search.Configure({"a\\tb", "old", options, false});
+        search.Remember(true);
+        search.Configure({"a\tb", "c\td", options, false});
+        search.Remember(true);
+        Load(editor, "a\\tb a\tb");
+        search.Configure({search.RecentFind().front(), search.RecentReplace().front(), options, false});
+        Require(search.ReplaceAll().count == 1 && Text(editor) == "a\\tb c\td",
+                "literal tab history must not replace the two characters backslash and t");
+        Require(search.RecentFind().size() >= 2 && search.RecentFind()[1] == "a\\tb",
+                "literal and escaped tabs occupy distinct history entries");
+    }
+    const SearchOptions transform{.transformBackslashes = true};
+    for (const auto& [input, expected] : std::array{
+             std::pair{"a\\tb\nc", "a\tb\nc"},
+             std::pair{"d\\x21\te", "d!\te"},
+             std::pair{"odd\\\n", "odd\\\n"},
+             std::pair{"even\\\\\n", "even\\\n"},
+         }) {
+        search.Configure({input, input, transform, false});
+        search.Remember(true);
+        Load(editor, expected);
+        search.Configure({search.RecentFind().front(), "X", transform, false});
+        Require(search.ReplaceAll().count == 1 && Text(editor) == "X",
+                "find history retains escape semantics alongside literal control characters");
+        search.Configure({"X", search.RecentReplace().front(), transform, false});
+        Require(search.ReplaceAll().count == 1 && Text(editor) == expected,
+                "replacement history restores the exact bytes including slash runs before controls");
+    }
+
+    const SearchOptions regex{.regularExpression = true};
+    search.Configure({"(\\d+)\n", "\\1\t", regex, false});
+    search.Remember(true);
+    Load(editor, "42\n");
+    search.Configure({search.RecentFind().front(), search.RecentReplace().front(), regex, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "42\t",
+            "history preserves regex classes and capture references next to literal controls");
+
+    const SearchOptions wildcard{.wildcardSearch = true};
+    for (const auto options : {regex, SearchOptions{.regularExpression = true, .boostRegex = false}, wildcard}) {
+        for (const char control : {'\x01', '\x1f', '\x7f'}) {
+            const auto replacement = std::string("$0") + control + "!\n";
+            const auto expected = std::string("X") + control + "!\n";
+            search.Configure({"X", wxString::FromUTF8(replacement), options, false});
+            search.Remember(true);
+            Load(editor, "X");
+            Require(search.ReplaceAll().count == 1 && Text(editor) == expected,
+                    "a literal control follows a capture in the submitted replacement");
+            editor.Send(Message::Undo);
+            search.Configure({"X", search.RecentReplace().front(), options, false});
+            Require(search.ReplaceAll().count == 1 && Text(editor) == expected,
+                    "recalling a capture replacement preserves literal controls without named escapes");
+        }
+    }
+    search.Configure({"a?", "\\0\t", wildcard, false});
+    search.Remember(true);
+    Load(editor, "ab");
+    search.Configure({search.RecentFind().front(), search.RecentReplace().front(), wildcard, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "ab\t",
+            "wildcard history retains the replacement formatter's full match reference");
+
+    for (bool boost : {true, false}) {
+        const SearchOptions options{.regularExpression = true, .boostRegex = boost};
+        for (size_t slashes = 1; slashes <= 4; ++slashes) {
+            const auto pattern = "a" + std::string(slashes, '\\') + "\tb";
+            const auto value = "a" + std::string(slashes / 2, '\\') + "\tb";
+            Load(editor, value);
+            search.Configure({wxString::FromUTF8(pattern), "", options, false});
+            Require(search.Find(SearchDirection::Forward).status == FindStatus::Found,
+                    "a backslash can quote a literal tab in a regex");
+            search.Remember(false);
+            editor.Send(Message::SetSel, 0, 0);
+            search.Configure({search.RecentFind().front(), "", options, false});
+            Require(search.Find(SearchDirection::Forward).status == FindStatus::Found,
+                    "recalling a regex with a quoted tab keeps the same number of literal backslashes");
+        }
+        for (const char control : {'\b', '\v'}) {
+            const std::string value(1, control);
+            Load(editor, "a\n" + value + "b" + value);
+            search.Configure({wxString::FromUTF8(value), "", options, false});
+            const auto direct = search.Find(SearchDirection::Forward);
+            Require(direct.status == FindStatus::Found && direct.start == 2 && direct.end == 3,
+                    "literal backspace and vertical tab each match one byte");
+            search.Remember(false);
+            const auto saved = search.RecentFind().front();
+            editor.Send(Message::SetSel, 0, 0);
+            search.Configure({saved, "", options, false});
+            const auto found = search.Find(SearchDirection::Forward);
+            Require(found.status == FindStatus::Found && found.start == direct.start && found.end == direct.end,
+                    "regex history recalls the control byte instead of a word boundary or line ending");
+        }
+    }
+}
 class BackslashApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -290,6 +411,7 @@ public:
                 Require(search.ReplaceAll().count == 0 && editor->Send(Message::CanRedo),
                         "transformed no-match replacement preserves history");
                 std::puts("PASS: transformed replacement bytes, capture distinction, Undo and no-op history");
+                CheckJoinedSeparators(*editor, search);
                 CheckNativeCaptures(*editor, search);
                 CheckNativeCaptureSave(*editor, search);
                 CheckEscapeForms(*editor, search);
@@ -388,7 +510,25 @@ public:
                 Require(nativeResult.start == 0 && nativeResult.end == 2,
                         "unchecking transform searches input backslashes literally");
                 std::puts("PASS: native Find/Replace transform control, regex exclusion and enabled/off behavior");
-                dialog->Hide();
+                editor->Send(Message::SetSel, 2, 3);
+                dialog->Present(true, SelectOption_CopySelectionAsFindText);
+                Require(!transform->GetValue(), "returning to the existing literal draft keeps transform disabled");
+                NativeSearch::Click(dialog, wxID_CANCEL);
+                dialog->Present(false, SelectOption_CopySelectionAsFindText);
+                Require(transform->GetValue(), "a newly seeded newline enables the draft transform");
+                NativeSearch::Click(dialog, wxID_CANCEL);
+                editor->Send(Message::SetSel, 0, 2);
+                nativeSearch.ReplaceNext();
+                Require(Text(*editor) == "\\t$1\n",
+                        "unsubmitted selection seeds cannot reinterpret a literal replacement");
+                Load(*editor, "\b\v a\n\b\v");
+                editor->Send(Message::SetSel, 0, 2);
+                nativeSearch.Configure({"", "", {.regularExpression = true}, false});
+                dialog->Present(false, SelectOption_CopySelectionAsFindText);
+                NativeSearch::Click(dialog, wxID_FORWARD);
+                Require(nativeResult.status == FindStatus::Found && nativeResult.start == 5 && nativeResult.end == 7,
+                        "regex prefill finds literal backspace and vertical tab instead of the preceding newline");
+                NativeSearch::Click(dialog, wxID_CANCEL);
                 Load(*editor, "中\n文 中\n文");
                 editor->Send(Message::SetSel, 0, 7);
                 SearchSession seededSearch(*editor);
@@ -405,6 +545,9 @@ public:
                 Require(seededQuery && seededTransform && seededQuery->GetValue() == wxString::FromUTF8("中\\n文") &&
                             seededTransform->GetValue(),
                         "selected multiline query seeds original escaping and enables transform");
+                seededDialog->Present(true, SelectOption_CopySelectionAsFindText, true);
+                Require(seededTransform->GetValue(), "mode switches retain the seeded draft's transform");
+                seededDialog->Present(false, SelectOption_CopySelectionAsFindText, true);
                 NativeSearch::Click(seededDialog, wxID_FORWARD);
                 Require(seededResult.status == FindStatus::Found && seededResult.start == 8 && seededResult.end == 15,
                         "seeded escaped query finds the next actual multiline UTF-8 range");
@@ -419,6 +562,7 @@ public:
                 editor->Send(Message::Undo);
                 Require(Text(*editor) == "中\n文 中\n文", "seeded transformed replacement undoes exactly");
                 std::puts("PASS: selected multiline query seeding, automatic transform and actual Find/Replace");
+                CheckHistoryEscapes(*editor);
                 frame->Destroy();
                 ExitMainLoop();
             } catch (const std::exception& error) {

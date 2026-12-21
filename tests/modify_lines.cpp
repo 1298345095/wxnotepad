@@ -22,6 +22,17 @@ void Require(bool condition, const char* message) {
 }
 void NumberedLines(EditorControl* editor) {
     using enum Scintilla::Message;
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "b\n\nq", reverse ? 2 : 0, reverse ? 0 : 2);
+        editor->SelectLines();
+        Require(editor->ModifyLines("[", "]") && TestEditor::Text(editor) == "[b]\n[]\nq",
+                "prefix and suffix include the last selected empty line");
+        TestEditor::RequireSelection(editor, reverse ? 7 : 0, reverse ? 0 : 7, "modified whole-line selection");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "b\n\nq" && !editor->Send(CanUndo), "undo both lines together");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "[b]\n[]\nq", "redo includes the empty line");
+    }
     TestEditor::ResetStream(editor, "zero\none\n\nthree\nfour", 6, 16);
     Require(editor->ModifyLines("$(L):", ":$(N)", true), "numbered stream lines are supported");
     Require(TestEditor::Text(editor) == "zero\n2:one:1\n\n4:three:2\nfour",
@@ -65,6 +76,14 @@ void Substitutions(EditorControl* editor) {
     std::puts("PASS: six substitutions, padding, first recognized token and empty-line counter rules");
 }
 void ScopeAndMultiline(EditorControl* editor) {
+    TestEditor::ResetStream(editor, "a\rb", 2, 2);
+    editor->ModifyLines("\n", "");
+    Require(TestEditor::Text(editor) == "a\r\nb", "prefix joins preceding CR");
+    TestEditor::RequireSelection(editor, 3, 3, "prefix keeps caret at the new line start");
+    editor->Send(Message::Undo);
+    TestEditor::RequireSelection(editor, 2, 2, "Undo restores the caret after CR");
+    editor->Send(Message::Redo);
+    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret after CRLF");
     TestEditor::ResetStream(editor, "head\ntail", 7, 7);
     editor->ModifyLines("[", "]");
     Require(TestEditor::Text(editor) == "head\n[tail]", "caret-only command modifies just the current logical line");
@@ -447,6 +466,9 @@ public:
 };
 void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { Require(!editor->ModifyLines("[", "]"), "Modify Lines rejects a thin rectangle"); },
+        "line prefixes and suffixes preserve thin rectangular carets");
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     editor->ModifyLines("[", "]");
     editor->Send(Message::Undo);

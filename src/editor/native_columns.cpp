@@ -1,0 +1,245 @@
+#include "editor/editor_core.h"
+#include "editor/go_to_location.h"
+#include "editor/native_byte_runs.h"
+#include <limits>
+
+namespace core = Scintilla::Internal;
+using Scintilla::ColumnType;
+using Scintilla::Message;
+
+namespace {
+// Document::FindColumn, GetColumn and CountCharactersAndColumns at
+// Notepad4 89b8b36. Only marked spans use the document's native code page.
+struct Measurements {
+    intptr_t position;
+    intptr_t characters;
+    intptr_t column;
+};
+
+Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int page, Measurements result,
+                     intptr_t end, unsigned tabWidth, intptr_t target = std::numeric_limits<intptr_t>::max()) {
+    auto range = std::ranges::upper_bound(raw, result.position, {}, &NativeByteRange::end);
+    const bool dbcs = core::IsDBCSCodePage(page);
+    while (result.position < end && result.column < target) {
+        const auto pos = result.position;
+        const auto ch = doc.UCharAt(pos);
+        const auto nextColumn = ch == '\t' && tabWidth ? (result.column / tabWidth + 1) * tabWidth : result.column + 1;
+        if (nextColumn > target) break;
+        while (range != raw.end() && range->end <= pos)
+            ++range;
+        auto next = pos + 1;
+        if (range != raw.end() && range->start <= pos) {
+            if (dbcs && next < range->end && core::DBCSIsLeadByte(page, ch) &&
+                core::DBCSIsTrailByte(page, doc.UCharAt(next)))
+                ++next;
+        } else if (ch >= 0x80) {
+            next = doc.NextPosition(pos, 1);
+            if (range != raw.end() && next > range->start) next = pos + 1;
+        }
+        if (next > end) break;
+        result.position = next;
+        ++result.characters;
+        result.column = nextColumn;
+    }
+    return result;
+}
+} // namespace
+
+void EditorControl::Core::RestoreNativeRectangleRanges(bool refreshStyles) {
+    if (sel.selType != core::Selection::SelTypes::rectangle || !window_.nativeBufferCodePage_ ||
+        *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
+        return;
+    // Resolve pending zoom metrics now so painting cannot reproject the
+    // rectangle after the byte positions have been restored.
+    if (refreshStyles && !stylesValid) RunNativeOperation([&] { RefreshStyleData(); });
+    // SetRectangularRange projects both corners through pixel coordinates.
+    // Adjacent native bytes may share a glyph when they spell valid UTF-8.
+    const auto restore = [&](core::SelectionPosition& projected, core::SelectionPosition corner) {
+        const auto from = projected.Position();
+        const auto to = corner.Position();
+        // Leave virtual space and boundaries in ordinary UTF-8 text to the core.
+        if (from == to || to < 0 || to > pdoc->LengthNoExcept() ||
+            !NativeByteRuns::Intersects(*RawNativeBytes(), std::min(from, to), std::max(from, to)) ||
+            window_.IsNativeTrailByte(to))
+            return;
+        projected = corner;
+    };
+    const auto corners = sel.RectangularCopy();
+    restore(sel.Range(0).anchor, corners.anchor);
+    restore(sel.Range(sel.Count() - 1).caret, corners.caret);
+    if (!core::IsDBCSCodePage(static_cast<int>(*window_.nativeBufferCodePage_))) return;
+    // Projected rows can end up selecting just the lead or trail of a
+    // double-byte character. Leave zero-width column carets empty.
+    for (size_t i = 0; i < sel.Count(); ++i)
+        AlignNativeRange(sel.Range(i));
+}
+
+void EditorControl::Core::AlignNativeRange(core::SelectionRange& range) {
+    const auto start = range.Start().Position();
+    const auto end = range.End().Position();
+    if (start == end) {
+        // An insertion at the projected byte would split the pair.
+        if (window_.IsNativeTrailByte(start)) range = core::SelectionRange(start + 1);
+        return;
+    }
+    if (window_.IsNativeTrailByte(start)) range.StartSet(core::SelectionPosition(start - 1));
+    if (window_.IsNativeTrailByte(end)) range.EndSet(core::SelectionPosition(end + 1));
+}
+
+bool EditorControl::Core::ExtendNativeRectangle(bool right) {
+    const auto base = sel.IsRectangular() ? sel.RectangularCopy() : sel.RangeMain();
+    const auto from = base.caret.Position();
+    const auto byte = right ? from : from - 1;
+    if (base.caret.VirtualSpace() || byte < 0 || byte >= pdoc->LengthNoExcept() ||
+        !NativeByteRuns::Intersects(*RawNativeBytes(), byte, byte + 1) || pdoc->IsPositionInLineEnd(byte))
+        return false;
+    const auto to = NativeColumn(right ? Message::PositionAfter : Message::PositionBefore, from, 0);
+    if (RangeContainsProtected(std::min(from, to), std::max(from, to))) return false;
+
+    // Editor::HorizontalMove extends the outer corner by a UTF-8 character.
+    // Use the native step, then let Scintilla project the intervening rows.
+    if (ac.Active()) AutoCompleteCancel();
+    if (ct.inCallTipMode) ct.CallTipCancel();
+    InvalidateWholeSelection();
+    if (!sel.IsRectangular()) sel.DropAdditionalRanges();
+    sel.selType = core::Selection::SelTypes::rectangle;
+    sel.Rectangular() = core::SelectionRange(core::SelectionPosition(to), base.anchor);
+    SetRectangularRange();
+    RestoreNativeRectangleRanges();
+    MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
+    InvalidateWholeSelection();
+    SetLastXChosen();
+    return true;
+}
+
+bool EditorControl::Core::MoveNativeCharacter(Message message) {
+    using enum Message;
+    const bool right = message == CharRight || message == CharRightExtend || message == CharRightRectExtend;
+    if (!right && message != CharLeft && message != CharLeftExtend && message != CharLeftRectExtend) return false;
+    if (sel.selType == core::Selection::SelTypes::lines || !window_.nativeBufferCodePage_ ||
+        *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
+        return false;
+    if (message == CharRightRectExtend || message == CharLeftRectExtend || (sel.IsRectangular() && sel.MoveExtends()))
+        return ExtendNativeRectangle(right);
+    if (sel.IsRectangular()) return false;
+
+    // Editor::HorizontalMove and SelectionMove at 89b8b36. Only replace the
+    // UTF-8 step inside marked text. Keep core selection and virtual-space rules.
+    if (ac.Active()) AutoCompleteCancel();
+    if (sel.MoveExtends()) message = right ? CharRightExtend : CharLeftExtend;
+    const bool extend = message == CharRightExtend || message == CharLeftExtend;
+    InvalidateWholeSelection();
+    if (!multipleSelection || !additionalSelectionTyping) sel.DropAdditionalRanges();
+    for (size_t index = 0; index < sel.Count(); ++index) {
+        auto& range = sel.Range(index);
+        const auto from = range.caret.Position();
+        const auto next = PositionMove(message, range.caret).Position();
+        if ((!extend && !range.Empty()) || next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
+            !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
+            RangeContainsProtected(next - 1, next + 1)) {
+            range = SelectionMove(message, index);
+            continue;
+        }
+        const core::SelectionPosition caret(NativeColumn(right ? PositionAfter : PositionBefore, from, 0));
+        range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
+        if (extend) sel.TrimOtherSelections(index, range);
+    }
+    sel.RemoveDuplicates();
+    MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
+    InvalidateWholeSelection();
+    SetLastXChosen();
+    return true;
+}
+
+// Editor::LinesSplit at Notepad4 89b8b36, with break positions adjusted
+// for native characters that the UTF-8 layout sees as separate bytes.
+void EditorControl::Core::SplitNativeLines(int pixelWidth) {
+    if (RangeContainsProtected(targetRange.start.Position(), targetRange.end.Position())) return;
+    if (!pixelWidth) pixelWidth = static_cast<int>(GetTextRectangle().Width());
+    const auto eol = pdoc->EOLString();
+    const core::UndoGroup undo(pdoc);
+    for (auto line = pdoc->SciLineFromPosition(targetRange.start.Position());
+         line <= pdoc->SciLineFromPosition(targetRange.end.Position()); ++line) {
+        const core::AutoSurface surface(this);
+        if (!surface) continue;
+        const auto start = pdoc->LineStart(line);
+        const auto length = pdoc->LineEnd(line) - start;
+        const auto layout = view.RetrieveLineLayout(line, *this);
+        view.LayoutLine(*this, surface, vs, layout.get(), pixelWidth, core::LayoutLineOption::AutoUpdate,
+                        layout->maxLineLength);
+        Sci::Position inserted = 0;
+        Sci::Position previous = 0;
+        for (int row = 1; row < layout->lines; ++row) {
+            Sci::Position offset = layout->LineStart(row);
+            if (offset <= previous) continue;
+            if (window_.IsNativeTrailByte(start + inserted + offset)) {
+                // Wrap before a pair unless even one character exceeds the width.
+                offset += offset == previous + 1 ? 1 : -1;
+            }
+            if (offset >= length) break;
+            const auto added = pdoc->InsertString(start + inserted + offset, eol);
+            targetRange.end.Add(added);
+            inserted += added;
+            previous = offset;
+        }
+    }
+}
+
+intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, intptr_t lParam) {
+    const auto raw = RawNativeBytes();
+    const auto page = static_cast<int>(*window_.nativeBufferCodePage_);
+    const auto tabs = static_cast<unsigned>(pdoc->tabInChars);
+    const auto original = [&] { return ScintillaBase::WndProc(message, wParam, lParam); };
+    if (message == Message::PositionBefore || message == Message::PositionAfter) {
+        const auto length = pdoc->LengthNoExcept();
+        if (wParam > static_cast<uintptr_t>(length)) return original();
+        const auto step = message == Message::PositionAfter ? 1 : -1;
+        const auto next = static_cast<intptr_t>(wParam) + step;
+        // The UTF-8 core may split a native pair or join bytes belonging to
+        // different native characters. Keep the core's CRLF and edge handling.
+        if (next <= 0 || next >= length || pdoc->CharAt(next) == '\n' ||
+            !NativeByteRuns::Intersects(*raw, next, next + 1))
+            return original();
+        return window_.IsNativeTrailByte(next) ? next + step : next;
+    }
+    if (message == Message::CountCharacters || message == Message::CountCharactersAndColumns) {
+        auto* count = message == Message::CountCharactersAndColumns
+                          ? reinterpret_cast<Scintilla::TextToFindFull*>(lParam)
+                          : nullptr;
+        auto start = count ? count->chrg.cpMin : static_cast<intptr_t>(wParam);
+        const auto end = count ? count->chrg.cpMax : lParam;
+        if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
+        if (window_.IsNativeTrailByte(start)) --start;
+        const Measurements initial{start, count ? count->chrgText.cpMin : 0, count ? count->chrgText.cpMax : 0};
+        const auto result = Measure(*pdoc, *raw, page, initial, end, tabs);
+        if (!count) return result.characters;
+        count->chrgText = {result.characters, result.column};
+        return 0;
+    }
+    if (message == Message::GetColumn) {
+        const auto pos = static_cast<intptr_t>(wParam);
+        const auto line = lParam < 0 ? pdoc->SciLineFromPosition(pos) : lParam;
+        const auto start = pdoc->LineStart(line);
+        const auto end = std::min(pos, pdoc->LineEnd(line));
+        if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
+        return Measure(*pdoc, *raw, page, {start, 0, 0}, end, tabs).column;
+    }
+    const auto* range =
+        message == Message::FindColumnEx ? reinterpret_cast<const Scintilla::CharacterRangeFull*>(lParam) : nullptr;
+    const auto line = range ? range->cpMin : static_cast<intptr_t>(wParam);
+    const auto target = range ? range->cpMax : lParam;
+    const auto type = range ? static_cast<ColumnType>(wParam) : ColumnType::Default;
+    const auto start = pdoc->LineStart(line);
+    const auto end = pdoc->LineEnd(line);
+    if (target <= 0) return start;
+    if (type == ColumnType::Byte) {
+        if (target >= end - start) return end;
+        const auto byte = start + target;
+        if (!NativeByteRuns::Intersects(*raw, byte, byte + 1)) return original();
+        return byte - window_.IsNativeTrailByte(byte);
+    }
+    if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
+    const auto explicitWidth = static_cast<unsigned>(type) >> InitialLocation::TabWidthShift;
+    const auto width = type == ColumnType::Character ? 0 : explicitWidth ? explicitWidth : tabs;
+    return Measure(*pdoc, *raw, page, {start, 0, 0}, end, width, target).position;
+}

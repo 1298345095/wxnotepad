@@ -234,6 +234,41 @@ void CheckDocumentStatus(EditorFrame* frame) {
         Require(frame->GetStatusBar()->GetStatusText(StatusField::DocumentSize) == size,
                 "document byte count uses singular only for one byte");
     }
+    TestEditor::RequireThinRectangleUnchanged(
+        editor,
+        [&] {
+            NativePaint::Complete(editor);
+            Require(editor->SelectionCharacterCount() == 0 && editor->SelectionByteCount() == 0,
+                    "empty column carets do not count intervening text");
+            Require(frame->GetStatusBar()->GetStatusText(StatusField::Selection) == "Sel -- / --" &&
+                        frame->GetStatusBar()->GetStatusText(StatusField::SelectedLines) == "SelLn 4",
+                    "thin rectangles retain rectangular counts and selected row extent");
+        },
+        "reading rectangular status does not change selection");
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a\n\nz"));
+    const auto selectedLines = [&] { return frame->GetStatusBar()->GetStatusText(StatusField::SelectedLines); };
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+    editor->Send(SetRectangularSelectionAnchor, 1);
+    editor->Send(SetRectangularSelectionCaret, 2);
+    NativePaint::Complete(editor);
+    Require(selectedLines() == "SelLn 2", "a rectangular selection includes its empty bottom row");
+    editor->Send(SetCurrentPos, 4);
+    NativePaint::Complete(editor);
+    Require(selectedLines() == "SelLn 3", "moving the rectangular caret refreshes the selected line count");
+    editor->Send(SetAnchor, 2);
+    NativePaint::Complete(editor);
+    Require(selectedLines() == "SelLn 2", "moving the rectangular anchor refreshes the selected line count");
+    for (const auto [anchor, caret] : {std::pair{2, 2}, std::pair{0, 2}, std::pair{2, 0}}) {
+        editor->Send(SetSel, anchor, caret);
+        NativePaint::Complete(editor);
+        Require(selectedLines() == (anchor == caret ? "SelLn 0" : "SelLn 1"),
+                "a stream selection stops before an empty line at its endpoint");
+        editor->SelectLines();
+        NativePaint::Complete(editor);
+        Require(selectedLines() == (anchor == caret ? "SelLn 1" : "SelLn 2"),
+                "line selection counts its final empty line even when the endpoints do not move");
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    }
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("one\r\n\t中😀"));
     editor->Send(SetTabWidth, 4);
     editor->Send(GotoPos, 13);

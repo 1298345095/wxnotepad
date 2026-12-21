@@ -23,6 +23,10 @@ The timer starts on editing and does not restart on every keystroke. Changing th
 interval resets it. Empty/unmodified documents and already-backed-up revisions
 are skipped. Successful manual Save Backup also marks its revision backed up;
 failed backups leave that revision eligible for a later period.
+With automatic cleanup enabled, a missing managed copy, a changed file
+version, or a replacement directory or link makes the current revision
+eligible for retry. Rotation frees stale slots before removing an intact
+copy. Cleanup leaves replacement entries untouched.
 After periodic backup is disabled and re-enabled, the next timer tick backs up
 unsaved changes if their managed copy was deleted. A retained periodic copy or
 a manual backup still covers the same revision.

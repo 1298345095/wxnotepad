@@ -25,7 +25,43 @@
 
 namespace {
 using Scintilla::Message;
-std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end) {
+std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intptr_t caret, intptr_t start,
+                                                     intptr_t end) {
+    // Resolve the enclosing link before ordinary comma and semicolon boundaries.
+    Scintilla::TextToFindFull link{{caret, start}, "](", 0, {0, 0}};
+    if (caret <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0) return {};
+    const auto opening = link.chrgText.cpMax;
+    const auto close = editor.Send(Message::BraceMatch, opening - 1, opening);
+    if (close < caret || close > end) return {};
+    const auto skipSpace = [&](intptr_t position) {
+        while (position < close) {
+            const auto ch = editor.Send(Message::GetCharAt, position);
+            if (ch != ' ' && ch != '\t') break;
+            ++position;
+        }
+        return position;
+    };
+    const auto destination = skipSpace(opening);
+    if (caret < destination || destination == close) return {};
+    if (editor.Send(Message::GetCharAt, destination) == '<') {
+        // Angle brackets allow spaces and punctuation inside a single filename.
+        Scintilla::TextToFindFull bracket{{destination + 1, close}, ">", 0, {0, 0}};
+        const auto right = editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&bracket));
+        if (right < caret || caret == destination) return {};
+        return editor.RangeUtf8(destination + 1, right);
+    }
+    // A space or tab separates the optional title from an unquoted destination.
+    Scintilla::TextToFindFull space{{destination, close}, "[ \t]", 0, {0, 0}};
+    constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
+    const auto separator = editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&space));
+    if (separator < 0) return editor.RangeUtf8(destination, close);
+    if (caret > separator) return {};
+    const auto title = skipSpace(separator);
+    const auto ch = editor.Send(Message::GetCharAt, title);
+    if (title != close && ch != '"' && ch != '\'' && ch != '(') return {};
+    return editor.RangeUtf8(destination, separator);
+}
+std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end, intptr_t lineEnd) {
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{};
     // Original Markdown URL: [alt](url), including balanced URL parentheses.
@@ -37,17 +73,36 @@ std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start
         const auto position = editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find));
         if (position < 0) break;
         const auto match = editor.Send(Message::BraceMatch, position, find.chrgText.cpMax);
-        const auto linkEnd = match < 0 ? end : match;
+        // A closing parenthesis on a later line does not extend the URL.
+        const auto linkEnd = match < 0 || match > lineEnd ? end : match;
         if (caret > position && caret <= linkEnd) return editor.RangeUtf8(position + 1, linkEnd);
         searchStart = find.chrgText.cpMax;
     }
     return editor.RangeUtf8(start, end);
 }
+// The comma in a diagnostic location belongs to the filename token even
+// when the caret is on the column number. Ordinary commas still split targets.
+bool IsLocationComma(EditorControl& editor, intptr_t comma) {
+    if (editor.Send(Message::GetCharAt, comma) != ',') return false;
+    const auto digit = [&](intptr_t position) {
+        const auto ch = editor.Send(Message::GetCharAt, position);
+        return ch >= '0' && ch <= '9';
+    };
+    auto line = comma;
+    while (line > 0 && digit(line - 1))
+        --line;
+    if (!line || line == comma || editor.Send(Message::GetCharAt, line - 1) != '(') return false;
+    auto close = comma + 1;
+    while (digit(close))
+        ++close;
+    return close > comma + 1 && editor.Send(Message::GetCharAt, close) == ')';
+}
 std::string CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
     const auto line = editor.Send(Message::LineFromPosition, caret);
     auto start = editor.Send(Message::PositionFromLine, line);
-    auto end = editor.Send(Message::GetLineEndPosition, line);
+    const auto lineEnd = editor.Send(Message::GetLineEndPosition, line);
+    auto end = lineEnd;
     if (start == end) return {};
     const auto style = editor.Send(Message::GetStyleIndexAt, caret);
     if (editor.Send(Message::StyleGetHotSpot, style)) {
@@ -60,19 +115,30 @@ std::string CaretTarget(EditorControl& editor) {
             ++end;
         return editor.RangeUtf8(start, end);
     }
+    if (auto target = InlineMarkdownDestination(editor, caret, start, end)) return std::move(*target);
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{{caret, end}, "[\\s'`\"<>|*,;]", 0, {0, 0}};
-    if (caret < end && editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+    const auto findDelimiter = [&](intptr_t limit) {
+        const bool forward = caret < limit;
+        find.chrg = {caret, limit};
+        while (find.chrg.cpMin != limit &&
+               editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+            if (!IsLocationComma(editor, find.chrgText.cpMin)) return true;
+            // Keep scanning past the comma. A literal filename can have an
+            // extension after the closing parenthesis.
+            find.chrg.cpMin = forward ? find.chrgText.cpMax : find.chrgText.cpMin;
+        }
+        return false;
+    };
+    if (findDelimiter(end)) {
         const auto position = find.chrgText.cpMax;
         const auto ch = editor.Send(Message::GetCharAt, position);
         end = editor.Send(Message::GetCharAt, position - 1) == ',' && ch >= '0' && ch <= '9'
                   ? editor.Send(Message::WordEndPosition, position, true)
                   : editor.Send(Message::PositionBefore, position);
     }
-    find.chrg = {caret, start};
-    if (caret > start && editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find)) >= 0)
-        start = editor.Send(Message::PositionAfter, find.chrgText.cpMin);
-    return MarkdownTarget(editor, caret, start, end);
+    if (findDelimiter(start)) start = editor.Send(Message::PositionAfter, find.chrgText.cpMin);
+    return MarkdownTarget(editor, caret, start, end, lineEnd);
 }
 std::string SelectedTarget(EditorControl& editor) {
     // Adapted from Notepad4 89b8b36 EditGetStringAroundCaret/EditOpenSelection.
@@ -257,7 +323,11 @@ wxString ExternalTarget(const wxString& target, const std::optional<wxString>& p
 }
 } // namespace
 
-bool EditorFrame::ShowContainingFolder(const wxString& path) {
+bool EditorFrame::ShowContainingFolder(const wxString& target) {
+    if (target.empty()) return false;
+    // Remove trailing separators before asking for the parent of a directory.
+    // DirName keeps the separator of a filesystem root.
+    const auto path = wxFileName::IsPathSeparator(target.Last()) ? wxFileName::DirName(target).GetPath() : target;
 #ifdef __WXMSW__
     const bool rootDirectory = PathIsRootW(path.wc_str()) != FALSE;
 #else

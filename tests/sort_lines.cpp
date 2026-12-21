@@ -272,6 +272,26 @@ void Fixtures(EditorControl* editor) {
 void SelectionAndHistory(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "b\n\nq", 2, 0, Scintilla::EndOfLine::Lf);
+    editor->SortLines();
+    Require(!editor->Send(CanUndo), "stream selection excludes the empty line at its endpoint");
+    editor->SelectLines();
+    editor->SortLines();
+    Require(TestEditor::Text(editor) == "\nb\nq", "whole-line sort includes the last empty line");
+    TestEditor::RequireSelection(editor, 3, 0, "sorted lines retain the reverse selection");
+    TestEditor::ResetStream(editor, "p\rb\n\nq", 5, 2, Scintilla::EndOfLine::Lf);
+    editor->SortLines();
+    Require(TestEditor::Text(editor) == "p\r\r\nb\nq", "sorted empty line stays separate from the preceding CR");
+    TestEditor::RequireSelection(editor, 6, 2, "reverse selection includes the sorted blank line");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "p\rb\n\nq", "undo restores mixed separators before sorting");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 6, 2, "redo includes the sorted blank line");
+    TestEditor::ResetStream(editor, "中\n中\nx", 9, 0, Scintilla::EndOfLine::Lf);
+    editor->Send(SetReadOnly, 1);
+    editor->SortLines(SortOption::RemoveDuplicate);
+    TestEditor::RequireSelection(editor, 0, 0, "rejected filter avoids splitting the first UTF-8 character");
+    editor->Send(SetReadOnly, 0);
     for (bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "PRE\nb\na\nTAIL", reverse ? 8 : 5, reverse ? 5 : 8, Scintilla::EndOfLine::Lf);
         editor->SortLines();
@@ -390,10 +410,112 @@ void SelectionAndHistory(EditorFrame* frame) {
     std::puts(
         "PASS: stream bounds/direction, empty and single lines, read-only, unchanged history, NUL, EOL and shuffle");
 }
+void EmptyColumnCorners(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::UseFixedWidthFont(editor);
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "\nbX1\naX2\n\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 9 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 9);
+        editor->Send(SetRectangularSelectionAnchorVirtualSpace, 1);
+        editor->Send(SetRectangularSelectionCaretVirtualSpace, 2);
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelections) == 4 && editor->Send(GetSelectionNCaret, reverse ? 2 : 1) == 2,
+                "clearing between empty corners leaves middle carets after the first letter");
+        editor->SortLines(SortOption::Column);
+        Require(TestEditor::Text(editor) == "\n\nb1\na2\nTAIL",
+                "column sort uses the middle carets between empty rows");
+        Require(editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 4 &&
+                    editor->Send(GetSelectionNCaret, reverse ? 1 : 2) == 3,
+                "sorting restores the column from an interior row");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" &&
+                    editor->Send(GetSelectionNCaret, reverse ? 2 : 1) == 2,
+                "Undo restores both empty corners and the middle caret columns");
+        editor->SortLines(SortOption::DontSort);
+        Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionNCaret, reverse ? 2 : 1) == 2,
+                "keeping both empty corners retains the middle caret columns");
+        editor->PadWithSpaces();
+        Require(TestEditor::Text(editor) == " \nb1\na2\n \nTAIL" && editor->Send(GetSelectionEmpty),
+                "padding fills both virtual corners after sorting");
+    }
+}
 void Rectangles(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->SetIndentationWidths(4, 4);
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "bx2\nax1\ncx0\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 1);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 10);
+        editor->Send(Clear);
+        constexpr auto thin = std::to_underlying(Scintilla::SelectionMode::Thin);
+        Require(editor->Send(GetSelectionMode) == thin && TestEditor::Text(editor) == "b2\na1\nc0\nTAIL",
+                "deleting the second column leaves three rectangular carets");
+        Dialog(frame, [](wxDialog* dialog) {
+            auto* column = Check(dialog, "Column sort (rectangular selection).");
+            Require(column->IsEnabled() && column->GetValue(), "a cleared column still enables column sort");
+            NativeSearch::Click(dialog, wxID_CANCEL);
+        });
+        editor->SortLines(SortOption::Column);
+        Require(TestEditor::Text(editor) == "c0\na1\nb2\nTAIL" && editor->Send(GetSelectionMode) == thin &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? 7 : 1) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 7),
+                "column sorting after deletion retains all thin carets and their direction");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "b2\na1\nc0\nTAIL", "undo only the column sort");
+        TestEditor::ResetStream(editor, "abcXz\n\nabcXa\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 11 : 3);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 11);
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "abcz\n\nabca\nTAIL" && editor->Send(GetSelectionEmpty),
+                "clearing a column spanning an empty row leaves no selected characters");
+        const auto virtualColumn = editor->Send(GetSelectionNCaretVirtualSpace, 1);
+        editor->SortLines(SortOption::Column);
+        Require(TestEditor::Text(editor) == "\nabca\nabcz\nTAIL", "empty row sorts before populated rows");
+        Require(editor->Send(GetSelectionMode) == thin && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 1) == 4,
+                "sorting an empty line to a corner must not select text between thin carets");
+        Require(editor->Send(reverse ? GetRectangularSelectionCaretVirtualSpace
+                                     : GetRectangularSelectionAnchorVirtualSpace) == virtualColumn,
+                "the empty corner retains its virtual column");
+        editor->PadWithSpaces();
+        Require(TestEditor::Text(editor) == "   \nabca\nabcz\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionNCaret, 1) == 7,
+                "padding after sorting fills only the virtual column and keeps the carets");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "\nabca\nabcz\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionMode) == thin && editor->Send(GetSelectionNCaret, 1) == 4,
+                "undo padding restores the sorted thin carets");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "   \nabca\nabcz\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionMode) == thin && editor->Send(GetSelectionNCaret, 1) == 7,
+                "redo padding restores the thin carets without selecting text");
+        for (const bool descending : {false, true}) {
+            TestEditor::ResetStream(editor, "bX\r\n\r\naX", 0, 0, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 8 : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 8);
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == "b\r\n\r\na" && editor->Send(GetSelections) == 3,
+                    "clearing a column reaches the unterminated final row");
+            editor->SortLines(SortOption::Column | (descending ? unsigned(SortOption::Descending) : 0u));
+            const auto sorted = descending ? "b\r\na\r\n" : "\r\na\r\nb";
+            const auto checkSorted = [&] {
+                Require(TestEditor::Text(editor) == sorted && editor->Send(GetSelectionMode) == thin &&
+                            editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 3 &&
+                            editor->Send(GetRectangularSelectionCaret) == (reverse ? int(descending) : 6),
+                        "sorting through EOF keeps a caret on the last short or empty row");
+            };
+            checkSorted();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "b\r\n\r\na" && editor->Send(GetSelections) == 3,
+                    "Undo restores all three unsorted rows");
+            editor->Send(Redo);
+            checkSorted();
+        }
+    }
     for (bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "b2\na1\nc0\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
         editor->Send(SetRectangularSelectionAnchor, reverse ? 8 : 1);
@@ -528,6 +650,7 @@ public:
                 DialogBehavior(frame);
                 SelectionAndHistory(frame);
                 Rectangles(frame);
+                EmptyColumnCorners(frame->Editor());
                 SavedBytes(frame);
                 result_ = 0;
             } catch (const std::exception& error) {

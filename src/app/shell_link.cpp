@@ -14,6 +14,16 @@ struct ShellLinkFile final {
     Microsoft::WRL::ComPtr<IShellLinkW> link;
     Microsoft::WRL::ComPtr<IPersistFile> file;
 };
+
+bool SetFileTarget(IShellLinkW& link, const wxString& target) {
+    // SetPath expands %NAME% even when it is part of a literal filename.
+    if (target.Freq('%') < 2) return SUCCEEDED(link.SetPath(target.wc_str()));
+    auto* item = ILCreateFromPathW(target.wc_str());
+    if (!item) return false;
+    const auto result = link.SetIDList(item);
+    CoTaskMemFree(item);
+    return SUCCEEDED(result);
+}
 } // namespace
 
 std::optional<wxString> ShellLinks::ReadTarget(const wxString& path, unsigned flags) {
@@ -32,7 +42,7 @@ bool ShellLinks::Save(const wxString& path, const wxString& target) {
 bool ShellLinks::Save(const wxString& path, const wxString& target, const wxString& arguments,
                       const wxString& description) {
     const ShellLinkFile shell;
-    return shell.file && SUCCEEDED(shell.link->SetPath(target.wc_str())) &&
+    return shell.file && SetFileTarget(*shell.link.Get(), target) &&
            (arguments.empty() || SUCCEEDED(shell.link->SetArguments(arguments.wc_str()))) &&
            (description.empty() || SUCCEEDED(shell.link->SetDescription(description.wc_str()))) &&
            SUCCEEDED(shell.file->Save(path.wc_str(), TRUE));

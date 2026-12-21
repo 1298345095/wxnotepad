@@ -306,6 +306,13 @@ void PublicBehavior(EditorFrame* frame) {
     editor->EncloseSelection("", ")");
     Require(TestEditor::Text(editor) == "a)b", "suffix-only enclosure inserts at empty selection");
     Range(editor, 1, 1);
+    TestEditor::ResetStream(editor, "ab", 1, 1);
+    editor->EncloseSelection("\r", "\n");
+    Require(TestEditor::Text(editor) == "a\r\nb", "two delimiters form one CRLF");
+    Range(editor, 3, 3);
+    editor->Send(Undo);
+    editor->Send(Redo);
+    Range(editor, 3, 3);
     TestEditor::ResetStream(editor, "ab", 0, 2);
     editor->EncloseSelection("(", "");
     Require(TestEditor::Text(editor) == "(ab", "prefix-only enclosure preserves selected content");
@@ -339,6 +346,9 @@ public:
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { Require(!editor->EncloseSelection("(", ")"), "enclosure rejects a thin rectangle"); },
+        "enclosure preserves thin rectangular carets");
     TestEditor::ResetStream(editor, "abcdefghi", 1, 3);
     editor->Send(SetReadOnly, 1);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
@@ -351,6 +361,14 @@ void Protection(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "abcdefghi" && !editor->Send(CanUndo) && !editor->Send(GetModify),
             "core read-only protection rejects delimiter insertion");
     Range(editor, 4, 6);
+    TestEditor::ResetStream(editor, "ab中x", 2, 0);
+    editor->Send(SetReadOnly, 1);
+    Menu(frame, "Triple Single Quotes");
+    Range(editor, 5, 2);
+    TestEditor::ResetStream(editor, "ab😀x", 0, 0);
+    editor->Send(SetReadOnly, 1);
+    Menu(frame, "Triple Backticks");
+    Range(editor, 2, 2);
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     Menu(frame, "Triple Backticks");
     editor->Send(Undo);

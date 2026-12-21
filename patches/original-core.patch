@@ -283,6 +283,16 @@
  //#include <boost/regex/v5/c_regex_traits.hpp>
  #if defined(_WIN32) && !defined(BOOST_REGEX_NO_W32)
  //#     include <boost/regex/v5/w32_regex_traits.hpp>
+--- a/scintilla/include/ScintillaTypes.h
++++ b/scintilla/include/ScintillaTypes.h
+@@ -295,6 +295,7 @@
+ 	Posix = 0x40,
+ 	Cxx11RegEx = 0x80,
+ 	RegexDotAll = 0x100,
++	RegexNotBol = 0x200,
+ };
+ 
+ enum class ChangeHistoryOption {
 --- a/scintilla/include/VectorISA.h
 +++ b/scintilla/include/VectorISA.h
 @@ -16,7 +16,12 @@
@@ -486,7 +496,17 @@
  
  #if defined(BOOST_REGEX_STANDALONE) || !defined(NO_CXX11_REGEX)
  	Sci::Position CxxRegexFindText(const Document *doc, const RESearchRange &resr, const char *pattern, FindOption flags, Sci::Position *length);
-@@ -3878,7 +3895,7 @@
+@@ -3586,6 +3603,9 @@
+ 		if (FlagSet(flags, FindOption::RegexDotAll)) {
+ 			flagsMatch = flagsMatch & ~boost::regex_constants::match_not_dot_newline;
+ 		}
++		if (FlagSet(flags, FindOption::RegexNotBol)) {
++			flagsMatch |= boost::regex_constants::match_not_bol;
++		}
+ 		matched = boost::regex_search(itStart, itEnd, match, regexp, flagsMatch);
+ 	} else {
+ 		// Line by line.
+@@ -3878,7 +3898,7 @@
  	return pos;
  }
  
@@ -593,13 +613,14 @@
  
  namespace Scintilla::Internal {
  
-@@ -560,6 +562,9 @@
+@@ -560,6 +562,10 @@
  
  	virtual void CopyToClipboard(const SelectionText &selectedText) const = 0;
  	std::string RangeText(Sci::Position start, Sci::Position end) const;
 +	virtual NativeTextCopy PrepareDrop(std::string_view value) = 0;
 +	virtual NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const = 0;
 +	virtual Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) = 0;
++	virtual Sci::Position DeleteCharacterAt(Sci::Position position, bool backspace) = 0;
  	bool CopyLineRange(SelectionText &ss, bool allowProtected = true) const;
  	void CopySelectionRange(SelectionText &ss, bool allowLineCopy = false) const;
  	void CopyRangeToClipboard(Sci::Position start, Sci::Position end, bool lineCopy = false) const;
@@ -702,7 +723,14 @@
  						}
  					}
  					ClearSelectionRange(*currentSel);
-@@ -2227,13 +2246,13 @@
+@@ -2221,19 +2240,19 @@
+ 				} else if (inOverstrike) {
+ 					if (positionInsert < pdoc->LengthNoExcept()) {
+ 						if (!pdoc->IsPositionInLineEnd(positionInsert)) {
+-							pdoc->DelChar(positionInsert);
++							positionInsert = DeleteCharacterAt(positionInsert, false);
+ 							currentSel->ClearVirtualSpace();
+ 						}
  					}
  				}
  				positionInsert = RealizeVirtualSpace(positionInsert, currentSel->caret.VirtualSpace());
@@ -718,6 +746,15 @@
  					if (lengthInserted > 0) {
  						handled = true;
  						if (forward) {
+@@ -2558,7 +2577,7 @@
+ 					caretPosition = sel.Range(r).caret.Position();
+ 				}
+ 				if ((sel.Count() == 1) || !pdoc->IsPositionInLineEnd(caretPosition)) {
+-					pdoc->DelChar(caretPosition);
++					DeleteCharacterAt(caretPosition, false);
+ 					sel.Range(r).ClearVirtualSpace();
+ 				}  // else multiple selection so don't eat line ends
+ 			} else {
 @@ -2579,6 +2598,30 @@
  }
  
@@ -784,6 +821,15 @@
  }
  
  void Editor::Undo() {
+@@ -2679,7 +2731,7 @@
+ 							// SetEmptySelection
+ 							sel.Range(r) = SelectionRange(posSelect);
+ 						} else {
+-							pdoc->DelCharBack(caretPosition);
++							DeleteCharacterAt(caretPosition, true);
+ 						}
+ 					}
+ 				}
 @@ -2990,6 +3042,27 @@
  }
  

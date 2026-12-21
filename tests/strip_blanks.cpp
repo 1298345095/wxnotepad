@@ -39,6 +39,13 @@ int Command(EditorFrame* frame, bool leading) {
 }
 void Selections(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    for (const bool leading : {true, false}) {
+        Set(editor, " A \n\n B ", 4, 4);
+        editor->SelectLines();
+        NativeSearch::Command(frame, Command(frame, leading));
+        Require(TestEditor::Text(editor) == " A \n\n B " && !editor->Send(Message::CanUndo),
+                "stripping a selected empty line preserves other lines");
+    }
     struct Fixture {
         bool leading;
         const char* before;
@@ -80,6 +87,52 @@ void Selections(EditorFrame* frame) {
         }
     }
     std::puts("PASS: selection-limited regex, partial lines, endpoint direction and one-step history");
+}
+void ColumnCarets(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool leading : {true, false}) {
+        for (const bool reverse : {false, true}) {
+            Set(editor, " aX1 \n bX2 \n cX3 ");
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 15 : 2);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 15);
+            editor->Send(Clear);
+            const auto check = [&](int top, int bottom) {
+                Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                            editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 3 &&
+                            editor->Send(GetRectangularSelectionAnchor) == (reverse ? bottom : top) &&
+                            editor->Send(GetRectangularSelectionCaret) == (reverse ? top : bottom) &&
+                            editor->Send(GetSelectionNCaret, 1) == (top + bottom) / 2,
+                        "the column corners must follow all three carets through whitespace removal");
+            };
+            check(2, 12);
+            NativeSearch::Command(frame, Command(frame, leading));
+            Require(TestEditor::Text(editor) == (leading ? "a1 \nb2 \nc3 " : " a1\n b2\n c3"),
+                    "column carets retain the whole-document cleanup scope");
+            const int top = leading ? 1 : 2;
+            check(top, top + 8);
+            editor->Send(Undo);
+            check(2, 12);
+            editor->Send(Redo);
+            check(top, top + 8);
+        }
+    }
+    Set(editor, " aX1\na X2\n aX3");
+    editor->Send(SetRectangularSelectionAnchor, 2);
+    editor->Send(SetRectangularSelectionCaret, 13);
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == " a1\na 2\n a3", "remove the same column across uneven indents");
+    NativeSearch::Command(frame, Command(frame, true));
+    const auto checkUneven = [&] {
+        Require(TestEditor::Text(editor) == "a1\na 2\na3" && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionEmpty) && editor->Send(GetSelectionNCaret, 0) == 1 &&
+                    editor->Send(GetSelectionNCaret, 1) == 5 && editor->Send(GetSelectionNCaret, 2) == 8,
+                "uneven indentation keeps each caret next to its original text");
+    };
+    checkUneven();
+    editor->Send(Undo);
+    editor->Send(Redo);
+    checkUneven();
 }
 void NativeKey(EditorFrame* frame, bool shift = false, bool control = false) {
     auto* editor = frame->Editor();
@@ -250,7 +303,39 @@ public:
                             !editor->Send(GetModify),
                         "one Undo restores original mixed-EOL bytes and save point");
                 std::puts("PASS: whole-document trailing blanks and grouped history");
+                for (const bool leading : {false, true}) {
+                    for (const bool selected : {false, true}) {
+                        Set(editor, "a\r \nb", 2, selected ? 3 : 2);
+                        NativeSearch::Command(frame, Command(frame, leading));
+                        TestEditor::RequireSelection(editor, 3, 3, "cleanup leaves the caret outside a joined CRLF");
+                        editor->Send(Undo);
+                        editor->Send(Redo);
+                        TestEditor::RequireSelection(editor, 3, 3, "Redo leaves the caret outside a joined CRLF");
+                    }
+                    Set(editor, "a\r \nb", 3, 0);
+                    NativeSearch::Command(frame, Command(frame, leading));
+                    TestEditor::RequireSelection(editor, 1, 0, "a reversed range stops before the joined CRLF");
+                    Set(editor, "a\r \nb", 2, 5);
+                    NativeSearch::Command(frame, Command(frame, leading));
+                    TestEditor::RequireSelection(editor, 3, 4, "a forward range starts after the joined CRLF");
+                    Set(editor, "a\r \nb");
+                    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+                    editor->Send(SetRectangularSelectionAnchor, 2);
+                    editor->Send(SetRectangularSelectionCaret, 5);
+                    NativeSearch::Command(frame, Command(frame, leading));
+                    Require(editor->Send(SelectionIsRectangle) && editor->Send(GetRectangularSelectionAnchor) == 3 &&
+                                editor->Send(GetRectangularSelectionCaret) == 4,
+                            "the rectangular selection excludes a joined CRLF");
+                    Set(editor, "A\r \t\n B \n C ");
+                    NativeSearch::Command(frame, Command(frame, leading));
+                    Require(TestEditor::Text(editor) == (leading ? "A\r\nB \nC " : "A\r\n B\n C"),
+                            "cleanup visits the next line even when removing blanks joins CR and LF");
+                    editor->Send(Undo);
+                    Require(TestEditor::Text(editor) == "A\r \t\n B \n C " && !editor->Send(CanUndo),
+                            "one Undo restores blanks and separate line endings");
+                }
                 Selections(frame);
+                ColumnCarets(frame);
                 NativeAndProtection(frame);
                 SearchState(frame);
                 SavedBytes(frame);

@@ -310,9 +310,8 @@ public:
             Arm();
         }
     }
-    void NotifyModifyAttempt(core::Document*, void*) noexcept override {
-        // Injection is armed by committed edits or Undo, outside read-only modification attempts.
-    }
+    size_t ModifyAttempts() const noexcept { return attempts_; }
+    void NotifyModifyAttempt(core::Document*, void*) noexcept override { ++attempts_; }
     void NotifyModified(core::Document*, core::DocModification modification, void*) override {
         if (point_ == DocumentFailurePoint::BeforeInsertion &&
             Scintilla::FlagSet(modification.modificationType, Scintilla::ModificationFlags::BeforeInsert)) {
@@ -349,9 +348,24 @@ private:
     }
     EditorControl& editor_;
     DocumentFailurePoint point_;
+    size_t attempts_ = 0;
     size_t skip_;
     std::optional<CompletionAllocationFault::ScopedFailure> failure_;
 };
+
+void CheckProtectedReflow(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string text = "a\n" + std::string(8192, 'x');
+    TestEditor::ResetStream(editor, text.c_str(), text.size(), 0);
+    editor->Send(SetReadOnly, 1);
+    const CommittedModificationFailure observer(*editor, DocumentFailurePoint::Disarmed);
+    editor->JoinLines();
+    editor->SplitLines();
+    editor->Send(SetReadOnly, 0);
+    Require(observer.ModifyAttempts() == 0 && TestEditor::Text(editor) == text && !editor->Send(CanUndo),
+            "protected Join and Split avoid repeated rejected edits");
+    TestEditor::RequireSelection(editor, text.size(), 0, "protected reflow preserves the selection");
+}
 
 void CheckCommittedModificationRecovery(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -660,6 +674,29 @@ void CheckAppendFailure(EditorFrame* frame) {
     Require(stopped, "append stops and reports failures including both separator edits");
 }
 
+void CheckPasteBoundaries(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    EditorControl editor(frame);
+    editor.Send(SetPasteConvertEndings, 1);
+    const auto check = [&](const char* before, intptr_t pos, Scintilla::EndOfLine mode, const char* bytes, bool line,
+                           const char* after, intptr_t caret) {
+        TestEditor::ResetStream(&editor, before, pos, pos, mode);
+        EditorClipboard::ReadResult text{bytes, false, line};
+        Require(EditorCoreObservation::Paste(editor, text, false), "paste next to a mixed line ending");
+        Require(TestEditor::Text(&editor) == after, "line paste leaves neighboring empty lines intact");
+        TestEditor::RequireSelection(&editor, caret, caret, "paste keeps caret outside CRLF");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == before && !editor.Send(CanUndo), "one Undo restores pre-paste bytes");
+        editor.Send(Redo);
+        TestEditor::RequireSelection(&editor, caret, caret, "Redo keeps paste caret outside CRLF");
+    };
+    check("a\nb", 1, Cr, "x\n", false, "ax\r\nb", 4);
+    check("\nb", 0, Cr, "x", true, "x\r\n\nb", 3);
+    check("\nb", 0, Cr, "x\n", true, "x\r\n\nb", 3);
+    check("a\rb", 2, Lf, "\n", true, "a\r\r\nb", 4);
+}
+
 void CheckPasteAllocation(EditorFrame* frame) {
     using enum Scintilla::Message;
     bool preserved = true;
@@ -885,10 +922,12 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckDocumentAllocation(frame);
     CheckSelectionAllocation(frame);
     CheckLineCutAllocation(frame);
+    CheckPasteBoundaries(frame);
     CheckPasteAllocation(frame);
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
     CheckPartialReplacements(frame);
+    CheckProtectedReflow(frame->Editor());
 }
 
 class SurfaceInitializationApp final : public wxApp {

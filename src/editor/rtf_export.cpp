@@ -2,6 +2,7 @@
 #include "editor/platform/clipboard.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
+#include "editor/selection_scope.h"
 #include "Scintilla.h"
 #include "ILexer.h"
 #include "CharClassify.h"
@@ -409,9 +410,11 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
 } // namespace
 
 void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCodePage) {
+    if (IsRectangularSelection(*this) && Send(GetSelectionEmpty)) return;
     auto start = Send(GetSelectionStart);
     auto end = Send(GetSelectionEnd);
     if (start == end) {
+        if (IsWholeLineSelection(*this)) return;
         start = 0;
         end = Send(GetLength);
     }

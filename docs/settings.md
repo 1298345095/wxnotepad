@@ -481,8 +481,10 @@ do not rewrite whitespace or change selection, modification state or Undo/Redo.
 Accepting Tab Settings immediately saves the current scheme section, as the
 original dialog does, including when Save Settings On Exit is disabled. Global
 preferences still follow the normal explicit/exit save rule. Cancelling the
-dialog retains all prior values; disabling inheritance restores the values from
-before the dialog opened.
+dialog retains all prior values. Disabling inheritance restores the values from
+before the dialog opened. Editing a parent group keeps independent edits in
+the other groups. Accepting global inheritance preserves the stored scheme
+values for later use.
 Detect Indentation is exposed in Tab Settings and follows the same global
 explicit/exit-save lifecycle. It applies on the next Open. The original first/last
 512-byte file-variable windows, case-sensitive names, Emacs boolean/numeric

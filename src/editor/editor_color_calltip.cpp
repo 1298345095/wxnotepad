@@ -87,9 +87,9 @@ void EditorControl::ShowColorCallTip(intptr_t position) {
     const auto color = PreviewColor(value, colorCallTipMode_, digits);
     const auto anchor = position - (hover - prefix);
     auto replacementEnd = anchor + digits + 1;
-    // The original 0x range includes a following delimiter. Do not take
-    // just the first byte of a UTF-8 character or CRLF pair.
-    if (!hash && Send(PositionAfter, replacementEnd) == replacementEnd + 1) ++replacementEnd;
+    // The original 0x edit consumes one following space. Extending that
+    // range to any byte can delete punctuation, a line break or a native lead.
+    if (!hash && *tail == ' ') ++replacementEnd;
     colorCallTip_ = ColorCallTipRange{anchor, replacementEnd, DocumentRevision(), color, colorCallTipMode_};
     *tail++ = '\n';
     *tail = '\0';

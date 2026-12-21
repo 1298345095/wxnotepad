@@ -1,3 +1,4 @@
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include <algorithm>
 #include <cstring>
@@ -74,7 +75,7 @@ void ToggleLineComment(EditorControl& editor, intptr_t line, std::optional<intpt
 
 bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterComment) {
     using Scintilla::Message;
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
 
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditToggleLineComments.
     // A trailing space in the original prefix requests a mandatory pad (m4).
@@ -91,7 +92,7 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     const auto prefixLength = static_cast<intptr_t>(std::strlen(prefix));
     const auto firstLine = Send(Message::LineFromPosition, selectionStart);
     auto lastLine = Send(Message::LineFromPosition, selectionEnd);
-    if (selectionEnd <= Send(Message::PositionFromLine, lastLine) && lastLine > firstLine) --lastLine;
+    if (lastLine > firstLine && IsExclusiveLineStart(*this, selectionEnd, lastLine)) --lastLine;
 
     constexpr intptr_t OriginalCommentBufferBytes = 1024;
     const auto maxColumn = OriginalCommentBufferBytes - 1 - prefixLength;
@@ -104,21 +105,27 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
 
     auto action = CommentAction::None;
     const std::string padded = std::string(prefix) + (spaceAfterComment ? " " : "");
+    // A marker-only line between CR and LF disappears when uncommented.
+    // Count from the end so the next edit and final selection stay in scope.
+    const auto lines = Send(Message::GetLineCount);
+    const auto linesAfter = lines - lastLine - 1;
     // Pinned EditToggleLineComments records Redo before expanding the
     // visible selection to whole lines.
     {
         constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
         Send(Message::SetStatus, ok);
         const TargetEditGroup group(*this);
-        for (auto line = firstLine; line <= lastLine; ++line) {
+        for (auto remaining = lastLine - firstLine + 1; remaining > 0; --remaining) {
+            const auto line = Send(Message::GetLineCount) - linesAfter - remaining;
             ToggleLineComment(*this, line, commentColumn, prefix, prefixLength, padded, spaceAfterComment,
                               requireBoundary, action);
             if (Send(Message::GetStatus) != ok) return true;
         }
+        RepairJoinedLineEndings(*this, lines);
     }
     if (selectionStart != selectionEnd) {
         const auto start = Send(Message::PositionFromLine, firstLine);
-        const auto end = Send(Message::PositionFromLine, lastLine + 1);
+        const auto end = Send(Message::PositionFromLine, Send(Message::GetLineCount) - linesAfter);
         Send(Message::SetSel, current == selectionStart ? end : start, current == selectionStart ? start : end);
     }
     return true;

@@ -4,6 +4,7 @@
 #include "document/file_blocks.h"
 #include <utility>
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include "editor/editor_ids.h"
 #include "syntax/syntax_scheme.h"
 #include "document/encoding/document_codec.h"
@@ -163,27 +164,6 @@ Scintilla::EndOfLine SelectEol(const LineEndingCounts& counts, Scintilla::EndOfL
     return counts.lf == maximum ? Lf : Cr;
 }
 
-void FixSelectionBoundaries(EditorControl& editor) {
-    using Scintilla::Message;
-    const auto length = editor.Send(Message::GetLength);
-    auto caret = editor.Send(Message::GetCurrentPos);
-    const auto anchor = editor.Send(Message::GetAnchor);
-    const auto fixPosition = [&editor](intptr_t position) {
-        return editor.Send(Message::PositionAfter, editor.Send(Message::PositionBefore, position));
-    };
-    if (caret > 0 && caret < length) {
-        const auto fixed = fixPosition(caret);
-        if (fixed != caret) {
-            editor.Send(Message::SetCurrentPos, fixed);
-            caret = fixed;
-        }
-    }
-    if (anchor != caret && anchor > 0 && anchor < length) {
-        const auto fixed = fixPosition(anchor);
-        if (fixed != anchor) editor.Send(Message::SetAnchor, fixed);
-    }
-}
-
 void EnsureConsistentLineEndings(EditorControl& editor) {
     using enum Scintilla::Message;
     constexpr uintptr_t maxSmallFileSize = (1U << 31) - 16;
@@ -196,7 +176,6 @@ void EnsureConsistentLineEndings(EditorControl& editor) {
         (mode != static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::CrLf)) || large ||
          static_cast<uintptr_t>(editor.Send(GetLength)) + lines < maxSmallFileSize)) {
         editor.Send(ConvertEOLs, mode);
-        if (editor.Send(GetStatus) == std::to_underlying(Scintilla::Status::Ok)) FixSelectionBoundaries(editor);
     }
 }
 

@@ -305,7 +305,20 @@ bool FindReplaceDialog::HandleSearchKey(const wxKeyEvent& event) {
     return true;
 }
 
-void FindReplaceDialog::UpdateFindAllResult() {
+void FindReplaceDialog::ClearReplacementResult() {
+    replacementResult_->SetLabel({});
+    replacementResultRevision_.reset();
+}
+
+void FindReplaceDialog::ClearSearchResults() {
+    ClearReplacementResult();
+    findAllErrorRevision_.reset();
+    findAllResult_->SetLabel({});
+}
+
+void FindReplaceDialog::UpdateSearchResults() {
+    if (replacementResultRevision_ && *replacementResultRevision_ != editor_.DocumentRevision())
+        ClearReplacementResult();
     if (const auto count = search_.MatchCount(); count.has_value()) {
         UpdateFindAllCount(*count);
     } else if (!findAllErrorRevision_.has_value() || *findAllErrorRevision_ != editor_.DocumentRevision()) {
@@ -316,7 +329,7 @@ void FindReplaceDialog::UpdateFindAllResult() {
 
 void FindReplaceDialog::FindAll(bool selectAll) {
     if (query_->IsEmpty()) return;
-    ConfigureSearch();
+    ConfigureSearch(Submission::FindAll);
     CloseAfterAction();
     const auto result = search_.FindAll(selectAll);
     const bool failed = result.status == FindStatus::InvalidPattern || result.status == FindStatus::Failed;
@@ -340,34 +353,31 @@ void FindReplaceDialog::UpdateFindAllCount(size_t count) {
 void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle) {
     const bool opening = !IsShown();
     selectionOptions_ = selectionOptions;
-    const bool firstTime = !IsShown() || replace_ != replace;
-    if (IsShown() && replace_ != replace) {
-        // Ctrl+F/Ctrl+H retain edited text across the dialog switch. Options
-        // are committed only by a search/replace command in the original.
-        auto request = search_.Request();
-        request.query = query_->GetValue();
-        if (replace_) request.replacement = replacement_->GetValue();
-        search_.Configure(std::move(request));
-    }
+    const bool firstTime = opening || replace_ != replace;
     if (firstTime) {
         RefreshHistory();
         const auto& request = search_.Request();
         // The original recreates a switched mode with the source mode's
         // committed close bit, discarding any unchecked draft checkbox edit.
-        const bool sourceReplace = IsShown() ? replace_ : replace;
+        const bool sourceReplace = opening ? replace : replace_;
         closeAfterAction_->SetValue(sourceReplace ? request.closeAfterReplace : request.closeAfterFind);
-        query_->ChangeValue(request.query);
-        replacement_->ChangeValue(request.replacement);
-        if (query_->IsEmpty() && !search_.RecentFind().empty()) query_->ChangeValue(search_.RecentFind().front());
-        if (replacement_->IsEmpty() && !search_.LastReplaceEmpty() && !search_.RecentReplace().empty())
-            replacement_->ChangeValue(search_.RecentReplace().front());
+        // Both controls survive mode switches. Keep even empty drafts here
+        // without changing the last submitted F3/F4 request.
+        if (opening) {
+            seededTransform_.reset();
+            query_->ChangeValue(request.query);
+            replacement_->ChangeValue(request.replacement);
+            if (query_->IsEmpty() && !search_.RecentFind().empty()) query_->ChangeValue(search_.RecentFind().front());
+            if (replacement_->IsEmpty() && !search_.LastReplaceEmpty() && !search_.RecentReplace().empty())
+                replacement_->ChangeValue(search_.RecentReplace().front());
+        }
         matchCase_->SetValue(request.options.matchCase);
         wholeWord_->SetValue(request.options.wholeWord);
         wordStart_->SetValue(request.options.wordStart);
         regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
         boostRegex_->SetValue(request.preferBoostRegex);
         dotAll_->SetValue(request.options.dotAll);
-        transformBackslashes_->SetValue(request.options.transformBackslashes);
+        transformBackslashes_->SetValue(seededTransform_.value_or(request.options.transformBackslashes));
         wildcardSearch_->SetValue(request.options.wildcardSearch);
         wrapAround_->SetValue(request.wrapAround);
         bookmarkMatchedLines_->SetValue(request.bookmarkMatchedLines);
@@ -422,17 +432,18 @@ bool FindReplaceDialog::SeedQuery(bool firstTime) {
         }
         wxTheClipboard->Close();
     }
-    if (!text.empty()) {
-        const auto escaped = EscapeFindText(text);
-        transformBackslashes_->SetValue(escaped.controls && !search_.Request().options.regularExpression);
-        search_.SeedFindOptions(transformBackslashes_->GetValue());
-        // APPM_COPYDATA in the original leaves the existing query control alone.
-        if (firstTime) query_->ChangeValue(escaped.text);
+    if (firstTime && !text.empty()) {
+        const bool regex = search_.Request().options.regularExpression;
+        const auto escaped = EscapeFindText(text, {.regexPattern = regex});
+        // Seeding a draft must not reinterpret the previous F3/F4 request on Cancel.
+        seededTransform_ = escaped.controls && !regex;
+        transformBackslashes_->SetValue(*seededTransform_);
+        query_->ChangeValue(escaped.text);
     }
     return selected;
 }
 
-void FindReplaceDialog::ConfigureSearch() {
+void FindReplaceDialog::ConfigureSearch(Submission action) {
     auto request = search_.Request();
     request.query = query_->GetValue();
     if (replace_) request.replacement = replacement_->GetValue();
@@ -445,8 +456,16 @@ void FindReplaceDialog::ConfigureSearch() {
     request.wrapAround = wrapAround_->GetValue();
     request.bookmarkMatchedLines = bookmarkMatchedLines_->GetValue();
     (replace_ ? request.closeAfterReplace : request.closeAfterFind) = closeAfterAction_->GetValue();
+    // A failed search may never move the selection. Retire the old
+    // highlights on submission, while Find All manages its own bookmarks.
+    const auto& previous = search_.Request();
+    if (request.query != previous.query || request.options != previous.options) {
+        if (action != Submission::FindAll && search_.MatchCount()) editor_.Occurrences().Clear();
+        if (action != Submission::ReplaceAll) ClearReplacementResult();
+    }
     search_.Configure(std::move(request));
-    search_.Remember(replace_);
+    search_.Remember(replace_, seededTransform_.has_value());
+    seededTransform_.reset();
     RefreshHistory();
     if (!search_.MatchCount().has_value()) {
         findAllResult_->SetLabel("");
@@ -466,7 +485,8 @@ void FindReplaceDialog::UpdateButtons() {
 }
 
 void FindReplaceDialog::SaveFindText() {
-    search_.SaveSelectionAsFindText(true);
+    if (!search_.SaveSelectionAsFindText(true)) return;
+    seededTransform_.reset();
     query_->ChangeValue(search_.Request().query);
     regularExpression_->SetValue(false);
     dotAll_->SetValue(false);
@@ -482,17 +502,24 @@ void FindReplaceDialog::FindSelection(SearchDirection direction) {
 
 void FindReplaceDialog::Find(SearchDirection direction, bool extendSelection, FindOrigin origin) {
     if (query_->IsEmpty()) return;
-    ConfigureSearch();
+    ConfigureSearch(Submission::Single);
     // Original IDOK remains open in Replace even with Shift held, while
     // IDACC_SELTONEXT closes. Extension and the action's origin are independent.
     CloseAfterAction(direction == SearchDirection::Forward && origin == FindOrigin::Standard);
     reportFind_(search_.Find(direction, extendSelection));
 }
 
-void FindReplaceDialog::ReplaceOne() {
-    if (query_->IsEmpty()) return;
-    ConfigureSearch();
+bool FindReplaceDialog::PrepareReplacement(Submission action) {
+    // Accelerators can bypass the disabled buttons. Check before committing
+    // the draft or applying the close-after-replace preference.
+    if (!replace_ || query_->IsEmpty() || editor_.Send(Scintilla::Message::GetReadOnly)) return false;
+    ConfigureSearch(action);
     CloseAfterAction();
+    return true;
+}
+
+void FindReplaceDialog::ReplaceOne() {
+    if (!PrepareReplacement(Submission::Single)) return;
     const auto result = search_.ReplaceNext();
     if (result.editFailed)
         ShowReplacementFailure(IsShown() ? this : GetParent());
@@ -502,20 +529,19 @@ void FindReplaceDialog::ReplaceOne() {
 
 void FindReplaceDialog::ReplaceAll(bool inSelection) {
     using enum ReplaceAllStatus;
-    if (query_->IsEmpty()) return;
-    ConfigureSearch();
-    CloseAfterAction();
+    if (!PrepareReplacement(Submission::ReplaceAll)) return;
     const auto result = inSelection ? search_.ReplaceInSelection() : search_.ReplaceAll();
     if (result.status == RectangularSelection) {
         ShowReplaceSelectionWarning(IsShown() ? this : GetParent());
         return;
     }
     if (result.status == EditFailed) {
-        replacementResult_->SetLabel({});
+        ClearReplacementResult();
         ShowReplacementFailure(IsShown() ? this : GetParent());
         return;
     }
     if (result.status == ExpansionFailed || result.status == ReadOnly) return;
+    replacementResultRevision_ = editor_.DocumentRevision();
     replacementResult_->SetLabel(
         result.status == InvalidPattern
             ? _("Invalid regular expression")

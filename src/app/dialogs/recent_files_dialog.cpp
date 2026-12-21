@@ -12,8 +12,7 @@
 #include <wx/valtext.h>
 #include <wx/filefn.h>
 #include <wx/msgdlg.h>
-#include <algorithm>
-#include <limits>
+#include <cwchar>
 
 namespace {
 constexpr int DialogPaddingDip = 10;
@@ -84,7 +83,10 @@ void RecentFilesDialog::RefreshFiles() {
 void RecentFilesDialog::Accept() {
     const long selected = files_->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
     if (selected < 0) return;
-    if (const auto path = files_->GetItemText(selected); wxFileExists(path)) {
+    const auto index = static_cast<size_t>(selected);
+    if (index >= preferences_.recentFiles.size()) return;
+    // wxMSW can truncate long item text. RefreshFiles preserves history order.
+    if (const auto& path = preferences_.recentFiles[index]; wxFileExists(path)) {
         selectedPath_ = path;
         EndModal(wxID_OK);
         return;
@@ -92,7 +94,7 @@ void RecentFilesDialog::Accept() {
     wxMessageDialog question(this, _("No access to the selected file!\nWould you like to remove it from the list?"),
                              _("Remove recent file?"), wxYES_NO | wxICON_WARNING);
     if (question.ShowModal() == wxID_YES) {
-        removeHistory_(static_cast<size_t>(selected));
+        removeHistory_(index);
         RefreshFiles();
     }
 }
@@ -102,8 +104,7 @@ std::optional<wxString> RecentFilesDialog::Choose() {
     const int choice = ShowModal();
     // Pinned FileMRUDlgProc applies options on destruction, even after Cancel.
     preferences_.saveRecentFiles = remember_->GetValue();
-    long capacity = 0;
-    if (!capacity_->GetValue().ToLong(&capacity) || capacity > std::numeric_limits<int>::max()) capacity = 0;
-    preferences_.maxRecentFiles = std::max(static_cast<int>(capacity), RecentFiles::MinimumCapacity);
+    const auto capacity = std::wcstoll(capacity_->GetValue().wc_str(), nullptr, 10);
+    preferences_.maxRecentFiles = RecentFiles::ClampCapacity(capacity);
     return choice == wxID_OK ? selectedPath_ : std::nullopt;
 }

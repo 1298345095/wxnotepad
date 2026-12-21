@@ -86,7 +86,14 @@ void Fixtures(EditorFrame* frame) {
     };
     // Literal outcomes follow pinned EditMoveUp/EditMoveDown and the pinned
     // core's LineTranspose/MoveSelectedLines, including their EOL placement.
-    const std::array<Fixture, 12> fixtures = {{
+    const std::array<Fixture, 19> fixtures = {{
+        {"down past empty line stays before next content", "a\rB\n\nC\nD", 2, 4, false, "a\r\r\nB\nC\nD", 4, 6},
+        {"up past empty line keeps the following line", "p\n\rB\n\nq", 5, 3, true, "p\nB\n\r\n\nq", 4, 2},
+        {"moving an LF after a CR preserves both breaks", "p\n\nB\rq", 2, 3, false, "p\nB\r\n\nq", 5, 6},
+        {"moving multiple lines across an empty LF", "a\rB\nC\n\nD\nE", 6, 2, false, "a\r\r\nB\nC\nD\nE", 8, 4},
+        {"up leaves the following empty line in place", "p\nB\rX\n\nY", 4, 6, true, "p\nX\nB\r\n\nY", 2, 4},
+        {"down across an empty line after CR", "a\rB\n\nq", 2, 3, false, "a\r\r\nB\nq", 4, 5},
+        {"up across an empty line before LF", "a\n\rB\nq", 4, 3, true, "a\nB\r\n\nq", 3, 2},
         {"caret up from unterminated last line", "A\nlast", 4, 4, true, "last\nA", 2, 2},
         {"same-line down into unterminated last line", "AA\nlast", 2, 1, false, "last\nAA", 7, 6},
         {"CRLF same-line offsets", "A\r\n\t中文\r\nZ", 4, 10, true, "\t中文\r\nA\r\nZ", 1, 7},
@@ -127,6 +134,131 @@ void Fixtures(EditorFrame* frame) {
         std::println("PASS: {}, anchor/caret, one-step Undo/Redo, mode preservation", fixture.name);
     }
 }
+void DirectLineMoves(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool upwards : {true, false}) {
+        const char* mixed = upwards ? "p\nB\rX\n\nY" : "a\rB\n\nC\nD";
+        const char* moved = upwards ? "p\nX\nB\r\n\nY" : "a\r\r\nB\nC\nD";
+        TestEditor::ResetStream(editor, mixed, upwards ? 4 : 2, upwards ? 6 : 4, Scintilla::EndOfLine::Lf);
+        editor->Send(upwards ? MoveSelectedLinesUp : MoveSelectedLinesDown);
+        Require(TestEditor::Text(editor) == moved, "direct line move keeps adjacent CR and LF separators distinct");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == mixed && !editor->Send(CanUndo), "undo restores the mixed separators");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == moved, "redo preserves the blank line");
+    }
+    constexpr auto before = "A\nBB\nCC\nD\nE";
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool upwards : {true, false}) {
+        const auto after = upwards ? "BB\nCC\nA\nD\nE" : "A\nD\nBB\nCC\nE";
+        for (const bool secondary : {false, true}) {
+            TestEditor::ResetStream(editor, before, 3, 6, Scintilla::EndOfLine::Lf);
+            if (secondary) {
+                editor->Send(AddSelection, 1, 0);
+                editor->Send(SetMainSelection, 0);
+            } else {
+                editor->Send(SetSelectionMode, lines);
+            }
+            editor->Send(upwards ? MoveSelectedLinesUp : MoveSelectedLinesDown);
+            Require(NativeSearch::Text(editor) == after, "direct move preserves all text outside the main block");
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == before && !editor->Send(CanUndo) &&
+                        (secondary ? editor->Send(GetSelections) == 2 : editor->Send(GetSelectionMode) == lines),
+                    "one Undo restores the original selection shape before a direct move");
+            editor->Send(Redo);
+            Require(NativeSearch::Text(editor) == after, "redo of direct line movement preserves adjacent text");
+        }
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
+void MultipleSelections(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    constexpr auto before = "one\nTWO\nthree\nfour";
+    for (const bool upwards : {true, false}) {
+        TestEditor::ResetStream(editor, before, 0, 3, Scintilla::EndOfLine::Lf);
+        editor->Send(AddSelection, 14, 8);
+        Menu(frame, upwards ? "Move Up" : "Move Down");
+        const auto after = upwards ? "one\nthree\nTWO\nfour" : "one\nTWO\nfour\nthree";
+        Require(NativeSearch::Text(editor) == after, "moving the main block must not delete a secondary selection");
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == 0 && editor->Send(GetSelectionNCaret, 0) == 3 &&
+                    editor->Send(GetAnchor) == 8 && editor->Send(GetCurrentPos) == 14,
+                "undo restores both selections after moving the main block");
+        editor->Send(Redo);
+        Require(NativeSearch::Text(editor) == after, "redo keeps the other selected text intact");
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
+void WholeLineSelection(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    for (const bool upwards : {true, false}) {
+        for (const bool blank : {false, true}) {
+            const auto before = blank ? "A\nBB\n\nD\nE" : "A\nBB\nCC\nD\nE";
+            const auto after =
+                upwards ? (blank ? "BB\n\nA\nD\nE" : "BB\nCC\nA\nD\nE") : (blank ? "A\nD\nBB\n\nE" : "A\nD\nBB\nCC\nE");
+            const auto last = blank ? 5 : 6;
+            TestEditor::ResetStream(editor, before, upwards ? last : 3, upwards ? 3 : last, Scintilla::EndOfLine::Lf);
+            editor->Send(SetSelectionMode, lines);
+            const auto anchor = editor->Send(GetAnchor);
+            const auto caret = editor->Send(GetCurrentPos);
+            Menu(frame, upwards ? "Move Up" : "Move Down");
+            Require(NativeSearch::Text(editor) == after, "whole-line movement retains the next unselected line");
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == before && editor->Send(GetSelectionMode) == lines &&
+                        editor->Send(GetAnchor) == anchor && editor->Send(GetCurrentPos) == caret,
+                    "undo restores the directed whole-line selection");
+            editor->Send(Redo);
+            Require(NativeSearch::Text(editor) == after, "redo retains the neighboring line");
+        }
+    }
+    TestEditor::ResetStream(editor, "A\nBB\n", 2, 5, Scintilla::EndOfLine::Lf);
+    editor->Send(SetSelectionMode, lines);
+    Menu(frame, "Move Up");
+    Require(NativeSearch::Text(editor) == "BB\n\nA", "an explicitly selected empty final line moves with the block");
+    TestEditor::RequireSelection(editor, 0, 4, "the moved block includes the blank line");
+    editor->Send(Undo);
+    Require(NativeSearch::Text(editor) == "A\nBB\n" && !editor->Send(CanUndo) &&
+                editor->Send(GetSelectionMode) == lines,
+            "moving an empty final line with a block is a single undo action");
+}
+void RectangularSelection(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    constexpr auto before = "A\nBB\nCC\nD\nE";
+    for (const bool upwards : {true, false}) {
+        for (const bool backwards : {true, false}) {
+            TestEditor::ResetStream(editor, before, 0, 0, Scintilla::EndOfLine::Lf);
+            const auto anchor = backwards ? 5 : 3;
+            const auto caret = backwards ? 3 : 5;
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, caret);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNEnd, backwards ? 0 : 1) == 6,
+                    "the column-zero endpoint includes text on the bottom row");
+            Menu(frame, upwards ? "Move Up" : "Move Down");
+            const auto after = upwards ? "BB\nCC\nA\nD\nE" : "A\nD\nBB\nCC\nE";
+            Require(NativeSearch::Text(editor) == after, "move every row of a rectangle ending at column zero");
+            const auto start = upwards ? 0 : 4;
+            const auto end = start + 6;
+            TestEditor::RequireSelection(editor, backwards ? end : start, backwards ? start : end,
+                                         "select the moved rows in their original vertical direction");
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == before && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                        editor->Send(GetRectangularSelectionCaret) == caret,
+                    "undo restores the complete original rectangle");
+            editor->Send(Redo);
+            Require(NativeSearch::Text(editor) == after, "redo moves both rows");
+        }
+    }
+}
 void NestedMove(EditorControl* editor) {
     using enum Scintilla::Message;
     Reset(editor, "A\nBB\nlast", 4, 2);
@@ -144,6 +276,27 @@ void NestedMove(EditorControl* editor) {
     Require(NativeSearch::Text(editor) == "BB\nA\nlast!" && editor->Send(GetAnchor) == 2 &&
                 editor->Send(GetCurrentPos) == 1,
             "a nested move preserves the outer group's final selection");
+}
+void MoveAtEnd(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    const auto check = [&](const char* before, intptr_t anchor, intptr_t caret, Scintilla::EndOfLine mode, bool upwards,
+                           const char* after, intptr_t newAnchor, intptr_t newCaret) {
+        TestEditor::ResetStream(editor, before, anchor, caret, mode);
+        editor->MoveLines(upwards);
+        Require(TestEditor::Text(editor) == after, "move preserves blank lines beside an unterminated last line");
+        TestEditor::RequireSelection(editor, newAnchor, newCaret, "move selects the final rotated block");
+        Require(editor->Send(GetEOLMode) == std::to_underlying(mode), "move retains the document EOL mode");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "one Undo restores terminal separators");
+        TestEditor::RequireSelection(editor, anchor, caret, "Undo restores the original selected lines");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo restores terminal separators");
+        TestEditor::RequireSelection(editor, newAnchor, newCaret, "Redo restores the moved selection");
+    };
+    check("a\rB\n", 2, 4, Lf, false, "a\r\r\nB", 4, 5);
+    check("p\n\nB\nq", 5, 2, Cr, false, "p\nq\r\n\nB", 7, 5);
+    check("a\rB\n\nq", 4, 6, CrLf, true, "a\r\r\nq\r\nB", 2, 7);
 }
 void NoOps(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -246,6 +399,11 @@ public:
                         "multiline movement selects complete moved lines with original orientation");
                 std::puts("PASS: native Move Down excludes next-line-start endpoint");
                 Fixtures(frame);
+                MultipleSelections(frame);
+                DirectLineMoves(frame->Editor());
+                WholeLineSelection(frame);
+                RectangularSelection(frame);
+                MoveAtEnd(editor);
                 NestedMove(editor);
                 NoOps(frame);
                 Reset(editor, "A\nBB\nlast", 3, 4);
@@ -275,6 +433,14 @@ public:
                 Require(NativeSearch::Text(editor) == "alpha\r\nbeta\r\n" && editor->Send(GetAnchor) == 11 &&
                             editor->Send(GetCurrentPos) == 8 && !editor->Send(GetModify) && !editor->Send(CanUndo),
                         "read-only native Move Down retains original selection repair without changing bytes/history");
+                TestEditor::ResetStream(editor, "abc\n中x", 3, 1);
+                editor->Send(SetReadOnly, 1);
+                editor->MoveLines(false);
+                TestEditor::RequireSelection(editor, 7, 4, "protected Move Down avoids partial destination characters");
+                TestEditor::ResetStream(editor, "a\r\nabc", 5, 5);
+                editor->Send(SetReadOnly, 1);
+                editor->MoveLines(true);
+                TestEditor::RequireSelection(editor, 1, 1, "protected Move Up avoids the middle of CRLF");
                 editor->Send(SetReadOnly, 0);
                 std::puts("PASS: original read-only menu/keyboard availability and selection effects");
                 const std::string longLine = "first " + std::string(300, 'x');

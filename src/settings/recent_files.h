@@ -8,6 +8,7 @@
 namespace RecentFiles {
 enum class PathKind { File, Directory };
 inline constexpr int MinimumCapacity = OriginalSettingLimits::MinRecentFiles;
+int ClampCapacity(long long capacity);
 bool Equal(const wxString& left, const wxString& right);
 void Add(std::vector<wxString>& history, const wxString& path, int capacity);
 void ClearKeepingCurrent(std::vector<wxString>& history, const wxString& currentPath);

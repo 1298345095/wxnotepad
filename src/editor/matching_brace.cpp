@@ -1,8 +1,53 @@
 #include "editor/editor_control.h"
 #include "editor/editor_core.h"
+#include "editor/native_byte_runs.h"
 #include <algorithm>
+#include <string_view>
 
 using Scintilla::Message;
+
+namespace {
+constexpr std::string_view BracePairs = "()[]{}<>";
+
+intptr_t AdjacentBrace(EditorControl& editor, intptr_t caret) {
+    const auto isBrace = [&](intptr_t position) {
+        return BracePairs.contains(static_cast<char>(editor.Send(Message::GetCharAt, position))) &&
+               !editor.IsNativeTrailByte(position);
+    };
+    if (isBrace(caret)) return caret;
+    const auto before = editor.Send(Message::PositionBefore, caret);
+    return isBrace(before) ? before : -1;
+}
+} // namespace
+
+// Document::BraceMatch (Notepad4 89b8b36) sees only UTF-8 boundaries.
+// Honor its scan start, nesting and lexer rules across retained native bytes.
+intptr_t EditorControl::Core::MatchNativeBrace(intptr_t position, intptr_t start) {
+    const auto brace = pdoc->CharAt(position);
+    const auto index = BracePairs.find(brace);
+    if (index == BracePairs.npos || window_.IsNativeTrailByte(position)) return -1;
+    const auto opposite = BracePairs[index ^ 1];
+    const auto direction = brace < opposite ? 1 : -1;
+    // Keep the optimized core scan when no marked bytes occur on its path.
+    const auto length = pdoc->LengthNoExcept();
+    const auto first = start >= 0 ? start : position + direction;
+    if (first < 0 || first >= length) return -1;
+    const auto match = pdoc->BraceMatch(position, start);
+    const auto last = match >= 0 ? match : (direction > 0 ? length - 1 : 0);
+    if (!NativeByteRuns::Intersects(*RawNativeBytes(), std::min(first, last), std::max(first, last) + 1)) return match;
+    const auto style = pdoc->StyleIndexAt(position);
+    const auto styled = pdoc->GetEndStyled();
+    intptr_t depth = 1;
+    for (auto i = first; i >= 0 && i < length; i += direction) {
+        const auto ch = pdoc->CharAt(i);
+        if (ch != brace && ch != opposite) continue;
+        if (i <= styled && pdoc->StyleIndexAt(i) != style) continue;
+        if (window_.IsNativeTrailByte(i)) continue;
+        depth += ch == brace ? 1 : -1;
+        if (!depth) return i;
+    }
+    return -1;
+}
 
 void EditorControl::SetVisualBraceMatching(bool enabled) {
     matchBraces_ = enabled;
@@ -15,14 +60,9 @@ void EditorControl::SetVisualBraceMatching(bool enabled) {
 
 void EditorControl::Core::UpdateVisualBraceMatching() {
     if (!window_.matchBraces_) return;
-    // Original Notepad4.cpp::SCN_UPDATEUI at 89b8b36. Keep style/nesting
-    // decisions in the pinned core, including nonempty selections and UTF-8.
-    const auto isBrace = [](intptr_t ch) {
-        return ch == '(' || ch == ')' || ch == '[' || ch == ']' || ch == '{' || ch == '}' || ch == '<' || ch == '>';
-    };
-    auto position = WndProc(Message::GetCurrentPos, 0, 0);
-    if (!isBrace(WndProc(Message::GetCharAt, position, 0))) position = WndProc(Message::PositionBefore, position, 0);
-    if (!isBrace(WndProc(Message::GetCharAt, position, 0))) {
+    // Original Notepad4.cpp::SCN_UPDATEUI at 89b8b36.
+    const auto position = AdjacentBrace(window_, WndProc(Message::GetCurrentPos, 0, 0));
+    if (position < 0) {
         WndProc(Message::BraceHighlight, static_cast<uintptr_t>(-1), -1);
         WndProc(Message::SetHighlightGuide, 0, 0);
         return;
@@ -41,13 +81,9 @@ void EditorControl::Core::UpdateVisualBraceMatching() {
 void EditorControl::MatchBrace(bool select) {
     // Notepad4.cpp::IDM_EDIT_FINDMATCHINGBRACE/IDM_EDIT_SELTOMATCHINGBRACE
     // at 89b8b36; see licenses/Notepad4.txt.
-    const auto isBrace = [](intptr_t ch) {
-        return ch == '(' || ch == ')' || ch == '[' || ch == ']' || ch == '{' || ch == '}' || ch == '<' || ch == '>';
-    };
     auto caret = Send(Message::GetCurrentPos);
-    auto position = caret;
-    if (!isBrace(Send(Message::GetCharAt, position))) position = Send(Message::PositionBefore, position);
-    if (!isBrace(Send(Message::GetCharAt, position))) return;
+    const auto position = AdjacentBrace(*this, caret);
+    if (position < 0) return;
     // The core treats unstyled delimiters as candidates regardless of lexer style.
     // Style the source line first. Only a forward scan past the styled prefix
     // can still mistake delimiters inside strings or comments for code.

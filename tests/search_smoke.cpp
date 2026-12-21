@@ -131,6 +131,8 @@ public:
                 std::puts("PASS: exhausted and empty search preserve selection, document and editing history");
                 Require(frame->NewDocument(), "clean New must succeed while Find is open");
                 Require(dialog->IsShown(), "New must leave the modeless dialog available");
+                Require(frame->GetStatusBar()->GetStatusText(StatusField::Feedback).empty(),
+                        "New clears the previous document's exhausted search feedback");
                 query->SetValue("one");
                 Click(dialog, wxID_FORWARD);
                 Selection(editor, 0, 0, "New must search the new empty document");
@@ -146,8 +148,13 @@ public:
                 }
                 Require(frame->Open(Filename(path)).status == OpenStatus::Opened,
                         "Open while Find is open must succeed");
+                Require(frame->GetStatusBar()->GetStatusText(StatusField::Feedback).empty(),
+                        "Open clears the previous document's successful search feedback");
                 Click(dialog, wxID_FORWARD);
                 Selection(editor, 7, 10, "Find must search the opened document using the session query");
+                Require(frame->Open(std::nullopt).status == OpenStatus::Cancelled &&
+                            frame->GetStatusBar()->GetStatusText(StatusField::Feedback) == "Match found",
+                        "cancelled Open preserves feedback for the current document");
                 std::filesystem::remove(path);
                 std::puts("PASS: live edits, New and Open use current document state");
                 std::string distant(100, '\n');

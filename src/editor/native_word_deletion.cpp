@@ -1,0 +1,222 @@
+#include "editor/editor_core.h"
+#include "editor/character_boundary.h"
+#include "editor/native_byte_runs.h"
+
+namespace core = Scintilla::Internal;
+using Scintilla::CharacterClass;
+
+namespace {
+enum class WordScan { NextStart, NextEnd, SameClass, WordOnly };
+
+struct WordCharacter {
+    CharacterClass type;
+    intptr_t width;
+};
+
+WordCharacter ReadWordCharacter(const core::Document& doc, const NativeByteRanges& raw,
+                                const core::DBCSCharClassify& dbcs, intptr_t position, bool left,
+                                intptr_t& chainStart) {
+    const auto pair = [&](intptr_t start) {
+        return dbcs.IsLeadByte(doc.UCharAt(start)) && dbcs.IsTrailByte(doc.UCharAt(start + 1));
+    };
+    const auto byte = left ? position - 1 : position;
+    const auto range = std::ranges::upper_bound(raw, byte, {}, &NativeByteRange::end);
+    CharacterClass current;
+    intptr_t width;
+    if (range == raw.end() || byte < range->start) {
+        const auto ch = left ? doc.CharacterBefore(position) : doc.CharacterAfter(position);
+        current = doc.WordCharacterClass(ch.character);
+        width = ch.widthBytes;
+    } else {
+        if (left) {
+            // Every adjacent pair in this chain is valid. Pair from its
+            // start, reusing that boundary on subsequent backward steps.
+            if (byte < chainStart) {
+                chainStart = byte;
+                while (chainStart > range->start && pair(chainStart - 1))
+                    --chainStart;
+            }
+            width = (position - chainStart) % 2 ? 1 : 2;
+        } else {
+            width = position + 1 < range->end && pair(position) ? 2 : 1;
+        }
+        const auto start = left ? position - width : position;
+        const auto lead = doc.UCharAt(start);
+        if (width == 2)
+            current = dbcs.ClassifyCharacter(core::CharacterExtracted::DBCS(lead, doc.UCharAt(start + 1)).character);
+        else
+            current = lead < 0x80 ? doc.WordCharacterClass(lead) : dbcs.ClassifyCharacter(lead);
+    }
+    return {current, width};
+}
+
+// Document::WordPartLeft/Right groups adjacent non-ASCII characters. A
+// native trail byte can otherwise masquerade as a letter or underscore.
+intptr_t WordPartBoundary(EditorControl& editor, const core::Document& doc, const NativeByteRanges& raw,
+                          const core::DBCSCharClassify& dbcs, intptr_t position, bool left) {
+    auto chainStart = position;
+    bool nonAscii = false;
+    while (left ? position > 0 : position < doc.LengthNoExcept()) {
+        const auto width = ReadWordCharacter(doc, raw, dbcs, position, left, chainStart).width;
+        const auto lead = doc.UCharAt(left ? position - width : position);
+        if (lead >= 0x80) {
+            nonAscii = true;
+        } else if (nonAscii) {
+            break;
+        } else if (!doc.IsWordPartSeparator(lead)) {
+            // Keep the core's ASCII case, punctuation and digit rules. A
+            // backward scan may include the trail just before the ASCII run.
+            if (!left) return doc.WordPartRight(position);
+            const auto start = doc.WordPartLeft(position);
+            return start + editor.IsNativeTrailByte(start);
+        }
+        position += left ? -width : width;
+    }
+    return position;
+}
+
+// Document::NextWordStart, NextWordEnd and ExtendWordSelect at Notepad4 89b8b36, with the pinned DBCS
+// classifier for retained native characters inside the UTF-8 document.
+intptr_t WordBoundary(const core::Document& doc, const NativeByteRanges& raw, const core::DBCSCharClassify& dbcs,
+                      intptr_t position, bool left, WordScan scan) {
+    // Moving to the next start or previous end consumes spaces after the run.
+    const bool trailingSpaces = scan == (left ? WordScan::NextEnd : WordScan::NextStart);
+    const bool leadingSpaces = scan == (left ? WordScan::NextStart : WordScan::NextEnd);
+    auto chainStart = position;
+    std::optional<CharacterClass> group;
+    while (left ? position > 0 : position < doc.LengthNoExcept()) {
+        const auto [current, width] = ReadWordCharacter(doc, raw, dbcs, position, left, chainStart);
+        if (scan == WordScan::WordOnly && current < CharacterClass::word) break;
+        if (group && current != *group && (!trailingSpaces || current != CharacterClass::space)) break;
+        if (!leadingSpaces || current != CharacterClass::space) group = current;
+        position += left ? -width : width;
+    }
+    return position;
+}
+} // namespace
+
+bool EditorControl::UsesNativeWordBoundaries() const {
+    return core::IsDBCSCodePage(static_cast<int>(nativeBufferCodePage_.value_or(0))) && !RawNativeBytes()->empty();
+}
+
+bool EditorControl::Core::IsNativeWordRange(intptr_t start, intptr_t end) {
+    if (start < 0 || start >= end || end > pdoc->LengthNoExcept() || window_.IsNativeTrailByte(start) ||
+        window_.IsNativeTrailByte(end))
+        return false;
+    const auto raw = RawNativeBytes();
+    const auto& dbcs = NativeWordClasses(static_cast<int>(*window_.nativeBufferCodePage_));
+    // Document::IsWordAt tests the two edges independently, including punctuation.
+    const auto edge = [&](intptr_t position, bool ending) {
+        auto chainStart = position;
+        const auto before = position == 0 ? CharacterClass::space
+                                          : ReadWordCharacter(*pdoc, *raw, dbcs, position, true, chainStart).type;
+        const auto after = position == pdoc->LengthNoExcept()
+                               ? CharacterClass::space
+                               : ReadWordCharacter(*pdoc, *raw, dbcs, position, false, chainStart).type;
+        return before != after && (ending ? before : after) >= CharacterClass::punctuation;
+    };
+    return edge(start, false) && edge(end, true);
+}
+
+const core::DBCSCharClassify& EditorControl::Core::NativeWordClasses(int page) {
+    // Completion can query many word boundaries. Expand the page's classification table once.
+    if (page != nativeWordPage_ || !nativeWordClasses_) {
+        nativeWordClasses_ = std::make_unique<core::DBCSCharClassify>(page);
+        nativeWordPage_ = page;
+    }
+    return *nativeWordClasses_;
+}
+
+intptr_t EditorControl::Core::NativeWordPosition(intptr_t position, bool left, bool onlyWord) {
+    position = pdoc->ClampPositionIntoDocument(position);
+    if (window_.IsNativeTrailByte(position)) position += left ? 1 : -1;
+    const auto& dbcs = NativeWordClasses(static_cast<int>(*window_.nativeBufferCodePage_));
+    const auto end = WordBoundary(*pdoc, *RawNativeBytes(), dbcs, position, left,
+                                  onlyWord ? WordScan::WordOnly : WordScan::SameClass);
+    return SnapToCharacterBoundary(window_, end, left ? BoundaryDirection::Backward : BoundaryDirection::Forward);
+}
+
+bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
+    using enum Scintilla::Message;
+    const bool left = message == WordLeft || message == WordLeftExtend || message == WordLeftEnd ||
+                      message == WordLeftEndExtend || message == WordPartLeft || message == WordPartLeftExtend;
+    const bool part = message == WordPartLeft || message == WordPartLeftExtend || message == WordPartRight ||
+                      message == WordPartRightExtend;
+    if (!left && !part && message != WordRight && message != WordRightExtend && message != WordRightEnd &&
+        message != WordRightEndExtend)
+        return false;
+    const auto page = static_cast<int>(window_.nativeBufferCodePage_.value_or(0));
+    if (!core::IsDBCSCodePage(page) || RawNativeBytes()->empty() || sel.selType != core::Selection::SelTypes::stream)
+        return false;
+
+    if (ac.Active()) AutoCompleteCancel();
+    if (ct.inCallTipMode) ct.CallTipCancel();
+    const bool extend = sel.MoveExtends() || message == WordLeftExtend || message == WordRightExtend ||
+                        message == WordLeftEndExtend || message == WordRightEndExtend ||
+                        message == WordPartLeftExtend || message == WordPartRightExtend;
+    const bool toEnd = message == WordLeftEnd || message == WordRightEnd || message == WordLeftEndExtend ||
+                       message == WordRightEndExtend;
+    const auto& dbcs = NativeWordClasses(page);
+    InvalidateWholeSelection();
+    if (!multipleSelection || !additionalSelectionTyping) sel.DropAdditionalRanges();
+    for (size_t index = 0; index < sel.Count(); ++index) {
+        auto& range = sel.Range(index);
+        auto from = range.caret.Position();
+        if (window_.IsNativeTrailByte(from)) from += left ? 1 : -1;
+        const auto next = part ? WordPartBoundary(window_, *pdoc, *RawNativeBytes(), dbcs, from, left)
+                               : WordBoundary(*pdoc, *RawNativeBytes(), dbcs, from, left,
+                                              toEnd ? WordScan::NextEnd : WordScan::NextStart);
+        auto caret = MovePositionSoVisible(next, left ? -1 : 1);
+        // A valid native boundary may fall inside an accidental UTF-8 sequence.
+        if (caret.Position() != next && NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) &&
+            !pdoc->IsPositionInLineEnd(next) && pcs->GetVisible(pdoc->SciLineFromPosition(next)) &&
+            !RangeContainsProtected(next, caret.Position()))
+            caret = core::SelectionPosition(next);
+        range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
+        if (extend) sel.TrimOtherSelections(index, range);
+    }
+    sel.RemoveDuplicates();
+    MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
+    InvalidateWholeSelection();
+    SetLastXChosen();
+    return true;
+}
+
+bool EditorControl::Core::DeleteNativeWordOrLine(Scintilla::Message message) {
+    using enum Scintilla::Message;
+    const bool left = message == DelWordLeft || message == DelLineLeft;
+    if (!left && message != DelWordRight && message != DelWordRightEnd && message != DelLineRight) return false;
+    const auto page = static_cast<int>(window_.nativeBufferCodePage_.value_or(0));
+    if (!core::IsDBCSCodePage(page) || RawNativeBytes()->empty()) return false;
+
+    // ScintillaBase::KeyCommand and Editor::DelWordOrLine, preserving
+    // virtual space, protected ranges, multi-caret order and undo grouping.
+    if (ac.Active()) AutoCompleteCancel();
+    if (ct.inCallTipMode) ct.CallTipCancel();
+    if (!additionalSelectionTyping) {
+        InvalidateWholeSelection();
+        sel.DropAdditionalRanges();
+    }
+    const core::UndoGroup undo(pdoc, sel.Count() > 1 || !left);
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        if (left)
+            sel.Range(i).ClearVirtualSpace();
+        else
+            sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(sel.Range(i).caret));
+        auto caret = sel.Range(i).caret.Position();
+        if (window_.IsNativeTrailByte(caret)) caret += left ? 1 : -1;
+        const auto scan = message == DelWordRightEnd ? WordScan::NextEnd : WordScan::NextStart;
+        const auto boundary = message == DelLineLeft ? pdoc->LineStartPosition(caret)
+                              : message == DelLineRight
+                                  ? pdoc->LineEndPosition(caret)
+                                  : WordBoundary(*pdoc, *RawNativeBytes(), NativeWordClasses(page), caret, left, scan);
+        const auto start = left ? boundary : caret;
+        const auto end = left ? caret : boundary;
+        if (!RangeContainsProtected(start, end)) pdoc->DeleteChars(start, end - start);
+    }
+    sel.RemoveDuplicates();
+    MovedCaret(sel.RangeMain().caret, core::SelectionPosition{}, true, caretPolicies);
+    InvalidateWholeSelection();
+    SetLastXChosen();
+    return true;
+}

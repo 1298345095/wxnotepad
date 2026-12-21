@@ -9,6 +9,21 @@ Transform Backslashes defaults to off. Checking it clears Regular Expression;
 checking Regular Expression clears it. The checkbox remains enabled. Query
 seeding and persistence use the same option supplied by the dialog lifecycle.
 
+Selection prefill escapes raw text, including literal backslashes when the
+selection contains controls. History entries for submitted expressions already
+contain escapes. wxnotepad preserves these when encoding tabs and line endings
+for the INI file so a recalled query still matches the same bytes. Wildcard
+replacements also retain capture references such as `\0`. With backslash
+transformation off, single-line literal entries keep actual tabs distinct
+from the two characters `\t`. The capture formatter reads named escapes
+such as `\n` but leaves `\xHH` unchanged, so history stores controls without
+a named escape directly inside the quoted replacement.
+
+In regex queries, prefill and history encode literal backspace and vertical
+tab as `\x08` and `\x0B`. This keeps them distinct from Boost's word boundary
+and vertical whitespace expressions. Explicitly typed `\b` and `\v` keep
+their regex meanings.
+
 | Input | Prepared bytes |
 | --- | --- |
 | `\a`, `\b`, `\e`, `\f`, `\n`, `\r`, `\t`, `\v` | Bell, backspace, escape, form feed, LF, CR, tab, vertical tab |

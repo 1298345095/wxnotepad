@@ -3,6 +3,7 @@
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include "native_search_helpers.h"
+#include "native_paint_helpers.h"
 #include <wx/wx.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
@@ -112,6 +113,12 @@ void SelectionExamples(EditorFrame* frame, EditorControl* editor, wxTextCtrl* qu
     example("a中中Z", 7, 0, "^z|(?=中)", "_", true, "a_中_中Z", 2, 0, 9);
     example("a\nb\nz", 0, 4, "^", "", true, "a\nb\nz", 3, 0, 4);
     example("a\nb\nz", 0, 4, "^", ">", true, ">a\n>b\n>z", 3, 1, 7);
+    example("a\nx\nx\nx\nz", 6, 0, "^x\\n", "", true, "a\nx\nz", 2, 0, 2);
+    example("a\nx\nx\nx\nz", 6, 0, "^x\\n", "Y", true, "a\nYYx\nz", 2, 0, 4);
+    example("a\nx\ny\nx\nz", 0, 6, "(?:^x\\n|^y\\n)", "Y", true, "a\nYYx\nz", 2, 0, 4);
+    example("x\nx\nx\nz", 0, 4, "^x\\n", "$&", true, "x\nx\nx\nz", 2, 0, 4);
+    example("xyyZyy", 0, 4, "^x|y", "", true, "Zyy", 3, 0, 1);
+    example("中中a中Z中", 10, 0, "^中|a", "", true, "中中Z中", 2, 0, 6);
     example("one one", 0, 3, "one", "one", false, "one one", 1, 0, 3);
     example("one one", 0, 3, "missing", "X", false, "one one", 0, 0, 3);
     example("one one", 3, 3, "one", "X", false, "one one", 0, 3, 3);
@@ -189,6 +196,11 @@ public:
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a\nb\nc"));
                 editor->Send(EmptyUndoBuffer);
                 editor->Send(SetSavePoint);
+                NativePaint::Complete(editor);
+                Require(result->GetLabel().empty(), "changing text clears the previous selection replacement error");
+                query->SetValue("missing");
+                NativeSearch::Click(dialog, button->GetId());
+                Require(result->GetLabel() == "0 replacements", "establish a count for the current document");
                 editor->Send(SetSelectionMode,
                              static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Rectangle)));
                 editor->Send(SetRectangularSelectionAnchor, 0);
@@ -211,6 +223,16 @@ public:
                 editor->Send(SetSelectionMode,
                              static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Stream)));
                 std::puts("PASS: native rectangular-selection warning without edits");
+                RectangleWarning thinWarning;
+                TestEditor::RequireThinRectangleUnchanged(
+                    editor,
+                    [&] {
+                        query->SetValue("A");
+                        replacement->SetValue("updated");
+                        NativeSearch::Click(dialog, button->GetId());
+                    },
+                    "In Selection must not replace text between rectangular carets");
+                Require(thinWarning.observed, "In Selection warns after clearing a column");
 
                 const auto path = TestFiles::TemporaryDirectory() /
                                   ("wxnotepad-selection-" + std::to_string(wxGetProcessId()) + ".txt");

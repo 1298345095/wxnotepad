@@ -13,6 +13,7 @@
 #include <fstream>
 #include "settings/settings_store.h"
 #include <memory>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -75,9 +76,160 @@ void ReadOnlyConversions(EditorFrame* frame) {
     }
 }
 
+void ColumnConversions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        for (const bool expand : {false, true}) {
+            Load(editor, expand ? "aX1\nbX2\ncX3" : "aX1\r\nbX2\r\ncX3");
+            const int bottom = expand ? 10 : 12;
+            editor->Send(SetRectangularSelectionAnchor, reverse ? bottom : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : bottom);
+            editor->Send(Clear);
+            const auto check = [&](bool wide) {
+                const int last = wide ? 9 : 7;
+                Require(NativeSearch::Text(editor) == (wide ? "a1\r\nb2\r\nc3" : "a1\nb2\nc3") &&
+                            editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+                        "line ending conversion retains three column carets");
+                Require(editor->Send(GetRectangularSelectionAnchor) == (reverse ? last : 1) &&
+                            editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : last) &&
+                            editor->Send(GetSelectionNCaret, 1) == (wide ? 5 : 4),
+                        "column endpoints follow their original rows across EOL conversion");
+            };
+            check(!expand);
+            Convert(frame, expand ? "CRLF" : "LF");
+            check(expand);
+            editor->Send(Undo);
+            check(!expand);
+            editor->Send(Redo);
+            check(expand);
+        }
+    }
+}
+void ShortRows(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const int width : {0, 1}) {
+        for (const auto* mode : {"CR", "CRLF"}) {
+            Load(editor, "    \n \n    ");
+            editor->Send(SetRectangularSelectionAnchor, 2);
+            editor->Send(SetRectangularSelectionCaret, 9 + width);
+            const auto check = [&](int middleEnd) {
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNAnchor, 1) == middleEnd &&
+                            editor->Send(GetSelectionNCaret, 1) == middleEnd &&
+                            editor->Send(GetSelectionNAnchorVirtualSpace, 1) == 1 &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 1) == 1 + width,
+                        "a short middle row keeps its virtual columns when converting line endings");
+            };
+            check(6);
+            Convert(frame, mode);
+            const int end = wxString(mode) == "CR" ? 6 : 7;
+            check(end);
+            editor->Send(Undo);
+            check(6);
+            editor->Send(Redo);
+            check(end);
+        }
+    }
+}
+void EmptyLineConversions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const char* source : {"a\r\rb", "a\r"}) {
+        Load(editor, source);
+        editor->Send(SetSel, 2, 2);
+        editor->SelectLines();
+        const auto check = [&](int position) {
+            Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines) &&
+                        editor->Send(GetAnchor) == position && editor->Send(GetCurrentPos) == position,
+                    "the selected empty line must not move onto the preceding text");
+        };
+        check(2);
+        Convert(frame, "CRLF");
+        check(3);
+        editor->Send(Undo);
+        check(2);
+        editor->Send(Redo);
+        check(3);
+        editor->Send(Clear);
+        Require(NativeSearch::Text(editor) == (source[2] ? "a\r\nb" : "a\r\n"),
+                "deleting the converted empty line preserves adjacent text");
+    }
+    for (const bool backwards : {false, true}) {
+        Load(editor, "a\rb\r");
+        editor->Send(SetSel, backwards ? 4 : 2, backwards ? 2 : 4);
+        editor->SelectLines();
+        Convert(frame, "CRLF");
+        Require(editor->Send(GetAnchor) == (backwards ? 6 : 3) && editor->Send(GetCurrentPos) == (backwards ? 3 : 6),
+                "a whole-line selection still includes the empty last row in both directions");
+    }
+}
 void History(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    Load(editor, "a\rb\rc");
+    editor->Send(SetSel, 2, 2);
+    editor->Send(AddSelection, 4, 4);
+    Convert(frame, "CRLF");
+    const auto checkStarts = [&] {
+        Require(NativeSearch::Text(editor) == "a\r\nb\r\nc" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == 3 && editor->Send(GetSelectionNCaret, 0) == 3 &&
+                    editor->Send(GetSelectionNAnchor, 1) == 6 && editor->Send(GetSelectionNCaret, 1) == 6,
+                "CRLF conversion keeps both carets at the starts of their lines");
+    };
+    checkStarts();
+    editor->Send(Undo);
+    Require(NativeSearch::Text(editor) == "a\rb\rc" && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                editor->Send(GetSelectionNCaret, 1) == 4,
+            "undoing conversion restores both original carets");
+    editor->Send(Redo);
+    checkStarts();
+    for (const auto& [before, after, mode] : {std::tuple{"\n", "\r\n", "CRLF"},
+                                              {"\r", "\r\n", "CRLF"},
+                                              {"\n", "\r", "CR"},
+                                              {"\r", "\n", "LF"},
+                                              {"\r\n", "\n", "LF"},
+                                              {"\r\n", "\r", "CR"}}) {
+        for (const bool backwards : {false, true}) {
+            const auto original = std::string("a") + before + "b";
+            const auto converted = std::string("a") + after + "b";
+            Load(editor, original.c_str());
+            const auto end = static_cast<intptr_t>(original.size() - 1);
+            editor->Send(SetSel, backwards ? end : 1, backwards ? 1 : end);
+            Convert(frame, mode);
+            const auto newEnd = static_cast<intptr_t>(converted.size() - 1);
+            Require(NativeSearch::Text(editor) == converted && editor->Send(GetAnchor) == (backwards ? newEnd : 1) &&
+                        editor->Send(GetCurrentPos) == (backwards ? 1 : newEnd),
+                    "conversion preserves selection of the complete line ending in either direction");
+        }
+    }
+    Load(editor, "a\nb");
+    editor->Send(SetSel, 1, 1);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+    Convert(frame, "CRLF");
+    Require(editor->Send(GetAnchor) == 1 && editor->Send(GetCurrentPos) == 1 &&
+                editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "conversion keeps a virtual caret relative to its original line end");
+    Load(editor, "a\r");
+    editor->Send(SetSel, 2, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+    Convert(frame, "CRLF");
+    const auto checkFinal = [&] {
+        Require(NativeSearch::Text(editor) == "a\r\n" && editor->Send(GetCurrentPos) == 3 &&
+                    editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+                "appending LF to the final CR must not consume a virtual column on the empty last row");
+    };
+    checkFinal();
+    editor->Send(Undo);
+    Require(editor->Send(GetCurrentPos) == 2 && editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "Undo restores the final virtual column");
+    editor->Send(Redo);
+    checkFinal();
     const std::string source = "中文\r\nsecond\nthird\rlast";
     Load(editor, source.c_str());
     Convert(frame, "LF");
@@ -296,6 +448,9 @@ public:
                 }
                 ReadOnlyConversions(frame);
                 History(frame);
+                ColumnConversions(frame);
+                ShortRows(frame);
+                EmptyLineConversions(frame);
                 FoldedSelection(frame);
                 Files(frame, directory);
                 SearchRevalidation(frame);

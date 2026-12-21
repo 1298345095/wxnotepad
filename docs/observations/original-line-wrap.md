@@ -9,6 +9,8 @@ Split Lines forwards `TargetFromSelection` and `LinesSplit(0)` to the pinned cor
 Its width is the rendered text viewport. The core expands the main target to
 logical lines, including a line beginning at the selected end, and preserves its
 own empty-target, rectangular, multiple-selection, measurement and undo behavior.
+For retained double-byte text the adapter moves a measured break inside a
+character to its start, or past it when the character alone exceeds the width.
 The native menu and exact Ctrl+I route require a nonempty selection.
 
 Column Wrap adapts the original UTF-16 loop, using the pinned Unicode conversion
@@ -19,6 +21,10 @@ spaces and tabs normalize according to the original loop, and a replacement
 occurs only after collapsing a whitespace run or inserting a break. A single tab
 alone therefore produces no replacement. Replacement repairs one selection in
 its original direction, including the original read-only endpoint behavior.
+When the selection ends after a space or tab run between two words, the adapter
+keeps one space if a replacement occurs. The pinned loop treats that run as
+trailing whitespace and joins the two words. The unselected word is neither
+measured nor wrapped.
 
 The native dialog starts at the effective `LongLinesLimit` (default 80, imported
 and bounded to 0..4096, with the original `fill-column` file-variable override).

@@ -36,10 +36,38 @@ no separate Boost package is needed.
 
 | Upstream command area | Local behavior to preserve | Targeted CTest names |
 | --- | --- | --- |
-| `EditAutoC.cpp` block comments | Only standalone delimiters can remove whole lines. Keep AutoIt text such as `#csharp` and `#ceiling`. | `original_all_scheme_comments` |
+| `EditAutoC.cpp` block comments | Place standalone markers around the selected lines including their original separators. Only standalone delimiters can remove whole lines. Keep AutoIt text such as `#csharp` and `#ceiling`. | `original_all_scheme_comments` |
+| `Edit.cpp` line and clipboard commands | Include the last empty row of a whole-line selection. A single selected empty row must not expand to the entire document when removing blanks, updating timestamps, appending clipboard text or exporting RTF. | `original_blank_lines`, `original_modify_lines`, `original_update_timestamps`, `original_editing_keys`, `native_bug_regression_rtf-text` |
 | `EditAutoC.cpp` typing and completion | Count literal escapes, distinguish native trail bytes from syntax and protect native word prefixes. See [word completion](../docs/observations/word-completion.md). | `original_auto_insertion`, `original_complete_word`, `original_automatic_completion`, `original_latex_input_method` |
 | `Edit.cpp` number commands | Preserve native character boundaries when detecting identifiers and [hexadecimal markers](../docs/observations/modify-number.md). | `original_number_radix`, `original_modify_number` |
-| `Bridge.cpp` formatting | Retain [CSS selector and spacing fixes](../docs/observations/code-format.md), including partial selections. | `original_code_format` |
+| `Edit.cpp` range replacement, enclosure, Show Hex and line movement | Keep protected selection adjustments on [character and CRLF boundaries](../src/editor/character_boundary.h). Insert Tag Redo restores the completed enclosure selection. | `original_read_only_mode`, `original_number_radix`, `original_enclose_selection`, `original_insert_tag`, `original_character_information`, `original_move_lines` |
+| `Edit.cpp` stripping, line comments and alignment | Removing the content between CR and LF can merge two line endings. Keep edits inside the selected lines, visit every remaining line during save cleanup and count native pairs as one column. | `original_strip_characters`, `original_strip_blanks`, `original_save_cleanup`, `original_toggle_line_comment`, `original_align_lines` |
+| `Notepad4.cpp` Swap | Keep valid byte endpoints. When a multi-selection cut shifts a replacement and the old range would split a character, select the inserted text. | `original_clipboard_swap`, `original_clipboard_swap_default_encoding` |
+| `Edit.cpp` file variables and `Dialogs.cpp` Tab Settings | Use the active scheme's tab width for zero indent-only directives. Preserve [independent edits and partial overrides](../docs/settings.md) across dialog confirmation and language changes. | `original_file_indentation`, `indentation_options`, `settings_unchanged_save_io` |
+| `Helpers.cpp` AddBackslashW and `Edit.cpp` search history | Preserve [literal tabs, quoted regex controls and capture replacements](../docs/observations/search-backslashes.md) when recalling history. | `original_search_backslashes`, `original_search_settings` |
+| `Edit.cpp` Find/Replace dialog | Keep [unsubmitted drafts](../docs/observations/search-continuation.md) separate from F3/F4 during mode switches, selection prefill and rejected Alt+F3. | `original_search_continuation`, `original_search_history`, `original_search_backslashes` |
+| `Edit.cpp` Replace All and In Selection | Keep [consecutive line matches and same-line alternatives](../docs/observations/replace-selection-README.md) after consuming a line ending or deleting a prefix. | `replace_all_regular_expression`, `replace_in_selection` |
+| `Bridge.cpp` formatting | Retain [CSS selector and JavaScript token boundaries](../docs/observations/code-format.md), including selections that split operators or identifier escapes. | `original_code_format` |
+
+The wx adapter also interprets retained ANSI byte ranges in a UTF-8 document.
+When updating Scintilla, compare these paths even if the patch applies cleanly.
+
+| Scintilla implementation | wx adapter | Targeted CTest names |
+| --- | --- | --- |
+| `Document::BraceMatch` | [Brace matching](../src/editor/matching_brace.cpp) skips trail bytes while preserving nesting, scan offsets and lexer styles. | `original_matching_brace_commands`, `original_visual_brace_matching`, `original_auto_insertion` |
+| `Document::NextWordStart`, `NextWordEnd`, `WordPartLeft`, `WordPartRight`, `ExtendWordSelect`, `IsWordAt` and `Editor::DelWordOrLine` | [Word navigation, selection and deletion](../src/editor/native_word_deletion.cpp) use the DBCS classifier for marked spans. Keep ASCII-looking trail bytes inside non-ASCII word parts. Automatic whole-word highlighting checks both edges of each candidate. | `original_delete_menu_1033`, `native_undo_selection_command_boundary`, `live_position_selection_status`, `original_occurrence_marking` |
+| `Editor::HorizontalMove` and `Document::MovePositionOutsideChar` | [Character navigation](../src/editor/native_columns.cpp) keeps native pairs intact and steps over individual single-byte characters even when the bytes form valid UTF-8. Check rectangle corners after zoom and Undo. A nonempty range projected onto an intermediate row must include both bytes of a selected GBK character. | `live_position_selection_status`, `original_selection_preferences`, `original_delete_menu_1033`, `original_strip_characters` |
+| `Editor::ButtonDownWithModifiers`, `ButtonMoveWithModifiers` and `ButtonUpWithModifiers` | Check [mouse selection](../src/editor/editor_core.cpp) at a GBK trail byte. A click leaves an empty caret after the character. Shift+click includes both bytes in either direction. | `live_position_selection_status` |
+| `Editor::ClearSelection`, `LineSelectionRange` and `LineCut` | Compare [clipboard transfers](../docs/observations/original-clipboard-transfer.md) with the final deletion range after filtering secondary selections. Preserve protected separators and trailing blank rows. When cutting explicitly selected rows between CR and a blank LF row, publish the complete separator and retain an LF to finish the CRLF. | `system_clipboard`, `original_line_clipboard_commands`, `original_clipboard_shapes`, `original_clipboard_swap`, `original_editing_keys`, `original_delete_menu_1033` |
+| `Editor::ThinRectangularRange`, `SetRectangularRange` and `SelectionIsRectangle` | After clearing a column, [check the selection mode](../src/editor/selection_scope.h) before using the range between the outer carets. Sorting and padding must keep each caret empty even when a corner lands on a short row. | `original_sort_lines`, `original_pad_spaces`, `replace_in_selection`, `original_code_format`, `original_shell_appearance` |
+| `Editor::Clear`, `DelCharBack`, `DelWordOrLine`, `LineDelete` and `Duplicate` | Check [column and line deletion](../src/editor/editor_core.cpp) with CR and LF on adjacent rows. Delete and Delete Line Right must skip virtual columns, including short rows inside a nonempty rectangle. Duplicating rows with a virtual bottom corner must exclude the following row. After Delete Line, only the remaining selected rows may be cleared. | `original_delete_menu_1033`, `original_duplicate_transpose`, `original_editing_keys` |
+| `Document::ConvertLineEnds`, `Selection::MovePositions` and `Editor::SetSelection` | [Converting line endings](../tests/eol_conversion.cpp) must keep selected empty rows, column corners and virtual space after a final CR. Check the corners again after stripping blanks on save. | `convert_line_endings`, `original_strip_blanks`, `original_save_cleanup` |
+| `Editor::InsertCharacter`, `DelCharBack` and `ThinRectangularRange` | When tabs have different widths across a selection, [typing and deletion](../tests/editing_keys.cpp) must leave each caret at its own edit. Only store a column if all carets can be restored from its corners. | `original_editing_keys`, `original_delete_menu_1033`, `original_auto_insertion` |
+| `Editor::NewLine` and `NotifyChar` | Enter splits only the main row of a rectangle. With independent carets, the core inserts all separators before notifying in selection order. [Indent each new row](../src/editor/indentation.cpp) once, including in CRLF mode. | `original_newline_autoindent`, `original_editing_keys`, `native_undo_selection_command_boundary` |
+| `Editor::InsertPaste`, `InsertPasteShape`, `ClearSelectionRange` and `Selection::ToString` | Plain text pasted into a rectangle replaces each row once. Check [column paste](../tests/editing_keys.cpp) over mixed separators. A tagged line inserted above the main row keeps all original carets, including those at column zero. Redo must restore nonadjacent carets after multiline paste. | `original_editing_keys`, `original_clipboard_shapes`, `original_current_line_clipboard`, `original_clipboard_swap` |
+| `Editor::MoveSelectedLines`, `Duplicate` and `ReplaceSel` | [Line moves](../src/editor/move_lines.cpp) preserve neighboring text and separate mixed line endings. Check virtual columns and character boundaries after edits and Redo. | `original_move_lines`, `original_duplicate_transpose`, `original_date_time_insertion`, `native_byte_load_roundtrip` |
+| `Document::FindColumn`, `GetColumn`, `CountCharactersAndColumns`, `CountCharacters` | [Column measurement](../src/editor/native_columns.cpp) keeps byte positions distinct from display columns and character counts. | `go_to_logical_line`, `live_position_selection_status`, `original_block_navigation` |
+| `Editor::LinesSplit` | Compare [SplitNativeLines](../src/editor/native_columns.cpp) with the new layout loop. Keep measured breaks outside double-byte characters even when one character exceeds the available width. Check LF, CR and CRLF through Undo, Redo and Save. | `live_position_selection_status`, `original_line_wrap` |
 
 ## Portability patch
 
@@ -65,12 +93,22 @@ The patch has these narrowly scoped purposes:
   when duplicating selections or lines, moving lines, transposing or reversing
   lines. The host carries native ANSI byte ranges with the text during insertion
   so Save, Undo and Redo preserve their original encoding.
+- `Editor::Clear`, `DelCharBack` and overtype in `InsertCharacter` call
+  `Core::DeleteCharacterAt`. The host deletes one character from a retained
+  ANSI range and returns its start for overtype. Ordinary text still uses
+  `Document::DelChar` or `DelCharBack`. Check `original_delete_menu_1033`,
+  `original_auto_insertion` and `native_undo_selection_command_boundary`
+  when updating these calls.
 - `Platform.h`: permit the wx clip operation to propagate allocation failure to
   the host recovery boundary. Other platform signatures retain their original
   exception contract.
 - `Debugging.h`: declare the wx host's aborting `Platform::Assert` as `[[noreturn]]`
   at its first declaration. The `__WX__` condition preserves the original Windows
   assertion dialog's returning Ignore/Retry paths and non-trace implementation.
+- `ScintillaTypes.h` and `Document.cxx` expose Boost's `match_not_bol` for
+  a single forward search after a replacement exposes a line start. Check that
+  `FindOption::RegexNotBol` still has a free bit when updating the core. The
+  option is internal to the replacement loop and never saved in settings.
 - `Document.h` and `Document.cxx`: use wx conversion in place of the Windows conversion function
   on Linux, and pass native 32-bit `wchar_t` characters to the vendored regex
   matcher. The replacement formatter can report source and output offsets for

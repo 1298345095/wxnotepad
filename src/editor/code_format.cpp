@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/default_word_character.h"
 #include "editor/native_byte_runs.h"
+#include "editor/selection_scope.h"
 #include "syntax/syntax_catalog.h"
 #include <Scintilla.h>
 #include <SciLexer.h>
@@ -68,6 +69,12 @@ bool CanEndJavaScriptStatement(int previous) {
     return std::string_view(";{([,:").find(static_cast<char>(previous)) == std::string_view::npos;
 }
 
+bool ContinuesJavaScriptOperator(char left, int right) {
+    if (right == '=') return std::string_view("=!<>+-*/%&|^?").contains(left);
+    if (right == left) return std::string_view("+-*<>&|?").contains(left);
+    return (left == '=' && right == '>') || (left == '?' && right == '.');
+}
+
 bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_view left);
 
 constexpr auto HexDigits = std::string_view("0123456789abcdefABCDEF");
@@ -80,13 +87,46 @@ size_t BracedIdentifierEscapeLength(std::string_view text) {
     return end + 1;
 }
 
+// A selection can leave the backslash or closing brace outside the
+// formatter's buffer. Only restyle the selected part of the escape.
+void RestoreJavaScriptEdgeEscape(EditorControl& editor, intptr_t start, intptr_t end, intptr_t cut,
+                                 std::string& packed) {
+    using enum Scintilla::Message;
+    const auto line = editor.Send(LineFromPosition, cut);
+    const auto first = editor.Send(PositionFromLine, line);
+    const auto last = editor.Send(GetLineEndPosition, line);
+    if (cut <= first || cut >= last) return;
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, first, last - first));
+    const std::string_view text(bytes, static_cast<size_t>(last - first));
+    const auto slash = text.rfind('\\', cut - first - 1);
+    if (slash == text.npos) return;
+    const auto from = first + static_cast<intptr_t>(slash);
+    const auto to = from + static_cast<intptr_t>(BracedIdentifierEscapeLength(text.substr(slash)));
+    if (to <= cut || editor.Send(GetStyleIndexAt, from) < SCE_JS_IDENTIFIER) return;
+    std::fill(packed.begin() + (std::max(start, from) - start), packed.begin() + (std::min(end, to) - start),
+              SCE_JS_IDENTIFIER);
+}
+
 bool IsCssMathSign(int ch, int style) {
     return style == SCE_CSS_OPERATOR2 && (ch == '+' || ch == '-');
 }
 
+bool CssValuesWouldMerge(int previous, int next) {
+    return IsDefaultWordCharacter(previous) && (IsDefaultWordCharacter(next) || next == '-');
+}
+
 bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
+    // A comment can hide the other selector just outside the selection.
+    // Retain an existing gap without adding one to div/**/.card.
+    const auto blockComment = [](int token) {
+        return token == SCE_CSS_COMMENTBLOCK || token == SCE_CSS_COMMENTBLOCKDOC;
+    };
+    if (blockComment(previousStyle) || blockComment(style)) return true;
     // Either side of a binary + or - may be outside a partial selection.
     if (IsCssMathSign(previous, previousStyle) || IsCssMathSign(next, style)) return true;
+    // AddStyleSeparator cannot see the token outside a selection. Keep
+    // separate values such as "1px solid" and "10px -2px" at either edge.
+    if (CssValuesWouldMerge(previous, next)) return true;
     // Joining a condition keyword or container name with '(' creates a function token.
     if (next == '(') return IsDefaultWordCharacter(previous) || previous == '-';
     // Whitespace between simple selectors is itself a combinator. A comment
@@ -104,6 +144,26 @@ struct FormattingEdges {
     int after = -1;
     int afterStyle = 0;
 };
+
+// A nested selector can continue across lines. Look only as far as the
+// first rule boundary, ignoring punctuation inside comments and strings.
+intptr_t CssRuleEnd(EditorControl& editor, intptr_t start) {
+    using enum Scintilla::Message;
+    const auto length = editor.Send(GetLength);
+    while (start < length) {
+        const auto limit = editor.Send(PositionFromLine, editor.Send(LineFromPosition, start) + 1);
+        if (limit <= start) break;
+        if (editor.Send(GetEndStyled) < limit) editor.Send(Colourise, start, limit);
+        const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, limit - start));
+        const std::string_view line(bytes, static_cast<size_t>(limit - start));
+        for (size_t pos = line.find_first_of("{};"); pos != line.npos; pos = line.find_first_of("{};", pos + 1)) {
+            const auto boundary = start + static_cast<intptr_t>(pos);
+            if (editor.Send(GetStyleIndexAt, boundary) == SCE_CSS_OPERATOR) return boundary + 1;
+        }
+        start = limit;
+    }
+    return length;
+}
 
 // Inside a block the CSS lexer can classify "a:hover" as a property and
 // value. A following rule block distinguishes this from a declaration.
@@ -130,9 +190,9 @@ void RestoreCssPseudoClasses(EditorControl& editor, intptr_t end, std::string& p
     };
     // A partial selection can end in the space before the pseudo-class.
     if (edges.after >= 0) {
-        const auto lineEnd = editor.Send(GetLineEndPosition, editor.Send(LineFromPosition, end));
-        if (lineEnd > end + 1) {
-            const auto tailLength = lineEnd - end - 1;
+        const auto ruleEnd = CssRuleEnd(editor, end);
+        if (ruleEnd > end + 1) {
+            const auto tailLength = ruleEnd - end - 1;
             const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, end + 1, tailLength));
             std::string_view suffix(bytes, static_cast<size_t>(tailLength));
             while (!suffix.empty()) {
@@ -202,9 +262,21 @@ public:
             int spaceOption = style <= syntax.original.commentStyleMarker ? CommentSpacing(ch, offset)
                                                                           : TransitionSpacing(style, ch, offset);
             unsigned operatorLen = 0;
-            if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2)
+            if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2) {
                 spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen);
-            if (cssSpace && style > syntax.original.commentStyleMarker) {
+                // A selection may stop inside a token such as => or >>>=.
+                // Inspect the next byte without copying it into the result.
+                if (syntax.lexer == SCLEX_JAVASCRIPT && offset + std::max(1u, operatorLen) == textLength &&
+                    ContinuesJavaScriptOperator(textBuffer[textLength - 1], edges.after)) {
+                    spaceOption &= ~SpaceOption_SpaceAfter;
+                    if (ch == '?' && edges.after == '.') spaceOption &= ~SpaceOption_SpaceBefore;
+                } else if (syntax.lexer == SCLEX_CSS && offset + 1 == textLength && edges.after == '=') {
+                    // A truncated >= or ~= looks like a selector combinator.
+                    if (ch == '>') spaceOption &= ~SpaceOption_SpaceAfter;
+                    if (ch == '~') spaceOption &= ~(SpaceOption_SpaceBefore | SpaceOption_SpaceAfter);
+                }
+            }
+            if (cssSpace) {
                 if (KeepCssSpace(chPrevNonWhite, stylePrev, ch, style)) spaceOption |= SpaceOption_SpaceBefore;
                 cssSpace = false;
             }
@@ -387,10 +459,15 @@ private:
 
     int CssOperatorSpacing(uint8_t style, uint8_t ch, size_t offset, unsigned& operatorLen) const {
         const uint8_t chNext = textBuffer[offset + 1];
-        if (style == SCE_CSS_OPERATOR2 || ch == '>'                           // child combinator
-            || (ch == '&' && chNext != ':' && chNext != '.' && chNext != ')') // nesting selector
-            || (ch == '~' && chNext != '=')                                   // subsequent-sibling combinator
-            || (ch == '|' && chNext == '|')                                   // column combinator
+        if ((ch == '>' || ch == '<') && chNext == '=') {
+            operatorLen = 2;
+            return SpaceOption_SpaceBefore | SpaceOption_SpaceAfter;
+        }
+        // KeepCssSpace preserves explicit descendant combinators around
+        // the nesting selector. Adding spaces here would split &[attr] or &&.
+        if (style == SCE_CSS_OPERATOR2 || ch == '>' // child combinator
+            || (ch == '~' && chNext != '=')         // subsequent-sibling combinator
+            || (ch == '|' && chNext == '|')         // column combinator
             || (ch == '+' && styledText[offset + 1] != SCE_CSS_NUMBER &&
                 styledText[offset + 1] != SCE_CSS_DIMENSION)) { // next-sibling combinator
             if (ch == '|') operatorLen = 2;
@@ -596,8 +673,14 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     int stylePrev = static_cast<uint8_t>(styledText[0]);
     int tokenStyle = SCE_JS_DEFAULT;
     const auto needsCssSpace = [&](int next, int style) {
-        return cssSpace &&
-               KeepCssSpace(index ? chPrev : edges.before, index ? tokenStyle : edges.beforeStyle, next, style);
+        if (syntax.lexer != SCLEX_CSS || stylePrev > syntax.original.commentStyleMarker) return false;
+        const auto previous = index ? chPrev : edges.before;
+        const auto previousStyle = index ? tokenStyle : edges.beforeStyle;
+        if (cssSpace) return KeepCssSpace(previous, previousStyle, next, style);
+        // A removed comment can separate values even without whitespace.
+        // It does not turn a compound selector such as a/**/.b into a descendant.
+        return previousStyle > syntax.original.commentStyleMarker && style > syntax.original.commentStyleMarker &&
+               CssValuesWouldMerge(previous, next);
     };
     const auto needsSeparator = [&](int next, bool atEdge) {
         const auto previous = index ? chPrev : edges.before;
@@ -672,10 +755,12 @@ bool EditorControl::CanFormatCode(const SyntaxDefinition& syntax) {
 void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& syntax) {
     using enum Scintilla::Message;
     if (!CanFormatCode(syntax)) return;
+    if (IsRectangularSelection(*this) && Send(GetSelectionEmpty)) return;
     auto start = Send(GetSelectionStart);
     auto end = Send(GetSelectionEnd);
     const bool wholeDocument = start == end;
     if (wholeDocument) {
+        if (IsWholeLineSelection(*this)) return;
         start = 0;
         end = Send(GetLength);
         if (!end) return;
@@ -711,6 +796,10 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
             result = CompressCode(packed, textLength, syntax, edges, copied);
             changed = result.size() < textLength;
         } else {
+            if (syntax.lexer == SCLEX_JAVASCRIPT && !wholeDocument) {
+                if (start > 0) RestoreJavaScriptEdgeEscape(*this, start, end, start, packed);
+                if (hasSuffix) RestoreJavaScriptEdgeEscape(*this, start, end, end, packed);
+            }
             PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied).Run(edges);
             changed = output.size() != textLength;
             result = output;

@@ -6,6 +6,7 @@
 #include <wx/stdpaths.h>
 #include <wx/utils.h>
 #include <algorithm>
+#include <limits>
 #include <string>
 #ifdef __WXMSW__
 #include <windows.h>
@@ -49,6 +50,12 @@ wxString LiteralFileURL(const wxString& absolute) {
 #endif
 } // namespace
 
+int RecentFiles::ClampCapacity(long long capacity) {
+    // SaveRecentFiles packs the remember flag into bit zero of a signed INI integer.
+    constexpr int MaximumCapacity = std::numeric_limits<int>::max() >> 1;
+    return static_cast<int>(std::clamp<long long>(capacity, MinimumCapacity, MaximumCapacity));
+}
+
 bool RecentFiles::Equal(const wxString& left, const wxString& right) {
 #ifdef __WXMSW__
     return CompareStringOrdinal(left.wc_str(), -1, right.wc_str(), -1, TRUE) == CSTR_EQUAL;
@@ -84,8 +91,11 @@ std::optional<wxString> RecentFiles::RemoveAt(std::vector<wxString>& history, si
 }
 
 wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
-#ifndef __WXMSW__
     // Literal file URLs bypass portable tokens and environment expansion.
+#ifdef __WXMSW__
+    if (kind == PathKind::Directory && path.StartsWith("file://") && !path.Contains("%00"))
+        return wxFileName::URLToFileName(path).GetFullPath();
+#else
     if (path.StartsWith("file:///") && !path.Contains("%00")) return wxFileName::URLToFileName(path).GetFullPath();
 #endif
     constexpr auto documentsToken = "%CSIDL:MYDOCUMENTS%";
@@ -115,7 +125,12 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
 }
 
 wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool portableDocuments, PathKind kind) {
-#ifndef __WXMSW__
+#ifdef __WXMSW__
+    // A chosen directory can contain literal %NAME% or $NAME components.
+    // Escape them before generating any environment tokens of our own.
+    if (kind == PathKind::Directory && path.find_first_of("$%") != wxString::npos)
+        return wxFileName::FileNameToURL(wxFileName(path));
+#else
     // Resolve linked parents first: their target spelling can itself contain
     // line breaks or environment references that need escaping in the INI.
     const auto resolved = DocumentFiles::AbsoluteDocumentPath(path);

@@ -1,8 +1,10 @@
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
 #include <SciLexer.h>
 #include <cstring>
+#include <string>
 
 namespace {
 bool EncloseBlockComment(EditorControl& editor, const char* open, const char* close, bool newLine, bool alternative) {
@@ -14,11 +16,22 @@ bool EncloseBlockComment(EditorControl& editor, const char* open, const char* cl
         // always end with the document EOL; a partial source line also
         // needs an EOL before its delimiter.
         const auto mode = static_cast<Scintilla::EndOfLine>(editor.Send(Message::GetEOLMode));
-        const wxString eol = mode == Scintilla::EndOfLine::CrLf ? "\r\n"
-                             : mode == Scintilla::EndOfLine::Cr ? "\r"
-                                                                : "\n";
+        const char* eol = mode == Scintilla::EndOfLine::CrLf ? "\r\n" : mode == Scintilla::EndOfLine::Cr ? "\r" : "\n";
         const auto start = editor.Send(Message::GetSelectionStart);
         const auto end = editor.Send(Message::GetSelectionEnd);
+        if (IsWholeLineSelection(editor) && end < editor.Send(Message::GetLength)) {
+            // Move the closing marker past the selected line's own separator.
+            const auto last = editor.Send(Message::LineFromPosition, end);
+            const auto next = editor.Send(Message::PositionFromLine, last + 1);
+            const auto marker = [&](const char* text, intptr_t position) {
+                // A generated CR must not consume a neighbouring empty LF line.
+                const bool widen =
+                    mode == Scintilla::EndOfLine::Cr && editor.Send(Message::GetCharAt, position) == '\n';
+                return std::string(text) + (widen ? "\r\n" : eol);
+            };
+            EncloseTextRange(editor, start, next, marker(open, start), marker(close, next));
+            return true;
+        }
         if (start != editor.Send(Message::PositionFromLine, editor.Send(Message::LineFromPosition, start)))
             prefix.Prepend(eol);
         if (end != editor.Send(Message::PositionFromLine, editor.Send(Message::LineFromPosition, end)))
@@ -28,6 +41,7 @@ bool EncloseBlockComment(EditorControl& editor, const char* open, const char* cl
     } else if (alternative) {
         // Toggle Line Comment falls back to a full-line enclosure only
         // after an attempted removal of an existing styled block.
+        if (IsRectangularSelection(editor)) return false;
         editor.Send(Message::SetSelectionMode,
                     static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Lines)));
     }
@@ -126,7 +140,9 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
             closing.chrgText.cpMax = Send(Message::PositionFromLine, lastLine + 1);
         }
         const TargetEditGroup group(*this);
+        const auto lines = Send(Message::GetLineCount);
         if (DeleteTextRange(*this, end, closing.chrgText.cpMax)) DeleteTextRange(*this, start, opening.chrgText.cpMax);
+        RepairJoinedLineEndings(*this, lines);
         return true;
     }
     return enclose();

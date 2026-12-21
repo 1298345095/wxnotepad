@@ -4,6 +4,7 @@
 #include "native_completion_helpers.h"
 #include "native_paint_helpers.h"
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include "native_renderer_helpers.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
@@ -625,13 +626,17 @@ struct ColorEditCase {
     intptr_t end = 0;
     intptr_t caret = 0;
     ColorChoice choice = ColorChoice::Accept;
+    NativeByteRanges raw{};
 };
 
 void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& edit) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     NativeSearch::Command(frame, CallTipMenu(frame)->FindItem(edit.mode));
-    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(edit.source));
+    if (edit.raw.empty())
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(edit.source));
+    else
+        EditorCoreObservation::SetNativeText(*editor, edit.source, edit.raw);
     editor->Send(SetSel, 1, 3);
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
@@ -671,8 +676,12 @@ void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& e
     ClickCallTip(VisibleCallTip(editor));
     Require(WaitFor([&chooser] { return chooser.completed; }) && chooser.matched,
             "click opens the native chooser with the original computed RGB");
-    Require(NativeSearch::Text(editor) == edit.expected && bool(editor->Send(GetModify)) == changed &&
-                bool(editor->Send(CanUndo)) == changed && !editor->Send(CanRedo),
+    if (NativeSearch::Text(editor) != edit.expected)
+        std::println(stderr, "color edit case {}: length={} expected={}", caseIndex, editor->Send(GetLength),
+                     std::string_view(edit.expected).size());
+    Require(NativeSearch::Text(editor) == edit.expected && *editor->RawNativeBytes() == edit.raw &&
+                bool(editor->Send(GetModify)) == changed && bool(editor->Send(CanUndo)) == changed &&
+                !editor->Send(CanRedo),
             "closing the native chooser applies the original bytes and edit history");
     if (!changed) {
         NativeSearch::Selection(editor, 1, 3, "cancel or choosing the same color keeps the original selection");
@@ -681,11 +690,13 @@ void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& e
     NativeSearch::Selection(editor, edit.caret, edit.caret,
                             "choosing a color leaves the original caret at the replacement end");
     editor->Send(Undo);
-    Require(NativeSearch::Text(editor) == edit.source && !editor->Send(GetModify) && editor->Send(CanRedo),
+    Require(NativeSearch::Text(editor) == edit.source && *editor->RawNativeBytes() == edit.raw &&
+                !editor->Send(GetModify) && editor->Send(CanRedo),
             "one Undo restores the original bytes and clean save point");
     NativeSearch::Selection(editor, edit.start, edit.end, "Undo restores the original selected digit range");
     editor->Send(Redo);
-    Require(NativeSearch::Text(editor) == edit.expected && editor->Send(GetModify),
+    Require(NativeSearch::Text(editor) == edit.expected && *editor->RawNativeBytes() == edit.raw &&
+                editor->Send(GetModify),
             "one Redo restores the native color replacement");
     NativeSearch::Selection(editor, edit.caret, edit.caret, "Redo restores the replacement caret");
 }
@@ -915,6 +926,24 @@ public:
                 CheckColorEdit(frame, 8, {"RGBA", "pre 0x12a5ef中", 6, {18, 165, 239}, "pre 0xcdabef中", 6, 12, 12});
                 CheckColorEdit(frame, 9,
                                {"RGBA", "pre 0x12a5ef\r\nnext", 6, {18, 165, 239}, "pre 0xcdabef\r\nnext", 6, 12, 12});
+                CheckColorEdit(frame, 10,
+                               {"RGBA",
+                                "pre 0x12a5ef\x81\\z",
+                                6,
+                                {18, 165, 239},
+                                "pre 0xcdabef\x81\\z",
+                                6,
+                                12,
+                                12,
+                                ColorChoice::Accept,
+                                {{12, 14}}});
+                CheckColorEdit(frame, 11,
+                               {"RGBA", "pre 0x12a5ef\nnext", 6, {18, 165, 239}, "pre 0xcdabef\nnext", 6, 12, 12});
+                CheckColorEdit(frame, 12,
+                               {"RGBA", "pre 0x12a5ef\rnext", 6, {18, 165, 239}, "pre 0xcdabef\rnext", 6, 12, 12});
+                CheckColorEdit(frame, 13, {"RGBA", "pre 0x12a5ef;", 6, {18, 165, 239}, "pre 0xcdabef;", 6, 12, 12});
+                CheckColorEdit(frame, 14,
+                               {"RGBA", "pre 0X12a5ef\tnext", 6, {18, 165, 239}, "pre 0Xcdabef\tnext", 6, 12, 12});
                 CheckEdits(frame);
                 CheckDeferredEdit(frame);
                 for (const auto* language :

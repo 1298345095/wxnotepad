@@ -4,6 +4,7 @@
 #include "app/editor_frame.h"
 #include "file_helpers.h"
 #include "native_search_helpers.h"
+#include "native_paint_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/wx.h>
 #include <wx/button.h>
@@ -80,8 +81,11 @@ public:
                 Require(Text(editor) == "oneone oneone oneone",
                         "Replace All must visit original matches once across the full document");
                 auto* result = wxDynamicCast(wxWindow::FindWindowByName("Replacement result", dialog), wxStaticText);
+                NativePaint::Complete(editor);
                 Require(result && result->GetLabel() == "3 replacements", "Replace All must report its exact count");
                 Command(frame, wxID_UNDO);
+                NativePaint::Complete(editor);
+                Require(result->GetLabel().empty(), "Undo clears the previous replacement count");
                 Require(Text(editor) == "one ONE one" && !editor->Send(Message::GetModify) &&
                             !editor->Send(Message::CanUndo) && editor->Send(Message::CanRedo),
                         "one Undo must restore all bytes and the original savepoint");
@@ -136,9 +140,21 @@ public:
                     Require(result->GetLabel() == count, "no-op Replace All must report its exact count");
                 };
                 unchanged("missing", "X", "0 replacements");
+                Command(frame, frame->GetMenuBar()->FindMenuItem("Search", "Save Find Text"));
+                NativePaint::Complete(editor);
+                Require(query->GetValue() == "missing" && result->GetLabel().empty(),
+                        "saving selected text as the next query clears the old replacement result only");
                 unchanged("one", "one", "3 replacements");
                 unchanged("", "X", "3 replacements");
+                query->SetValue("one ");
+                editor->Send(Message::GotoPos, 0);
+                Click(dialog, wxID_FORWARD);
+                Require(result->GetLabel().empty(), "submitting another search clears the previous replacement count");
+                editor->Send(Message::SetSel, 11, 8);
+                unchanged("one", "one", "3 replacements");
                 Require(frame->NewDocument(), "New must succeed after a no-op replacement");
+                NativePaint::Complete(editor);
+                Require(result->GetLabel().empty(), "New clears the prior document's no-op replacement count");
                 query->SetValue("one");
                 Click(dialog, wxID_REPLACE_ALL);
                 Require(Text(editor).empty() && !editor->Send(Message::CanUndo) &&
@@ -155,6 +171,8 @@ public:
                     file.write(reinterpret_cast<const char*>(before.data()), before.size());
                 }
                 Require(frame->Open(Filename(path)).status == OpenStatus::Opened, "UTF-16LE fixture must open");
+                NativePaint::Complete(editor);
+                Require(result->GetLabel().empty(), "Open clears replacement feedback for the empty document");
                 query->SetValue("one");
                 replacement->SetValue(wxString::FromUTF8("好"));
                 Click(dialog, wxID_REPLACE_ALL);

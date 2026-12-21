@@ -81,7 +81,13 @@ void EditorControl::IndentLines(bool forwards) {
 // are scheme independent; keyword/fold rules use the selected original scheme.
 void TypingAssistance::IndentNewLine() {
     using Scintilla::Message;
-    const auto position = editor_.Send(Message::GetCurrentPos);
+    // Editor::NewLine inserts every separator before sending one notification
+    // per caret (two for CRLF, filtered in CharacterAdded). Even an unindented
+    // line consumes its notification.
+    const auto count = editor_.Send(Message::GetSelections);
+    const auto index = count > 1 ? nextIndentSelection_++ : 0;
+    if (index >= count) return;
+    const auto position = editor_.Send(Message::GetSelectionNCaret, index);
     const auto line = editor_.Send(Message::LineFromPosition, position);
     if (line <= 0) return;
     const auto previousStart = editor_.Send(Message::PositionFromLine, line - 1);
@@ -124,6 +130,17 @@ void TypingAssistance::IndentNewLine() {
     }
     if (!insertion.empty()) {
         const auto revision = editor_.DocumentRevision();
+        if (count > 1) {
+            // AddText collapses all selections to the main caret. A target
+            // insertion lets the other carets move with the document.
+            editor_.Send(Message::SetTargetRange, position, position);
+            editor_.Send(Message::ReplaceTarget, insertion.size(), reinterpret_cast<intptr_t>(insertion.data()));
+            if (editor_.DocumentRevision() != revision) {
+                editor_.Send(Message::SetSelectionNAnchor, index, caret);
+                editor_.Send(Message::SetSelectionNCaret, index, caret);
+            }
+            return;
+        }
         editor_.Send(Message::AddText, insertion.size(), reinterpret_cast<intptr_t>(insertion.data()));
         if (indent && editor_.DocumentRevision() != revision) editor_.Send(Message::SetSel, caret, caret);
     }

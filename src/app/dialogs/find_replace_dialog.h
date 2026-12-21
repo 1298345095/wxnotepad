@@ -30,7 +30,8 @@ public:
     void Find(SearchDirection direction, bool extendSelection = false, FindOrigin origin = FindOrigin::Standard);
     void ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle);
     void UpdateEditorFont(bool useCodeStyle);
-    void UpdateFindAllResult();
+    void UpdateSearchResults();
+    void ClearSearchResults();
     void UpdateButtons();
     void CaptureAppearanceWidth();
 
@@ -85,11 +86,15 @@ private:
     void ConstrainAppearancePosition(wxPoint position);
     bool replace_ = false;
     int selectionOptions_;
+    std::optional<bool> seededTransform_;
     std::optional<uint64_t> findAllErrorRevision_;
+    std::optional<uint64_t> replacementResultRevision_;
     bool SeedQuery(bool firstTime);
     void BindSearchKeys(std::function<void(wxKeyEvent&)> onKey);
     bool HandleSearchKey(const wxKeyEvent& event);
-    void ConfigureSearch();
+    enum class Submission { Single, FindAll, ReplaceAll };
+    void ConfigureSearch(Submission action);
+    void ClearReplacementResult();
     wxBoxSizer* AddHistory(wxTextCtrl& input, bool replacement);
     void RefreshHistory();
     void CloseAfterAction(bool forwardFind = false);
@@ -97,6 +102,7 @@ private:
     void FindSelection(SearchDirection direction);
     void FindAll(bool selectAll = false);
     void UpdateFindAllCount(size_t count);
+    bool PrepareReplacement(Submission action);
     void ReplaceOne();
     void ReplaceAll(bool inSelection = false);
 };

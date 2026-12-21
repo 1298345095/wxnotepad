@@ -1,6 +1,7 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "editor/platform/clipboard.h"
 #include "native_trace_helpers.h"
 #include <wx/wx.h>
 #include <wx/clipbrd.h>
@@ -11,6 +12,7 @@
 #include <print>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace {
 using Scintilla::Message;
@@ -181,6 +183,244 @@ void ApplicationAccelerators(EditorFrame* frame) {
     }
     std::puts("PASS: application precedence, exact modifiers and original editing accelerators");
 }
+void PasteAtColumnCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool reverse : {false, true}) {
+        for (const bool multiline : {false, true}) {
+            Reset(editor, "abc\ndef\nghi", 0);
+            editor->Send(CopyText, multiline ? 3 : 2, reinterpret_cast<intptr_t>(multiline ? "X\nY" : "XY"));
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 10);
+            editor->Send(Paste);
+            const auto check = [&](const char* phase) {
+                Require(Text(editor) == (multiline ? "aX\nYc\ndX\nYf\ngX\nYi" : "aXYc\ndXYf\ngXYi"),
+                        "plain text replaces each selected column span");
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty),
+                        "paste keeps one caret per original row");
+                for (int i = 0; i < 3; ++i) {
+                    const int row = reverse ? 2 - i : i;
+                    const auto actual = editor->Send(GetSelectionNCaret, i);
+                    const auto expected = multiline ? 4 + row * 6 : 3 + row * 5;
+                    if (actual != expected)
+                        std::println(stderr, "{} reverse={} multiline={} caret={} got={} expected={}", phase, reverse,
+                                     multiline, i, actual, expected);
+                    Require(actual == expected, "each caret follows its own pasted text");
+                }
+                if (!multiline) {
+                    Require(editor->Send(GetRectangularSelectionAnchor) == (reverse ? 13 : 3) &&
+                                editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 13),
+                            "rectangle corners follow the pasted column");
+                }
+            };
+            check("paste");
+            editor->Send(Undo);
+            Require(Text(editor) == "abc\ndef\nghi" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle),
+                    "one Undo restores the original column");
+            editor->Send(Redo);
+            check("redo");
+        }
+        Reset(editor, "a\rb\nc\nTAIL", 0);
+        editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 5);
+        editor->Send(Paste);
+        Require(Text(editor) == "X\rX\nX\nTAIL" && editor->Send(GetSelections) == 3,
+                "plain paste replaces the middle row between CR and LF without merging rows");
+        editor->Send(Undo);
+        Require(Text(editor) == "a\rb\nc\nTAIL" && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                "Undo restores the original mixed-ending column");
+        editor->Send(Redo);
+        Require(Text(editor) == "X\rX\nX\nTAIL" && editor->Send(GetSelections) == 3,
+                "Redo replaces all three rows between mixed separators");
+        Reset(editor, "Z\n", 0);
+        editor->Send(LineCopy, 1);
+        Reset(editor, "aX1\nbX2\ncX3\nTAIL", 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 1);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 10);
+        editor->Send(Clear);
+        editor->Send(Paste);
+        const auto checkLine = [&] {
+            Require(Text(editor) == (reverse ? "Z\na1\nb2\nc3\nTAIL" : "a1\nb2\nZ\nc3\nTAIL"),
+                    "a tagged line is pasted once above the main column caret");
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 9 : 1) &&
+                        editor->Send(GetSelectionNCaret, 1) == (reverse ? 6 : 4) &&
+                        editor->Send(GetSelectionNCaret, 2) == (reverse ? 3 : 9),
+                    "line paste keeps the carets on the original rows");
+        };
+        checkLine();
+        editor->Send(Undo);
+        Require(Text(editor) == "a1\nb2\nc3\nTAIL" && editor->Send(GetSelections) == 3,
+                "Undo restores the original column before line paste");
+        editor->Send(Redo);
+        checkLine();
+    }
+}
+void ColumnInputAcrossTabs(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto tabWidth = editor->Send(GetTabWidth);
+    editor->Send(SetTabWidth, 8);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "   ABC\n\tXYZ\n   DEF", 0);
+        const auto bottom = editor->Send(PositionFromLine, 2) + 3;
+        editor->Send(SetRectangularSelectionAnchor, reverse ? bottom : 3);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 3 : bottom);
+        Require(editor->Send(GetSelectionNCaret, 1) == 7 && editor->Send(GetSelectionEmpty),
+                "the middle Delete starts before the wide tab");
+        editor->Send(Clear);
+        Require(Text(editor) == "   BC\nXYZ\n   EF", "Delete removes the tab on the middle row");
+        editor->Send(Clear);
+        Require(Text(editor) == "   C\nYZ\n   F", "the next Delete removes the character immediately after the tab");
+        editor->Send(Undo);
+        Require(Text(editor) == "   BC\nXYZ\n   EF" && editor->Send(GetSelectionNCaret, 1) == 6,
+                "Undo restores the caret at the original tab position");
+        editor->Send(Redo);
+        Require(Text(editor) == "   C\nYZ\n   F", "Redo removes the same characters across the tab");
+    }
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "    A\n\tB\n    C", 0);
+        editor->Send(CopyText, 8, reinterpret_cast<intptr_t>("        "));
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 12 : 3);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 12);
+        Require(editor->Send(GetSelectionNCaret, 1) == 6 && editor->Send(GetSelectionEmpty),
+                "the middle caret starts before the wide tab");
+        editor->Send(Paste);
+        const auto checkTab = [&] {
+            Require(Text(editor) == "            A\n        \tB\n            C", "paste at the original column carets");
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                        editor->Send(GetSelectionNCaret, 1) == 22,
+                    "the middle caret follows the pasted spaces without crossing the original tab");
+        };
+        checkTab();
+        editor->Send(Undo);
+        Require(Text(editor) == "    A\n\tB\n    C" && editor->Send(GetSelectionNCaret, 1) == 6,
+                "Undo restores the original caret before the tab");
+        editor->Send(Redo);
+        checkTab();
+    }
+    Reset(editor, "                A\n\tB\n                C", 0);
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("\t"));
+    // Aim past the midpoint of the tab without reaching its stop. The
+    // ratio between a space and a tab depends on the active font.
+    const auto origin = editor->Send(PointXFromPosition, 0, 0);
+    const auto afterTab = editor->Send(PositionFromLine, 1) + 1;
+    const auto stop = editor->Send(PointXFromPosition, 0, afterTab) - origin;
+    int beforeStop = 1;
+    while (beforeStop < editor->Send(GetLineEndPosition, 0) - 1 &&
+           editor->Send(PointXFromPosition, 0, beforeStop) - origin < stop * 2 / 3)
+        ++beforeStop;
+    editor->Send(SetRectangularSelectionAnchor, beforeStop);
+    editor->Send(SetRectangularSelectionCaret, editor->Send(PositionFromLine, 2) + beforeStop);
+    Require(editor->Send(GetSelectionNCaret, 1) == afterTab && editor->Send(GetSelectionEmpty),
+            "a caret in the right half of a tab starts after it");
+    const auto unindent = editor->Send(GetBackSpaceUnIndents);
+    editor->Send(SetBackSpaceUnIndents, 0);
+    for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        editor->Send(command);
+        const auto checkBackspace = [&] {
+            const auto middle = editor->Send(PositionFromLine, 1);
+            Require(Text(editor).substr(middle, 2) == "B\n" && editor->Send(GetSelectionNCaret, 1) == middle &&
+                        !editor->Send(GetSelectionNCaretVirtualSpace, 1),
+                    "column Backspace keeps the caret before the text following the removed tab");
+        };
+        checkBackspace();
+        editor->Send(Undo);
+        editor->Send(Redo);
+        checkBackspace();
+        editor->Send(Undo);
+    }
+    editor->Send(SetBackSpaceUnIndents, unindent);
+    editor->Send(Paste);
+    const auto checkTabStop = [&] {
+        const auto middle = editor->Send(PositionFromLine, 1);
+        Require(Text(editor).substr(middle, 3) == "\t\tB" && editor->Send(GetSelectionNCaret, 1) == middle + 2,
+                "a pasted tab leaves the caret after the new tab even if the outer carets stop earlier");
+    };
+    checkTabStop();
+    editor->Send(Undo);
+    editor->Send(Redo);
+    checkTabStop();
+    editor->Send(Undo);
+    const auto type = [&](int ch) {
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = ch;
+        event.m_uniChar = ch;
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+    };
+    type('X');
+    type('Y');
+    const auto checkTyping = [&] {
+        const auto middle = editor->Send(PositionFromLine, 1);
+        Require(Text(editor).substr(middle, 4) == "\tXYB" && editor->Send(GetSelectionNCaret, 1) == middle + 3,
+                "typing at a column across a tab must keep the inserted characters in order");
+    };
+    checkTyping();
+    editor->Send(Undo);
+    editor->Send(Undo);
+    Require(editor->Send(SelectionIsRectangle) && editor->Send(GetSelectionNCaret, 1) == afterTab,
+            "Undo restores the original rectangle across the tab");
+    editor->Send(Redo);
+    editor->Send(Redo);
+    checkTyping();
+    editor->Send(SetTabWidth, tabWidth);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "aX1\nbX2\ncX3", 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 1);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 10);
+        type('(');
+        Require(Text(editor) == "a(1\nb(2\nc(3" && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+                "typing punctuation replaces a column without enclosing its contents");
+        editor->Send(Undo);
+        Require(Text(editor) == "aX1\nbX2\ncX3" && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 10),
+                "Undo restores the original rectangle direction after typing punctuation");
+        editor->Send(Redo);
+        Require(Text(editor) == "a(1\nb(2\nc(3" && editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 3,
+                "Redo restores three column carets after typing punctuation");
+    }
+}
+void PasteLineAtColumnStart(EditorControl* editor) {
+    using enum Scintilla::Message;
+    Reset(editor, "Z\n", 0);
+    editor->Send(LineCopy, 1);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "a\nb\nc", 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 4 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 4);
+        editor->Send(Paste);
+        const auto checkStarts = [&] {
+            Require(Text(editor) == (reverse ? "Z\na\nb\nc" : "a\nb\nZ\nc"),
+                    "a tagged line is pasted above the main row at column zero");
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 6 : 0) &&
+                        editor->Send(GetSelectionNCaret, 1) == (reverse ? 4 : 2) &&
+                        editor->Send(GetSelectionNCaret, 2) == (reverse ? 2 : 6),
+                    "a line paste at column zero keeps the carets at all three original line starts");
+        };
+        checkStarts();
+        editor->Send(Undo);
+        Require(Text(editor) == "a\nb\nc" && editor->Send(GetSelections) == 3, "Undo restores the three line starts");
+        editor->Send(Redo);
+        checkStarts();
+    }
+    Reset(editor, "   A\n   B\n\nTAIL", 0);
+    editor->Send(SetRectangularSelectionAnchor, 3);
+    editor->Send(SetRectangularSelectionCaret, 10);
+    editor->Send(SetRectangularSelectionCaretVirtualSpace, 3);
+    Require(editor->Send(GetSelectionEmpty), "column ends at a virtual caret on the empty row");
+    editor->Send(Paste);
+    const auto checkVirtual = [&] {
+        Require(Text(editor) == "   A\n   B\nZ\n\nTAIL" && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionNCaret, 2) == 12 && editor->Send(GetSelectionNCaretVirtualSpace, 2) == 3,
+                "pasting above the empty row retains the main caret's virtual column");
+    };
+    checkVirtual();
+    editor->Send(Undo);
+    editor->Send(Redo);
+    checkVirtual();
+}
 void NativeClipboardKeys(EditorFrame* frame) {
     auto* editor = frame->Editor();
     editor->SetFocus();
@@ -221,6 +461,15 @@ void NativeClipboardKeys(EditorFrame* frame) {
     Require(Text(editor) == " tail", "one paste key has one undo action");
     Key(editor, 'Z', true);
     Require(Text(editor) == "abc tail" && !editor->Send(Message::CanUndo), "one cut key has one undo action");
+    Reset(editor, "first\n\nlast", 6);
+    editor->SelectLines();
+    Require(editor->CopyAdd(), "an empty selected line is a valid Copy Add no-op");
+    Require(wxTheClipboard->Open(), "open clipboard after Copy Add");
+    wxTextDataObject appended;
+    const bool retained = wxTheClipboard->GetData(appended);
+    wxTheClipboard->Close();
+    Require(retained && appended.GetText() == "abc" && !editor->Send(Message::CanUndo),
+            "Copy Add on an empty line selection must not append the entire document");
     Reset(editor, "line\r\nnext", 2);
     NativeKey(editor, 'D', "ctrl+d", true);
     Require(Text(editor) == "line\r\nline\r\nnext", "native Ctrl+D dispatches original command once");
@@ -236,7 +485,107 @@ void NativeClipboardKeys(EditorFrame* frame) {
     Reset(editor, "first\r\nsecond", 2);
     NativeKey(editor, 'X', "ctrl+shift+x", true, true);
     Require(Text(editor) == "second", "Ctrl+Shift+X cuts a whole original line");
+    editor->Send(Message::SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    for (const auto command : {Message::Cut, Message::CutAllowLine, Message::LineCut}) {
+        Reset(editor, "a\rB\n\nq", 2);
+        editor->SelectLines();
+        if (command == Message::Cut)
+            editor->Cut();
+        else if (command == Message::LineCut)
+            editor->CutLine();
+        else
+            editor->Send(command);
+        Require(Text(editor) == "a\r\n\nq" && editor->Send(Message::GetCurrentPos) == 3,
+                "cutting a selected line preserves the following blank row and leaves the caret outside CRLF");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == "a\rB\n\nq" && !editor->Send(Message::CanUndo) &&
+                    editor->Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines),
+                "one Undo restores the cut line selection");
+        editor->Send(Message::Redo);
+        Require(Text(editor) == "a\r\n\nq" && editor->Send(Message::GetCurrentPos) == 3,
+                "Redo restores the cut and the caret");
+        editor->Send(Message::Paste);
+        Require(Text(editor) == "a\r\nB\r\n\nq", "cut publishes the entire line with its separator");
+    }
+    for (const bool reverse : {false, true}) {
+        using enum Scintilla::Message;
+        Reset(editor, "a\rb\nc\nTAIL", 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 5);
+        editor->Cut();
+        Require(Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
+                "cutting a column keeps all three rows across mixed endings");
+        // GTK's rectangle marker adds LF + NUL to the native target.
+        Require(EditorClipboard::ReadPlainText(*editor) == "a\r\nb\r\nc", "cut publishes just the original column");
+        editor->Send(Undo);
+        Require(Text(editor) == "a\rb\nc\nTAIL" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 0),
+                "Undo restores the original rectangle and mixed endings");
+        editor->Send(Redo);
+        Require(Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
+                "Redo keeps all three column carets");
+    }
+    const auto mode = editor->Send(Message::GetEOLMode);
+    editor->Send(Message::SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    PasteAtColumnCarets(editor);
+    ColumnInputAcrossTabs(editor);
+    PasteLineAtColumnStart(editor);
+    editor->Send(Message::SetEOLMode, mode);
     std::puts("PASS: native clipboard alternatives, line accelerators and single dispatch");
+}
+void EnterInColumn(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto mode = editor->Send(GetEOLMode);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const bool reverse : {false, true}) {
+        for (const int width : {0, 1}) {
+            Reset(editor, "aX1\nbX2\ncX3", 0);
+            const int bottom = 9 + width;
+            editor->Send(SetRectangularSelectionAnchor, reverse ? bottom : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : bottom);
+            editor->Send(SetReadOnly, 1);
+            editor->Send(NewLine);
+            Require(editor->Send(GetSelections) == 3 && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo) &&
+                        Text(editor) == "aX1\nbX2\ncX3",
+                    "read-only Enter preserves the rectangle");
+            editor->Send(SetReadOnly, 0);
+            editor->Send(NewLine);
+            const auto check = [&] {
+                const auto expected = reverse ? (width ? "a\n1\nbX2\ncX3" : "a\nX1\nbX2\ncX3")
+                                              : (width ? "aX1\nbX2\nc\n3" : "aX1\nbX2\nc\nX3");
+                Require(Text(editor) == expected, "Enter splits only the main row of the rectangle");
+                Require(editor->Send(GetSelections) == 1 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetCurrentPos) == (reverse ? 2 : 10) &&
+                            editor->Send(GetAnchor) == editor->Send(GetCurrentPos),
+                        "Enter leaves a single caret at the new line start");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == "aX1\nbX2\ncX3" && editor->Send(GetSelections) == 3 &&
+                        editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? bottom : 1) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : bottom),
+                    "Undo restores the column before Enter");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    const bool autoIndent = editor->AutoIndentEnabled();
+    editor->SetAutoIndent(true);
+    Reset(editor, "  aX1\n  bX2\n  cX3", 0);
+    editor->Send(SetRectangularSelectionAnchor, 3);
+    editor->Send(SetRectangularSelectionCaret, 16);
+    editor->Send(Clear);
+    Key(editor, WXK_RETURN);
+    Require(Text(editor) == "  a1\n  b2\n  c\n  3" && editor->Send(GetCurrentPos) == 16 &&
+                editor->Send(GetSelections) == 1,
+            "Enter after a column edit indents the new row at the main caret");
+    editor->Send(Undo);
+    Require(Text(editor) == "  a1\n  b2\n  c3" && editor->Send(GetSelections) == 3 &&
+                editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+            "Undo restores all column carets before the indented newline");
+    editor->SetAutoIndent(autoIndent);
+    editor->Send(SetEOLMode, mode);
 }
 void TabEscapeAndParagraphKeys(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -286,6 +635,7 @@ public:
                 WordAndLineEditing(frame);
                 ApplicationAccelerators(frame);
                 NativeClipboardKeys(frame);
+                EnterInColumn(frame->Editor());
                 TabEscapeAndParagraphKeys(frame);
                 result_ = 0;
             } catch (const std::exception& error) {

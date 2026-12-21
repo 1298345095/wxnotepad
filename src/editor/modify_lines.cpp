@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
 #include <ScintillaTypes.h>
@@ -58,24 +59,24 @@ struct ModifyLinesText {
 bool EditorControl::ModifyLines(const wxString& before, const wxString& after, bool skipEmpty) {
     using Scintilla::Message;
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditModifyLines.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
     if (before.empty() && after.empty()) return true;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     const auto firstLine = Send(Message::LineFromPosition, start);
     auto lastLine = Send(Message::LineFromPosition, end);
-    if (end <= Send(Message::PositionFromLine, lastLine) && lastLine > firstLine) --lastLine;
+    if (lastLine > firstLine && IsExclusiveLineStart(*this, end, lastLine)) --lastLine;
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
     ModifyLinesText prefix(before, firstLine, lastLine, mode);
     ModifyLinesText suffix(after, firstLine, lastLine, mode);
     const TargetEditGroup group(*this);
+    const bool multiline = prefix.lineCount || suffix.lineCount;
     for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
         const auto lineStart = Send(Message::PositionFromLine, destination);
         auto lineEnd = Send(Message::GetLineEndPosition, destination);
         if (skipEmpty && lineStart == lineEnd) continue;
         // A field's leading LF or trailing CR can join a document separator.
         // Use the actual byte and line deltas, including rejected insertions.
-        const bool multiline = prefix.lineCount || suffix.lineCount;
         const auto lines = multiline ? Send(Message::GetLineCount) : 0;
         if (!before.empty()) {
             if (!group.Insert(lineStart, prefix.InsertText(line))) return true;
@@ -91,6 +92,8 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
             Send(Message::SetSel, caret, anchor);
         else
             Send(Message::SetSel, anchor, caret);
+    } else if (multiline) {
+        RepairJoinedLineEndings(*this);
     }
     return true;
 }

@@ -8,6 +8,7 @@
 #include <array>
 #include <fstream>
 #include <sstream>
+#include <tuple>
 #include <utility>
 #include <wx/menu.h>
 #include <stdexcept>
@@ -130,6 +131,18 @@ void CapturedCommands(EditorFrame* frame) {
     std::ifstream source{std::filesystem::path(CODE_FORMAT_REFERENCE)};
     Require(source.is_open(), "open independent original formatter observations");
     auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    for (const bool pretty : {false, true}) {
+        TestEditor::RequireThinRectangleUnchanged(
+            editor, [&] { NativeSearch::Command(frame, Command(frame, pretty)); },
+            "formatting cannot rewrite text between empty rectangular carets");
+        constexpr auto input = "let x = 1;\n\nif(x){x++;}";
+        TestEditor::ResetStream(editor, input, 11, 11);
+        editor->SelectLines();
+        NativeSearch::Command(frame, Command(frame, pretty));
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo),
+                "formatting a selected empty line preserves the surrounding code");
+    }
     std::string line, current;
     std::getline(source, line);
     unsigned cases = 0;
@@ -299,6 +312,15 @@ public:
                                text.starts_with(std::string(directive) + "   (");
                     });
                 }
+                for (const auto& [property, left, right] :
+                     {std::tuple{"border", "1px", "solid"}, std::tuple{"margin", "10px", "-2px"},
+                      std::tuple{"font-family", "Open", "Sans"}, std::tuple{"padding", "0", "12px"}}) {
+                    const auto input = std::string("a { ") + property + ": " + left + "   " + right + "; }";
+                    CheckCssSpacing(frame, input, [=](const std::string& text) {
+                        return text.contains(std::string(left) + " " + right) ||
+                               text.contains(std::string(left) + "   " + right);
+                    });
+                }
                 for (const char sign : {'+', '-'}) {
                     const auto expression = std::string("100%   ") + sign + "   2px";
                     const auto input = "a { width: calc(" + expression + "); color: red; }";
@@ -314,6 +336,61 @@ public:
                     });
                 }
                 bool selectorsCorrect = true;
+                for (const auto* source :
+                     {"@media (width >= 600px) { a { color: red; } }",
+                      "@container (width <= 900px) { b { margin: 1px; } }", "foo[class~=item] { color: red; }"}) {
+                    const std::string input(source);
+                    const auto equals = input.find('=');
+                    const auto op = input.substr(equals - 1, 2);
+                    for (const auto end : {size_t{0}, equals}) {
+                        TestEditor::ResetStream(frame->Editor(), source, end, 0);
+                        NativeSearch::Command(frame, pretty);
+                        const auto actual = TestEditor::Text(frame);
+                        if (!actual.contains(op) || (end && !actual.ends_with(input.substr(end - 1))) ||
+                            (op == "~=" && !actual.starts_with("foo[class~=item]"))) {
+                            std::println(stderr, "CSS Pretty split {} at {} in <{}>", op, end, actual);
+                            selectorsCorrect = false;
+                        }
+                        if (actual != input) frame->Editor()->Send(Undo);
+                        Require(TestEditor::Text(frame) == input, "Undo restores the CSS comparison");
+                    }
+                }
+                for (const auto* selector : {"div   /**/.card", "div/**/   .card", "div   /**/[hidden]",
+                                             "div/**/   :hover", "div/**/   span"}) {
+                    const auto rule = std::string(selector) + " { color: red; }";
+                    CheckCssSpacing(frame, rule, [](std::string text) {
+                        const auto comment = text.find("/**/");
+                        if (comment != text.npos) text.erase(comment, 4);
+                        return text.starts_with("div ");
+                    });
+                }
+                for (const auto* selector : {"&#main", "&[hidden]", "&&", "&.card", "&:hover", "& #main", "& [hidden]",
+                                             "& .card", "& :hover", "& span"}) {
+                    const auto rule = std::string(".parent { ") + selector + " { color : red; } }";
+                    const auto ampersand = rule.find('&');
+                    for (const auto id : {command, pretty}) {
+                        for (const auto end : {size_t{0}, ampersand + 1}) {
+                            TestEditor::ResetStream(frame->Editor(), rule.c_str(), end, 0);
+                            NativeSearch::Command(frame, id);
+                            const auto actual = TestEditor::Text(frame);
+                            if (!actual.contains(selector)) {
+                                std::println(stderr, "Nested CSS <{}> end={} produced <{}>", selector, end, actual);
+                                selectorsCorrect = false;
+                            }
+                            if (actual != rule) frame->Editor()->Send(Undo);
+                            Require(TestEditor::Text(frame) == rule, "Undo restores the nested selector");
+                        }
+                    }
+                }
+                for (const auto* newline : {"\n", "\r\n", "\r"}) {
+                    const auto rule = std::string("@media print { a   :hover") + newline + "{ color: red; } }";
+                    CheckCssSpacing(frame, rule, [](const std::string& text) {
+                        return text.contains("a :hover") || text.contains("a   :hover");
+                    });
+                }
+                CheckCssSpacing(
+                    frame, "@media print { a   :hover,\n/* ; } */\nbutton\n{ color: red; } }",
+                    [](const std::string& text) { return text.contains("a :hover") || text.contains("a   :hover"); });
                 for (const auto selector : {"div .card", ".menu :hover", "article [hidden]", ".grid *", "[open] a",
                                             "nav #item", ":is(a) .icon", ".parent.card", ".parent:hover"}) {
                     const auto input = std::string(selector) + " { color : red; }";
@@ -340,6 +417,21 @@ public:
                     TestEditor::ResetStream(frame->Editor(), input);
                     NativeSearch::Command(frame, command);
                     Require(TestEditor::Text(frame).starts_with(expected), "CSS comments alone do not imply descent");
+                }
+                for (const auto* value : {"border:1px/**/solid", "margin:10px/**/-2px", "padding:0/**/12px"}) {
+                    const auto input = std::string("a { ") + value + "; }";
+                    const auto gap = input.find("/**/");
+                    auto separated = std::string(value);
+                    separated.replace(separated.find("/**/"), 4, " ");
+                    for (const auto& [first, last] :
+                         {std::pair{gap, gap + 4}, std::pair{size_t{0}, gap + 4}, std::pair{gap, input.size()}}) {
+                        TestEditor::ResetStream(frame->Editor(), input.c_str(), last, first);
+                        NativeSearch::Command(frame, command);
+                        Require(TestEditor::Text(frame).contains(separated),
+                                "removing a selected CSS comment keeps adjacent values separate");
+                        frame->Editor()->Send(Undo);
+                        Require(TestEditor::Text(frame) == input, "Undo restores the selected CSS comment");
+                    }
                 }
                 for (const auto* suffix : {".card", ":hover", "[hidden]", "span"}) {
                     const auto rule = std::string("div   ") + suffix + " { color : red; }";
@@ -406,6 +498,45 @@ public:
                 }
                 Require(prettyCorrect, "Pretty retains JavaScript statement and token boundaries");
                 bool edgesCorrect = true;
+                for (const std::string escape : {R"(\u{62})", R"(\u{1D49C})"}) {
+                    const std::string prefix = "const x=1;const a";
+                    const auto input = prefix + escape + "c=2;";
+                    for (size_t split = 1; split < escape.size(); ++split) {
+                        const auto cut = prefix.size() + split;
+                        for (const auto& [first, last] : {std::pair{size_t{0}, cut}, std::pair{cut, input.size()}}) {
+                            TestEditor::ResetStream(frame->Editor(), input.c_str(), last, first);
+                            NativeSearch::Command(frame, pretty);
+                            const auto actual = TestEditor::Text(frame);
+                            if (!actual.contains("a" + escape + "c") || !actual.starts_with(input.substr(0, first)) ||
+                                !actual.ends_with(input.substr(last))) {
+                                std::println(stderr, "Partial Pretty {}..{} broke identifier in <{}>", first, last,
+                                             actual);
+                                edgesCorrect = false;
+                            }
+                            if (actual != input) frame->Editor()->Send(Undo);
+                            Require(TestEditor::Text(frame) == input, "Undo restores the escaped identifier");
+                        }
+                    }
+                }
+                for (const std::string op : {"=>", "?.", "===", "!==", ">>>=", "**=", "&&=", "||=",
+                                             "?"
+                                             "?=",
+                                             "+=", "<="}) {
+                    const std::string prefix = "const f=x";
+                    const auto input = prefix + op + "value;";
+                    for (size_t split = 1; split < op.size(); ++split) {
+                        const auto end = prefix.size() + split;
+                        TestEditor::ResetStream(frame->Editor(), input.c_str(), end, 0);
+                        NativeSearch::Command(frame, pretty);
+                        const auto actual = TestEditor::Text(frame);
+                        if (!actual.contains(op) || !actual.ends_with(input.substr(end))) {
+                            std::println(stderr, "Partial Pretty split {} at {} in <{}>", op, split, actual);
+                            edgesCorrect = false;
+                        }
+                        if (actual != input) frame->Editor()->Send(Undo);
+                        Require(TestEditor::Text(frame) == input, "Undo restores the partially formatted operator");
+                    }
+                }
                 for (const auto& [selection, expected] : {
                          std::pair{"const[   ]item=1;", "const   item=1;"},
                          std::pair{"const[ item=123;]next();", "const item = 123;\nnext();"},

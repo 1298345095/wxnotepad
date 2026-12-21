@@ -102,7 +102,9 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
       alwaysOnTopOverride_(alwaysOnTopOverride), indentation_(Preferences().indentation), wordWrap_(*editor_),
       document_(*editor_, Preferences().encoding, DetectionOptions(Preferences()), Preferences().autoSave),
       fileWatchingOptions_(Preferences().fileWatching),
-      fileChangeMonitor_(*this, [this] { return HandleFileChange(); }), search_(*editor_) {
+      fileChangeMonitor_(*this, [this] { return HandleFileChange(); }), search_(*editor_, [this] {
+          if (findDialog_) findDialog_->ClearSearchResults();
+      }) {
 #ifdef __WXGTK__
     creatingNativeFrame_ = false;
     InitializeInitialWindowPosition();
@@ -310,7 +312,7 @@ void EditorFrame::BindDocumentEvents() {
             return;
         }
         if (findDialog_ && (change == EditorStateChange::Text || change == EditorStateChange::Matches))
-            findDialog_->UpdateFindAllResult();
+            findDialog_->UpdateSearchResults();
         UpdatePositionStatus(change);
     });
     editor_->Bind(wxEVT_DROP_FILES, &EditorFrame::OnDropFiles, this);
@@ -990,7 +992,7 @@ OpenResult EditorFrame::Open(const std::optional<wxString>& source, std::optiona
         preserveReadOnly});
 }
 
-OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
+OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent, std::optional<bool> changeNotify) {
     const wxFileName previous(document_.Path());
     wordWrap_.RememberBeforeLoad(document_.FileVariables().wordWrap);
     const auto result = document_.Load(intent, [this] {
@@ -1004,9 +1006,16 @@ OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
         if (preferences.readOnlyMode) editor_->Send(Scintilla::Message::SetReadOnly, 1);
     });
     if (result.status == OpenStatus::Opened) {
+        SetStatusText({}, StatusField::Feedback);
         if (!previous.SameAs(wxFileName(document_.Path()))) titleExcerpt_.clear();
-        if (std::holds_alternative<DocumentLoad::Open>(intent) && fileWatchingOptions_.resetOnNewFile)
+        // Install startup and forwarded overrides against the version we read.
+        // A later stat could acknowledge a write made during the Open UI update.
+        if (changeNotify.has_value()) {
+            fileWatchingOptions_.mode = *changeNotify ? FileWatchingMode::AutoReload : FileWatchingMode::None;
+            fileWatchingOptions_.resetOnNewFile = true;
+        } else if (std::holds_alternative<DocumentLoad::Open>(intent) && fileWatchingOptions_.resetOnNewFile) {
             fileWatchingOptions_.mode = FileWatchingMode::None;
+        }
         fileChangeMonitor_.Refresh(document_.Path(), fileWatchingOptions_, result.sourceVersion);
         RecordRecentFile();
         wrapColumn_ = 0;
@@ -1186,6 +1195,7 @@ bool EditorFrame::NewDocument() {
         wxMessageBox(result.error, GetTitle(), wxOK | wxICON_ERROR, this);
         return false;
     }
+    SetStatusText({}, StatusField::Feedback);
     titleExcerpt_.clear();
     wordWrap_.ApplyFileOverride(std::nullopt);
     if (fileWatchingOptions_.resetOnNewFile) fileWatchingOptions_.mode = FileWatchingMode::None;

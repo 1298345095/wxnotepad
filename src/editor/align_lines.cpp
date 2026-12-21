@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/whitespace_edit.h"
 #include <algorithm>
@@ -61,21 +62,13 @@ struct AlignmentSpacing {
     intptr_t remainder;
 };
 
-AlignmentSpacing MeasureSpacing(const std::vector<std::string_view>& words, AlignmentMode mode, intptr_t width,
+AlignmentSpacing MeasureSpacing(intptr_t wordsLength, intptr_t wordCount, AlignmentMode mode, intptr_t width,
                                 bool nextLineBlank, bool singleLine) {
-    intptr_t wordsLength = 0;
-    // GetColumn measures one column per character between tabs.
-    for (auto word : words) {
-        while (!word.empty()) {
-            word.remove_prefix(Scintilla::Internal::UTF8DrawBytes(word.data(), word.size()));
-            ++wordsLength;
-        }
-    }
-    const auto extraSpaces = width - wordsLength - static_cast<intptr_t>(words.size()) + 1;
+    const auto gaps = wordCount - 1;
+    const auto extraSpaces = width - wordsLength - gaps;
     const bool paragraph = mode == AlignmentMode::JustifyParagraph;
-    const bool justify = (mode == AlignmentMode::Justify || paragraph) && words.size() > 1 && wordsLength >= 2 &&
+    const bool justify = (mode == AlignmentMode::Justify || paragraph) && gaps > 0 && wordsLength >= 2 &&
                          (!paragraph || !nextLineBlank || singleLine || wordsLength * 4 > width * 3);
-    const auto gaps = static_cast<intptr_t>(words.size()) - 1;
     return {extraSpaces, gaps, justify ? (width - wordsLength) / gaps : 1, justify ? (width - wordsLength) % gaps : 0};
 }
 
@@ -137,8 +130,14 @@ void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, Alignme
     }
     const auto words = AlignmentWords(text);
     if (words.empty()) return;
-    const auto spacing =
-        MeasureSpacing(words, mode, columns.maximumColumn - columns.minimumIndent, nextLineBlank, singleLine);
+    // Count with the same native character boundaries as GetColumn. Each
+    // skipped space or tab occupies one byte and counts as one character.
+    auto blanks = lineEnd - start;
+    for (const auto word : words)
+        blanks -= static_cast<intptr_t>(word.size());
+    const auto wordsLength = editor.Send(CountCharacters, start, lineEnd) - blanks;
+    const auto spacing = MeasureSpacing(wordsLength, static_cast<intptr_t>(words.size()), mode,
+                                        columns.maximumColumn - columns.minimumIndent, nextLineBlank, singleLine);
     // Capture word offsets before indentation changes move the source bytes.
     auto aligned = AlignWords(words, mode, spacing, text, start, *editor.RawNativeBytes());
     auto targetStart = start;
@@ -158,13 +157,16 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
     using enum AlignmentResult;
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditAlignText.
     using Scintilla::Message;
-    if (Send(Message::SelectionIsRectangle)) return RectangularSelection;
+    if (IsRectangularSelection(*this)) return RectangularSelection;
     const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
     const auto first = Send(Message::LineFromPosition, Send(Message::GetSelectionStart));
     const auto end = Send(Message::GetSelectionEnd);
     auto last = Send(Message::LineFromPosition, end);
-    if (end <= Send(Message::PositionFromLine, last) && last - first >= 1) --last;
+    if (last > first && IsExclusiveLineStart(*this, end, last)) --last;
     const auto columns = MeasureLines(*this, first, last);
+    // Clearing a whitespace-only line can join CR and LF. The number of
+    // lines after the selection stays fixed even when its last line shifts.
+    const auto linesAfter = Send(Message::GetLineCount) - last - 1;
     const auto result = columns.maximumColumn < AlignmentBufferUnits ? Complete : LinesTooLong;
     const TargetEditGroup group(*this, result == Complete);
     if (result == Complete) {
@@ -172,13 +174,14 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
         const auto replace = [this](NativeTextCopy aligned) {
             ReplaceTargetWithNativeBytes(aligned.bytes, std::move(aligned.raw));
         };
-        for (auto line = first; line <= last; ++line) {
+        for (auto remaining = last - first + 1; remaining > 0; --remaining) {
+            const auto line = Send(Message::GetLineCount) - linesAfter - remaining;
             AlignLine<WhitespaceEdit>(*this, line, mode, columns, first == last, replace);
             if (AlignmentFailed(*this)) return EditFailed;
         }
     }
     const auto selectionStart = Send(Message::PositionFromLine, first);
-    const auto selectionEnd = Send(Message::PositionFromLine, last + 1);
+    const auto selectionEnd = Send(Message::PositionFromLine, Send(Message::GetLineCount) - linesAfter);
     Send(Message::SetSel, reversed ? selectionEnd : selectionStart, reversed ? selectionStart : selectionEnd);
     return result;
 }

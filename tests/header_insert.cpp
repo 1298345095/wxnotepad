@@ -50,6 +50,21 @@ void BasicShebang(EditorFrame* frame) {
     NativeSearch::Command(frame, InsertId(frame, "Script Shebang Line"));
     Require(TestEditor::Text(editor) == "#!/usr/bin/env A\nB",
             "unsupported syntax inserts the original generic prefix without an appended EOL");
+    TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
+    for (const intptr_t anchor : {0, 1}) {
+        const auto before = anchor ? "X\nB" : "\nB";
+        TestEditor::ResetStream(editor, before, anchor, 0, Scintilla::EndOfLine::Cr);
+        NativeSearch::Command(frame, InsertId(frame, "Script Shebang Line"));
+        const auto after = TestEditor::Text(editor);
+        Require(after.starts_with("#!") && after.ends_with("\r\n\nB"), "the header preserves the following LF");
+        const auto caret = static_cast<intptr_t>(after.size()) - 2;
+        TestEditor::RequireSelection(editor, caret, caret, "caret follows the complete shebang separator");
+        editor->Send(Message::Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(Message::CanUndo), "Undo restores header input");
+        editor->Send(Message::Redo);
+        TestEditor::RequireSelection(editor, caret, caret, "Redo restores the shebang caret");
+    }
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
 }
 using TestFiles::Unhex;
 std::vector<std::string> Fields(const std::string& row) {
