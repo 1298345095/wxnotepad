@@ -4,7 +4,7 @@ import hashlib
 import re
 import subprocess
 
-REVISION = "89b8b36e0ee2c23f73be922315f17261ccfbbe1a"
+REVISION = "35f165be2a32f5942772b088b9b991f633bfd676"
 
 
 def read_pinned(source, path):

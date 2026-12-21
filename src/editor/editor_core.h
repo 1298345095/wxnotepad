@@ -333,7 +333,6 @@ private:
     KeyInsertion keyInsertion_ = KeyInsertion::None;
     std::span<Scintilla::Internal::SelectionPosition> trackedSeparators_;
     NativeByteRanges* typedEnclosure_ = nullptr;
-    bool nativeSmartBackspace_ = false;
     std::optional<EditTarget> dragSource_;
     struct DropPreparation;
     const DropPreparation* pendingDrop_ = nullptr;

@@ -44,7 +44,7 @@ Keywords_Bash
         for style in ("SCE_SH_HERE_DELIM", "SCE_SH_HERE_Q"):
             self.assertIn("{" + style + ", 0xA46000, 0xFFFFC0, false, false, true}", output)
         self.assertIn("licenses/Notepad4.txt", output)
-        self.assertIn("89b8b36e0ee2c23f73be922315f17261ccfbbe1a", output)
+        self.assertIn("35f165be2a32f5942772b088b9b991f633bfd676", output)
 
     def test_existing_generator_shape_is_preserved(self):
         styles = '{ SCE_JSON_KEYWORD, NP2StyleX_Keyword, L"bold; fore:#FF8000" },'

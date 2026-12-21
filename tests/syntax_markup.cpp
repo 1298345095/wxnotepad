@@ -33,6 +33,20 @@ using Scintilla::Message;
 void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
+void MarkupValues(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr std::string_view input = "<input switch width=123>";
+    for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml}) {
+        ApplySyntaxLanguage(*editor, language);
+        TestEditor::ResetStream(editor, input.data(), 0, 0);
+        editor->Send(Colourise, 0, -1);
+        Require(editor->Send(GetStyleIndexAt, input.find("switch")) == SCE_H_ATTRIBUTE,
+                "the current attribute list recognizes switch");
+        Require(editor->Send(GetStyleIndexAt, input.find("123")) == SCE_H_VALUE &&
+                    editor->Send(StyleGetFore, SCE_H_NUMBER) == editor->Send(StyleGetFore, SCE_H_VALUE),
+                "numeric attributes share the value style in HTML and XML");
+    }
+}
 void AnchorAttributes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml, SyntaxLanguage::Php}) {
@@ -695,6 +709,7 @@ public:
                 AutomaticSniffedFamilies(families);
                 ManualCanonicalMarkup(families);
                 ManualMarkupFamilies(families);
+                MarkupValues(families->Editor());
                 AnchorAttributes(families);
                 families->Destroy();
                 result_ = 0;

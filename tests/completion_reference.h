@@ -1,4 +1,5 @@
 // Captured from original Notepad4 89b8b36 by issue-191/capture_completion.py.
+// The embedded CSS "col" list was recaptured from Notepad4 35f165be.
 #pragma once
 #include <array>
 #include <vector>
@@ -87,6 +88,7 @@ inline const std::array<CompletionReference, 31> completionReference = {{
       "color-contrast()",
       "color-dodge",
       "color-gamut",
+      "color-hdr()",
       "color-index",
       "color-interpolation-filters",
       "color-mix()",
@@ -108,15 +110,15 @@ inline const std::array<CompletionReference, 31> completionReference = {{
       "column-rule",
       "column-rule-break",
       "column-rule-color",
-      "column-rule-edge-inset",
-      "column-rule-edge-inset-end",
-      "column-rule-edge-inset-start",
       "column-rule-inset",
+      "column-rule-inset-cap",
+      "column-rule-inset-cap-end",
+      "column-rule-inset-cap-start",
       "column-rule-inset-end",
+      "column-rule-inset-junction",
+      "column-rule-inset-junction-end",
+      "column-rule-inset-junction-start",
       "column-rule-inset-start",
-      "column-rule-interior-inset",
-      "column-rule-interior-inset-end",
-      "column-rule-interior-inset-start",
       "column-rule-style",
       "column-rule-visibility-items",
       "column-rule-width",

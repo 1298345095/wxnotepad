@@ -17,6 +17,7 @@
 
 HANDLE g_hDefaultHeap = GetProcessHeap();
 UINT g_uSystemDPI = USER_DEFAULT_SCREEN_DPI;
+UINT g_DarkModeStatus = 0; // DarkModeStatus_None in the original light-theme host.
 unsigned int dwUrlThreshold = 0;
 WCHAR defaultTextFontName[LF_FACESIZE] = L"Consolas";
 char* EditMapTextCase(int, const char*, size_t&, UINT) noexcept {

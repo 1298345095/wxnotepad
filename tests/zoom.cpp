@@ -26,10 +26,10 @@ long OriginalDirectWriteWidth(EditorControl* editor, const char* face, int point
     namespace core = Scintilla::Internal;
     auto surface = core::OriginalDirectWriteSurface();
     surface->Init(editor->GetHandle());
-    const core::FontWin font(
-        core::FontParameters(face, points * editor->GetDPI().y / static_cast<double>(core::pointsPerInch),
-                             Scintilla::FontWeight::Normal, Scintilla::FontStretch::Normal, false,
-                             Scintilla::FontQuality::QualityDefault, Scintilla::Technology::DirectWrite));
+    const core::FontWin font(core::FontParameters(
+        face, points * editor->GetDPI().y / static_cast<double>(core::pointsPerInch), Scintilla::FontWeight::Normal,
+        Scintilla::FontStretch::Normal, false, Scintilla::FontQuality::QualityDefault,
+        Scintilla::Technology::DirectWrite, Scintilla::CharacterSet::Default));
     // Pinned Editor::TextWidth rounds the original surface width at the message boundary.
     return std::lround(surface->WidthTextUTF8(&font, text));
 }
