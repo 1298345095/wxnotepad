@@ -2559,6 +2559,24 @@
  	}
  
  	bool drawWrapMarkEnd = false;
+@@ -1360,7 +1422,7 @@
+ 
+ 	if (model.trackLineWidth) {
+ 		// Fold display text border drawn on rcSegment.right with width 1 is the last visible object of the line
+-		UpdateMaxWidth(rcSegment.right + 1);
++		UpdateMaxWidth(std::ceil(rcSegment.right - xStart) + 1);
+ 	}
+ 
+ 	// small rectangle to avoid top and bottom edge overlap for adjacent fold block
+@@ -1455,7 +1517,7 @@
+ 
+ 	if (model.trackLineWidth) {
+ 		// EOL Annotation text border drawn on rcSegment.right with width 1 is the last visible object of the line
+-		UpdateMaxWidth(rcSegment.right + 1);
++		UpdateMaxWidth(std::ceil(rcSegment.right - xStart) + 1);
+ 	}
+ 
+ 	if (FlagSet(phase, DrawPhase::back)) {
 @@ -1686,7 +1748,7 @@
  			XYPOSITION xposCaret = ll->GetWidth(offset, lineStart) + virtualOffset;
  			if (model.BidirectionalEnabled() && (posCaret.VirtualSpace() == 0)) {

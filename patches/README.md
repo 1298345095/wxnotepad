@@ -174,6 +174,12 @@ The patch has these narrowly scoped purposes:
   `src/editor/platform/parallel_tasks.h`. Finish every started task before
   propagating its exception, including partial startup failure; capture native
   Windows callback exceptions until work has been joined and closed.
+- `EditView::DrawFoldDisplayText` and `DrawEOLAnnotationText`: subtract `xStart`
+  and round up before calling `UpdateMaxWidth`. Passing viewport coordinates
+  drops the fold box or annotation width while horizontally scrolled, causing a
+  later horizontal scrollbar clamp to clip the decoration off the right edge.
+  Check `original_boxed_fold_ellipsis` and `original_boxed_fold_ellipsis_hidpi`
+  after zooming a scrolled collapsed header.
 - `Editor.cxx`: reject incomplete wx drawing/default-measurement surfaces,
   preserving the targetless DirectWrite measurement contract. Contain failures
   in individual visual operations during document notifications and selection

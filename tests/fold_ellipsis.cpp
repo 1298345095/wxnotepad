@@ -13,6 +13,7 @@
 #include <wx/log.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <memory>
 #include <filesystem>
@@ -401,14 +402,27 @@ void Layout(EditorFrame* frame, const wxString& renderer) {
                                                static_cast<int>(editor->Send(TextHeight, 0))));
     Require(std::count(clipped.pixels.begin(), clipped.pixels.end(), wxColour(128, 128, 128)) == 0,
             "off-screen fold suffix must be clipped out of the actual text viewport");
+    const auto settleHorizontalScroll = [editor] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (editor->GetScrollRange(wxHORIZONTAL) < editor->Send(GetScrollWidth) + 1 &&
+               std::chrono::steady_clock::now() < deadline) {
+            wxYield();
+            wxMilliSleep(5);
+        }
+        Require(editor->GetScrollRange(wxHORIZONTAL) >= editor->Send(GetScrollWidth) + 1,
+                "deferred horizontal scrollbar widening must publish the measured fold width");
+        NativeFold::Paint(editor);
+    };
     editor->Send(SetXOffset, endX - editor->GetClientSize().x + editor->FromDIP(100));
     NativeFold::Paint(editor);
+    settleHorizontalScroll();
     const auto normal = Box(editor, 0, true);
     Evidence(editor, 0, renderer + "-scrolled");
     View(frame, "Zoom In");
     const auto zoomEnd = editor->Send(PointXFromPosition, 0, end);
     editor->Send(SetXOffset, editor->Send(GetXOffset) + zoomEnd - editor->GetClientSize().x + editor->FromDIP(100));
     NativeFold::Paint(editor);
+    settleHorizontalScroll();
     const auto zoomed = Box(editor, 0, true);
     Require(zoomed.height > normal.height, "original box must grow with native editor zoom");
     View(frame, "Reset Zoom");
