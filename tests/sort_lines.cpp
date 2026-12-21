@@ -6,6 +6,7 @@
 #include "settings/settings_store.h"
 #include "sort_reference_fixtures.h"
 #include "file_helpers.h"
+#include <SciLexer.h>
 #include <algorithm>
 #include <vector>
 #include <cstring>
@@ -272,6 +273,29 @@ void Fixtures(EditorControl* editor) {
 void SelectionAndHistory(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    for (const bool rectangle : {false, true}) {
+        TestEditor::ResetStream(editor, "zoo\nx\nabc", 8, 1, Scintilla::EndOfLine::Lf);
+        if (rectangle) {
+            editor->Send(SetRectangularSelectionAnchor, 8);
+            editor->Send(SetRectangularSelectionCaret, 1);
+        }
+        editor->Send(StartStyling, 8);
+        editor->Send(SetStyling, 1, locked);
+        editor->SortLines();
+        Require(TestEditor::Text(editor) == "zoo\nx\nabc" && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    bool(editor->Send(SelectionIsRectangle)) == rectangle,
+                "protected row suffix blocks both sorting and preliminary column padding");
+        Require(editor->Send(rectangle ? GetRectangularSelectionAnchor : GetAnchor) == 8 &&
+                    editor->Send(rectangle ? GetRectangularSelectionCaret : GetCurrentPos) == 1,
+                "protected sort keeps both selection corners");
+    }
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
     TestEditor::ResetStream(editor, "b\n\nq", 2, 0, Scintilla::EndOfLine::Lf);
     editor->SortLines();
     Require(!editor->Send(CanUndo), "stream selection excludes the empty line at its endpoint");
@@ -372,6 +396,11 @@ void SelectionAndHistory(EditorFrame* frame) {
     };
     using namespace std::string_literals;
     const bool numeric = binarySort(SortOption::LogicalNumber, "a\0x10\na\0x2"s, "a\0x2\na\0x10"s);
+    const bool fields =
+        binarySort(SortOption::LogicalNumber, "ab\na\0z\na\0b\na\0\0z\na"s, "a\na\0\0z\na\0b\na\0z\nab"s);
+    const bool descending = binarySort(SortOption::LogicalNumber | SortOption::Descending, "x\0z\nx\0y9\nx\0y10\nxy"s,
+                                       "xy\nx\0z\nx\0y10\nx\0y9"s);
+    Require(fields && descending, "logical sorting compares each NUL-delimited field before the next field");
     const bool extension = binarySort(SortOption::FileType, "a\0a.z\nb\0b.a"s, "b\0b.a\na\0a.z"s);
     const bool repeated = binarySort(SortOption::LogicalNumber | SortOption::MergeDuplicate,
                                      "a\0\0x10\na\0\0x2\na\0\0x10"s, "a\0\0x2\na\0\0x10"s);
@@ -413,6 +442,44 @@ void SelectionAndHistory(EditorFrame* frame) {
 void EmptyColumnCorners(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::UseFixedWidthFont(editor);
+    for (const bool reverse : {false, true}) {
+        for (const auto options : {unsigned(SortOption::Column), unsigned(SortOption::RemoveUnique)}) {
+            TestEditor::ResetStream(editor, "p\nb\n\nTAIL", 0, 0, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 4 : 3);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 4);
+            const auto space =
+                reverse ? GetRectangularSelectionAnchorVirtualSpace : GetRectangularSelectionCaretVirtualSpace;
+            if (options == SortOption::RemoveUnique)
+                editor->Send(
+                    reverse ? SetRectangularSelectionAnchorVirtualSpace : SetRectangularSelectionCaretVirtualSpace, 2);
+            editor->Send(SetReadOnly, 1);
+            editor->SortLines(options);
+            editor->Send(SetReadOnly, 0);
+            Require(TestEditor::Text(editor) == "p\nb\n\nTAIL" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 4 : 3) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 4) &&
+                        editor->Send(space) == (options == SortOption::RemoveUnique ? 2 : 0),
+                    "rejected sort retains the empty LF row even in CRLF output mode");
+        }
+    }
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "p\nb\na", 0, 0, Scintilla::EndOfLine::CrLf);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 2);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 5);
+        editor->SortLines(SortOption::Column);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "p\na\r\nb" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 6 : 2) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 2 : 6),
+                    "column sorting retains an unterminated last row shorter than CRLF");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "p\nb\na" && !editor->Send(CanUndo), "Undo restores both original rows");
+        editor->Send(Redo);
+        check();
+    }
     for (const bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "\nbX1\naX2\n\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
         editor->Send(SetRectangularSelectionAnchor, reverse ? 9 : 0);
@@ -619,6 +686,46 @@ void SavedBytes(EditorFrame* frame) {
     std::filesystem::remove_all(directory);
     std::puts("PASS: independently reopened UTF-8/GBK/UTF-16 bytes, BOM/EOL and Undo/Redo");
 }
+void NativeColumnSort(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "column.txt";
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open a GBK file for column sorting");
+    auto* editor = frame->Editor();
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const bool rectangle : {false, true}) {
+        const std::string before = rectangle ? "\x81@10\n\x81Z2" : "\x81@z\n\x81Za";
+        const std::string after = rectangle ? "\x81Z2\n\x81@10" : "\x81Za\n\x81@z";
+        const intptr_t second = rectangle ? 5 : 4;
+        const NativeByteRanges raw{{0, 2}, {second, second + 2}};
+        const NativeByteRanges sorted{{0, 2}, {4, 6}};
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(before, raw);
+        editor->Send(EmptyUndoBuffer);
+        if (rectangle) {
+            editor->Send(SetRectangularSelectionAnchor, 8);
+            editor->Send(SetRectangularSelectionCaret, 2);
+            editor->SortLines(SortOption::Column | SortOption::LogicalNumber | SortOption::IgnoreCase);
+        } else {
+            editor->Send(SetSel, 0, 6);
+            editor->SortLines(SortOption::Column);
+        }
+        Require(TestEditor::Text(editor) == after && *editor->RawNativeBytes() == sorted,
+                "column comparison starts after the GBK pair, skipping its trail byte");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                "Undo restores the complete GBK prefixes");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after && *editor->RawNativeBytes() == sorted,
+                "Redo moves GBK prefixes with their sorted rows");
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == after,
+                "saving sorted columns retains the original GBK bytes");
+    }
+    Require(frame->NewDocument(), "release the GBK sort fixture");
+}
 class SortApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -652,6 +759,7 @@ public:
                 Rectangles(frame);
                 EmptyColumnCorners(frame->Editor());
                 SavedBytes(frame);
+                NativeColumnSort(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

@@ -9,6 +9,7 @@
 #include "native_search_helpers.h"
 #include "settings/settings_store.h"
 #include "transliteration_test_helpers.h"
+#include <SciLexer.h>
 #include <wx/wx.h>
 #include <array>
 #include <cstring>
@@ -136,6 +137,53 @@ void SavedBytes(EditorFrame* frame) {
     }
     std::filesystem::remove_all(directory);
     std::puts("PASS: 128 exact Latin saved-byte workflows");
+}
+void PartialTransliteration(EditorControl* editor) {
+    TestEditor::ResetStream(editor, "xМy", 2, 1);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && TestEditor::Text(editor) == "xMy",
+            "ELS receives the complete Cyrillic letter at a split selection");
+    TestEditor::RequireSelection(editor, 2, 1, "ELS selects the reversed transliteration");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "xМy" && !editor->Send(CanUndo), "Undo restores the Cyrillic letter");
+    TestEditor::RequireSelection(editor, 2, 1, "Undo restores the original partial Cyrillic selection");
+    editor->Send(SetSel, 2, 3);
+    {
+        TestEls::ApiPatch absent("MappingGetServices");
+        absent.Fail();
+        Require(!editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin), "failed ELS reports failure");
+    }
+    TestEditor::RequireSelection(editor, 2, 3, "failed ELS preserves the exact partial selection");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "xMy", "failed ELS keeps pending Redo");
+
+    TestEditor::ResetStream(editor, "xМy", 2, 1);
+    editor->Send(AddSelection, 2, 3);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && TestEditor::Text(editor) == "xMy" &&
+                editor->Send(GetSelections) == 1,
+            "two selected halves of one letter produce a single ELS mapping");
+    TestEditor::RequireSelection(editor, 2, 1, "the merged result keeps the primary selection direction");
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                editor->Send(GetSelectionNAnchor, 0) == 2 && editor->Send(GetSelectionNCaret, 0) == 1 &&
+                editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 2,
+            "Undo restores both halves of a merged ELS selection");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "xMy" && editor->Send(GetSelections) == 1,
+            "Redo restores the single transliterated result");
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    TestEditor::ResetStream(editor, "xМy", 3, 1);
+    editor->Send(StartStyling, 2);
+    editor->Send(SetStyling, 1, locked);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && TestEditor::Text(editor) == "xМy" &&
+                !editor->Send(CanUndo),
+            "protected Cyrillic text skips ELS without reporting a service failure");
+    TestEditor::RequireSelection(editor, 3, 1, "protected ELS input keeps the original selection");
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
 }
 void NativeTransliteration(EditorFrame* frame) {
     EditorControl editor(frame);
@@ -287,6 +335,7 @@ public:
                 if (localized)
                     LocalizedCommands(frame, language);
                 else {
+                    PartialTransliteration(frame->Editor());
                     Reference(frame);
                     SavedBytes(frame);
                     Failures(frame);

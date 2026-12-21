@@ -30,6 +30,12 @@ void RestoredSettings(EditorFrame* frame, const wxString& mode) {
     auto* transform = wxDynamicCast(wxWindow::FindWindowByName("Transform backslashes", frame), wxCheckBox);
     auto* wrap = wxDynamicCast(wxWindow::FindWindowByName("Wrap around", frame), wxCheckBox);
     auto* bookmark = wxDynamicCast(wxWindow::FindWindowByName("Bookmark matched line", frame), wxCheckBox);
+    if (mode == "restored-regex-tabs") {
+        auto* regex = wxDynamicCast(wxWindow::FindWindowByName("Regular expression", frame), wxCheckBox);
+        Require(query && regex && regex->GetValue() && query->GetValue() == "\\Qa\tb\\E",
+                "a literal tab inside a quoted Boost pattern survives a restart");
+        return;
+    }
     if (mode == "restored-tabs") {
         Require(query && replacement && !transform->GetValue() && query->GetValue() == "a\tb" &&
                     replacement->GetValue() == "c\td",
@@ -66,6 +72,12 @@ void SubmittedSettings(EditorFrame* frame, const wxString& mode) {
                                  false);
             query->SetValue("a\tb");
             replacement->SetValue("c\td");
+        }
+        if (mode == "regex-tabs") {
+            NativeSearch::Toggle(wxDynamicCast(wxWindow::FindWindowByName("Regular expression", frame), wxCheckBox),
+                                 true);
+            NativeSearch::Toggle(wxDynamicCast(wxWindow::FindWindowByName("Use Boost Regex", frame), wxCheckBox), true);
+            query->SetValue("\\Qa\tb\\E");
         }
         NativeSearch::Toggle(wholeWord, false);
         auto* dialog = wxDynamicCast(query->GetParent(), wxDialog);

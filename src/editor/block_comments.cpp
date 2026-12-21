@@ -1,51 +1,52 @@
+#include "editor/editor_core.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
 #include <SciLexer.h>
+#include <algorithm>
 #include <cstring>
 #include <string>
 
 namespace {
 bool EncloseBlockComment(EditorControl& editor, const char* open, const char* close, bool newLine, bool alternative) {
     using Scintilla::Message;
-    auto prefix = wxString::FromUTF8(open);
-    auto suffix = wxString::FromUTF8(close);
+    if (IsRectangularSelection(editor)) return false;
     if (newLine) {
         // EditAutoC.cpp::EditEncloseSelectionNewLine: the delimiter lines
         // always end with the document EOL; a partial source line also
         // needs an EOL before its delimiter.
         const auto mode = static_cast<Scintilla::EndOfLine>(editor.Send(Message::GetEOLMode));
         const char* eol = mode == Scintilla::EndOfLine::CrLf ? "\r\n" : mode == Scintilla::EndOfLine::Cr ? "\r" : "\n";
-        const auto start = editor.Send(Message::GetSelectionStart);
-        const auto end = editor.Send(Message::GetSelectionEnd);
-        if (IsWholeLineSelection(editor) && end < editor.Send(Message::GetLength)) {
+        auto [start, end] = AlignedSelectionRange(editor);
+        const bool wholeLines = IsWholeLineSelection(editor) && end < editor.Send(Message::GetLength);
+        if (wholeLines) {
             // Move the closing marker past the selected line's own separator.
             const auto last = editor.Send(Message::LineFromPosition, end);
-            const auto next = editor.Send(Message::PositionFromLine, last + 1);
-            const auto marker = [&](const char* text, intptr_t position) {
-                // A generated CR must not consume a neighbouring empty LF line.
-                const bool widen =
-                    mode == Scintilla::EndOfLine::Cr && editor.Send(Message::GetCharAt, position) == '\n';
-                return std::string(text) + (widen ? "\r\n" : eol);
-            };
-            EncloseTextRange(editor, start, next, marker(open, start), marker(close, next));
-            return true;
+            end = editor.Send(Message::PositionFromLine, last + 1);
         }
-        if (start != editor.Send(Message::PositionFromLine, editor.Send(Message::LineFromPosition, start)))
-            prefix.Prepend(eol);
-        if (end != editor.Send(Message::PositionFromLine, editor.Send(Message::LineFromPosition, end)))
-            suffix.Prepend(eol);
-        prefix += eol;
-        suffix += eol;
-    } else if (alternative) {
+        const auto marker = [&](const char* text, intptr_t position, bool followedBySource) {
+            std::string result;
+            if (!wholeLines &&
+                position != editor.Send(Message::PositionFromLine, editor.Send(Message::LineFromPosition, position)))
+                result += eol;
+            result += text;
+            // A generated CR must not consume a neighbouring empty LF line.
+            const bool widen = followedBySource && mode == Scintilla::EndOfLine::Cr &&
+                               editor.Send(Message::GetCharAt, position) == '\n';
+            result += widen ? "\r\n" : eol;
+            return result;
+        };
+        EncloseTextRange(editor, start, end, marker(open, start, start != end), marker(close, end, true));
+        return true;
+    }
+    if (alternative) {
         // Toggle Line Comment falls back to a full-line enclosure only
         // after an attempted removal of an existing styled block.
-        if (IsRectangularSelection(editor)) return false;
         editor.Send(Message::SetSelectionMode,
                     static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Lines)));
     }
-    return editor.EncloseSelection(prefix, suffix);
+    return editor.EncloseSelection(wxString::FromUTF8(open), wxString::FromUTF8(close));
 }
 
 intptr_t FindDelimiter(EditorControl& editor, Scintilla::TextToFindFull& search, bool newLine) {
@@ -139,10 +140,29 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
             opening.chrgText.cpMax = Send(Message::PositionFromLine, firstLine + 1);
             closing.chrgText.cpMax = Send(Message::PositionFromLine, lastLine + 1);
         }
+        // Check both markers before removing either half of the pair.
+        if (core_->RangeContainsProtected(start, opening.chrgText.cpMax) ||
+            core_->RangeContainsProtected(end, closing.chrgText.cpMax))
+            return true;
+        const auto [alignedStart, alignedEnd] = AlignedSelectionRange(*this);
+        const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
         const TargetEditGroup group(*this);
         const auto lines = Send(Message::GetLineCount);
-        if (DeleteTextRange(*this, end, closing.chrgText.cpMax)) DeleteTextRange(*this, start, opening.chrgText.cpMax);
-        RepairJoinedLineEndings(*this, lines);
+        if (!DeleteTextRange(*this, end, closing.chrgText.cpMax)) return true;
+        // The first deletion records the original selection for Undo. Apply
+        // only pre-existing splits here, before repairing newly joined pairs.
+        if ((alignedStart != selectionStart || alignedEnd != selectionEnd) &&
+            Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream)) {
+            const auto main = Send(Message::GetMainSelection);
+            if (alignedStart != selectionStart)
+                Send(reversed ? Message::SetSelectionNCaret : Message::SetSelectionNAnchor, main, alignedStart);
+            if (alignedEnd != selectionEnd) {
+                const auto removed = std::clamp<intptr_t>(alignedEnd - end, 0, closing.chrgText.cpMax - end);
+                Send(reversed ? Message::SetSelectionNAnchor : Message::SetSelectionNCaret, main, alignedEnd - removed);
+            }
+        }
+        DeleteTextRange(*this, start, opening.chrgText.cpMax);
+        RepairJoinedCharacters(*this, lines);
         return true;
     }
     return enclose();

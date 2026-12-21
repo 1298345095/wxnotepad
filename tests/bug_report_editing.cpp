@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/platform/custom_case.h"
 #include "editor_test_helpers.h"
+#include "encoded_file_helpers.h"
 #include "file_helpers.h"
 #include "native_key_helpers.h"
 #include "native_fixture.h"
@@ -101,6 +102,10 @@ void RtfText(EditorControl& editor) {
                     !editor.Send(GetModify),
                 "RTF serialization leaves the selected source bytes unchanged");
     }
+    TestEditor::ResetStream(&editor, "😀tail", 8, 1);
+    const auto clipped = RichText(editor);
+    Require(clipped.contains(R"(\u-3?tail\par)") && !clipped.contains(R"(\u-3?\u-3?)"),
+            "RTF emits one replacement for a clipped prefix, independent of its remaining byte count");
     TestEditor::ResetStream(&editor, "e😀tail", 0, 3);
     Require(editor.Send(GetSelectionEnd) == 3, "the selected byte range ends inside the emoji");
     const auto partial = RichText(editor);
@@ -122,6 +127,42 @@ void PasteRtf(wxTextCtrl& rich) {
     Require(::SendMessageW(hwnd, EM_CANPASTE, format, 0), "native RichEdit accepts the RTF format");
     ::SendMessageW(hwnd, EM_PASTESPECIAL, format, 0);
 }
+void RtfNativeEdges(EditorFrame& frame) {
+    TestFiles::OpenEmptyAnsi(&frame, TestFiles::TemporaryDirectory("rtf-edges.txt"), FileEncoding::Gbk);
+    auto& editor = *frame.Editor();
+    constexpr unsigned gbk = 936;
+    const std::string text = "A\xd6\xd0"
+                             "B\x81\\C";
+    const NativeByteRanges raw{{1, 3}, {4, 6}};
+    editor.Send(TargetWholeDocument);
+    editor.ReplaceTargetWithNativeBytes(text, raw);
+    editor.Send(SetLexer, SCLEX_CONTAINER);
+    editor.Send(StyleClearAll);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    const auto check = [&](intptr_t anchor, intptr_t caret, std::string_view expected) {
+        editor.Send(SetSel, anchor, caret);
+        Require(RichText(editor, gbk).contains(expected), "clipped GBK characters cannot absorb text or RTF controls");
+        TestEditor::RequireSelection(&editor, anchor, caret, "RTF retains the clipped byte range");
+        Require(TestEditor::Text(&editor) == text && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    !editor.Send(GetModify),
+                "exporting a partial character leaves the original native bytes intact");
+    };
+    check(0, 2, R"(A\u-3?\par)");
+    check(4, 2, R"(\u-3?B\par)");
+    check(5, 7, R"(\u-3?C\par)");
+    check(4, 6, R"(\'81\'5c\par)");
+    TestEditor::ResetStream(&editor, "A中B😀C", 0, 3);
+    Require(RichText(editor, gbk).contains(R"(A\u-3?\par)"),
+            "a partial UTF-8 selection cannot turn into an unrelated GBK character");
+    editor.Send(SetSel, 7, 2);
+    Require(RichText(editor, gbk).contains(R"(\u-3?B\u-3?\par)"),
+            "ANSI export keeps text between two clipped Unicode characters");
+    TestEditor::RequireSelection(&editor, 7, 2, "ANSI export leaves split selection endpoints unchanged");
+    editor.Send(SetSel, 6, 8);
+    Require(RichText(editor, gbk).contains(R"(\u-3?\par)"),
+            "a range inside one Unicode character emits a single replacement");
+}
 #endif
 
 void RtfEscaping(EditorControl& editor) {
@@ -132,6 +173,20 @@ void RtfEscaping(EditorControl& editor) {
     editor.Send(StyleClearAll);
     bool correct = RichText(editor).contains(R"(Test\{Family\}\\Face;)");
     if (!correct) DiagnosticPrint::Print(stderr, "RTF font contains unescaped controls\n");
+    const auto fontTable = [&](const char* face) {
+        editor.Send(StyleSetFont, std::to_underlying(Scintilla::StylesCommon::Default),
+                    reinterpret_cast<intptr_t>(face));
+        editor.Send(StyleClearAll);
+        constexpr unsigned westernAnsi = 1252;
+        return RichText(editor, westernAnsi);
+    };
+    const auto longFace = fontTable("Noto Sans Mono CJK SC ExtraLight");
+    const auto unicodeFace = fontTable("中文 Mono");
+    Require(longFace.contains("Noto Sans Mono CJK SC ExtraLight;"), "long font families survive RTF export");
+    Require(unicodeFace.contains(R"(\u20013?\u25991? Mono;)"),
+            "font families outside the document code page survive RTF export");
+    Require(fontTable("A;😀B").contains(R"(A\u59?\u-10179?\u-8704?B;)"),
+            "a semicolon inside a font name cannot end the entry before a supplementary character");
 #ifdef __WXMSW__
     editor.Send(StyleSetFont, std::to_underlying(Scintilla::StylesCommon::Default),
                 reinterpret_cast<intptr_t>("Consolas"));
@@ -141,16 +196,23 @@ void RtfEscaping(EditorControl& editor) {
     // Second bytes of 表, 府 and 扶 are respectively a backslash,
     // opening brace and closing brace in Shift-JIS.
     constexpr unsigned shiftJis = 932;
-    for (const auto& [input, expected] : {
-             std::pair{"A表B", "A表B"},
-             std::pair{"A府扶B", "A府扶B"},
-             std::pair{"A日\tB", "A日  B"},
-             std::pair{"A表\tB", "A表  B"},
+    constexpr unsigned gb18030 = 54936;
+    struct Sample {
+        unsigned page;
+        const char* input;
+        const char* expected;
+    };
+    for (const auto& [page, input, expected] : {
+             Sample{shiftJis, "A表B", "A表B"},
+             Sample{shiftJis, "A府扶B", "A府扶B"},
+             Sample{shiftJis, "A日\tB", "A日  B"},
+             Sample{shiftJis, "A表\tB", "A表  B"},
+             Sample{gb18030, "A乗\tB😀\tC", "A乗  B😀  C"},
          }) {
         TestEditor::ResetStream(&editor, input);
         editor.Send(SelectAll);
-        const auto rtf = RichText(editor, shiftJis);
-        Require(rtf.contains(R"(\ansicpg932)"), "RTF names the document code page");
+        const auto rtf = RichText(editor, page);
+        Require(rtf.contains("\\ansicpg" + std::to_string(page)), "RTF names the document code page");
         wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                         wxTE_MULTILINE | wxTE_RICH2);
         PasteRtf(rich);
@@ -189,6 +251,15 @@ void RtfCharsets(EditorControl& editor) {
 #endif
     Require(rtf.contains(R"(\fcharset204 Consolas;)") && rtf.contains(R"(\fcharset128 Consolas;)"),
             "RTF represents both character sets of a shared font family");
+    for (const auto styledBytes : {1U, 2U}) {
+        editor.Send(StartStyling, 1);
+        editor.Send(SetStyling, styledBytes, 1);
+        editor.Send(SetStyling, 3 - styledBytes, 0);
+        Require(editor.Send(GetStyleIndexAt, 1) == 1 && editor.Send(GetStyleIndexAt, 3) == 0,
+                "the style changes inside the three UTF-8 bytes of the same character");
+        Require(RichText(editor, shiftJis) == rtf,
+                "a style change on a continuation byte preserves the first byte's font and the complete character");
+    }
 }
 void RtfTabs(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "x\tY\tZ", 0, 5);
@@ -218,6 +289,26 @@ void RtfBackground(EditorControl& editor) {
             "RTF uses the newline's style for the first paragraph and restores the next background");
     Require(TestEditor::Text(&editor) == "a\nbb\nc" && !editor.Send(GetModify) && !editor.Send(CanUndo),
             "paragraph styling export retains source bytes and history");
+    for (const auto* prefix : {"a", "a\nb", "a\r\nb", "a\rb"}) {
+        const auto bytes = std::string(prefix) + "x";
+        const auto exportPrefix = [&](const std::string& document) {
+            TestEditor::ResetStream(&editor, document.c_str(), 0, static_cast<intptr_t>(bytes.size()));
+            editor.Send(StartStyling, 0);
+            editor.Send(SetStyling, bytes.size() - 1, 0);
+            editor.Send(SetStyling, 1, 1);
+            return RichText(editor);
+        };
+        const auto partial = exportPrefix(bytes + "tail");
+        Require(partial.contains(R"(\highlight3 x)"), "the last selected character has its own highlight");
+        Require(exportPrefix(bytes) == partial,
+                "an unterminated final character cannot set the entire paragraph background at EOF");
+    }
+    TestEditor::ResetStream(&editor, "a\r\ntail", 0, 2);
+    editor.Send(StartStyling, 0);
+    editor.Send(SetStyling, 2, 1);
+    editor.Send(SetStyling, 1, 0);
+    Require(RichText(editor).contains(R"(\pard\box\cbpat3)"),
+            "a selected CR sets the paragraph background even when its LF is outside the range");
     TestEditor::ResetStream(&editor, "a\nb\n", 0, 4);
     editor.Send(StyleSetBack, 2, 0x00ff00);
     editor.Send(StyleSetEOLFilled, 2, 0);
@@ -293,6 +384,9 @@ private:
                 RtfText(*frame.Editor());
                 RtfEscaping(*frame.Editor());
                 RtfCharsets(*frame.Editor());
+#ifdef __WXMSW__
+                RtfNativeEdges(frame);
+#endif
             } else if (mode == "rtf-tabs")
                 RtfTabs(*frame.Editor());
             else if (mode == "rtf-background")

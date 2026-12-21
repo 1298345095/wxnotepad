@@ -1,3 +1,4 @@
+#include "editor/editor_core.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 
@@ -16,15 +17,17 @@ bool EditorControl::StripFirstCharacter() {
         if (end <= Send(Message::PositionFromLine, lastLine)) --lastLine;
     }
     const TargetEditGroup group(*this);
+    const auto revision = DocumentRevision();
     const auto lines = Send(Message::GetLineCount);
     // Removing a lone character between CR and LF renumbers all later lines.
     for (auto line = lastLine; line >= firstLine; --line) {
         const auto position = Send(Message::PositionFromLine, line);
         if (Send(Message::GetLineEndPosition, line) <= position) continue;
         const auto after = Send(Message::PositionAfter, position);
+        if (core_->RangeContainsProtected(position, after)) continue;
         if (!DeleteTextRange(*this, position, after)) break;
     }
-    RepairJoinedLineEndings(*this, lines);
+    RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
     return true;
 }
 
@@ -41,6 +44,7 @@ bool EditorControl::StripLastCharacter() {
         if (end < Send(Message::GetLineEndPosition, lastLine)) --lastLine;
     }
     const TargetEditGroup group(*this);
+    const auto revision = DocumentRevision();
     const auto lines = Send(Message::GetLineCount);
     // As above, keep unvisited line numbers stable when CR and LF join.
     for (auto line = lastLine; line >= firstLine; --line) {
@@ -48,9 +52,10 @@ bool EditorControl::StripLastCharacter() {
         const auto lineEnd = Send(Message::GetLineEndPosition, line);
         if (lineEnd > lineStart) {
             const auto position = Send(Message::PositionBefore, lineEnd);
+            if (core_->RangeContainsProtected(position, lineEnd)) continue;
             if (!DeleteTextRange(*this, position, lineEnd)) break;
         }
     }
-    RepairJoinedLineEndings(*this, lines);
+    RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
     return true;
 }

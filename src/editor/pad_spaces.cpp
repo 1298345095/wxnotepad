@@ -83,6 +83,7 @@ bool EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
 
     const std::string padding(static_cast<size_t>(selection.maxColumn), ' ');
     const TargetEditGroup group(*this, !noUndoGroup);
+    const auto revision = DocumentRevision();
     for (auto line = selection.firstLine; line <= selection.lastLine; ++line) {
         const auto end = Send(Message::GetLineEndPosition, line);
         // A thin caret in virtual space has no intersection with the line
@@ -98,5 +99,6 @@ bool EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
     }
 
     selection.Restore(*this);
+    if (!selection.rectangular) RepairLineEditSelections(*this, revision, false);
     return true;
 }

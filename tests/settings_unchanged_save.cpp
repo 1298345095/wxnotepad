@@ -150,6 +150,70 @@ void UnchangedHistory(const std::filesystem::path& directory) {
             "an immediate removal leaves an unrelated new recent file pending");
 }
 
+void DuplicateFileRemoval(const std::filesystem::path& directory) {
+    const auto path = TestFiles::Filename(directory / "duplicate-files.ini");
+    const auto missing = TestFiles::Filename(directory / "missing.txt");
+    const auto keep = TestFiles::Filename(directory / "keep.txt");
+#ifdef __WXMSW__
+    const auto duplicate = missing.Upper();
+#else
+    const auto duplicate = missing;
+#endif
+    for (const bool retry : {false, true}) {
+        {
+            wxFFile output(path, "wb");
+            const wxString text = wxString(wxUniChar(0xfeff)) +
+                                  "[Settings]\nSaveRecentFiles=65\n[Recent Files]\n01=" + missing + "\n02=" + keep +
+                                  "\n03=" + duplicate + "\n";
+            Require(output.IsOpened() && output.Write(text, wxMBConvUTF16LE()) && output.Close(),
+                    "write duplicate imported paths");
+        }
+        SettingsStore settings(path);
+        if (retry) {
+            const DenyIniAccess denied(path);
+            settings.RemoveRecentFile(2);
+        } else {
+            settings.RemoveRecentFile(0);
+            Require(SettingsStore(path).values.recentFiles == std::vector<wxString>{keep},
+                    "the immediate removal clears all copies from disk");
+        }
+        Require(settings.values.recentFiles == std::vector<wxString>{keep},
+                "the chooser drops duplicate entries for the same missing file");
+        Require(settings.Save(false) && SettingsStore(path).values.recentFiles == std::vector<wxString>{keep},
+                "an exit save cannot restore another copy of a removed file");
+    }
+}
+
+void PromotedFiles(const std::filesystem::path& directory) {
+    const auto file = directory / "promotions.ini";
+    const auto path = TestFiles::Filename(file);
+    constexpr int Count = 4000;
+    std::string ini = "[Settings]\nSaveRecentFiles=" + std::to_string(Count * 2 + 1) + "\n[Recent Files]\n";
+    for (int i = 0; i < Count; ++i)
+        ini += std::to_string(i + 1) + "=item" + std::to_string(i) + ".txt\n";
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore local(path);
+    Require(local.values.recentFiles.size() == Count, "load imported paths for promotion");
+    const auto promoted = local.values.recentFiles[Count / 2];
+    local.AddRecentFile(promoted);
+    const auto expected = local.values.recentFiles;
+    Require(local.Save(false), "save a promotion in a full file history");
+    Require(expected.front() == promoted && SettingsStore(path).values.recentFiles == expected,
+            "a promotion retains the order and spelling of the rest of a large file history");
+
+    // Evict a duplicate from the end, then promote its surviving copy.
+    ini.replace(ini.rfind("=item"), std::string::npos, "=item1.txt\n");
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore duplicate(path);
+    const auto retained = duplicate.values.recentFiles[1];
+    Require(duplicate.values.recentFiles.back() == retained, "the imported history ends with a duplicate");
+    duplicate.AddRecentFile(TestFiles::Filename(directory / "new.txt"));
+    duplicate.AddRecentFile(retained);
+    const auto reordered = duplicate.values.recentFiles;
+    Require(duplicate.Save(false) && SettingsStore(path).values.recentFiles == reordered,
+            "evicting a duplicate leaves its earlier occurrence available for promotion");
+}
+
 void RetryHistoryChanges(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "retry-history.ini");
     const auto first = TestFiles::Filename(directory / "first.txt");
@@ -175,6 +239,7 @@ void RetryHistoryChanges(const std::filesystem::path& directory) {
     SettingsStore other(path);
     other.AddRecentFile(external);
     other.values.recentFind.insert(other.values.recentFind.begin(), "external query");
+    other.values.recentReplace.insert(other.values.recentReplace.begin(), "Old replacement");
     Require(other.Save(false), "another instance saves its entries before the retry");
     settings.values.recentFind = {"new query"};
     Require(settings.Save(true) && SettingsStore(path).values.recentFiles == other.values.recentFiles,
@@ -183,8 +248,8 @@ void RetryHistoryChanges(const std::filesystem::path& directory) {
     const SettingsStore restarted(path);
     Require(restarted.values.recentFiles == std::vector<wxString>({first, external}) &&
                 restarted.values.recentFind == std::vector<wxString>({"new query", "external query"}) &&
-                restarted.values.recentReplace.empty(),
-            "retry removes old entries while preserving subsequent local and external entries");
+                restarted.values.recentReplace == std::vector<wxString>{"Old replacement"},
+            "retry preserves new local and peer entries, including differently cased replacement text");
     {
         const DenyIniAccess denied(path);
         Require(settings.Save(false), "a completed retry no longer reopens the INI");
@@ -1201,6 +1266,8 @@ public:
             NoReadAndRetry(path, file);
             UnchangedHistory(file.parent_path());
             RetryHistoryChanges(file.parent_path());
+            DuplicateFileRemoval(file.parent_path());
+            PromotedFiles(file.parent_path());
             PositionsAndHistories(path, file);
             FailedPositionReads(file.parent_path());
             ConcurrentFindReplaceGeometry(file.parent_path());

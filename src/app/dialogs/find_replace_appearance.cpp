@@ -85,6 +85,15 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
         event.Skip();
     });
     Bind(wxEVT_SHOW, [this](wxShowEvent& event) {
+#ifdef __WXGTK__
+        // A queued map event can arrive after Close. wxGTK's
+        // GTKHandleMapped then sets IsShown even though GTK kept the
+        // dialog hidden. Present must open a new draft on the next Find.
+        if (event.IsShown() && event.GetEventObject() == this && !gtk_widget_get_visible(GTK_WIDGET(GetHandle()))) {
+            Hide();
+            return;
+        }
+#endif
         if (event.IsShown()) ApplyAppearanceTransparency(true);
         event.Skip();
     });

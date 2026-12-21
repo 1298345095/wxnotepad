@@ -84,12 +84,10 @@ void ConvertNumbers(std::string& output, std::string_view input, unsigned radix)
 } // namespace
 
 bool EditorControl::ConvertNumberRadix(unsigned radix) {
-    const auto input = SelectedBytes(std::nullopt, SelectionFormat::Text);
+    auto [source, first, last] = core_->ReadConversionSelection(Core::ConversionInput::ScanAscii);
+    auto& [input, raw] = source;
     if (input.empty()) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
-    // A deleted lead byte can leave a marked ASCII letter or underscore.
-    // Recheck the pairs so those standalone bytes participate in the scan.
-    auto raw = core_->SelectedNativeRanges(input);
     std::string output;
     // A native character can end in an ASCII letter or underscore. Keep
     // its bytes out of the identifier and number scanners.
@@ -107,8 +105,6 @@ bool EditorControl::ConvertNumberRadix(unsigned radix) {
     ConvertNumbers(output, text.substr(offset), radix);
     // Original EditReplaceMainSelection: GetSelText may concatenate multiple
     // selections, but replacement and direction use only the main selection.
-    const auto start = Send(Message::GetSelectionStart);
-    const auto end = Send(Message::GetSelectionEnd);
-    ReplaceRangeAndSelect(start, end, output, std::move(raw));
+    ReplaceRangeAndSelect(first, last, output, std::move(raw));
     return true;
 }

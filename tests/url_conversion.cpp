@@ -26,6 +26,21 @@ void Encoding(EditorFrame* frame) {
     Menu(frame, "URL Encode");
     Require(TestEditor::Text(editor) == "A%E4%B8%AD%E6%96%87%20%F0%9F%98%80B",
             "URL Encode uses original UTF-8 escapes");
+    for (const auto command : {UrlConversion::Encode, UrlConversion::ComponentEncode, UrlConversion::Decode}) {
+        const bool decode = command == UrlConversion::Decode;
+        const auto input = decode ? "x%20中y" : "x 中y";
+        TestEditor::ResetStream(editor, input, decode ? 5 : 3, 1);
+        Require(editor->ConvertUrl(command) && TestEditor::Text(editor) == (decode ? "x 中y" : "x%E4%B8%ADy"),
+                "URL conversion completes a split UTF-8 letter before trimming or decoding");
+        TestEditor::RequireSelection(editor, decode ? 5 : 10, 1, "URL conversion selects the full reversed output");
+        editor->Send(Message::Undo);
+        Require(TestEditor::Text(editor) == input && !editor->Send(Message::CanUndo), "Undo restores the whole URL");
+    }
+    TestEditor::ResetStream(editor, "xéyZ", 4, 5);
+    editor->Send(Message::AddSelection, 2, 2);
+    Require(editor->ConvertUrl(UrlConversion::Encode) && TestEditor::Text(editor) == "xéZyZ",
+            "URL input from another selection inserts after the letter containing the main caret");
+    TestEditor::RequireSelection(editor, 3, 4, "URL insertion selects only the inserted text");
 }
 std::string Unhex(std::string_view text) {
     Require(text.size() % 2 == 0, "captured URL bytes contain complete hex pairs");
@@ -384,6 +399,15 @@ void SavedBytes(EditorFrame* frame) {
                 "URL Encode saves untouched native query bytes independently of adjacent Unicode");
 #ifdef __WXMSW__
         // C3 A9 is GBK for 茅 when marked, and UTF-8 for é elsewhere.
+        EditorCoreObservation::SetNativeText(editor, "xéy", {{1, 3}});
+        editor.Send(Message::SetSel, 2, 1);
+        editor.Send(Message::AddSelection, 2, 3);
+        Require(editor.ConvertUrl(UrlConversion::ComponentEncode) && TestEditor::Text(&editor) == "x%E8%8C%85y" &&
+                    editor.RawNativeBytes()->empty(),
+                "component encoding gathers a split GBK character once and replaces both halves");
+        editor.Send(Message::Undo);
+        Require(TestEditor::Text(&editor) == "xéy" && *editor.RawNativeBytes() == NativeByteRanges{{1, 3}},
+                "Undo restores the joined GBK input and its native range");
         const std::string mixed = " http://é/éé#é?é ";
         const NativeByteRanges raw{{8, 10}, {11, 13}, {16, 18}, {19, 21}};
         EditorCoreObservation::SetNativeText(editor, mixed, raw);

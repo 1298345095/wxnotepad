@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
@@ -31,31 +32,6 @@ struct SortLine {
     std::optional<OriginalLogicalKey> lineKey;
 };
 
-size_t ColumnOffset(std::wstring_view text, intptr_t column, intptr_t tabWidth) {
-    size_t offset = 0;
-    intptr_t current = 0;
-    intptr_t tabs = tabWidth;
-    while (offset < text.size()) {
-        const auto ch = text[offset];
-        if (ch == L'\t') {
-            if (current + tabs > column) break;
-            current += tabs;
-            tabs = tabWidth;
-            ++offset;
-        } else if (current < column) {
-            ++current;
-            if (--tabs == 0) tabs = tabWidth;
-            ++offset;
-            if (ch >= 0xd800 && ch <= 0xdbff && offset < text.size() && text[offset] >= 0xdc00 &&
-                text[offset] <= 0xdfff)
-                ++offset;
-        } else {
-            break;
-        }
-    }
-    return offset;
-}
-
 void AppendUnicodeKey(std::wstring& text, std::string_view bytes) {
     while (!bytes.empty()) {
         const auto width = UTF8Classify(bytes) & UTF8MaskWidth;
@@ -72,7 +48,7 @@ void AppendUnicodeKey(std::wstring& text, std::string_view bytes) {
     }
 }
 
-std::wstring SortKey(std::string_view bytes, intptr_t start, const NativeByteRanges& raw) {
+std::wstring SortKey(std::string_view bytes, intptr_t start, const NativeByteRanges& raw, bool ignoreCase) {
     std::wstring text;
     text.reserve(bytes.size());
     const auto end = start + static_cast<intptr_t>(bytes.size());
@@ -87,6 +63,7 @@ std::wstring SortKey(std::string_view bytes, intptr_t start, const NativeByteRan
             text += static_cast<wchar_t>(SURROGATE_TRAIL_FIRST + byte);
     }
     AppendUnicodeKey(text, bytes.substr(position - start));
+    if (ignoreCase) return OriginalNlsUppercase(text);
     return text;
 }
 
@@ -95,14 +72,20 @@ SortLine ReadSortLine(EditorControl& editor, intptr_t line, unsigned options, in
     using enum Scintilla::Message;
     const auto start = editor.Send(PositionFromLine, line);
     const auto end = editor.Send(GetLineEndPosition, line);
+    // Each native byte has its own key unit, but a DBCS pair occupies just one column.
+    const auto split = options & SortOption::Column ? editor.Send(FindColumn, line, column) : start;
     std::string_view bytes(reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, end - start)),
                            static_cast<size_t>(end - start));
-    auto text = SortKey(bytes, start, raw);
     SortLine entry{std::string(bytes), start, line};
-    entry.sortText = options & SortOption::IgnoreCase ? OriginalNlsUppercase(text) : std::move(text);
-    if (options & SortOption::Column) {
-        entry.entryOffset = ColumnOffset(entry.sortText, column, editor.Send(GetTabWidth));
-    } else if (options & SortOption::FileType) {
+    const bool ignoreCase = options & SortOption::IgnoreCase;
+    if (split > start) {
+        entry.sortText = SortKey(bytes.substr(0, split - start), start, raw, ignoreCase);
+        entry.entryOffset = entry.sortText.size();
+        entry.sortText += SortKey(bytes.substr(split - start), split, raw, ignoreCase);
+    } else {
+        entry.sortText = SortKey(bytes, start, raw, ignoreCase);
+    }
+    if (!(options & SortOption::Column) && (options & SortOption::FileType)) {
         entry.entryOffset = OriginalExtensionOffset(entry.sortText);
     }
     if (options & SortOption::LogicalNumber) {
@@ -195,8 +178,7 @@ void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode select
         SetSelectionAfterEdit(editor, targetStart, targetStart);
         return;
     }
-    // A regular rectangle retains the original endpoint subtraction. For
-    // Thin, the caller counts only a terminator actually written after the last row.
+    // Only step back over a terminator actually written after the last row.
     targetEnd -= static_cast<intptr_t>(eolLength);
     const auto firstLine = editor.Send(LineFromPosition, targetStart);
     const auto lastLine = editor.Send(LineFromPosition, targetEnd);
@@ -228,6 +210,9 @@ void EditorControl::SortLines(unsigned options) {
     if (caret == anchor) return;
     const auto selectionMode = static_cast<Scintilla::SelectionMode>(Send(Message::GetSelectionMode));
     const bool rectangular = IsRectangularSelection(selectionMode);
+    // A rejected sort has no padded rows or new line endings to project
+    // the rectangle onto. Keep its original corners and virtual spaces.
+    if (rectangular && Send(Message::GetReadOnly)) return;
     const auto caretLine = Send(Message::LineFromPosition, caret);
     const auto anchorLine = Send(Message::LineFromPosition, anchor);
     const auto columns = GetSelectionColumns(*this, selectionMode, anchor, caret);
@@ -236,10 +221,16 @@ void EditorControl::SortLines(unsigned options) {
     if (IsExclusiveLineStart(*this, Send(Message::GetSelectionEnd), lastLine)) --lastLine;
     if (lastLine - firstLine + 1 < 2) return;
 
-    const TargetEditGroup group(*this);
-    if (rectangular && !PadWithSpaces(!(options & SortOption::Shuffle), true)) return;
+    // Sorting replaces complete rows and their separators. Check them
+    // before padding a rectangle, which can already change shorter rows.
     const auto targetStart = Send(Message::PositionFromLine, firstLine);
-    const auto targetEnd = Send(Message::PositionFromLine, lastLine + 1);
+    auto targetEnd = Send(Message::PositionFromLine, lastLine + 1);
+    if (core_->RangeContainsProtected(targetStart, targetEnd)) return;
+    const TargetEditGroup group(*this);
+    if (rectangular) {
+        if (!PadWithSpaces(!(options & SortOption::Shuffle), true)) return;
+        targetEnd = Send(Message::PositionFromLine, lastLine + 1);
+    }
     const auto column = rectangular ? std::min(columns.caret, columns.anchor) : columns.caret;
     const auto raw = RawNativeBytes();
     std::vector<SortLine> lines;
@@ -282,7 +273,7 @@ void EditorControl::SortLines(unsigned options) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
     } else {
-        const auto trailingBytes = unterminated && selectionMode == Scintilla::SelectionMode::Thin ? 0 : eol.size();
+        const auto trailingBytes = unterminated ? 0 : eol.size();
         RestoreSortRectangle(*this, selectionMode, anchorLine > caretLine, columns, trailingBytes);
     }
 }

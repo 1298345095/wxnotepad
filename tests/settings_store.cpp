@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdio>
 #include <limits>
+#include <new>
 #include <print>
 #include <stdexcept>
 #ifdef __WXMSW__
@@ -141,6 +142,24 @@ void CheckDamagedSettings() {
     Require(withNull.size() == 3 && !document.Update([&] { document.WriteString("Invalid", withNull, {}); }) &&
                 TestFiles::Bytes(file) == before && !document.FindValue("Invalid", "Settings"),
             "a new embedded NUL cannot create unreadable settings or change the loaded snapshot");
+    document.IndexValues();
+    WriteSettings(path, "[Unrelated]\nKeep=external\n");
+    bool interrupted = false;
+    try {
+        document.Update([&] {
+            document.WriteInt("Local", 1, 0);
+            document.IndexValues();
+            throw std::bad_alloc();
+        });
+    } catch (const std::bad_alloc&) {
+        interrupted = true;
+    }
+    Require(interrupted && document.ReadString("Keep", {}, "Unrelated") == "original" &&
+                !document.FindValue("Local", "Settings") && !ReadSettings(path).Contains("Local="),
+            "an interrupted edit restores the previous INI snapshot and drops the unfinished index");
+    Require(document.Update([&] { document.WriteInt("Local", 2, 0); }) &&
+                document.ReadString("Keep", {}, "Unrelated") == "external" && document.ReadInt("Local", 0) == 2,
+            "retry after an interrupted edit merges the latest file");
     for (const auto* bytes : {"", "\x{ff}\x{fe}", "\x{ef}\x{bb}\x{bf}"}) {
         TestFiles::WriteBytes(file, bytes);
         Require(SettingsStore(path).SuppressMessage("Test"), "empty and BOM-only files remain writable");
@@ -199,6 +218,25 @@ void CheckScalarSettings(const wxString& path) {
             "date formats use case-insensitive keys, either quote style and the first matching empty field");
 }
 
+void CheckWindowCoordinates(const wxString& path) {
+    const wxSize screen(1920, 1080);
+    for (const wxString fields : {"WindowPosX=\nWindowPosY=120", "WindowPosX=100\nWindowPosY=invalid",
+                                  "WindowPosX=-2147483648\nWindowPosY=0", "WindowPosX=0\nWindowPosY=-2147483648"}) {
+        const auto record = "\nWindowSizeX=640\nWindowSizeY=480\n" + fields + "\n";
+        WriteSettings(path, "[Window Position 1920x1080]" + record + "[wxnotepad Wayland Window]" + record);
+        const SettingsStore settings(path);
+        Require(!settings.LoadWindowPosition(screen, true), "an invalid coordinate requests default placement");
+        const auto wayland = settings.LoadWindowPosition(screen, false);
+        Require(wayland && wayland->normal.GetSize() == wxSize(640, 480),
+                "Wayland still restores the size without reading coordinates");
+    }
+    WriteSettings(path, "[Window Position 1920x1080]\nWindowPosX=-100left\nWindowPosY=0\n"
+                        "WindowSizeX=640\nWindowSizeY=480\n");
+    const auto valid = SettingsStore(path).LoadWindowPosition(screen, true);
+    Require(valid && valid->normal == wxRect(-100, 0, 640, 480),
+            "signed decimal prefixes and zero are valid window coordinates");
+}
+
 void CheckSchemeIndentation(const wxString& path) {
     const wxString section = SyntaxSettingsSection(SyntaxLanguage::Matlab);
     const IndentationPreferences initial;
@@ -220,6 +258,38 @@ void CheckSchemeIndentation(const wxString& path) {
                 !text.Contains(overrideSpaces) &&
                 restarted.values.indentation.TabsFor(SyntaxLanguage::Octave) == defaults,
             "restoring scheme defaults removes only its overrides and preserves unrelated sections");
+}
+
+void CheckCompletionPunctuation(const wxString& path) {
+    const auto emoji = wxString::FromUTF8("😀");
+    WriteSettings(path, "[Settings]\nAutoCFillUpPunctuation=" + wxString('a', 28) + emoji + "!?\n");
+    Require(SettingsStore(path).values.completion.fillUpPunctuation == "!",
+            "completion punctuation is filtered after applying the 31 UTF-16 unit limit");
+    for (const wxString punctuation : {"\"!\"", "\"\"", "\"!;?\""}) {
+        SettingsStore settings(path);
+        settings.values.completion.SetFillUpPunctuation(punctuation);
+        Require(settings.Save(true) && SettingsStore(path).values.completion.fillUpPunctuation == punctuation,
+                "leading and trailing double quotes are literal completion punctuation after restart");
+    }
+    WriteSettings(path, "[Settings]\nAutoCFillUpPunctuation=\n");
+    Require(SettingsStore(path).values.completion.fillUpPunctuation == WordCompletionSettings{}.fillUpPunctuation,
+            "an empty punctuation field still selects the original default");
+}
+
+void CheckIniLineEndings(const wxString& path) {
+    const auto value = wxString::FromUTF8("中文😀");
+    WriteSettings(path,
+                  "[Settings]\r\nTabWidth=4\rKeep=" + value + "\n\r[Recent Find]\r01=\" query \"\r[Other]\rKey=last");
+    IniDocument document(path);
+    Require(document.Update([&] { document.WriteInt("TabWidth", 8, 4); }), "update a mixed-line-ending INI");
+    Require(document.Load() && document.ReadInt("TabWidth", 0) == 8 && document.ReadString("Keep", {}) == value &&
+                document.ReadHistory("Recent Find", 32) == std::vector<wxString>{" query "} &&
+                document.ReadString("Key", {}, "Other") == "last",
+            "editing an INI key retains unrelated fields and history separated by bare carriage returns");
+    document.IndexValues();
+    Require(document.FindValue("Keep", "Settings") == value &&
+                ReadSettings(path).Contains("Keep=" + value + "\r\n\r\n[Recent Find]\r\n"),
+            "indexed settings preserve the blank line and normalize mixed separators to CRLF");
 }
 
 void CheckIndexedValues(const wxString& path) {
@@ -490,21 +560,32 @@ void CheckStyleBounds() {
     const wxString fits('b', 125);
     const wxString extensions('c', 254);
     WriteSettings(source, "[Global Styles]\nDefault Code Style=" + style + emoji + "x\nDefault Text Style=" + fits +
-                              emoji + "x\n[Python Script]\nDefault=" + style + emoji +
-                              "\n[File Extensions]\nPython Script=" + extensions + emoji + "\n");
+                              emoji + "x\nMargin and Line Number=" + style + emoji + "\n[Python Script]\nDefault=" +
+                              style + emoji + "\n[File Extensions]\nPython Script=" + extensions + emoji + "\n");
     SettingsStore settings(path);
     Require(settings.ImportStyles(source), "import styles near the original UTF-16 limits");
-    const auto check = [&](const SettingsStore& store) {
+    const auto checkStyles = [&](const SettingsStore& store) {
         const auto& fonts = store.values.fonts;
-        Require(fonts.codeStyle == style + replacement && fonts.textStyle == fits + emoji &&
+        Require(fonts.GlobalStyle("Margin and Line Number") == style + replacement &&
                     fonts.Scheme(SyntaxLanguage::Python).defaultStyle == style + replacement &&
                     store.values.schemeExtensions.at(SyntaxLanguage::Python) == extensions + replacement,
                 "style and extension limits count UTF-16 units and replace only split pairs");
     };
     Require(settings.Save(false) && settings.ExportStyles(target), "persist and export valid bounded styles");
-    check(settings);
-    check(SettingsStore(path));
-    check(SettingsStore(target));
+    for (const SettingsStore& store : {settings, SettingsStore(path), SettingsStore(target)}) {
+        checkStyles(store);
+        Require(store.values.fonts.codeStyle == style + replacement && store.values.fonts.textStyle == fits + emoji,
+                "manual import bounds the default styles before saving and exporting");
+    }
+    SettingsStore startup(source);
+    checkStyles(startup);
+    Require(startup.values.fonts.codeStyle == style + emoji + "x" &&
+                startup.values.fonts.textStyle == fits + emoji + "x",
+            "startup retains complete default font strings for the font chooser");
+    startup.values.showToolbar = !startup.values.showToolbar;
+    Require(startup.Save(false) && ReadSettings(source).Contains("Default Code Style=" + style + emoji + "x") &&
+                ReadSettings(source).Contains("Python Script=" + extensions + emoji),
+            "changing an unrelated option retains the complete original style and extension fields");
 }
 
 void CheckStyleFileIsolation(const wxString& path) {
@@ -586,6 +667,9 @@ public:
             CheckDamagedSettings();
             CheckUtf16Bounds(path);
             CheckScalarSettings(path);
+            CheckWindowCoordinates(path);
+            CheckCompletionPunctuation(path);
+            CheckIniLineEndings(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
             CheckHistoryCapacity(path);

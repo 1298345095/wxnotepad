@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
@@ -22,9 +23,12 @@ public:
         : WhitespaceEdit(editor, SelectionLineStart(editor), editor.Send(Scintilla::Message::GetSelectionEnd)) {}
 
     WhitespaceEdit(EditorControl& editor, intptr_t start, intptr_t end)
-        : editor_(editor), native_(editor.RawNativeBytes()), start_(start),
-          bytes_(reinterpret_cast<const char*>(editor.Send(Scintilla::Message::GetRangePointer, start, end - start)),
-                 static_cast<size_t>(end - start)) {}
+        : editor_(editor), native_(editor.RawNativeBytes()), start_(start) {
+        AlignFormattingRange(editor, start_, end);
+        const auto length = end - start_;
+        const auto data = editor.Send(Scintilla::Message::GetRangePointer, start_, length);
+        bytes_ = std::string_view(reinterpret_cast<const char*>(data), static_cast<size_t>(length));
+    }
 
     std::string_view Bytes() const { return bytes_; }
 
@@ -64,7 +68,11 @@ public:
 private:
     static intptr_t SelectionLineStart(EditorControl& editor) {
         using enum Scintilla::Message;
-        const auto line = editor.Send(LineFromPosition, editor.Send(GetSelectionStart));
+        // GetSelectionEmpty checks all ranges, but conversions operate on
+        // the main one. Only expand a real selection to the line start.
+        const auto start = editor.Send(GetSelectionStart);
+        if (start == editor.Send(GetSelectionEnd)) return start;
+        const auto line = editor.Send(LineFromPosition, start);
         return editor.Send(PositionFromLine, line);
     }
 

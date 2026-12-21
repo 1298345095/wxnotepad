@@ -79,6 +79,9 @@ void BackupSchedule::Save(bool automatic) try {
 #endif
         std::error_code error;
         const auto entry = fs::symlink_status(path, error);
+        // A parent replaced by a file also makes the backup path absent.
+        // symlink_status can report not_found together with ENOTDIR.
+        if (entry.type() == fs::file_type::not_found) return true;
         return !error && entry.type() != fs::file_type::unknown && !fs::is_regular_file(entry);
     };
     const bool managed = !(options_.flags & AutoSaveOption::ManuallyDelete);

@@ -404,6 +404,44 @@ void Recall(EditorFrame* frame) {
     Dialog(frame, "[", "]", "", "", wxID_OK);
     std::puts("PASS: recall survives New in current window and starts empty in another window");
 }
+void CharacterBoundaries(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->Send(SetSavePoint);
+    const auto path = TestFiles::TemporaryDirectory("enclose-native.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open native buffer for enclosure boundaries");
+    for (const std::string unit : {"\x81]", "中", "\r\n"}) {
+        const bool native = unit == "\x81]";
+        const NativeByteRanges raw = native ? NativeByteRanges{{1, 3}} : NativeByteRanges{};
+        const auto before = "a" + unit + "b";
+        const auto end = static_cast<intptr_t>(unit.size() + 1);
+        for (const auto edge : {intptr_t{1}, intptr_t{2}, end}) {
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(before, raw);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSel, 2, edge);
+            const bool empty = edge == 2;
+            const auto after = empty ? "a" + unit + "()b" : "a(" + unit + ")b";
+            editor->EncloseSelection("(", ")");
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == after, "delimiters cannot split GBK, UTF-8 or CRLF");
+                Range(editor, edge == end ? 2 : end + 1, edge == 1 ? 2 : end + 1);
+                if (native)
+                    Require(*editor->RawNativeBytes() == (empty ? raw : NativeByteRanges{{2, 4}}),
+                            "both bytes stay in one native span after enclosure");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                    "one Undo removes the delimiters and restores native byte ranges");
+            editor->Send(Redo);
+            check();
+        }
+    }
+}
 void SavedBytes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("enclosure");
@@ -481,6 +519,7 @@ public:
                 Protection(frame);
                 Recall(frame);
                 SavedBytes(frame);
+                CharacterBoundaries(frame);
                 std::puts("PASS: original enclosure commands");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

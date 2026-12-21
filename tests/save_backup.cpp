@@ -827,6 +827,21 @@ void LostRecoveryPoints(EditorControl& editor) {
         std::println(stderr, "Recovery points: missing={} changed={} oldest={}", recreated, retried, retained);
     Require(recreated && retried && retained,
             "lost copies neither suppress backup of the current revision nor evict another valid copy");
+#ifndef __WXMSW__
+    paths.clear();
+    advance();
+    const auto moved = BackupFixtureDirectory("lost-moved");
+    fs::rename(folder, moved);
+    TestFiles::WriteBytes(folder, "replacement file");
+    schedule.Save(true);
+    Require(paths.size() == 2 && paths.back().parent_path() == FallbackDirectory() &&
+                TestFiles::Bytes(paths.back()).ends_with("draft"),
+            "a file replacing the backup directory triggers a fallback copy without another edit");
+    schedule.Reset(BackupSchedule::Retention::CleanManaged);
+    Require(TestFiles::Bytes(folder) == "replacement file" && !fs::exists(paths.back()) &&
+                TestFiles::Bytes(moved / paths.front().filename()) == "draft",
+            "cleanup removes only the new fallback copy");
+#endif
 }
 
 void BackupOwnership(EditorControl& editor) {

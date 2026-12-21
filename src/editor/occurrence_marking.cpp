@@ -3,6 +3,7 @@
 #include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
 #include "editor/editor_control.h"
+#include "editor/search_boundaries.h"
 #include "editor/platform/utf8_scalar.h"
 #include <ScintillaStructures.h>
 #include <algorithm>
@@ -225,6 +226,9 @@ void OccurrenceMarking::Start(bool changed, unsigned flags, std::string text) {
     if (same && !(flags & SelectMatches) && !restoreBookmarks) return;
     // Reapply selections or missing bookmarks without discarding manual ones.
     Reset(flags, std::move(text), same ? KeepMarks::All : KeepMarks::None);
+    // Only a scan that actually bookmarks a line can own the shared markers.
+    // Count-only anchors, empty results and invalid patterns place none.
+    if (!same) bookmarkForFindAll_ = false;
     if ((flags & static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::RegExp))) && text_.size() == 1 &&
         (text_[0] == '^' || text_[0] == '$')) {
         matchCount_ = static_cast<size_t>(editor_.Send(Message::GetLineCount) - (text_[0] == '^' ? 1 : 0));
@@ -234,7 +238,6 @@ void OccurrenceMarking::Start(bool changed, unsigned flags, std::string text) {
     if ((flags & static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::RegExp))) && text_.size() > 1 &&
         text_.back() == '$' && text_[text_.size() - 2] != '\\')
         flags_ |= SearchForLineEnd;
-    bookmarkForFindAll_ = (flags & Bookmark) && (flags & FromFindAll);
     Continue();
 }
 
@@ -298,6 +301,7 @@ void OccurrenceMarking::Continue() {
     editor_.Send(Message::SetIndicatorCurrent, EditorIndicator::Occurrence);
     const auto mark = [this, &ranges, &index] {
         MarkRanges(editor_, ranges, index, flags_, firstSelection_, bookmarkLine_);
+        if (bookmarkLine_ >= 0 && (flags_ & FromFindAll)) bookmarkForFindAll_ = true;
         if (index && (flags_ & SelectMatches)) IgnoreCurrentSelectionUpdate();
         index = 0;
     };
@@ -306,15 +310,18 @@ void OccurrenceMarking::Continue() {
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
     const auto previousStatus = wasPending || !(flags_ & FromFindAll) ? editor_.Send(Message::GetStatus) : ok;
     editor_.Send(Message::SetStatus, ok);
-    // The UTF-8 search cannot see native word edges. For automatic marking,
-    // find candidate bytes first and check both ends with the editor's classifier.
-    constexpr auto wholeWord = static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::WholeWord));
-    const bool nativeWords = !(flags_ & FromFindAll) && (flags_ & wholeWord) && editor_.UsesNativeWordBoundaries();
-    const auto searchFlags = nativeWords ? flags_ & ~wholeWord : flags_;
+    const SearchBoundaries boundaries(editor_, flags_, text_);
+    const auto searchFlags = boundaries.CandidateFlags(flags_);
     // Even an empty document needs one search to validate regexes and match empty assertions.
     for (;;) {
         Scintilla::TextToFindFull find{{position, limit}, text_.c_str(), static_cast<intptr_t>(text_.size()), {0, 0}};
-        const auto found = editor_.Send(Message::FindTextFull, searchFlags, reinterpret_cast<intptr_t>(&find));
+        intptr_t found;
+        if (const auto candidate = boundaries.FindNative(position, limit)) {
+            find.chrgText = *candidate;
+            found = candidate->cpMin;
+        } else {
+            found = editor_.Send(Message::FindTextFull, searchFlags, reinterpret_cast<intptr_t>(&find));
+        }
         if (found < 0) {
             // A failed slice cannot establish a final count. Drop the
             // partial result instead of continuing at the next boundary.
@@ -326,7 +333,7 @@ void OccurrenceMarking::Continue() {
             break;
         }
         const auto count = find.chrgText.cpMax - found;
-        const bool match = !nativeWords || editor_.Send(Message::IsRangeWord, found, find.chrgText.cpMax);
+        const bool match = boundaries.Accepts(found, find.chrgText.cpMax);
         if (match) ++matchCount_;
         if (!count || !match) {
             if (found == length) {

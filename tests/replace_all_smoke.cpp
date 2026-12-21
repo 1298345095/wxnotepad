@@ -5,6 +5,7 @@
 #include "file_helpers.h"
 #include "native_search_helpers.h"
 #include "native_paint_helpers.h"
+#include "protected_style.h"
 #include "settings/settings_store.h"
 #include <wx/wx.h>
 #include <wx/button.h>
@@ -38,6 +39,84 @@ void Toggle(wxCheckBox* option, bool checked) {
     Require(option->GetValue() == checked, "native checkbox must retain its requested value");
 }
 using TestFiles::Filename;
+void CheckProtectedMatches(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    SearchSession search(editor);
+    TestEditor::ProtectedStyle protection(&editor);
+    for (const bool inSelection : {false, true}) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("aaa"));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        protection.Protect(0);
+        search.Configure({"aa", "X", {}, false});
+        editor.Send(SetSel, 0, 2);
+        const auto single = search.ReplaceOne();
+        Require(!single.changed && single.next && single.next->status == FindStatus::Found && single.next->start == 1 &&
+                    single.next->end == 3 && Text(&editor) == "aaa",
+                "skipping a protected match keeps an overlapping editable match available");
+        editor.Send(SetSel, 3, 0);
+        const auto all = inSelection ? search.ReplaceInSelection() : search.ReplaceAll();
+        Require(all.status == ReplaceAllStatus::Completed && all.count == 1 && Text(&editor) == "aX",
+                "only an actual replacement consumes the whole match");
+        editor.Send(Undo);
+        Require(Text(&editor) == "aaa" && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                "Undo restores the editable suffix of a skipped match");
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc"));
+        editor.Send(EmptyUndoBuffer);
+        protection.Protect(2);
+        search.Configure({"a.*|b", "X", {.regularExpression = true}, false});
+        editor.Send(SetSel, 0, 3);
+        const auto alternative = inSelection ? search.ReplaceInSelection() : search.ReplaceAll();
+        Require(alternative.count == 1 && Text(&editor) == "aXc",
+                "a protected match reaching EOF does not hide an editable regex alternative");
+    }
+    for (const bool inSelection : {false, true}) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc abc"));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        for (intptr_t pos = 0; pos < 3; ++pos)
+            protection.Protect(pos);
+        search.Configure({"(?=b)", "X", {.regularExpression = true}, false});
+        Require(search.FindAll().count == 2, "zero-width searches can inspect protected text");
+        editor.Send(SetSel, 1, 1);
+        const auto single = search.ReplaceOne();
+        Require(!single.changed && !single.editFailed && single.next && single.next->start == 5 &&
+                    Text(&editor) == "abc abc" && !editor.Send(CanUndo),
+                "Replace skips a zero-width insertion inside a protected span");
+        search.Configure({"(?=a|b|c| )", "X", {.regularExpression = true}, false});
+        editor.Send(SetSel, 7, 0);
+        const auto all = inSelection ? search.ReplaceInSelection() : search.ReplaceAll();
+        Require(all.status == ReplaceAllStatus::Completed && all.count == 5 && Text(&editor) == "XabcX XaXbXc",
+                "empty replacements are allowed at both protected edges but never inside");
+        editor.Send(Undo);
+        Require(Text(&editor) == "abc abc" && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                "one Undo restores the editable zero-width insertions");
+    }
+    for (const bool regex : {false, true}) {
+        for (const bool inSelection : {false, true}) {
+            editor.Send(SetText, 0, reinterpret_cast<intptr_t>("one one one"));
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            protection.Protect(5);
+            search.Configure({regex ? "(one)" : "one", regex ? "<$1>" : "X", {.regularExpression = regex}, false});
+            Require(search.FindAll().count == 3, "protected text remains searchable");
+            editor.Send(SetSel, 4, 7);
+            const auto single = search.ReplaceOne();
+            Require(!single.changed && !single.editFailed && single.next && single.next->start == 8 &&
+                        Text(&editor) == "one one one" && !editor.Send(CanUndo),
+                    "Replace skips a match with a protected interior and finds the next match");
+            editor.Send(SetSel, 11, 0);
+            const auto all = inSelection ? search.ReplaceInSelection() : search.ReplaceAll();
+            Require(all.status == ReplaceAllStatus::Completed && all.count == 2 &&
+                        Text(&editor) == (regex ? "<one> one <one>" : "X one X"),
+                    "bulk replacements edit and count only unprotected matches");
+            editor.Send(Undo);
+            Require(Text(&editor) == "one one one" && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                    "one Undo restores both editable matches");
+        }
+    }
+}
 class ReplaceAllApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -51,6 +130,7 @@ public:
         CallAfter([this, frame] {
             try {
                 NativeSearch::AcceptFeedback feedback;
+                CheckProtectedMatches(frame);
                 using Scintilla::Message;
                 auto* editor = frame->Editor();
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>("one ONE one"));
@@ -144,6 +224,17 @@ public:
                 NativePaint::Complete(editor);
                 Require(query->GetValue() == "missing" && result->GetLabel().empty(),
                         "saving selected text as the next query clears the old replacement result only");
+                unchanged("one", "one", "3 replacements");
+                auto* findAll = wxDynamicCast(wxWindow::FindWindowByName("Find All", frame), wxButton);
+                auto* matches = wxDynamicCast(wxWindow::FindWindowByName("Find All result", frame), wxStaticText);
+                Require(findAll && matches, "Replace exposes the independent Find All count");
+                Click(dialog, findAll->GetId());
+                replacement->SetValue("different");
+                Require(result->GetLabel() == "3 replacements", "a draft retains the submitted replacement count");
+                Click(dialog, findAll->GetId());
+                Require(result->GetLabel().empty() && matches->GetLabel() == "3 matches" &&
+                            editor->Send(Message::IndicatorValueAt, 8, 0),
+                        "submitting a different replacement clears only the stale replacement count");
                 unchanged("one", "one", "3 replacements");
                 unchanged("", "X", "3 replacements");
                 query->SetValue("one ");

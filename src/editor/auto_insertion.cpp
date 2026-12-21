@@ -14,8 +14,7 @@ bool CanCloseSingleQuote(EditorControl& editor, const CompletionStyles& styles, 
     const auto prefixByte = [&](intptr_t pos) {
         // All non-ASCII bytes are word characters here. Use the lead byte
         // so an ASCII-looking trail cannot stand in for punctuation or a prefix.
-        if (editor.IsNativeTrailByte(pos)) --pos;
-        return static_cast<int>(editor.Send(Scintilla::Message::GetCharAt, pos));
+        return static_cast<int>(editor.Send(Scintilla::Message::GetCharAt, editor.NativeCharacterBoundary(pos, -1)));
     };
     const int previous = prefixByte(position - 2);
     if (!IsDefaultWordCharacter(previous))

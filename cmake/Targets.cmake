@@ -92,7 +92,6 @@ add_library(editor_runtime STATIC
     src/editor/platform/latex_input.cpp
     src/editor/caret_appearance.cpp
     src/editor/date_time.cpp
-    src/editor/character_information.cpp
     src/editor/title_excerpt.cpp
     src/editor/align_lines.cpp
     src/editor/whitespace_commands.cpp
@@ -160,6 +159,7 @@ if(WXNOTEPAD_ENABLE_DIAGNOSTICS)
 endif()
 
 add_library(editor_features STATIC
+    src/editor/character_information.cpp
     src/editor/completion_candidates.cpp
     src/editor/word_completion.cpp
     src/editor/completion_keywords.cpp

@@ -121,6 +121,13 @@ void WrapBoundaries(EditorControl* editor, bool backwards) {
 
 void SelectionBoundaries(EditorFrame* frame, bool backwards) {
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "A\t中Z", backwards ? 3 : 0, backwards ? 0 : 3);
+    Menu(frame, "Untabify Selection");
+    Require(TestEditor::Text(editor) == "A   中Z", "untabifying keeps the adjacent UTF-8 character");
+    Range(editor, backwards ? 7 : 0, backwards ? 0 : 7);
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "A\t中Z" && !editor->Send(Message::CanUndo),
+            "Undo restores the tab and complete UTF-8 character");
     TestEditor::ResetStream(editor, "xx\tA\n \tBtail", backwards ? 8 : 2, backwards ? 2 : 8);
     Menu(frame, "Untabify Selection");
     Require(TestEditor::Text(editor) == "xx  A\n    Btail", "first line expands but exact final byte boundary remains");
@@ -186,7 +193,18 @@ void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->Send(SetTabWidth, 4);
+    TestEditor::ResetStream(editor, "word\nx  y", 4, 0);
+    editor->Send(AddSelection, 9, 9);
+    editor->WrapToColumn(2);
+    Require(TestEditor::Text(editor) == "word\nx  y" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+            "wrapping cannot expand an empty main range into an unselected line");
     for (const char* command : {"Tabify Selection", "Untabify Selection", "Tabify Indent", "Untabify Indent"}) {
+        constexpr auto mixed = "word\n    \tX";
+        TestEditor::ResetStream(editor, mixed, 0, 4);
+        editor->Send(AddSelection, 11, 11);
+        Menu(frame, command);
+        Require(TestEditor::Text(editor) == mixed && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                "tab conversion cannot expand an empty main range into an unselected line");
         TestEditor::ResetStream(editor, "abc d", 1, 4);
         editor->Send(InsertText, 5, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);
@@ -251,8 +269,9 @@ void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
     editor.Send(SetTabWidth, 4);
     editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
     // C3 A9 represents two Windows-1252 letters and just one UTF-8 scalar.
-    const auto check = [&](const char* input, intptr_t rawStart, const char* expected, auto operation) {
-        const NativeByteRanges raw{{rawStart, rawStart + 2}};
+    const auto check = [&](const char* input, intptr_t rawStart, const char* expected, auto operation,
+                           intptr_t width = 2) {
+        const NativeByteRanges raw{{rawStart, rawStart + width}};
         EditorCoreObservation::SetNativeText(editor, input, raw);
         editor.Send(EmptyUndoBuffer);
         editor.Send(SetSavePoint);
@@ -280,6 +299,25 @@ void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
     const bool firstWord = check("\x81@ X", 0, "\x81@ X", [&] { editor.WrapToColumn(3); });
     const bool lastWord = check("X \x81@", 2, "X \x81@", [&] { editor.WrapToColumn(3); });
     Require(expand && compress && firstWord && lastWord, "one GBK pair occupies one column in either word");
+    const bool isolated = check("\x81!\tX", 0, "\x81!  X", [&] { editor.TabsToSpaces(); });
+    const bool isolatedTabs = check("\x81!  X", 0, "\x81!\tX", [&] { editor.SpacesToTabs(); });
+    const bool punctuation = check("\x81! X", 0, "\x81!\nX", [&] { editor.WrapToColumn(3); });
+    const bool invalidTrail = check("\x81\xff\tX", 0, "\x81\xff  X", [&] { editor.TabsToSpaces(); });
+    Require(isolated && isolatedTabs && punctuation && invalidTrail,
+            "an isolated GBK lead cannot consume punctuation or another invalid byte");
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status == OpenStatus::Opened,
+            "open a native GB18030 document");
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    const bool pair = check("\x81@\tX", 0, "\x81@   X", [&] { editor.TabsToSpaces(); });
+    const bool bmp = check("\x81\x35\xf4\x37\tX", 0, "\x81\x35\xf4\x37   X", [&] { editor.TabsToSpaces(); }, 4);
+    const bool supplementary =
+        check("\x94\x39\xfc\x36\tX", 0, "\x94\x39\xfc\x36  X", [&] { editor.TabsToSpaces(); }, 4);
+    const bool collapse = check("\x94\x39\xfc\x36  X", 0, "\x94\x39\xfc\x36\tX", [&] { editor.SpacesToTabs(); }, 4);
+    const bool reflow = check("\x94\x39\xfc\x36 X", 0, "\x94\x39\xfc\x36 X", [&] { editor.WrapToColumn(4); }, 4);
+    Require(pair && bmp && supplementary && collapse && reflow,
+            "tab conversion and wrapping use the UTF-16 width of retained GB18030 text");
 }
 
 #ifdef __WXMSW__

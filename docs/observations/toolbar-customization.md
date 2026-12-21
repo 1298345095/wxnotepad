@@ -38,7 +38,9 @@ menu-check rules.
 
 With automatic sizing enabled, toolbar DPI is the current display DPI plus the
 preference's excess above 96. The original 16-pixel base is scaled to that DPI
-and rounded up to an even pixel dimension. With automatic sizing disabled, the
+and rounded up to an even pixel dimension. If that would exceed 256 pixels,
+wxnotepad uses the display DPI alone to bound bitmap allocation while keeping
+the imported setting. With automatic sizing disabled, the
 original 16/24/32/40/48-pixel resource selection is retained. The native bitmap
 bundle supplies the same physical size to GTK and Windows while retaining
 original alpha and resolution variants. Existing light/dark disabled artwork,

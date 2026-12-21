@@ -1718,6 +1718,38 @@ void SwapNow(EditorControl* editor) {
 
 void SwapCharacterBoundaries(EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
+    for (const auto* unit : {"中", "😀", "\r\n"}) {
+        const std::string original = std::string("a") + unit + "b";
+        const auto start = static_cast<intptr_t>(original.size() - 1);
+        TestEditor::ResetStream(editor, original.c_str(), 2, 2);
+        peer.OfferText("Q");
+        SwapNow(editor);
+        Require(Text(editor) == std::string("a") + unit + "Qb", "caret Swap pastes after the complete character");
+        TestEditor::RequireSelection(editor, start, start + 1, "caret Swap selects only the inserted text");
+        editor->Send(Undo);
+        Require(Text(editor) == original && !editor->Send(CanUndo), "one Undo removes the pasted text");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, start, start + 1, "Redo excludes the original character from Swap");
+        editor->Send(Clear);
+        Require(Text(editor) == original, "deleting the swapped text preserves the adjacent character");
+    }
+    for (const bool empty : {false, true}) {
+        TestEditor::ResetStream(editor, empty ? "a\rb" : "a\roldb", empty ? 2 : 5, 2, Scintilla::EndOfLine::Lf);
+        editor->Send(SetPasteConvertEndings, 1);
+        peer.OfferText("\nQ");
+        SwapNow(editor);
+        Require(Text(editor) == "a\r\nQb", "the inserted LF joins the original CR");
+        TestEditor::RequireSelection(editor, empty ? 3 : 4, empty ? 4 : 3, "Swap excludes the original CR");
+        editor->Send(Clear);
+        Require(Text(editor) == "a\r\nb", "deleting the swapped text preserves the joined line break");
+        TestEditor::ResetStream(editor, empty ? "a\nb" : "aold\nb", 1, empty ? 1 : 4, Scintilla::EndOfLine::Cr);
+        peer.OfferText("Q\r");
+        SwapNow(editor);
+        Require(Text(editor) == "aQ\r\nb", "the inserted CR joins the original LF");
+        TestEditor::RequireSelection(editor, 1, 2, "Swap excludes the original LF");
+        editor->Send(Clear);
+        Require(Text(editor) == "a\r\nb", "clearing a swapped suffix preserves the joined line break");
+    }
     TestEditor::ResetStream(editor, "Aold中", 4, 1);
     editor->Send(SetReadOnly, 1);
     peer.OfferText("1234");
@@ -1991,6 +2023,25 @@ void SwapShapes(EditorControl* editor, Peer& peer) {
 
 void SwapMultiple(EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
+    for (const std::string unit : {"中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "bcd";
+        const auto end = static_cast<intptr_t>(unit.size() + 1);
+        for (const bool additional : {false, true}) {
+            TestEditor::ResetStream(editor, before.c_str(), end + 1, end + 2, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, additional);
+            editor->Send(AddSelection, 2, 2);
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
+            SwapNow(editor);
+            const auto expected = "a" + unit + (additional ? "Qbd" : "Qbcd");
+            Require(Text(editor) == expected, "Swap with secondary text inserts after the whole main character");
+            TestEditor::RequireSelection(editor, end + 1, end, "Swap selects only the insertion at the main caret");
+            editor->Send(Undo);
+            Require(Text(editor) == before && !editor->Send(CanUndo), "one Undo restores the mixed Swap");
+            editor->Send(Redo);
+            Require(Text(editor) == expected, "Redo restores the complete character and mixed Swap");
+        }
+    }
     for (const bool additional : {false, true}) {
         TestEditor::ResetStream(editor, "abcd efgh ijkl", 1, 3, Scintilla::EndOfLine::CrLf);
         editor->Send(SetMultipleSelection, 1);
@@ -2566,6 +2617,44 @@ auto OfferWithReleaseCallback() {
     Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, true)),
             "publish an owned offer with an ownership-loss callback");
     return callback;
+}
+
+void CheckPartialNativeCut(EditorFrame* frame, EditorControl* editor, [[maybe_unused]] Peer& peer) {
+    using enum Scintilla::Message;
+    editor->Send(SetReadOnly, 0);
+    editor->Send(SetSavePoint);
+    const auto path = TestFiles::TemporaryDirectory("partial-cut.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open a native GBK buffer for failed clipboard transfers");
+    const std::string before = "a\x81]b";
+    const NativeByteRanges raw{{1, 3}};
+    EditorCoreObservation::SetNativeText(*editor, before, raw);
+    editor->Send(SetSel, 2, 1);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+#ifdef __WXMSW__
+    Require(peer.Request("hold") == "held", "hold clipboard during a partial native Cut");
+    editor->Send(Cut);
+    Require(peer.Request("release") == "released", "release clipboard after failed native Cut");
+#else
+    {
+        wxClipboardLocker lock;
+        Require(!!lock, "hold clipboard during a partial native Cut");
+        editor->Send(Cut);
+    }
+#endif
+    Require(Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo) &&
+                editor->Send(GetAnchor) == 2 && editor->Send(GetCurrentPos) == 1,
+            "a failed Cut retains the exact original partial selection");
+    auto callback = OfferWithReleaseCallback();
+    *callback = [&] { editor->Send(SetSel, 3, 4); };
+    editor->Send(Cut);
+    *callback = {};
+    Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 3 &&
+                editor->Send(GetCurrentPos) == 4,
+            "a delayed Cut keeps the new selection made by a clipboard callback");
 }
 
 void CheckDeferredRectangle(EditorControl* editor) {
@@ -3337,6 +3426,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
 #ifdef __WXMSW__
             CheckDeferredOleDrop(editor);
 #endif
+            CheckPartialNativeCut(frame, editor, peer);
         }
     }
 }

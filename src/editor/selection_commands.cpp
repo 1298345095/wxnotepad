@@ -1,23 +1,37 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/fold_levels.h"
 #include "editor/character_boundary.h"
 #include "editor/target_edit.h"
+#include <algorithm>
 #include <utility>
 
 namespace {
-std::pair<intptr_t, intptr_t> OutsideJoinedLineEndings(EditorControl& editor, intptr_t anchor, intptr_t caret) {
-    using enum Scintilla::Message;
-    // An insertion or deletion can join CR and LF across an edit boundary.
-    // Move a caret to the next line start. Shrink a nonempty selection
-    // to avoid including an unselected newline.
-    const auto boundary = [&](intptr_t position, intptr_t other) {
-        if (position > 0 && editor.Send(GetCharAt, position - 1) == '\r' && editor.Send(GetCharAt, position) == '\n')
-            return position <= other ? position + 1 : position - 1;
-        return position;
-    };
-    return {boundary(anchor, caret), boundary(caret, anchor)};
+std::pair<intptr_t, intptr_t> OutsideJoinedCharacters(EditorControl& editor, intptr_t anchor, intptr_t caret) {
+    // An edit can join CR/LF, a native pair or fragments of a UTF-8
+    // character. Exclude any joined character crossing a selection edge.
+    const auto first = SnapToCharacterBoundary(editor, std::min(anchor, caret), BoundaryDirection::Forward);
+    if (anchor == caret) return {first, first};
+    const auto last = SnapToCharacterBoundary(editor, std::max(anchor, caret), BoundaryDirection::Backward);
+    // Both endpoints can fall inside the same newly completed character.
+    if (last <= first) return {first, first};
+    return anchor < caret ? std::pair{first, last} : std::pair{last, first};
 }
 } // namespace
+
+std::pair<intptr_t, intptr_t> AlignedSelectionRange(EditorControl& editor) {
+    using enum Scintilla::Message;
+    auto start = editor.Send(GetSelectionStart);
+    auto end = editor.Send(GetSelectionEnd);
+    // Keep a caret empty and expand a byte selection outwards. Resolve both
+    // offsets before any edit can change the character boundaries.
+    if (!editor.Send(GetReadOnly)) {
+        const bool empty = start == end;
+        end = SnapToCharacterBoundary(editor, end, BoundaryDirection::Forward);
+        start = empty ? end : SnapToCharacterBoundary(editor, start, BoundaryDirection::Backward);
+    }
+    return {start, end};
+}
 
 void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t caret) {
     using enum Scintilla::Message;
@@ -27,7 +41,7 @@ void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t care
         caret = SnapToCharacterBoundary(editor, caret, BoundaryDirection::Backward);
         editor.Send(SetSel, anchor, caret);
     } else {
-        const auto [fixedAnchor, fixedCaret] = OutsideJoinedLineEndings(editor, anchor, caret);
+        const auto [fixedAnchor, fixedCaret] = OutsideJoinedCharacters(editor, anchor, caret);
         editor.Send(SetSel, fixedAnchor, fixedCaret);
     }
 }
@@ -54,9 +68,26 @@ void AdjustSelections(EditorControl& editor, const auto& adjust) {
 }
 } // namespace
 
-void RepairJoinedLineEndings(EditorControl& editor) {
+void RepairJoinedCharacters(EditorControl& editor) {
     AdjustSelections(editor,
-                     [&](intptr_t anchor, intptr_t caret) { return OutsideJoinedLineEndings(editor, anchor, caret); });
+                     [&](intptr_t anchor, intptr_t caret) { return OutsideJoinedCharacters(editor, anchor, caret); });
+}
+
+void RepairLineEditSelections(EditorControl& editor, uint64_t previousRevision, bool mayJoinLines) {
+    using enum Scintilla::Message;
+    if (editor.DocumentRevision() == previousRevision) return;
+    const bool stream = editor.Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream);
+    const bool mayJoin = mayJoinLines || editor.UsesNativeCharacterBoundaries();
+    if (!stream && !mayJoin) return;
+    AdjustSelections(editor, [&](intptr_t anchor, intptr_t caret) {
+        // A line command can leave a byte caret inside an untouched character,
+        // even if no lines joined. Keep Undo's original byte offset intact.
+        if (stream && anchor == caret) {
+            const auto position = SnapToCharacterBoundary(editor, caret, BoundaryDirection::Forward);
+            return std::pair{position, position};
+        }
+        return mayJoin ? OutsideJoinedCharacters(editor, anchor, caret) : std::pair{anchor, caret};
+    });
 }
 
 void FixSelectionBoundaries(EditorControl& editor) {
@@ -70,11 +101,17 @@ void FixSelectionBoundaries(EditorControl& editor) {
 void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement,
                                           NativeByteRanges ranges) {
     using enum Scintilla::Message;
+    // ReplaceTarget bypasses selection protection. Check the actual
+    // span, which may extend to the line start or a character boundary.
+    if (core_->RangeContainsProtected(start, end)) return;
     const bool backwards = Send(GetAnchor) > Send(GetCurrentPos);
     // ReplaceTarget normally records Redo at start. If that byte would be
-    // inside a new CRLF, record the corrected selection with the replacement.
-    const bool joinsAtStart = start > 0 && Send(GetCharAt, start - 1) == '\r' &&
-                              (replacement.empty() ? Send(GetCharAt, end) == '\n' : replacement.front() == '\n');
+    // inside a new character, record the corrected selection with the replacement.
+    const bool joinsAtStart =
+        start > 0 && ((Send(GetCharAt, start - 1) == '\r' &&
+                       (replacement.empty() ? Send(GetCharAt, end) == '\n' : replacement.front() == '\n')) ||
+                      (UsesNativeCharacterBoundaries() && (replacement.empty() || !ranges.empty()) &&
+                       NativeByteRuns::Intersects(*RawNativeBytes(), start - 1, start)));
     const TargetEditGroup group(*this, joinsAtStart);
     Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     Send(SetTargetRange, start, end);

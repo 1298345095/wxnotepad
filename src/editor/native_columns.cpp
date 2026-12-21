@@ -1,7 +1,14 @@
 #include "editor/editor_core.h"
+#include "editor/command_undo_group.h"
 #include "editor/go_to_location.h"
 #include "editor/native_byte_runs.h"
+#include "editor/platform/native_encoding.h"
+#include <algorithm>
+#include <iterator>
 #include <limits>
+#include <utility>
+#include <vector>
+#include <wx/scopeguard.h>
 
 namespace core = Scintilla::Internal;
 using Scintilla::ColumnType;
@@ -16,6 +23,32 @@ struct Measurements {
     intptr_t column;
 };
 
+// Keep the caret on the same visual row. At the adjusted stop a second
+// wrapped Home/End must still reach the logical line boundary.
+Sci::Position DisplayBoundary(const core::Document& doc, Message message, Sci::Position from, Sci::Position edge) {
+    using enum Message;
+    switch (message) {
+    case HomeWrap:
+    case HomeWrapExtend:
+        return edge == from ? doc.LineStartPosition(from) : edge;
+    case VCHomeWrap:
+    case VCHomeWrapExtend:
+        return edge == from ? doc.VCHomePosition(from) : edge;
+    case LineEndWrap:
+    case LineEndWrapExtend:
+        return edge == from ? doc.LineEndPosition(from) : edge;
+    default:
+        return edge;
+    }
+}
+
+intptr_t Gb18030Width(const core::Document& doc, intptr_t position, intptr_t end) {
+    char bytes[4];
+    const auto count = std::min<intptr_t>(end - position, sizeof(bytes));
+    doc.GetCharRange(bytes, position, count);
+    return std::max(1, NativeLegacyCharacterWidth({bytes, static_cast<size_t>(count)}, Gb18030CodePage));
+}
+
 Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int page, Measurements result,
                      intptr_t end, unsigned tabWidth, intptr_t target = std::numeric_limits<intptr_t>::max()) {
     auto range = std::ranges::upper_bound(raw, result.position, {}, &NativeByteRange::end);
@@ -29,8 +62,10 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
             ++range;
         auto next = pos + 1;
         if (range != raw.end() && range->start <= pos) {
-            if (dbcs && next < range->end && core::DBCSIsLeadByte(page, ch) &&
-                core::DBCSIsTrailByte(page, doc.UCharAt(next)))
+            if (page == Gb18030CodePage)
+                next = pos + Gb18030Width(doc, pos, range->end);
+            else if (dbcs && next < range->end && core::DBCSIsLeadByte(page, ch) &&
+                     core::DBCSIsTrailByte(page, doc.UCharAt(next)))
                 ++next;
         } else if (ch >= 0x80) {
             next = doc.NextPosition(pos, 1);
@@ -44,6 +79,50 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
     return result;
 }
 } // namespace
+
+bool EditorControl::UsesNativeCharacterBoundaries() const {
+    return (nativeBufferCodePage_ == Gb18030CodePage || UsesDbcsCodePage()) && !RawNativeBytes()->empty();
+}
+
+intptr_t EditorControl::NativeCharacterBoundary(intptr_t position, int direction) {
+    if (nativeBufferCodePage_ == Gb18030CodePage) return core_->Gb18030Boundary(position, direction);
+    return core_->IsNativeTrailByte(position) ? position + direction : position;
+}
+
+intptr_t EditorControl::Core::Gb18030Boundary(intptr_t position, int direction) {
+    const auto raw = RawNativeBytes();
+    const auto range = std::ranges::upper_bound(*raw, position, {}, &NativeByteRange::end);
+    if (range == raw->end() || position <= range->start) return position;
+    // A GBK pair can precede any number of four-byte characters. Remember
+    // how far to back up at each block so reverse scans stay linear too.
+    constexpr intptr_t BlockBytes = 64;
+    const auto revision = window_.DocumentRevision();
+    auto& index = gb18030Index_;
+    if (index.revision != revision || index.range != *range) {
+        index.revision = revision;
+        index.range = *range;
+        index.overlaps.clear();
+    }
+    const auto block = std::min((position - range->start) / BlockBytes, std::ssize(index.overlaps));
+    auto start = range->start + block * BlockBytes;
+    if (block) start -= index.overlaps[block - 1];
+    auto next = range->start + (std::ssize(index.overlaps) + 1) * BlockBytes;
+    while (start < position) {
+        const auto end = start + Gb18030Width(*pdoc, start, range->end);
+        if (end >= next) {
+            try {
+                index.overlaps.push_back(static_cast<unsigned char>(end == next ? 0 : next - start));
+                next += BlockBytes;
+            } catch (const std::bad_alloc&) {
+                // The index is optional. Finish this lookup without extending it.
+                next = std::numeric_limits<intptr_t>::max();
+            }
+        }
+        if (end > position) return direction < 0 ? start : end;
+        start = end;
+    }
+    return position;
+}
 
 void EditorControl::Core::RestoreNativeRectangleRanges(bool refreshStyles) {
     if (sel.selType != core::Selection::SelTypes::rectangle || !window_.nativeBufferCodePage_ ||
@@ -60,30 +139,166 @@ void EditorControl::Core::RestoreNativeRectangleRanges(bool refreshStyles) {
         // Leave virtual space and boundaries in ordinary UTF-8 text to the core.
         if (from == to || to < 0 || to > pdoc->LengthNoExcept() ||
             !NativeByteRuns::Intersects(*RawNativeBytes(), std::min(from, to), std::max(from, to)) ||
-            window_.IsNativeTrailByte(to))
+            window_.NativeCharacterBoundary(to, 1) != to)
             return;
         projected = corner;
     };
     const auto corners = sel.RectangularCopy();
     restore(sel.Range(0).anchor, corners.anchor);
     restore(sel.Range(sel.Count() - 1).caret, corners.caret);
-    if (!core::IsDBCSCodePage(static_cast<int>(*window_.nativeBufferCodePage_))) return;
-    // Projected rows can end up selecting just the lead or trail of a
-    // double-byte character. Leave zero-width column carets empty.
+    if (!window_.UsesNativeCharacterBoundaries()) return;
+    // Projected rows can select part of a multibyte character.
+    // Leave zero-width column carets empty.
     for (size_t i = 0; i < sel.Count(); ++i)
-        AlignNativeRange(sel.Range(i));
+        AlignCharacterRange(sel.Range(i));
 }
 
-void EditorControl::Core::AlignNativeRange(core::SelectionRange& range) {
+Sci::Position EditorControl::Core::PositionFromLineX(Sci::Line line, int x) {
+    // PasteRectangular projects each subsequent row independently of
+    // selection ranges. Match an empty column caret inside a native pair.
+    const auto pos = ScintillaBase::PositionFromLineX(line, x);
+    return window_.NativeCharacterBoundary(pos, 1);
+}
+
+Sci::Position EditorControl::Core::CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd) const {
+    // Adjacent literal bytes can resemble UTF-8. Only the native code
+    // page determines boundaries inside a marked span.
+    if (NativeByteRuns::Intersects(*RawNativeBytes(), position, position + 1) && !pdoc->IsCrLf(position - 1))
+        return window_.NativeCharacterBoundary(position, direction);
+    return pdoc->MovePositionOutsideChar(position, direction, checkLineEnd);
+}
+
+void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range, bool checkLineEnd) const {
     const auto start = range.Start().Position();
     const auto end = range.End().Position();
+    const auto last = CharacterBoundary(end, 1, checkLineEnd);
     if (start == end) {
-        // An insertion at the projected byte would split the pair.
-        if (window_.IsNativeTrailByte(start)) range = core::SelectionRange(start + 1);
+        if (last != end) range = core::SelectionRange(last);
         return;
     }
-    if (window_.IsNativeTrailByte(start)) range.StartSet(core::SelectionPosition(start - 1));
-    if (window_.IsNativeTrailByte(end)) range.EndSet(core::SelectionPosition(end + 1));
+    const auto first = CharacterBoundary(start, -1, checkLineEnd);
+    if (first != start) range.StartSet(core::SelectionPosition(first));
+    if (last != end) range.EndSet(core::SelectionPosition(last));
+}
+
+namespace {
+// Adjacent selections can share a character after expansion. Keep the
+// primary range's direction and the original order of unrelated ranges.
+size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main, bool overtype) {
+    std::vector<size_t> order;
+    for (size_t i = 0; i < ranges.size(); ++i)
+        if (ranges[i].Length() || (overtype && ranges[i].Empty())) order.push_back(i);
+    if (order.size() < 2) return main;
+    // Process a selection before an overtype caret on its first character.
+    std::ranges::stable_sort(order, {}, [&](size_t i) { return std::pair{ranges[i].Start(), ranges[i].Empty()}; });
+    size_t previous = order.front();
+    for (size_t i = 1; i < order.size(); ++i) {
+        const auto next = order[i];
+        if (ranges[previous].End() <= ranges[next].Start()) {
+            previous = next;
+            continue;
+        }
+        if (ranges[next].Empty()) {
+            // The selection already replaces this character. A second
+            // overwrite would leave an extra caret before the replacement.
+            if (main == next) main = previous;
+            ranges[next] = core::SelectionRange(Sci::invalidPosition);
+            continue;
+        }
+        const auto start = ranges[previous].Start();
+        const auto end = std::max(ranges[previous].End(), ranges[next].End());
+        const auto keep = next == main ? next : previous;
+        ranges[keep].StartSet(start);
+        ranges[keep].EndSet(end);
+        ranges[keep == next ? previous : next] = core::SelectionRange(Sci::invalidPosition);
+        previous = keep;
+    }
+    const auto discarded = [](const auto& range) { return !range.caret.IsValid(); };
+    main -= std::count_if(ranges.begin(), ranges.begin() + main, discarded);
+    std::erase_if(ranges, discarded);
+    return main;
+}
+} // namespace
+
+bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
+    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return true;
+    const bool inserting = edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
+    // The editor filters secondary ranges before most edits. Never merge
+    // their text into the main range when they will be discarded.
+    const bool mainOnly = FiltersStreamRanges(edit) && !(inserting && sel.Empty());
+    const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && BackspaceAtCarets());
+    auto& ranges = adjusted.ranges;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        if (mainOnly && i != sel.Main()) continue;
+        auto range = sel.Range(i);
+        if (deleting && range.Empty()) {
+            // Resolve carets on the same character before the first edit
+            // exposes its neighbor. Backspace uses the far edge, overtype the near one.
+            const auto pos = range.caret.Position();
+            const auto fixed = CharacterBoundary(pos, edit == StreamEdit::Backspace ? 1 : -1);
+            if (fixed == pos) continue;
+            if (vs.ProtectionActive() && window_.IsNativeTrailByte(pos) &&
+                RangeContainsProtected(window_.NativeCharacterBoundary(pos, -1),
+                                       window_.NativeCharacterBoundary(pos, 1)))
+                continue;
+            range = core::SelectionRange(fixed);
+            adjusted.removeDuplicates = true;
+        } else {
+            if (!range.Length() && !(inserting && range.Empty())) continue;
+            // Mappings preserve a selection of an individual CR or LF.
+            AlignCharacterRange(range, edit != StreamEdit::MapText);
+        }
+        if (range == sel.Range(i)) continue;
+        // Check the newly included byte before changing any selection.
+        if (RangeContainsProtected(range)) return false;
+        if (ranges.empty()) {
+            ranges.reserve(sel.Count());
+            for (size_t j = 0; j < sel.Count(); ++j)
+                ranges.push_back(sel.Range(j));
+        }
+        ranges[i] = range;
+    }
+    if (ranges.size() > 1) {
+        adjusted.main = mainOnly || sel.Empty() ? sel.Main()
+                                                : MergeExpandedRanges(ranges, sel.Main(), edit == StreamEdit::Overtype);
+        if (inserting && !mainOnly) adjusted.removeDuplicates = true;
+    }
+    return true;
+}
+
+void EditorControl::Core::ApplyStreamRanges(const AdjustedRanges& adjusted) {
+    if (adjusted.ranges.empty()) return;
+    if (sel.Count() == 1) {
+        const auto& range = adjusted.ranges.front();
+        SetSelection(range.caret, range.anchor);
+        return;
+    }
+    const auto previous = sel.RangeMain().caret;
+    InvalidateWholeSelection();
+    sel.SetRanges(adjusted.ranges);
+    sel.SetMain(adjusted.main);
+    if (adjusted.removeDuplicates) sel.RemoveDuplicates();
+    MovedCaret(sel.RangeMain().caret, previous, false, caretPolicies);
+    InvalidateWholeSelection();
+}
+
+void EditorControl::Core::AlignStreamRanges(bool ensureVisible) {
+    if (sel.selType != core::Selection::SelTypes::stream) return;
+    const auto previous = sel.RangeMain().caret;
+    bool changed = false;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        auto range = sel.Range(i);
+        AlignCharacterRange(range);
+        if (range == sel.Range(i)) continue;
+        if (!changed) InvalidateWholeSelection();
+        sel.Range(i) = range;
+        changed = true;
+    }
+    if (changed) {
+        sel.RemoveDuplicates();
+        MovedCaret(sel.RangeMain().caret, previous, ensureVisible, caretPolicies);
+        InvalidateWholeSelection();
+    }
 }
 
 bool EditorControl::Core::ExtendNativeRectangle(bool right) {
@@ -115,7 +330,14 @@ bool EditorControl::Core::ExtendNativeRectangle(bool right) {
 bool EditorControl::Core::MoveNativeCharacter(Message message) {
     using enum Message;
     const bool right = message == CharRight || message == CharRightExtend || message == CharRightRectExtend;
-    if (!right && message != CharLeft && message != CharLeftExtend && message != CharLeftRectExtend) return false;
+    const bool home = message == HomeDisplay || message == HomeDisplayExtend || message == HomeWrap ||
+                      message == HomeWrapExtend || message == VCHomeDisplay || message == VCHomeDisplayExtend ||
+                      message == VCHomeWrap || message == VCHomeWrapExtend;
+    const bool display = home || message == LineEndDisplay || message == LineEndDisplayExtend ||
+                         message == LineEndWrap || message == LineEndWrapExtend;
+    if (!display && !right && message != CharLeft && message != CharLeftExtend && message != CharLeftRectExtend)
+        return false;
+    if (display && (sel.IsRectangular() || !Wrapping() || !window_.UsesNativeCharacterBoundaries())) return false;
     if (sel.selType == core::Selection::SelTypes::lines || !window_.nativeBufferCodePage_ ||
         *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
         return false;
@@ -126,29 +348,118 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
     // Editor::HorizontalMove and SelectionMove at 89b8b36. Only replace the
     // UTF-8 step inside marked text. Keep core selection and virtual-space rules.
     if (ac.Active()) AutoCompleteCancel();
-    if (sel.MoveExtends()) message = right ? CharRightExtend : CharLeftExtend;
-    const bool extend = message == CharRightExtend || message == CharLeftExtend;
+    if (sel.MoveExtends() && !display) message = right ? CharRightExtend : CharLeftExtend;
+    const bool extend = sel.MoveExtends() || message == CharRightExtend || message == CharLeftExtend ||
+                        message == HomeDisplayExtend || message == HomeWrapExtend || message == VCHomeDisplayExtend ||
+                        message == VCHomeWrapExtend || message == LineEndDisplayExtend || message == LineEndWrapExtend;
     InvalidateWholeSelection();
     if (!multipleSelection || !additionalSelectionTyping) sel.DropAdditionalRanges();
     for (size_t index = 0; index < sel.Count(); ++index) {
         auto& range = sel.Range(index);
-        const auto from = range.caret.Position();
-        const auto next = PositionMove(message, range.caret).Position();
-        if ((!extend && !range.Empty()) || next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
-            !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
-            RangeContainsProtected(next - 1, next + 1)) {
-            range = SelectionMove(message, index);
+        // Plain Left/Right collapse to the selection edge in the direction
+        // of travel. A byte selection may end inside a native character.
+        if (!display && !extend && !range.Empty()) {
+            AlignCharacterRange(range);
+            range = core::SelectionRange(right ? range.End() : range.Start());
             continue;
         }
-        const core::SelectionPosition caret(NativeColumn(right ? PositionAfter : PositionBefore, from, 0));
+        const auto from = range.caret.Position();
+        const auto moved = PositionMove(message, range.caret);
+        auto next = moved.Position();
+        core::SelectionPosition caret;
+        if (display) {
+            const auto edge = window_.NativeCharacterBoundary(next, home ? 1 : -1);
+            if (edge != next) next = DisplayBoundary(*pdoc, message, from, edge);
+            caret = MovePositionSoVisible(next, next < from ? -1 : 1);
+        } else if (next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
+                   !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
+                   RangeContainsProtected(next - 1, next + 1)) {
+            caret = MovePositionSoVisible(moved, moved < range.caret ? -1 : 1);
+        } else {
+            caret = core::SelectionPosition(NativeColumn(right ? PositionAfter : PositionBefore, from, 0));
+        }
         range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
-        if (extend) sel.TrimOtherSelections(index, range);
+        if (extend) {
+            AlignCharacterRange(range);
+            sel.TrimOtherSelections(index, range);
+        }
     }
     sel.RemoveDuplicates();
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();
     SetLastXChosen();
     return true;
+}
+
+// Removing all text between a lone CR and LF merges the two line endings.
+// Keep these rows addressable until their replacement text is in place.
+std::vector<Sci::Line> EditorControl::Core::SelectedRowsBetweenCRAndLF() const {
+    std::vector<Sci::Line> rows;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto& range = sel.Range(i);
+        const auto start = range.Start().Position();
+        const auto end = range.End().Position();
+        if (!start || start == end || pdoc->CharAt(start - 1) != '\r' || pdoc->CharAt(end) != '\n') continue;
+        const auto line = pdoc->SciLineFromPosition(start);
+        if (end == pdoc->LineEnd(line)) rows.push_back(line);
+    }
+    return rows;
+}
+
+void EditorControl::Core::RestoreRowEndings(const std::vector<Sci::Line>& rows) {
+    for (const auto line : rows) {
+        const auto start = pdoc->LineStart(line);
+        // An empty pasted row still needs two distinct line endings.
+        if (start < pdoc->LineEnd(line) && pdoc->IsCrLf(start - 2)) pdoc->DeleteChars(start - 1, 1);
+    }
+}
+
+int EditorControl::Core::TabAtCarets(Message message) {
+    const bool back = message == Message::BackTab;
+    const auto needsPadding = [&](const core::SelectionRange& range) {
+        return range.Start().VirtualSpace() &&
+               pdoc->SciLineFromPosition(range.Start().Position()) == pdoc->SciLineFromPosition(range.End().Position());
+    };
+    bool pad = false;
+    for (size_t i = 0; !back && !pad && i < sel.Count(); ++i)
+        pad = needsPadding(sel.Range(i));
+    std::vector<Sci::Line> mixedRows;
+    if (!back && pdoc->tabIndents) mixedRows = SelectedRowsBetweenCRAndLF();
+    if (!pad && mixedRows.empty() && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
+    if (!back && pdoc->IsReadOnly()) {
+        pdoc->CheckReadOnly();
+        return 0;
+    }
+    const CommandUndoGroup group(*this);
+    InvalidateWholeSelection();
+    {
+        // A wide tab can leave the middle row at a different column.
+        // Keep each actual caret until we know if one column still fits.
+        auto& mode = sel.selType;
+        wxON_BLOCK_EXIT_SET(mode, mode);
+        if (sel.IsRectangular()) mode = core::Selection::SelTypes::stream;
+        if (!back) {
+            // Editor::Indent only sees byte positions. Materialize the left
+            // edge on short rows before it computes the next stop. Padding
+            // itself must not be expanded as a native Tab insertion.
+            wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
+            keyInsertion_ = KeyInsertion::None;
+            for (const auto line : mixedRows)
+                if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return 0;
+            for (size_t i = 0; i < sel.Count(); ++i) {
+                const auto start = sel.Range(i).Start();
+                if (needsPadding(sel.Range(i))) sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(start));
+            }
+        }
+        ScintillaBase::KeyCommand(message);
+        RestoreRowEndings(mixedRows);
+    }
+    if (sel.IsRectangular()) SyncColumnCarets();
+    InvalidateWholeSelection();
+    if (caretSticky == Scintilla::CaretSticky::Off || (back && caretSticky == Scintilla::CaretSticky::WhiteSpace))
+        SetLastXChosen();
+    EnsureCaretVisible();
+    return 0;
 }
 
 // Editor::LinesSplit at Notepad4 89b8b36, with break positions adjusted
@@ -172,10 +483,11 @@ void EditorControl::Core::SplitNativeLines(int pixelWidth) {
         for (int row = 1; row < layout->lines; ++row) {
             Sci::Position offset = layout->LineStart(row);
             if (offset <= previous) continue;
-            if (window_.IsNativeTrailByte(start + inserted + offset)) {
-                // Wrap before a pair unless even one character exceeds the width.
-                offset += offset == previous + 1 ? 1 : -1;
-            }
+            // Wrap before a character unless it alone exceeds the width.
+            const auto base = start + inserted;
+            const auto hit = base + offset;
+            offset = window_.NativeCharacterBoundary(hit, -1) - base;
+            if (offset <= previous) offset = window_.NativeCharacterBoundary(hit, 1) - base;
             if (offset >= length) break;
             const auto added = pdoc->InsertString(start + inserted + offset, eol);
             targetRange.end.Add(added);
@@ -200,7 +512,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         if (next <= 0 || next >= length || pdoc->CharAt(next) == '\n' ||
             !NativeByteRuns::Intersects(*raw, next, next + 1))
             return original();
-        return window_.IsNativeTrailByte(next) ? next + step : next;
+        return window_.NativeCharacterBoundary(next, step);
     }
     if (message == Message::CountCharacters || message == Message::CountCharactersAndColumns) {
         auto* count = message == Message::CountCharactersAndColumns
@@ -209,7 +521,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         auto start = count ? count->chrg.cpMin : static_cast<intptr_t>(wParam);
         const auto end = count ? count->chrg.cpMax : lParam;
         if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
-        if (window_.IsNativeTrailByte(start)) --start;
+        start = window_.NativeCharacterBoundary(start, -1);
         const Measurements initial{start, count ? count->chrgText.cpMin : 0, count ? count->chrgText.cpMax : 0};
         const auto result = Measure(*pdoc, *raw, page, initial, end, tabs);
         if (!count) return result.characters;
@@ -236,7 +548,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         if (target >= end - start) return end;
         const auto byte = start + target;
         if (!NativeByteRuns::Intersects(*raw, byte, byte + 1)) return original();
-        return byte - window_.IsNativeTrailByte(byte);
+        return window_.NativeCharacterBoundary(byte, -1);
     }
     if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
     const auto explicitWidth = static_cast<unsigned>(type) >> InitialLocation::TabWidthShift;

@@ -1,8 +1,10 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include <array>
+#include <cstring>
 #include "file_helpers.h"
 #include <wx/ffile.h>
 #include "steady_stopwatch.h"
@@ -86,7 +88,12 @@ void Fixtures(EditorFrame* frame) {
     };
     // Literal outcomes follow pinned EditMoveUp/EditMoveDown and the pinned
     // core's LineTranspose/MoveSelectedLines, including their EOL placement.
-    const std::array<Fixture, 19> fixtures = {{
+    const std::array<Fixture, 24> fixtures = {{
+        {"split caret follows its character down", "中x\ny", 1, 1, false, "y\n中x", 5, 5},
+        {"split reverse selection follows its characters up", "x\n中文", 6, 3, true, "中文\nx", 6, 0},
+        {"split forward selection follows emoji down", "😀x\ny", 1, 3, false, "y\n😀x", 2, 6},
+        {"split CRLF caret stays on the moved row", "a\r\n中\nb", 2, 2, false, "中\r\na\nb", 6, 6},
+        {"split CRLF selection excludes the new separator", "b\na\r\nc", 4, 2, true, "a\nb\r\nc", 1, 0},
         {"down past empty line stays before next content", "a\rB\n\nC\nD", 2, 4, false, "a\r\r\nB\nC\nD", 4, 6},
         {"up past empty line keeps the following line", "p\n\rB\n\nq", 5, 3, true, "p\nB\n\r\n\nq", 4, 2},
         {"moving an LF after a CR preserves both breaks", "p\n\nB\rq", 2, 3, false, "p\nB\r\n\nq", 5, 6},
@@ -134,8 +141,120 @@ void Fixtures(EditorFrame* frame) {
         std::println("PASS: {}, anchor/caret, one-step Undo/Redo, mode preservation", fixture.name);
     }
 }
+void ProtectedMoves(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    const auto check = [&](const char* text, intptr_t anchor, intptr_t caret, intptr_t position, auto move) {
+        TestEditor::ResetStream(editor, text, anchor, caret);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Undo);
+        editor->Send(SetSel, anchor, caret);
+        style.Protect(position);
+        move();
+        Require(TestEditor::Text(editor) == text && !editor->Send(CanUndo) && editor->Send(CanRedo) &&
+                    !editor->Send(GetModify),
+                "reordering protected rows must leave text, history and save point intact");
+        TestEditor::RequireSelection(editor, anchor, caret, "a blocked move keeps the original selection");
+    };
+    check("AA\nBB\nC", 1, 0, 4, [&] { editor->MoveLines(false); });
+    check("AA\nBB\nC", 6, 4, 3, [&] { editor->MoveLines(true); });
+    check("A\rB\n\nC", 2, 4, 2, [&] { editor->Send(MoveSelectedLinesDown); });
+    check("A\r\nBC", 4, 4, 2, [&] { editor->Send(MoveSelectedLinesUp); });
+    check("p\rA\n\nq", 4, 4, 2, [&] { editor->Send(LineTranspose); });
+    check("p\rA\nB\n\nq", 7, 2, 2, [&] { editor->Send(LineReverse); });
+
+    TestEditor::ResetStream(editor, "A\nB\nC", 2, 2);
+    style.Protect(4);
+    editor->MoveLines(true);
+    Require(TestEditor::Text(editor) == "B\nA\nC", "a protected row outside the swap does not block movement");
+}
+void ReverseMixedLines(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto& [before, after] :
+         {std::pair{std::string("p\rA\nB\n\nq"), std::string("p\r\r\nB\nA\nq")},
+          std::pair{std::string("p\n\nB\rA\nq"), std::string("p\nA\nB\r\r\nq")},
+          std::pair{std::string("p\rA\nB\rC\n\nD\n\nq"), std::string("p\r\r\nD\r\r\nC\nB\nA\nq")}}) {
+        for (const bool reverse : {false, true}) {
+            const auto end = std::ssize(before) - 1;
+            TestEditor::ResetStream(editor, before.c_str(), reverse ? end : 2, reverse ? 2 : end,
+                                    Scintilla::EndOfLine::Lf);
+            const auto count = editor->Send(GetLineCount);
+            editor->Send(LineReverse);
+            Require(TestEditor::Text(editor) == after && editor->Send(GetLineCount) == count,
+                    "reversing a block keeps empty rows between CR and LF without moving outside text");
+            Require(editor->Send(GetSelectionStart) == 2 &&
+                        editor->Send(GetSelectionEnd) == editor->Send(GetLength) - 1,
+                    "only the reversed block remains selected");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                    "one Undo restores all original row separators");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo restores the reversed empty rows");
+        }
+    }
+}
+void HiddenLineMoves(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto before = "A\nB\nC\nD\nE\nF";
+    constexpr auto base = std::to_underlying(Scintilla::FoldLevel::Base);
+    constexpr auto header = std::to_underlying(Scintilla::FoldLevel::HeaderFlag);
+    for (const bool folded : {false, true}) {
+        for (const bool direct : {false, true}) {
+            for (const bool upwards : {true, false}) {
+                TestEditor::ResetStream(editor, before, 4, 8, Scintilla::EndOfLine::Lf);
+                if (folded) {
+                    editor->Send(SetFoldLevel, 0, base | header);
+                    for (int row = 1; row <= 3; ++row)
+                        editor->Send(SetFoldLevel, row, base + 1);
+                    editor->Send(SetFoldLevel, 4, base);
+                    editor->Send(FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
+                } else {
+                    editor->Send(HideLines, 1, 3);
+                }
+                Require(!editor->Send(GetLineVisible, 2), "the first selected row is hidden");
+                TestEditor::RequireSelection(editor, 4, 8, "the selected block starts inside the hidden rows");
+                if (direct)
+                    editor->Send(upwards ? MoveSelectedLinesUp : MoveSelectedLinesDown);
+                else
+                    editor->MoveLines(upwards);
+                const auto expected = upwards ? "A\nC\nD\nB\nE\nF" : "A\nB\nE\nC\nD\nF";
+                const auto start = upwards ? 2 : 6;
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == expected, "a hidden block moves exactly one logical line");
+                    Require(editor->Send(GetSelectionStart) == start && editor->Send(GetSelectionEnd) == start + 4,
+                            "only the moved rows remain selected");
+                };
+                check();
+                editor->Send(ShowLines, 0, editor->Send(GetLineCount) - 1);
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                        "one Undo restores the hidden block");
+                TestEditor::RequireSelection(editor, 4, 8, "Undo restores the original selection");
+                editor->Send(Redo);
+                check();
+                editor->Send(SetFoldExpanded, 0, 1);
+            }
+        }
+    }
+}
 void DirectLineMoves(EditorControl* editor) {
     using enum Scintilla::Message;
+    for (const auto before : {"a\rB\n", "a\rB\r", "a\rB\r\n"}) {
+        TestEditor::ResetStream(editor, before, 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(GotoPos, editor->Send(GetLength));
+        editor->Send(MoveSelectedLinesUp);
+        Require(TestEditor::Text(editor) == "a\r\r\nB" && editor->Send(GetLineCount) == 3,
+                "moving the empty final row up keeps it separate from the preceding CR");
+        Require(editor->Send(GetSelectionStart) == 2 && editor->Send(GetSelectionEnd) == 4,
+                "the moved blank row spans its entire separator");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                "one Undo restores the empty final row and original separator");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "a\r\r\nB" &&
+                    editor->Send(GetEOLMode) == std::to_underlying(Scintilla::EndOfLine::Lf),
+                "Redo preserves the moved blank row without changing the document EOL mode");
+    }
     for (const bool upwards : {true, false}) {
         const char* mixed = upwards ? "p\nB\rX\n\nY" : "a\rB\n\nC\nD";
         const char* moved = upwards ? "p\nX\nB\r\n\nY" : "a\r\r\nB\nC\nD";
@@ -199,6 +318,40 @@ void WholeLineSelection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    struct Reversal {
+        const char* before;
+        intptr_t last;
+        const char* after;
+    };
+    for (const bool backwards : {false, true}) {
+        for (const auto& [before, last, after] :
+             {Reversal{"p\nA\nB\n\nq", 3, "p\n\nB\nA\nq"}, Reversal{"p\nA\nB\n", 3, "p\n\nB\nA"},
+              Reversal{"p\rA\nB\n", 3, "p\r\r\nB\nA"}, Reversal{"p\nA\nB\nC\nq", 3, "p\nC\nB\nA\nq"},
+              Reversal{"p\nA\nB\nC\n", 4, "p\n\nC\nB\nA"}, Reversal{"p\n\nB\nC\n", 4, "p\n\nC\nB\n"}}) {
+            TestEditor::ResetStream(editor, before, 0, 0, Scintilla::EndOfLine::Lf);
+            const auto bottom = editor->Send(PositionFromLine, last);
+            editor->Send(SetSel, backwards ? bottom : 2, backwards ? 2 : bottom);
+            editor->Send(SetSelectionMode, lines);
+            const auto anchor = editor->Send(GetAnchor);
+            const auto caret = editor->Send(GetCurrentPos);
+            editor->Send(LineReverse);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == after, "reverse includes the explicitly selected last row");
+                const auto end = editor->Send(GetLineEndPosition, last);
+                Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == (backwards ? end : 2) &&
+                            editor->Send(GetCurrentPos) == (backwards ? 2 : end),
+                        "reversing whole lines keeps the direction and excludes the following row");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == anchor &&
+                        editor->Send(GetCurrentPos) == caret,
+                    "one Undo restores the whole-line selection before reversal");
+            editor->Send(Redo);
+            check();
+        }
+    }
     for (const bool upwards : {true, false}) {
         for (const bool blank : {false, true}) {
             const auto before = blank ? "A\nBB\n\nD\nE" : "A\nBB\nCC\nD\nE";
@@ -399,8 +552,11 @@ public:
                         "multiline movement selects complete moved lines with original orientation");
                 std::puts("PASS: native Move Down excludes next-line-start endpoint");
                 Fixtures(frame);
+                ProtectedMoves(editor);
                 MultipleSelections(frame);
                 DirectLineMoves(frame->Editor());
+                HiddenLineMoves(frame->Editor());
+                ReverseMixedLines(frame->Editor());
                 WholeLineSelection(frame);
                 RectangularSelection(frame);
                 MoveAtEnd(editor);

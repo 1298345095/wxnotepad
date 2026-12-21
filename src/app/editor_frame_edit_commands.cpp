@@ -706,6 +706,10 @@ void EditorFrame::AppendNavigationCommands(wxMenu* edit) {
         const int id = wxWindow::NewControlId();
         goTo->Append(id, wxGetTranslation(label));
         Bind(wxEVT_MENU, [this, start](wxCommandEvent&) { editor_->FocusSelectionBoundary(start); }, id);
+        Bind(
+            wxEVT_UPDATE_UI,
+            [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
+            id);
     }
     edit->AppendSubMenu(goTo.get(), _("&Goto"));
     goTo.release();

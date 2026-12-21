@@ -18,8 +18,7 @@ bool EditorControl::EncloseSelection(const wxString& before, const wxString& aft
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditEncloseSelection.
     if (IsRectangularSelection(*this)) return false;
     if (before.empty() && after.empty()) return true;
-    const auto start = Send(Message::GetSelectionStart);
-    const auto end = Send(Message::GetSelectionEnd);
+    const auto [start, end] = AlignedSelectionRange(*this);
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
     const auto prefix = EnclosureBytes(before, mode);
     const auto suffix = EnclosureBytes(after, mode);

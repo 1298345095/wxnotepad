@@ -437,6 +437,7 @@ struct ConfigurationCase {
     const char* saved;
     int scale = 96;
 };
+constexpr int OversizedScale = 1600;
 const auto ConfigurationCases = std::to_array<ConfigurationCase>(
     {{"malformed", "8 0 5 junk 9", "8 0 5"},
      {"clamped", "-1 999 0 4", "0 27 0 4"},
@@ -451,9 +452,12 @@ const auto ConfigurationCases = std::to_array<ConfigurationCase>(
       "12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 "
       "12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 1 1"},
      {"numeric", "1 0 5", "1 0 5", 120},
-     {"negative", "1 0 5", "1 0 5", -7}});
+     {"negative", "1 0 5", "1 0 5", -7},
+     {"oversized", "1", "1", OversizedScale}});
 void ImportedSizeCycle(EditorFrame* frame, const wxString& settingsPath, int importedScale) {
     if (importedScale == 96) return;
+    auto* toolbar = frame->GetToolBar();
+    const auto initialSize = toolbar->FindById(wxID_NEW)->GetNormalBitmapBundle().GetBitmapFor(toolbar).GetSize();
     NativeSearch::Command(frame, AppearanceCommand(frame, "Save Settings &Now"));
     Require(SettingsStore(settingsPath).values.autoScaleToolbar == importedScale,
             "INI loading and saving retains nonstandard numeric toolbar preferences");
@@ -463,6 +467,9 @@ void ImportedSizeCycle(EditorFrame* frame, const wxString& settingsPath, int imp
     const auto expected = importedScale == 120 ? std::vector{168, 216, 96} : std::vector{96, 144, 192, 96};
     for (const int scale : expected) {
         NativeSearch::Command(frame, AppearanceCommand(frame, "Use Lar&ge Toolbar"));
+        if (scale == 96 && importedScale == OversizedScale)
+            Require(toolbar->FindById(wxID_NEW)->GetNormalBitmapBundle().GetBitmapFor(toolbar).GetSize() == initialSize,
+                    "an oversized imported scale renders at the default display size");
         NativeSearch::Command(frame, AppearanceCommand(frame, "Save Settings &Now"));
         Require(SettingsStore(settingsPath).values.autoScaleToolbar == scale,
                 "repeated Large operations retain the original arithmetic cycle for every imported numeric mode");

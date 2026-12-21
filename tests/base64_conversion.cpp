@@ -320,7 +320,17 @@ void NativeAnsiBytes(EditorFrame* frame) {
     const auto mixed = EncodeDocument("éé\x{ff}中é", EncodingChoice(FileEncoding::Windows1252, false, true), {{2, 4}});
     Require(mixed && mixed->loss && mixed->bytes == "\x{e9}\x{c3}\x{a9}\x{ff}?\x{e9}",
             "native save preserves marked and malformed bytes and reports loss in unmarked text");
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    const std::string noncharacters = "\uFDD0\uFFFE\U0001FFFF";
+    const auto plain = EncodeDocument(noncharacters, western, {});
+    const auto retained = EncodeDocument("\x{81}" + noncharacters + "\x{ff}", western, {{0, 1}});
+    Require(plain && plain->loss && plain->bytes == "????" && retained && retained->loss &&
+                retained->bytes == "\x{81}" + plain->bytes + "\x{ff}",
+            "native byte ranges must not suppress encoding loss for adjacent Unicode noncharacters");
 #ifdef __WXMSW__
+    const auto gb = NativeBytesFromRanges(noncharacters, 0, {}, 54936);
+    Require(NativeDefaultEncodingUnicode(gb, 54936) == noncharacters,
+            "GB18030 round trips Unicode noncharacters using native bytes");
     DiagnosticPrint::Print(stderr, "Base64 native ANSI code page: {}\n", GetACP());
 #endif
     auto* editor = frame->Editor();
@@ -507,6 +517,17 @@ public:
                 Require(frame->NewDocument(), "start unnamed original-path sample");
                 frame->SelectEncoding(EncodingChoice(FileEncoding::Utf8));
                 Require(frame->DocumentEncoding() == FileEncoding::Utf8, "use the original UTF-8 edit buffer");
+                auto* editor = frame->Editor();
+                TestEditor::ResetStream(editor, "xéy", 2, 3);
+                Require(editor->ConvertBase64(Base64Conversion::Encode) && TestEditor::Text(editor) == "xw6k=y",
+                        "Base64 encodes both UTF-8 bytes of a partially selected letter");
+                editor->Send(Message::Undo);
+                Require(TestEditor::Text(editor) == "xéy" && !editor->Send(Message::CanUndo),
+                        "Undo restores the complete Base64 input");
+                editor->Send(Message::SetSel, 2, 3);
+                Require(editor->ConvertBase64(Base64Conversion::Decode) && editor->Send(Message::CanRedo),
+                        "invalid Base64 input keeps pending Redo");
+                TestEditor::RequireSelection(editor, 2, 3, "empty decoding keeps the exact input selection");
                 Progress("498 captured command samples");
                 CapturedCommands(frame);
                 Progress("command availability and selection states");

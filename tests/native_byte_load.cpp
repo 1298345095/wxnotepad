@@ -134,6 +134,7 @@ void CheckCopiedBytes(EditorFrame* frame) {
         const char* menu;
         intptr_t anchor, caret;
         std::string after;
+        bool wholeLines = false;
     };
     const Fixture fixtures[] = {
         {"Duplicate", 2, 4, "A\n" + raw + lineOnDisk + "\nB\nC"},
@@ -142,9 +143,11 @@ void CheckCopiedBytes(EditorFrame* frame) {
         {"Move Up", 9, 2, lineOnDisk + "\nB\nA\nC"},
         {"Move Down", 2, 9, "A\nC\n" + lineOnDisk + "\nB"},
         {nullptr, 0, 10, "C\nB\n" + lineOnDisk + "\nA"},
+        {"Duplicate", 7, 2, "A\n" + lineOnDisk + "\nB\n" + lineOnDisk + "\nB\nC", true},
     };
     for (const auto& fixture : fixtures) {
         editor->Send(SetSel, fixture.anchor, fixture.caret);
+        if (fixture.wholeLines) editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
         if (fixture.menu)
             NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", fixture.menu));
         else
@@ -185,6 +188,12 @@ void CheckDragOffers(EditorFrame* frame) {
         };
         check("\xc2\xa0", page == FileEncoding::Gbk ? "\u807dé" : "Â\u00a0é");
         if (page == FileEncoding::Windows1252) check("\x80", "€é");
+        if (page == FileEncoding::Gbk) {
+            editor.Send(SetSel, 2, 1);
+            Require(EditorCoreObservation::DragText(editor) == "\u807d",
+                    "a partial GBK drag offers the whole character");
+            TestEditor::RequireSelection(&editor, 2, 1, "building an offer keeps the byte selection");
+        }
     }
     std::filesystem::remove(path);
     Require(correct, "external drags decode native bytes separately from adjacent UTF-8");

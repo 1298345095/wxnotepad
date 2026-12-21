@@ -1,12 +1,22 @@
+#include "editor/character_boundary.h"
 #include "editor/command_undo_group.h"
 #include "editor/editor_core.h"
 #include "editor/target_edit.h"
 #include <wx/scopeguard.h>
 #include <algorithm>
+#include <vector>
 
 using Scintilla::Message;
 
 namespace {
+bool ProtectedLineMove(const auto& core, Sci::Line first, Sci::Line last, bool upwards) {
+    // A block rotation moves the adjacent row as well, including its
+    // separator. At EOF the core may replace the preceding separator.
+    const auto start = core.pdoc->LineStart(upwards ? first - 1 : first);
+    const auto end = core.pdoc->LineStart(upwards ? last + 1 : last + 2);
+    return core.RangeContainsProtected(start, end);
+}
+
 bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool upwards, Scintilla::EndOfLine& mode) {
     using enum Scintilla::Message;
     // The core rotates two adjacent blocks, deleting the selected one
@@ -27,8 +37,9 @@ bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool 
         // At EOF the core drops the left block's last separator and
         // generates one after the right block in the current mode.
         using enum Scintilla::EndOfLine;
-        if (!upwards && ((mode == Lf && right == end && left > 0 && editor.Send(GetCharAt, left - 1) == '\r') ||
-                         (mode == Cr && first < last && editor.Send(GetCharAt, left) == '\n')))
+        // Either direction can rotate an empty final row after a lone CR.
+        if ((mode == Lf && right == end && left > 0 && editor.Send(GetCharAt, left - 1) == '\r') ||
+            (!upwards && mode == Cr && first < last && editor.Send(GetCharAt, left) == '\n'))
             mode = CrLf;
         return true;
     } else if (joins(end, left)) {
@@ -47,6 +58,7 @@ bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool 
 bool EditorControl::Core::TransposeAcrossMixedEndings() {
     const auto line = pdoc->SciLineFromPosition(sel.MainCaret());
     if (!line || pdoc->IsReadOnly()) return false;
+    if (RangeContainsProtected(pdoc->LineStart(line - 1), pdoc->LineEnd(line))) return true;
 
     // LineTranspose swaps content while leaving separators in place.
     // Moving an empty line between CR and LF would collapse two lines.
@@ -69,6 +81,103 @@ bool EditorControl::Core::TransposeAcrossMixedEndings() {
     return true;
 }
 
+void EditorControl::Core::ReverseSelectedLines() {
+    // Editor::LineReverse swaps the contents, leaving separators at their
+    // original rows. An empty incoming row must not join a CR to an LF.
+    const auto range = sel.RangeMain();
+    if (range.Empty()) return;
+    const bool whole = sel.selType == Scintilla::Internal::Selection::SelTypes::lines;
+    const auto first = pdoc->SciLineFromPosition(range.Start().Position());
+    const auto last = pdoc->SciLineFromPosition(range.End().Position() - (whole ? 0 : 1));
+    if (first >= last || RangeContainsProtected(pdoc->LineStart(first), pdoc->LineEnd(last))) return;
+    const CommandUndoGroup group(*this);
+    for (auto destination = last; destination > 0 && destination >= first; --destination) {
+        const auto start = pdoc->LineStart(destination);
+        if (pdoc->CharAt(start - 1) != '\r') continue;
+        const auto end = pdoc->LineEnd(destination);
+        if (pdoc->CharAt(end) != '\n') continue;
+        const auto source = first + (last - destination);
+        if (pdoc->LineStart(source) == pdoc->LineEnd(source) && !pdoc->InsertString(end, "\r")) return;
+    }
+    if (!whole) {
+        ScintillaBase::KeyCommand(Message::LineReverse);
+        return;
+    }
+    // LineReverse treats the end as exclusive. An empty EOF row has no
+    // separator to include, so swap the outer pair before reversing the rest.
+    auto begin = first;
+    auto limit = last + 1;
+    const auto start = pdoc->LineStart(first);
+    if (pdoc->LineStart(last) == pdoc->LengthNoExcept()) {
+        const auto length = pdoc->LineEnd(first) - start;
+        if (length) {
+            auto copy = CopyDocumentRange(start, start + length);
+            if (InsertDocumentCopy(pdoc->LengthNoExcept(), std::move(copy)) != length) return;
+            if (!pdoc->DeleteChars(start, length)) return;
+        }
+        ++begin;
+        --limit;
+    }
+    if (limit - begin > 1) {
+        sel.RangeMain() = Scintilla::Internal::SelectionRange(pdoc->LineStart(limit), pdoc->LineStart(begin));
+        ScintillaBase::KeyCommand(Message::LineReverse);
+    }
+    const auto end = pdoc->LineEnd(last);
+    if (range.caret < range.anchor)
+        SetSelection(start, end);
+    else
+        SetSelection(end, start);
+}
+
+void EditorControl::Core::DuplicateSelectedLines() {
+    // Line mode excludes the final separator. Insert it before the copy,
+    // keeping the original endpoints and any following row in place.
+    const auto& range = sel.RangeMain();
+    const auto start = range.Start().Position();
+    const auto end = range.End().Position();
+    const auto next = LineSelectionRange(range.caret, range.anchor, true).End().Position();
+    const auto separator = next == end ? std::string(pdoc->EOLString()) : RangeText(end, next);
+    InsertLineCopy(start, end, separator);
+}
+
+bool EditorControl::Core::InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator) {
+    // Reserve native byte origins for the entire insertion before writing
+    // the separator. A rejected copy must not leave an extra blank line.
+    auto copy = CopyDocumentRange(start, end);
+    if ((separator == "\n" && end > 0 && pdoc->CharAt(end - 1) == '\r') ||
+        (separator == "\r" && (copy.bytes.empty() ? pdoc->CharAt(end) == '\n' : copy.bytes.starts_with('\n'))))
+        separator = "\r\n";
+    copy.bytes.insert(0, separator);
+    for (auto& span : copy.raw) {
+        span.start += static_cast<intptr_t>(separator.size());
+        span.end += static_cast<intptr_t>(separator.size());
+    }
+    return InsertDocumentCopy(end, std::move(copy)) != 0;
+}
+
+std::vector<Sci::Line> EditorControl::Core::DistinctCaretLines() const {
+    std::vector<Sci::Line> rows;
+    rows.reserve(sel.Count());
+    for (size_t i = 0; i < sel.Count(); ++i)
+        rows.push_back(pdoc->SciLineFromPosition(sel.Range(i).caret.Position()));
+    std::ranges::sort(rows, std::greater{});
+    rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+    return rows;
+}
+
+bool EditorControl::Core::DuplicateCaretLines() {
+    const bool native = !RawNativeBytes()->empty();
+    if (!native && (sel.Count() < 2 || sel.selType != Scintilla::Internal::Selection::SelTypes::stream)) return false;
+    const auto rows = DistinctCaretLines();
+    if (!native && rows.size() == sel.Count()) return false;
+
+    // Editor::Duplicate inserts once per range. Visit each original row
+    // once from the bottom, leaving every caret registered for adjustment.
+    for (const auto line : rows)
+        if (!InsertLineCopy(pdoc->LineStart(line), pdoc->LineEnd(line), pdoc->EOLString())) break;
+    return true;
+}
+
 bool EditorControl::Core::MoveStreamBlock(bool upwards) {
     const auto first = pdoc->SciLineFromPosition(SelectionStart().Position());
     const auto end = SelectionEnd().Position();
@@ -76,12 +185,19 @@ bool EditorControl::Core::MoveStreamBlock(bool upwards) {
     // A stream endpoint at the next line start excludes that row, even at EOF.
     if (last > first && end == pdoc->LineStart(last)) --last;
     if (upwards ? first == 0 : last + 1 >= pdoc->LinesTotal()) return false;
+    if (ProtectedLineMove(*this, first, last, upwards)) return false;
 
     auto& mode = pdoc->eolMode;
     wxON_BLOCK_EXIT_SET(mode, mode);
     if (!PrepareLineMove(window_, first, last, upwards, mode)) return false;
-    return RunNativeOperation(
-        [&] { ScintillaBase::WndProc(upwards ? Message::MoveSelectedLinesUp : Message::MoveSelectedLinesDown, 0, 0); });
+    // Editor::MoveSelectedLines derives the source line from its screen
+    // position. Hidden rows share that position with the next visible row.
+    if (!pcs->GetVisible(first) && !pdoc->IsReadOnly()) {
+        WndProc(Message::EnsureVisible, first, 0);
+        if (!pcs->GetVisible(first)) return false;
+    }
+    ScintillaBase::WndProc(upwards ? Message::MoveSelectedLinesUp : Message::MoveSelectedLinesDown, 0, 0);
+    return true;
 }
 
 void EditorControl::MoveLines(bool upwards) {
@@ -98,41 +214,64 @@ void EditorControl::MoveLines(bool upwards) {
     auto last = std::max(caretLine, anchorLine);
     if (!singleLine && !includeLastRow && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
     if (upwards ? first == 0 : last + 1 >= Send(Message::GetLineCount)) return;
+    // Check before navigating to the destination or collapsing a shaped selection.
+    if (singleLine) {
+        const auto lower = upwards ? first : first + 1;
+        if (core_->RangeContainsProtected(Send(Message::PositionFromLine, lower - 1),
+                                          Send(Message::GetLineEndPosition, lower)))
+            return;
+    } else if (ProtectedLineMove(*core_, first, last, upwards)) {
+        return;
+    }
 
     const CommandUndoGroup group(*core_);
-    if (singleLine) {
-        const auto destination = caretLine + (upwards ? -1 : 1);
-        const auto start = Send(Message::PositionFromLine, caretLine);
-        if (!upwards) Send(Message::GotoLine, destination);
-        Send(Message::LineTranspose);
-        const auto target = Send(Message::PositionFromLine, destination);
-        SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
-        Send(Message::ChooseCaretX);
-    } else {
-        const bool finalBlank = includeLastRow && Send(Message::PositionFromLine, last) == Send(Message::GetLength);
-        // Line mode would expand the core's exclusive end to include the
-        // following line. Select the exact block once, including empty lines.
-        if (includeLastRow) {
-            Send(Message::SetSel, Send(Message::PositionFromLine, first), Send(Message::PositionFromLine, last + 1));
-        } else if (Send(Message::GetSelections) > 1) {
-            // ClearSelection would delete all ranges while copying only the main block.
-            Send(Message::SetSel, anchor, caret);
-        }
-        // An empty final line has no bytes to include in the stream range.
-        // Move the preceding part first, then swap the final two lines.
-        if (!core_->MoveStreamBlock(upwards)) return;
-        if (upwards) {
-            if (finalBlank && !Send(Message::GetReadOnly)) {
-                Send(Message::GotoLine, last);
-                Send(Message::LineTranspose);
-            }
-            --first;
+    core_->RunSelectionEdit([&] {
+        if (singleLine) {
+            const auto destination = caretLine + (upwards ? -1 : 1);
+            const auto start = Send(Message::PositionFromLine, caretLine);
+            const auto end = Send(Message::GetLineEndPosition, caretLine);
+            const bool align = !includeLastRow && !Send(Message::GetReadOnly);
+            const auto offset = [&](intptr_t position, intptr_t other) {
+                if (!align) return position - start;
+                // Transpose moves content only. A byte inside CRLF belongs
+                // at the end of this row even when the destination uses LF.
+                const auto direction = position < other ? BoundaryDirection::Backward : BoundaryDirection::Forward;
+                return std::min(end, SnapToCharacterBoundary(*this, position, direction)) - start;
+            };
+            const auto anchorOffset = offset(anchor, caret);
+            const auto caretOffset = offset(caret, anchor);
+            if (!upwards) Send(Message::GotoLine, destination);
+            Send(Message::LineTranspose);
+            const auto target = Send(Message::PositionFromLine, destination);
+            SetSelectionAfterEdit(*this, target + anchorOffset, target + caretOffset);
+            Send(Message::ChooseCaretX);
         } else {
-            ++first;
-            last += 2;
+            const bool finalBlank = includeLastRow && Send(Message::PositionFromLine, last) == Send(Message::GetLength);
+            // Line mode would expand the core's exclusive end to include the
+            // following line. Select the exact block once, including empty lines.
+            if (includeLastRow) {
+                Send(Message::SetSel, Send(Message::PositionFromLine, first),
+                     Send(Message::PositionFromLine, last + 1));
+            } else if (Send(Message::GetSelections) > 1) {
+                // ClearSelection would delete all ranges while copying only the main block.
+                Send(Message::SetSel, anchor, caret);
+            }
+            // An empty final line has no bytes to include in the stream range.
+            // Move the preceding part first, then swap the final two lines.
+            if (!core_->MoveStreamBlock(upwards)) return;
+            if (upwards) {
+                if (finalBlank && !Send(Message::GetReadOnly)) {
+                    Send(Message::GotoLine, last);
+                    Send(Message::LineTranspose);
+                }
+                --first;
+            } else {
+                ++first;
+                last += 2;
+            }
+            const auto start = Send(Message::PositionFromLine, first);
+            const auto end = Send(Message::PositionFromLine, last);
+            Send(Message::SetSel, caret < anchor ? end : start, caret < anchor ? start : end);
         }
-        const auto start = Send(Message::PositionFromLine, first);
-        const auto end = Send(Message::PositionFromLine, last);
-        Send(Message::SetSel, caret < anchor ? end : start, caret < anchor ? start : end);
-    }
+    });
 }

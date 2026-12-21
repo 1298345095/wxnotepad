@@ -387,9 +387,341 @@ void RepeatedColumnDeletion(EditorControl* editor) {
         check();
     }
 }
+void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const auto command : {DelWordLeft, DelWordRight, DelWordRightEnd}) {
+        const bool left = command == DelWordLeft;
+        const auto before = left ? "keep words" : "words keep";
+        const auto after = left ? "keep " : command == DelWordRightEnd ? " keep" : "keep";
+        for (const bool reverse : {false, true}) {
+            const auto first = left ? 7 : 0;
+            const auto second = left ? 10 : 2;
+            const auto a = reverse ? second : first;
+            const auto b = reverse ? first : second;
+            TestEditor::ResetStream(editor, before, a, a);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AddSelection, b, b);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == after, "overlapping word messages cannot delete the neighboring word");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == a && editor->Send(GetSelectionNCaret, 1) == b,
+                    "Undo restores both overlapping word carets in their original order");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo preserves the neighboring word");
+        }
+    }
+    struct Fixture {
+        const char* before;
+        intptr_t first;
+        intptr_t second;
+        bool left;
+        const char* after;
+        intptr_t remainingSpace = 0;
+    };
+    for (const auto& [before, first, second, left, after, unusedSpace] :
+         {Fixture{"keep word\n  text", 9, 12, true, "keep \ntext"},
+          Fixture{"keep word\r\ntext", 9, 11, true, "keep text"}, Fixture{"one two\n\ntext", 0, 8, false, "two\ntext"},
+          Fixture{"keep words", 7, 10, true, "keep "}, Fixture{"words keep", 0, 2, false, "keep"}}) {
+        for (const bool reverse : {false, true}) {
+            const auto a = reverse ? second : first;
+            const auto b = reverse ? first : second;
+            TestEditor::ResetStream(editor, before, a, a);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AddSelection, b, b);
+            NativeSearch::Command(frame, commands[left ? 2 : 3]);
+            Require(TestEditor::Text(editor) == after,
+                    "word deletion respects each caret's original word or line boundary");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == a && editor->Send(GetSelectionNCaret, 1) == b,
+                    "one Undo restores both word deletion carets");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo restores only the requested word deletions");
+        }
+    }
+    const auto spaces = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const auto& [before, caret, other, left, after, remainingSpace] :
+         {Fixture{"keep word\n  text", 9, 12, true, "keep \ntext"},
+          Fixture{"one two\n\ntext", 8, 0, false, "two\ntext"}, Fixture{"aa\nBBB\n\ncc", 2, 7, false, "aa  BBB\ncc"},
+          Fixture{"keep word\n\ncc", 10, 9, true, "keep \n\ncc", 1}}) {
+        TestEditor::ResetStream(editor, before, caret, caret);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+        editor->Send(AddSelection, other, other);
+        NativeSearch::Command(frame, commands[left ? 2 : 3]);
+        Require(TestEditor::Text(editor) == after, "a virtual caret cannot borrow the other row's deletion command");
+        Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == remainingSpace,
+                "Backspace on an empty row retreats by one virtual space");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                "Undo restores virtual columns before word deletion");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo keeps text outside both deletion ranges");
+    }
+    editor->Send(SetVirtualSpaceOptions, spaces);
+}
+void VirtualForwardDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto spaces = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const auto command : {Clear, DelLineRight, DelWordRight, DelWordRightEnd}) {
+        TestEditor::ResetStream(editor, "end", 3, 3);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "end" && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                "forward deletion in virtual space beyond EOF does not insert padding");
+        if (command == DelWordRight || command == DelWordRightEnd) continue;
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, "a\nbX", reverse ? 3 : 1, reverse ? 3 : 1);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AddSelection, reverse ? 1 : 3, reverse ? 1 : 3);
+            const auto row = reverse ? 1 : 0;
+            editor->Send(SetSelectionNAnchorVirtualSpace, row, 2);
+            editor->Send(SetSelectionNCaretVirtualSpace, row, 2);
+            editor->Send(command);
+            editor->Send(command);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "a\nb" && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, row) == 2,
+                        "forward deletion skips a virtual caret and only removes real text on the other row");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\nbX" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, row) == 2,
+                    "one Undo restores the deleted character without virtual padding");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    TestEditor::ResetStream(editor, "a\nb", 1, 1);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "a  b", "a single virtual Delete can still join the next line");
+    editor->Send(SetVirtualSpaceOptions, spaces);
+}
+void MixedWordSelections(EditorFrame* frame, const std::array<int, 4>& commands) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    constexpr auto before = "keep this word\n  other";
+    for (const bool left : {false, true}) {
+        for (const bool backwards : {false, true}) {
+            TestEditor::ResetStream(editor, before);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor->Send(Undo);
+            editor->Send(SetSel, backwards ? 9 : 5, backwards ? 5 : 9);
+            editor->Send(AddSelection, 17, 17);
+            NativeSearch::Command(frame, commands[left ? 2 : 3]);
+            Require(TestEditor::Text(editor) == before && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetSelectionEmpty) && editor->Send(GetCurrentPos) == 17 &&
+                        !editor->Send(CanUndo) && editor->Send(CanRedo),
+                    "word commands collapse a secondary selection without deleting adjacent words or consuming Redo");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == std::string(before) + "!", "pending Redo remains usable");
+        }
+    }
+}
+void OvertypeX(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->Send(SetOvertype, 1);
+    wxKeyEvent event(wxEVT_CHAR);
+    event.m_keyCode = event.m_uniChar = 'x';
+    event.SetEventObject(editor);
+    editor->GetEventHandler()->ProcessEvent(event);
+    editor->Send(SetOvertype, 0);
+}
+void InteriorCharacterCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "b";
+        const auto end = static_cast<intptr_t>(before.size() - 1);
+        for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, EditToggleOvertype}) {
+            const bool overtype = command == EditToggleOvertype;
+            const bool back = command == DeleteBack || command == DeleteBackNotLine;
+            const bool keepLine = unit == "\r\n" && command == DeleteBackNotLine;
+            const auto after = keepLine ? before : overtype ? (unit == "\r\n" ? "ax\r\nb" : "axb") : "ab";
+            for (intptr_t pos = 2; pos < end; ++pos) {
+                for (const bool multiple : {false, true}) {
+                    if (multiple && unit == "\r\n") continue;
+                    TestEditor::ResetStream(editor, before.c_str(), pos, pos);
+                    if (multiple) editor->Send(AddSelection, back ? end : 1, back ? end : 1);
+                    if (overtype)
+                        OvertypeX(editor);
+                    else
+                        editor->Send(command);
+                    Require(TestEditor::Text(editor) == after && editor->Send(GetSelections) == 1,
+                            "interior Delete, Backspace and overtype carets cannot split a character or consume its "
+                            "neighbor");
+                    if (keepLine) {
+                        Require(!editor->Send(CanUndo), "Backspace without line joining leaves CRLF intact");
+                        continue;
+                    }
+                    editor->Send(Undo);
+                    Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                            "one Undo restores the character at an interior caret");
+                    editor->Send(Redo);
+                    Require(TestEditor::Text(editor) == after, "Redo changes only the original character");
+                }
+            }
+        }
+    }
+}
+void OvertypeOverlappingCharacter(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const std::string unit : {"中", "😀"}) {
+        const auto before = "a" + unit + "bc";
+        const auto end = static_cast<intptr_t>(1 + unit.size());
+        for (const bool caretFirst : {false, true}) {
+            for (const auto caret : {intptr_t{1}, end - 1, end}) {
+                const int start = caret == 1 ? 2 : 1;
+                TestEditor::ResetStream(editor, before.c_str(), caretFirst ? caret : start,
+                                        caretFirst ? caret : start + 1);
+                editor->Send(AddSelection, caretFirst ? start + 1 : caret, caretFirst ? start : caret);
+                Require(editor->Send(GetSelections) == 2, "a partial selection and a separate caret");
+                OvertypeX(editor);
+                const auto expected = caret == end ? "axxc" : "axbc";
+                Require(TestEditor::Text(editor) == expected,
+                        "overtype replaces the same character once and preserves an adjacent target");
+                if (caret != end) {
+                    wxKeyEvent event(wxEVT_CHAR);
+                    event.m_keyCode = event.m_uniChar = 'y';
+                    event.SetEventObject(editor);
+                    editor->GetEventHandler()->ProcessEvent(event);
+                    Require(TestEditor::Text(editor) == "axybc", "the next character is inserted once per target");
+                    editor->Send(Undo);
+                }
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "Undo restores both targets");
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == expected && editor->Send(GetSelections) == (caret == end ? 2 : 1),
+                        "Redo restores one caret per complete character");
+            }
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+}
+void ProtectedCharacterDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr int protectedStyle = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    const auto policy = editor->Send(GetBackSpaceUnIndents);
+    const auto indent = editor->Send(GetIndent);
+    editor->Send(SetIndent, 4);
+    for (const int setting : {1, 2}) {
+        editor->Send(SetBackSpaceUnIndents, setting);
+        TestEditor::ResetStream(editor, "    abc", 4, 4);
+        editor->Send(StartStyling, 1);
+        editor->Send(SetStyling, 1, protectedStyle);
+        editor->Send(DeleteBack);
+        Require(TestEditor::Text(editor) == "    abc" && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(GetCurrentPos) == 4 && editor->Send(GetAnchor) == 4,
+                "Backspace cannot rewrite indentation or delete spaces containing a protected byte");
+    }
+    editor->Send(SetIndent, indent);
+    editor->Send(SetBackSpaceUnIndents, policy);
+    for (const bool multiple : {false, true}) {
+        TestEditor::ResetStream(editor, "a中b!", 1, 1);
+        if (multiple) editor->Send(AddSelection, 4, 4);
+        editor->Send(StartStyling, 3);
+        editor->Send(SetStyling, 1, protectedStyle);
+        OvertypeX(editor);
+        Require(TestEditor::Text(editor) == (multiple ? "a中x!" : "a中b!") &&
+                    editor->Send(GetSelectionNCaret, 0) == 1 && bool(editor->Send(CanUndo)) == multiple,
+                "overtype skips a protected UTF-8 character without inserting beside it");
+        if (multiple) {
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a中b!" && !editor->Send(CanUndo),
+                    "Undo restores the writable overtype without touching protected text");
+        }
+    }
+    for (const std::string_view input : {"a\r\nb", "a中b"}) {
+        const auto end = static_cast<intptr_t>(input.size() - 1);
+        for (const bool back : {false, true}) {
+            const auto caret = back ? end : 1;
+            TestEditor::ResetStream(editor, input.data(), caret, caret);
+            const auto protectedByte = back ? 1 : end - 1;
+            editor->Send(StartStyling, protectedByte);
+            editor->Send(SetStyling, 1, protectedStyle);
+            Require(editor->Send(GetStyleIndexAt, protectedByte) == protectedStyle, "protect the far byte");
+            const auto command = back ? DeleteBack : Clear;
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetCurrentPos) == caret && editor->Send(GetAnchor) == caret,
+                    "Delete and Backspace preserve a partially protected CRLF or UTF-8 character");
+            editor->Send(StartStyling, protectedByte);
+            editor->Send(SetStyling, 1, 0);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "ab" && editor->Send(CanUndo),
+                    "removing protection allows deletion of the complete character");
+        }
+    }
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
+    editor->Send(SetLexer, lexer);
+}
+
 void SelectedLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    for (const auto command : {DelLineLeft, DelLineRight}) {
+        constexpr auto before = "keep\rabc\nnext";
+        const bool left = command == DelLineLeft;
+        TestEditor::ResetStream(editor, before, left ? 7 : 6, left ? 8 : 5);
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        editor->Send(AddSelection, left ? 6 : 7, left ? 5 : 8);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
+                "deleting from multiple selected ranges cannot erase the neighboring row");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    !editor->Send(GetSelectionEmpty),
+                "one Undo restores both selected ranges before line deletion");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "keep\r\nnext", "Redo keeps the neighboring rows");
+        const auto edge = command == DelLineLeft ? 8 : 5;
+        for (const bool reverse : {false, true}) {
+            const auto first = reverse ? 6 : edge;
+            const auto second = reverse ? edge : 6;
+            TestEditor::ResetStream(editor, before, first, first);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AddSelection, second, second);
+            editor->Send(command);
+            if (TestEditor::Text(editor) != "keep\r\nnext")
+                std::println(stderr, "overlap left={} reverse={} text={:?}", command == DelLineLeft, reverse,
+                             TestEditor::Text(editor));
+            Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetCurrentPos) == 6,
+                    "overlapping line deletions cannot reach another row after CR and LF join");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == first && editor->Send(GetSelectionNCaret, 1) == second,
+                    "Undo restores both carets on the original row");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
+                    "Redo leaves the caret after the joined CRLF");
+        }
+    }
     struct Case {
         const char* input;
         int anchor, caret;
@@ -404,6 +736,29 @@ void SelectedLineDeletion(EditorControl* editor) {
     };
     const auto lexer = editor->Send(GetLexer);
     editor->Send(SetLexer, SCLEX_CONTAINER);
+    constexpr int protectedStyle = 60;
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    for (const bool blank : {false, true}) {
+        const auto input = blank ? "a\n\r\nq" : "a\nBC\r\nq";
+        TestEditor::ResetStream(editor, input, 2, 2);
+        // Protect the second byte of the row, away from the caret.
+        editor->Send(StartStyling, 3);
+        editor->Send(SetStyling, 1, protectedStyle);
+        Require(editor->Send(GetStyleIndexAt, 3) == protectedStyle, "apply protection to the caret row");
+        if (blank)
+            editor->DeleteWord(false);
+        else
+            editor->DeleteLine();
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(GetCurrentPos) == 2 && editor->Send(GetAnchor) == 2,
+                "Delete Line and forward word deletion on a blank line respect protected bytes");
+        editor->Send(SetSel, 0, 0);
+        editor->DeleteLine();
+        Require(TestEditor::Text(editor) == input + 2 && editor->Send(CanUndo),
+                "a protected row does not block deletion of its writable neighbor");
+    }
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
     for (const bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "a\nB\nC\nnext", reverse ? 5 : 2, reverse ? 2 : 5);
         editor->Send(SetSelectionMode, lines);
@@ -470,7 +825,6 @@ void SelectedLineDeletion(EditorControl* editor) {
                     editor->Send(GetSelectionMode) == lines,
                 "read-only deletion retains the empty line selection");
 
-        constexpr int protectedStyle = 60;
         TestEditor::ResetStream(editor, "a\r\nq");
         editor->Send(SetSelectionMode, lines);
         editor->Send(StyleSetChangeable, protectedStyle, 0);
@@ -606,6 +960,22 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == "  \x81]!x" && *editor->RawNativeBytes() == NativeByteRanges{{2, 4}},
             "undo restores spaces and the native pair");
+    for (const auto command : {DelWordLeft, DelWordRight, DelWordRightEnd}) {
+        const bool left = command == DelWordLeft;
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("!\x81] !", {{1, 3}});
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSel, 2, 2);
+        editor->Send(AddSelection, left ? 3 : 1, left ? 3 : 1);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == (command == DelWordRight ? "!!" : "! !") &&
+                    editor->RawNativeBytes()->empty(),
+                "two word carets on the same GBK pair remove it once and respect the trailing space boundary");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "!\x81] !" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}} &&
+                    editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+                "one Undo restores both native word carets and the full pair");
+    }
 
     for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelWordLeft, DelWordRight, DelWordRightEnd,
                                DelLineLeft, DelLineRight}) {
@@ -654,12 +1024,20 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         editor->ReplaceTargetWithNativeBytes("\x81]!", {{0, 2}});
         editor->Send(SetSel, position, position);
         editor->Send(EmptyUndoBuffer);
-        editor->Send(SetOvertype, 1);
-        wxKeyEvent event(wxEVT_CHAR);
-        event.m_keyCode = event.m_uniChar = 'x';
-        event.SetEventObject(editor);
-        editor->GetEventHandler()->ProcessEvent(event);
-        editor->Send(SetOvertype, 0);
+        constexpr int protectedStyle = 60;
+        const auto lexer = editor->Send(GetLexer);
+        editor->Send(SetLexer, SCLEX_CONTAINER);
+        editor->Send(StyleSetChangeable, protectedStyle, 0);
+        editor->Send(TextHeight);
+        editor->Send(StartStyling, 1 - position);
+        editor->Send(SetStyling, 1, protectedStyle);
+        OvertypeX(editor);
+        Require(TestEditor::Text(editor) == "\x81]!" && *editor->RawNativeBytes() == NativeByteRanges{{0, 2}} &&
+                    !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == position,
+                "overtype skips a GBK pair if either byte is protected");
+        editor->Send(StyleSetChangeable, protectedStyle, 1);
+        editor->Send(SetLexer, lexer);
+        OvertypeX(editor);
         Require(TestEditor::Text(editor) == "x!" && editor->RawNativeBytes()->empty(),
                 "overtype replaces the complete GBK pair at its start");
         TestEditor::RequireSelection(editor, 1, 1, "overtype keeps the caret after the new character");
@@ -667,6 +1045,80 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         Require(TestEditor::Text(editor) == "\x81]!" && *editor->RawNativeBytes() == NativeByteRanges{{0, 2}} &&
                     !editor->Send(CanUndo),
                 "Undo restores an overwritten GBK character");
+    }
+
+    for (const bool reverse : {false, true}) {
+        const std::string source = "a\x81!\x81]b";
+        const NativeByteRanges raw{{1, 2}, {3, 5}};
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(source, raw);
+        editor->Send(SetSel, reverse ? 3 : 2, reverse ? 3 : 2);
+        editor->Send(AddSelection, reverse ? 2 : 3, reverse ? 2 : 3);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(Clear);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\x{81}b" &&
+                        *editor->RawNativeBytes() == NativeByteRanges{{1, 2}} && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetCurrentPos) == 2,
+                    "deleting a separator and the pair to its right preserves the earlier isolated lead");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == raw &&
+                    editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+                "Undo restores both native runs before the separator was removed");
+        editor->Send(Redo);
+        check();
+    }
+    for (const bool overwrite : {false, true}) {
+        for (const bool reverse : {false, true}) {
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes("a\x81]!?", {{1, 3}});
+            editor->Send(SetSelection, reverse ? 2 : 1, reverse ? 2 : 1);
+            editor->Send(AddSelection, reverse ? 1 : 2, reverse ? 1 : 2);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            if (overwrite)
+                OvertypeX(editor);
+            else
+                editor->Send(Clear);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == (overwrite ? "ax!?" : "a!?") && editor->RawNativeBytes()->empty() &&
+                            editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (overwrite ? 2 : 1),
+                        "two carets on the same GBK pair cannot delete or overwrite its neighbor");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\x81]!?" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}} &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == (reverse ? 1 : 2) &&
+                        !editor->Send(CanUndo),
+                    "Undo restores both original native carets and the primary position");
+            editor->Send(Redo);
+            check();
+        }
+    }
+
+    for (const bool reverse : {false, true}) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("a\x81]!?z", {{1, 3}});
+        editor->Send(SetSelection, reverse ? 2 : 1, reverse ? 2 : 1);
+        editor->Send(AddSelection, reverse ? 1 : 2, reverse ? 1 : 2);
+        editor->Send(AddSelection, 6, 5);
+        editor->Send(EmptyUndoBuffer);
+        OvertypeX(editor);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "ax!?x" && editor->RawNativeBytes()->empty() &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 5,
+                    "a separate selection does not make two carets overwrite the same GBK character twice");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\x81]!?z" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}} &&
+                    editor->Send(GetSelections) == 3 && editor->Send(GetCurrentPos) == 6 && !editor->Send(CanUndo),
+                "Undo restores the selected text and both native overtype carets");
+        editor->Send(Redo);
+        check();
     }
 
     const std::string before = "\x81]!\n\x81[!";
@@ -731,6 +1183,101 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
                 "Redo saves all three rows without either half of the GBK character");
     }
     TestEditor::UseFixedWidthFont(editor);
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+        const std::string source = "\x81X\x81\n\x81X\x81";
+        const NativeByteRanges marks{{0, 1}, {2, 3}, {4, 5}, {6, 7}};
+        editor->Send(ClearSelections);
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(source, marks);
+        const auto column = command == Clear ? 1 : 2;
+        editor->Send(SetRectangularSelectionAnchor, column);
+        editor->Send(SetRectangularSelectionCaret, column + 4);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(command);
+        const auto checkJoined = [&] {
+            Require(TestEditor::Text(editor) == "\x81\x81\n\x81\x81" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionEmpty),
+                    "column deletion joins two pairs of isolated GBK bytes");
+            Require(editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetSelectionNCaret, 1) == 5,
+                    "both column carets follow the newly joined native characters");
+        };
+        checkJoined();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == marks && !editor->Send(CanUndo),
+                "one Undo separates the native pairs on both rows");
+        editor->Send(Redo);
+        checkJoined();
+    }
+    const auto savedBackspace = editor->Send(GetBackSpaceUnIndents);
+    const auto savedIndent = editor->Send(GetIndent);
+    constexpr int smartBackspace = 2;
+    editor->Send(SetBackSpaceUnIndents, smartBackspace);
+    editor->Send(SetIndent, 4);
+    for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        for (const intptr_t spaces : {4, 5, 6, 7}) {
+            const std::string source = std::string("\x81Z") + std::string(spaces, ' ') + "!";
+            editor->Send(ClearSelections);
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(source, {{0, 2}});
+            editor->Send(SetSel, spaces + 2, spaces + 2);
+            editor->Send(EmptyUndoBuffer);
+            Require(editor->Send(GetColumn, spaces + 2, -1) == spaces + 1, "GBK pair occupies one column");
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "\x81Z   !", "smart Backspace stops at native column four");
+            TestEditor::RequireSelection(editor, 5, 5, "caret follows three remaining spaces after a GBK pair");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == source && !editor->Send(CanUndo), "Undo restores the native padding");
+            editor->Send(Redo);
+            TestEditor::RequireSelection(editor, 5, 5, "Redo restores the native indentation stop");
+        }
+        const std::string mixedRows = "a    !\n\x81Z      !";
+        editor->Send(ClearSelections);
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(mixedRows, {{7, 9}});
+        editor->Send(SetSelection, 5, 5);
+        editor->Send(AddSelection, 15, 15);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a   !\n\x81Z   !" && editor->Send(GetSelectionNCaret, 0) == 4 &&
+                    editor->Send(GetSelectionNCaret, 1) == 11 && editor->Send(GetBackSpaceUnIndents) == smartBackspace,
+                "ordinary and native rows use their own indentation stops without changing Backspace settings");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == mixedRows && !editor->Send(CanUndo),
+                "one Undo restores padding at both carets");
+        const auto additional = editor->Send(GetAdditionalSelectionTyping);
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        editor->Send(SetSel, 0, 1);
+        editor->Send(AddSelection, 15, 15);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a    !\n\x81Z   !" && editor->Send(GetCurrentPos) == 12,
+                "a filtered secondary selection cannot change the main GBK indentation stop");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == mixedRows && !editor->Send(CanUndo),
+                "one Undo restores the filtered native padding");
+        editor->Send(SetAdditionalSelectionTyping, additional);
+        for (const bool native : {true, false}) {
+            const std::string source = native ? "abc\x81    \x81" : "A\r    \nB";
+            const auto expected = native ? "abc\x81\x81" : "A\r\nB";
+            const auto caret = native ? 8 : 6;
+            const auto after = native ? 5 : 3;
+            const NativeByteRanges marks = native ? NativeByteRanges{{3, 4}, {8, 9}} : NativeByteRanges{};
+            editor->Send(ClearSelections);
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(source, marks);
+            editor->Send(SetSel, caret, caret);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == expected, "smart Backspace clears all four separating spaces");
+            TestEditor::RequireSelection(editor, after, after, "smart Backspace skips the joined pair");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == marks && !editor->Send(CanUndo),
+                    "one Undo restores the separating spaces");
+            editor->Send(Redo);
+            TestEditor::RequireSelection(editor, after, after, "Redo restores the smart Backspace caret");
+        }
+    }
+    editor->Send(SetIndent, savedIndent);
+    editor->Send(SetBackSpaceUnIndents, savedBackspace);
     const std::string outer = "0123456789";
     const std::string projected = outer + "\n\x81]!\n" + outer;
     const auto middle = static_cast<intptr_t>(outer.size() + 1);
@@ -741,10 +1288,10 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
     const auto bottom = editor->Send(PositionFromLine, 2);
+    intptr_t column = 1;
     for (const bool reverse : {false, true}) {
         // Grow the rectangle until it first covers the glyph on the middle row.
-        intptr_t column = 1;
-        for (; column < middle; ++column) {
+        for (column = 1; column < middle; ++column) {
             editor->Send(SetRectangularSelectionAnchor, reverse ? bottom + column : 0);
             editor->Send(SetRectangularSelectionCaret, reverse ? 0 : bottom + column);
             if (editor->Send(GetSelectionNEnd, 1) > middle) break;
@@ -791,7 +1338,59 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         editor->Send(SetRectangularSelectionCaret, reverse ? middle - 1 : bottom + middle - 1);
         Require(editor->Send(GetSelectionNStart, 1) != middle + 1,
                 "a selection starting inside the GBK character cannot leave its lead behind");
+
+        const auto from = reverse ? bottom + column : column;
+        editor->Send(SetSel, from, from);
+        editor->Send(ChooseCaretX);
+        editor->Send(reverse ? LineUp : LineDown);
+        TestEditor::RequireSelection(editor, middle + 2, middle + 2, "vertical motion passes the GBK trail");
+        editor->Send(reverse ? LineDown : LineUp);
+        TestEditor::RequireSelection(editor, from, from, "vertical motion retains the original display column");
+        editor->Send(reverse ? LineUpExtend : LineDownExtend);
+        TestEditor::RequireSelection(editor, from, reverse ? middle : middle + 2,
+                                     "vertical extension includes both bytes of the GBK character");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) ==
+                        (reverse ? outer + "\n" + remaining : outer.substr(0, column) + "!\n" + outer) &&
+                    editor->RawNativeBytes()->empty(),
+                "vertical selection deletion keeps adjacent punctuation and ordinary text");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == projected && *editor->RawNativeBytes() == marked && !editor->Send(CanUndo),
+                "Undo restores both lines and the full native pair after a vertical selection");
     }
+    // One page of movement leaves one visible line in common.
+    const auto page = editor->Send(LinesOnScreen) - 1;
+    Require(page > 0, "the editor shows at least two lines");
+    const auto padding = std::string(page, '\n');
+    const auto target = static_cast<intptr_t>(outer.size()) + page;
+    const auto last = target + 3 + page;
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(outer + padding + "\x81]!" + padding + outer, {{target, target + 2}});
+    for (const bool reverse : {false, true}) {
+        const auto from = reverse ? last + column : column;
+        editor->Send(GotoPos, from);
+        editor->Send(ChooseCaretX);
+        editor->Send(reverse ? PageUpExtend : PageDownExtend);
+        TestEditor::RequireSelection(editor, from, reverse ? target : target + 2,
+                                     "page extension includes both bytes of the GBK character");
+    }
+    const auto pair = page + middle;
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(padding + projected + padding, {{pair, pair + 2}});
+    for (const bool up : {false, true}) {
+        const auto from = page + (up ? bottom : 0) + column;
+        const auto top = up ? 1 : page + 1;
+        for (const auto command : {up ? LineScrollUp : LineScrollDown, MoveCaretInsideView}) {
+            editor->Send(SetSel, from, from);
+            editor->Send(ChooseCaretX);
+            editor->Send(SetFirstVisibleLine, command == MoveCaretInsideView ? top : up ? 2 : page);
+            editor->Send(command);
+            TestEditor::RequireSelection(editor, pair + 2, pair + 2, "scrolling keeps the caret outside a GBK pair");
+            if (command != MoveCaretInsideView)
+                Require(editor->Send(GetFirstVisibleLine) == top, "caret repair preserves one-line scrolling");
+        }
+    }
+    editor->Send(SetSavePoint);
     Require(frame->NewDocument(), "close native word fixture");
 }
 void FilePolicy(EditorFrame* frame, const std::array<int, 4>& commands) {
@@ -848,10 +1447,16 @@ private:
         try {
             Require(ready, "owned native frame is presented");
             const auto commands = MenuCommands(frame, language);
+            WordDeletionAtCarets(frame, commands);
+            VirtualForwardDeletion(frame->Editor());
+            InteriorCharacterCarets(frame->Editor());
+            OvertypeOverlappingCharacter(frame->Editor());
+            MixedWordSelections(frame, commands);
             NativeWordDeletion(frame, commands);
             OriginalEditing(frame, commands);
             FilePolicy(frame, commands);
             SelectedLineDeletion(frame->Editor());
+            ProtectedCharacterDeletion(frame->Editor());
             RepeatedColumnDeletion(frame->Editor());
             std::puts("PASS: original deletion menu, shortcuts and file policy");
             result_ = 0;

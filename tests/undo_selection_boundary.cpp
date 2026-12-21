@@ -52,6 +52,48 @@ void CheckCommand(EditorFrame* frame, const Sample& sample, bool grouped) {
                                  "Redo restores the completed command's selection despite intervening navigation");
 }
 
+void CheckLineCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto check = [&](const char* before, intptr_t caret, const char* after, intptr_t expected, auto edit) {
+        TestEditor::ResetStream(editor, before, caret, caret);
+        edit();
+        Require(TestEditor::Text(editor) == after, "line operation edits only the intended bytes");
+        TestEditor::RequireSelection(editor, expected, expected, "line edits keep the caret after the character");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "one Undo restores the line");
+        TestEditor::RequireSelection(editor, caret, caret, "Undo retains the original byte offset");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, expected, expected, "Redo keeps the caret after the character");
+    };
+    check("a中b", 2, "// a中b", 7, [&] { editor->ToggleLineComments("//", true); });
+    check("// a中b", 5, "a中b", 4, [&] { editor->ToggleLineComments("//", true); });
+    check("a中b", 2, "[a中b]", 5, [&] { editor->ModifyLines("[", "]"); });
+    check("中\nabc", 1, "中  \nabc", 3, [&] { editor->PadWithSpaces(); });
+    check("a中b", 2, "中b", 3, [&] { editor->StripFirstCharacter(); });
+    check("a中b", 2, "a中", 4, [&] { editor->StripLastCharacter(); });
+    check("ab\r\nc", 3, "b\r\nc", 3, [&] { editor->StripFirstCharacter(); });
+    check(" 中", 2, "中", 3, [&] { editor->StripLeadingBlanks(); });
+    check("中 ", 1, "中", 3, [&] { editor->StripTrailingBlanks(); });
+    check("\n中", 2, "中", 3, [&] { editor->RemoveBlankLines(false); });
+    TestEditor::ResetStream(editor, "中", 1, 1);
+    editor->StripTrailingBlanks();
+    editor->RemoveBlankLines(false);
+    TestEditor::RequireSelection(editor, 1, 1, "no-op cleanup leaves byte offsets alone");
+    editor->Send(SetReadOnly, 1);
+    editor->StripFirstCharacter();
+    editor->ModifyLines("[", "]");
+    TestEditor::RequireSelection(editor, 1, 1, "rejected line edits leave byte offsets alone");
+    editor->Send(SetReadOnly, 0);
+    Require(!editor->Send(CanUndo), "no-op and rejected edits create no history");
+    TestEditor::ResetStream(editor, "a中b文", 2, 2);
+    editor->Send(AddSelection, 6, 6);
+    editor->StripFirstCharacter();
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNAnchor, 0) == 3 &&
+                editor->Send(GetSelectionNCaret, 0) == 3 && editor->Send(GetSelectionNAnchor, 1) == 7 &&
+                editor->Send(GetSelectionNCaret, 1) == 7,
+            "the line edit repairs both carets without dropping a selection");
+}
+
 void CheckGroupedEdits(EditorControl* editor) {
     using enum Scintilla::Message;
     for (bool first : {true, false}) {
@@ -78,6 +120,7 @@ public:
             try {
                 Require(ready, "the owned editor is natively presented");
                 CheckGroupedEdits(frame->Editor());
+                CheckLineCarets(frame->Editor());
                 for (const auto& sample : samples)
                     for (const bool grouped : {false, true})
                         CheckCommand(frame, sample, grouped);

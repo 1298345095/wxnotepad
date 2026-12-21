@@ -27,6 +27,12 @@ absent. Reset All reloads Dark styles/custom colors, restores source filename
 extensions, and resets inheritance choices. Empty extension edits restore the
 source extension list; empty style strings are valid explicit values.
 
+The original limits are 127 UTF-16 units per style and 255 per filename
+extension list. A split surrogate pair becomes U+FFFD. Startup and theme
+loading keep the full Default Code Style and Default Text Style values so
+the font chooser can preserve custom attributes. Saving unrelated preferences
+preserves the complete INI fields.
+
 Original scheme imports merge present style keys and inheritance choices and
 ignore empty extension entries. Exports contain `[File Extensions]` and style
 sections named by stable original identities. The approved wxnotepad dialog

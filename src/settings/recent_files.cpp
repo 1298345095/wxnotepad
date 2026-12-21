@@ -56,11 +56,11 @@ int RecentFiles::ClampCapacity(long long capacity) {
     return static_cast<int>(std::clamp<long long>(capacity, MinimumCapacity, MaximumCapacity));
 }
 
-bool RecentFiles::Equal(const wxString& left, const wxString& right) {
+int RecentFiles::Compare(const wxString& left, const wxString& right) {
 #ifdef __WXMSW__
-    return CompareStringOrdinal(left.wc_str(), -1, right.wc_str(), -1, TRUE) == CSTR_EQUAL;
+    return CompareStringOrdinal(left.wc_str(), -1, right.wc_str(), -1, TRUE) - CSTR_EQUAL;
 #else
-    return left == right;
+    return left.Cmp(right);
 #endif
 }
 
@@ -86,7 +86,9 @@ void RecentFiles::ClearKeepingCurrent(std::vector<wxString>& history, const wxSt
 std::optional<wxString> RecentFiles::RemoveAt(std::vector<wxString>& history, size_t index) {
     if (index >= history.size()) return std::nullopt;
     const wxString removed = history[index];
-    history.erase(history.begin() + static_cast<std::ptrdiff_t>(index));
+    // The INI removal matches by path. A duplicate left in memory would
+    // otherwise be merged back as a new file on exit.
+    std::erase_if(history, [&](const auto& item) { return Equal(item, removed); });
     return removed;
 }
 

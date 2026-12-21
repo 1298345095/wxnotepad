@@ -14,11 +14,17 @@ the original separators at style transitions. These include adjacent word
 characters, CSS dimensions/colors/custom properties, adjacent plus/minus
 operators and spaces around CSS math operators. JavaScript compression keeps
 line terminators that may affect automatic semicolon insertion, including
-line breaks inside removed block comments.
+line breaks inside removed block comments. If deleting a selection inside
+a block comment would join an unselected `*` and `/` into a closing
+delimiter, Compress leaves the text and Undo history unchanged. When a
+selection ends inside a JavaScript comment, Compress keeps a preceding
+division operator separate from the comment's opening slash.
 
 Pretty uses the original brace stack and style-sensitive spacing, indentation,
-comment-line and statement rules. It preserves the original string, template,
-regular-expression and comment handling. It uses the current EOL mode and
+comment-line and statement rules. In the original `Bridge.cpp`, punctuation
+such as a comma or a property access dot can remove the newline after a
+line comment. Pretty keeps this newline so that the punctuation and the
+rest of its line stay outside the comment. It uses the current EOL mode and
 tab width/use-tabs settings. It performs no syntax validation. Compress replaces
 only when the output is shorter; Pretty replaces only when the byte lengths
 differ. Thus equal-length Pretty output is intentionally discarded, even when
@@ -53,10 +59,20 @@ selection offsets without changing the capture.
 
 The menu regressions also check partial CSS selections. Compress keeps
 adjacent values separate when removing the only gap or comment between
-them. Pretty preserves the difference between `&[hidden]` and `& [hidden]`,
+them. For example, `0/**/.5em` stays two values and `and/**/(` becomes
+`and (`. A selector such as `h1/**/.card` remains `h1.card`.
+Pretty preserves the difference between `&[hidden]` and `& [hidden]`,
 even when the selection ends immediately after `&`. To distinguish a nested
 pseudo-class from a declaration, both commands check the next rule boundary
 across line breaks and ignore punctuation in comments and strings.
+Both commands preserve escaped spaces and punctuation in CSS selectors,
+including when a selection starts just before or after the escaped byte.
+After a hexadecimal escape, the first space terminates the escape.
+In `.\31  .child`, the second space selects a descendant and must remain.
+The terminator can also be a tab, form feed or line break. CRLF counts
+as a single terminator even when the selection starts between CR and LF.
+In SCSS and Less, both commands keep a slash between values separate
+from a following `//` comment, including at either selection boundary.
 
 Pretty keeps CSS range comparisons and attribute matches intact, including
 when a selection ends between the two characters of `>=` or `~=`. The JavaScript

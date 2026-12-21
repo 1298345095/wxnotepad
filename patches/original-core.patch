@@ -613,11 +613,20 @@
  
  namespace Scintilla::Internal {
  
+@@ -347,7 +349,7 @@
+ 	SelectionPosition SCICALL SPositionFromLocation(Point pt, bool canReturnInvalid = false, bool charPosition = false, bool virtualSpace = true);
+ 	Sci::Position SCICALL PositionFromLocation(Point pt, bool canReturnInvalid = false, bool charPosition = false);
+ 	SelectionPosition SPositionFromLineX(Sci::Line lineDoc, int x);
+-	Sci::Position PositionFromLineX(Sci::Line lineDoc, int x);
++	virtual Sci::Position PositionFromLineX(Sci::Line lineDoc, int x);
+ 	Sci::Line SCICALL LineFromLocation(Point pt) const noexcept;
+ 	void SetTopLine(Sci::Line topLineNew) noexcept;
+ 
 @@ -560,6 +562,10 @@
  
  	virtual void CopyToClipboard(const SelectionText &selectedText) const = 0;
  	std::string RangeText(Sci::Position start, Sci::Position end) const;
-+	virtual NativeTextCopy PrepareDrop(std::string_view value) = 0;
++	virtual NativeTextCopy PrepareDrop(std::string_view value, SelectionPosition &position) = 0;
 +	virtual NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const = 0;
 +	virtual Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) = 0;
 +	virtual Sci::Position DeleteCharacterAt(Sci::Position position, bool backspace) = 0;
@@ -697,6 +706,24 @@
  	static VOID CALLBACK WorkCallback([[maybe_unused]] PTP_CALLBACK_INSTANCE instance, PVOID context, [[maybe_unused]] PTP_WORK work) {
  		WrapBlockWorker *worker = static_cast<WrapBlockWorker *>(context);
  		worker->DoWork();
+@@ -2145,7 +2161,7 @@
+ 	if (virtualSpace > 0) {
+ 		const Sci::Line line = pdoc->SciLineFromPosition(position);
+ 		const Sci::Position indent = pdoc->GetLineIndentPosition(line);
+-		if (indent == position) {
++		if (indent == position && !RangeContainsProtected(pdoc->LineStart(line), indent)) {
+ 			return pdoc->SetLineIndentation(line, pdoc->GetLineIndentation(line) + virtualSpace);
+ 		}
+ 		const std::string spaceText(virtualSpace, ' ');
+@@ -2181,7 +2197,7 @@
+ 	bool handled = false;
+ 	bool wrapOccurred = false;
+ 	{
+-		const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty() || inOverstrike);
++		const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty() || inOverstrike || sel.RangeMain().caret.VirtualSpace());
+ 		// enclose selection on typing punctuation, empty selection will be handled in Notification::CharAdded.
+ 		char encloseCh = '\0';
+ 		if (charSource == CharacterSource::DirectInput && sv.length() == 1 && !sel.Empty() && !sel.IsRectangular()) {
 @@ -2204,17 +2220,20 @@
  			SelectionRange *currentSel = *rit;
  			if (!RangeContainsProtected(*currentSel)) {
@@ -723,12 +750,16 @@
  						}
  					}
  					ClearSelectionRange(*currentSel);
-@@ -2221,19 +2240,19 @@
+@@ -2221,19 +2240,23 @@
  				} else if (inOverstrike) {
  					if (positionInsert < pdoc->LengthNoExcept()) {
  						if (!pdoc->IsPositionInLineEnd(positionInsert)) {
 -							pdoc->DelChar(positionInsert);
 +							positionInsert = DeleteCharacterAt(positionInsert, false);
++							if (positionInsert == Sci::invalidPosition) {
++								handled = true;
++								continue;
++							}
  							currentSel->ClearVirtualSpace();
  						}
  					}
@@ -821,7 +852,53 @@
  }
  
  void Editor::Undo() {
-@@ -2679,7 +2731,7 @@
+@@ -2637,6 +2689,10 @@
+ 		}
+ 		if (column <= indentation && (pdoc->backspaceUnindents & 1)) {
+ 			//const UndoGroup ugInner(pdoc);
++			if (vs.ProtectionActive() && RangeContainsProtected(pdoc->LineStart(lineCurrentPos), pdoc->GetLineIndentPosition(lineCurrentPos))) {
++				*posSelect = caretPosition;
++				return true;
++			}
+ 			*posSelect = pdoc->SetLineIndentation(lineCurrentPos, indentation - indentationChange);
+ 			return true;
+ 		}
+@@ -2648,6 +2704,10 @@
+ 			}
+ 			++pos;
+ 			if (pos == minPos) {
++				if (RangeContainsProtected(pos, caretPosition)) {
++					*posSelect = caretPosition;
++					return true;
++				}
+ 				pdoc->DeleteChars(pos, indentationChange);
+ 				*posSelect = pos;
+ 				return true;
+@@ -2665,7 +2725,21 @@
+ 		allowLineStartDeletion = false;
+ 	const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty());
+ 	if (sel.Empty()) {
+-		for (size_t r = 0; r < sel.Count(); r++) {
++		// Resolve smart tab stops from right to left without reordering the selections.
++		std::vector<std::pair<Sci::Position, size_t>> order;
++		if (sel.Count() > 1 && sel.selType == Selection::SelTypes::stream) {
++			order.reserve(sel.Count());
++			for (size_t i = 0; i < sel.Count(); ++i)
++				order.emplace_back(sel.Range(i).caret.Position(), i);
++			std::sort(order.rbegin(), order.rend());
++		}
++		for (size_t i = 0; i < sel.Count(); ++i) {
++			const size_t r = order.empty() ? i : order[i].second;
+ 			const Sci::Position caretPosition = sel.Range(r).caret.Position();
++			// An edit to the right can move this caret only if it covered it.
++			if (i && !order.empty() && caretPosition != order[i].first) {
++				sel.Range(r) = sel.Range(order[i - 1].second);
++				continue;
++			}
+-			if (!RangeContainsProtected(caretPosition - 1, caretPosition)) {
++			if (sel.Range(r).caret.VirtualSpace() || !RangeContainsProtected(caretPosition - 1, caretPosition)) {
+ 				if (const Sci::Position virtualSpace = sel.Range(r).caret.VirtualSpace()) {
+@@ -2679,7 +2753,7 @@
  							// SetEmptySelection
  							sel.Range(r) = SelectionRange(posSelect);
  						} else {
@@ -981,11 +1058,41 @@
  	}
  	if (sel.Count() && sel.IsRectangular()) {
  		SelectionPosition last = sel.Last();
-@@ -4744,6 +4817,7 @@
+@@ -4395,14 +4468,16 @@
+ 			} else {
+ 				const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
+-				const Sci::Position column = pdoc->GetColumn(caretPosition, lineCurrentPos);
++				const Sci::Position textColumn = WndProc(Message::GetColumn, caretPosition, lineCurrentPos);
++				const Sci::Position column = textColumn + sel.Range(r).caret.VirtualSpace();
+ 				if (column <= indentation && pdoc->tabIndents) {
+ 					const Sci::Position posSelect = pdoc->SetLineIndentation(lineCurrentPos, indentation - indentationStep);
+ 					sel.Range(r) = SelectionRange(posSelect);
+ 				} else {
+ 					const Sci::Position newColumn = std::max<Sci::Position>(0,
+ 						((column - 1) / pdoc->tabInChars) * pdoc->tabInChars);
+-					const Sci::Position newPos = pdoc->FindColumn(lineCurrentPos, newColumn);
+-					sel.Range(r) = SelectionRange(newPos);
++					const Sci::Position newPos = WndProc(Message::FindColumn, lineCurrentPos, newColumn);
++					const Sci::Position space = std::max<Sci::Position>(0, newColumn - textColumn);
++					sel.Range(r) = SelectionRange(SelectionPosition(newPos, space));
+ 				}
+ 			}
+ 		} else {	// Multiline or LineIndent
+@@ -4731,7 +4804,8 @@
+ 	if (inDragDrop == DragDrop::dragging)
+ 		dropWentOutside = false;
+ 
+-	const bool positionWasInSelection = PositionInSelection(position.Position());
++	const bool positionWasInSelection = position.VirtualSpace() && sel.Count() == 1
++		? sel.RangeMain().Contains(position) : PositionInSelection(position.Position());
+ 
+ 	const bool positionOnEdgeOfSelection =
+ 		(position == SelectionStart()) || (position == SelectionEnd());
+@@ -4744,6 +4818,7 @@
  
  		const UndoGroup ug(pdoc);
  
-+		auto convertedText = PrepareDrop(value);
++		auto convertedText = PrepareDrop(value, position);
  		SelectionPosition positionAfterDeletion = position;
  		if ((inDragDrop == DragDrop::dragging) && moving) {
  			// Remove dragged out text
@@ -1081,6 +1188,19 @@
  
  	case Message::SetModEventMask:
  		modEventMask = static_cast<ModificationFlags>(wParam);
+--- a/scintilla/src/Selection.cxx
++++ b/scintilla/src/Selection.cxx
+@@ -651,7 +651,9 @@
+ 			while (j < ranges.size()) {
+ 				if (ranges[i] == ranges[j]) {
+ 					ranges.erase(ranges.begin() + j);
+-					if (mainRange >= j)
++					if (mainRange == j)
++						mainRange = i;
++					else if (mainRange > j)
+ 						mainRange--;
+ 				} else {
+ 					j++;
 --- a/scintilla/src/SplitVector.h
 +++ b/scintilla/src/SplitVector.h
 @@ -151,12 +151,14 @@

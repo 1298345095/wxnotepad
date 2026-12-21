@@ -46,7 +46,8 @@ void Fixtures(EditorFrame* frame) {
         bool modified = true;
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
-    const std::array<Fixture, 23> fixtures = {{
+    const std::array<Fixture, 24> fixtures = {{
+        {true, "A\n中Z", 3, 0, "A 中Z", 5, 0},
         {false, "a\r\n  b\nc", 1, 8, "a   b c", 2, 7},
         {false, "ab\ncd\nef", 1, 4, "ab cd\nef", 1, 4},
         {false, "ab\ncd\nef", 4, 1, "ab cd\nef", 4, 1},

@@ -7,6 +7,7 @@
 #include "encoded_file_helpers.h"
 #include "native_transform_helpers.h"
 #include "editor/platform/custom_case.h"
+#include <SciLexer.h>
 #include "settings/settings_store.h"
 #include <wx/wx.h>
 #include <memory>
@@ -24,6 +25,63 @@ void Mapping(EditorFrame* frame) {
     editor->Send(Message::CustomCaseMapping, 1);
     Require(TestEditor::Text(editor) == "STRASSE FFI Ϊ́", "pinned Unicode mapping expands sharp s, ligature and Greek");
     TestEditor::RequireSelection(editor, 0, 18, "expansion preserves full selection");
+}
+void PartialCharacterMappings(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto command : {UpperCase, LowerCase, CustomCaseMapping}) {
+        const auto before = command == LowerCase ? "aÉb" : "aéb";
+        const auto after = command == LowerCase ? "aéb" : command == UpperCase ? "aÉb" : "a\\xE9b";
+        for (const int edge : {1, 3}) {
+            TestEditor::ResetStream(editor, before, 2, edge);
+            editor->Send(command, command == CustomCaseMapping ? CustomCaseCommand::CharacterToHex : 0);
+            Require(TestEditor::Text(editor) == after, "mapping a partial UTF-8 selection converts the entire letter");
+            const auto end = command == CustomCaseMapping ? 5 : 3;
+            TestEditor::RequireSelection(editor, edge == 1 ? end : 1, edge == 1 ? 1 : end,
+                                         "mapping preserves the direction of the full result");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                    "Undo restores the original UTF-8 letter");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo maps only the selected character");
+        }
+    }
+}
+void ProtectedMappings(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    editor->Send(SetMultipleSelection, 1);
+    bool preserved = true;
+    for (const auto command : {UpperCase, LowerCase, CustomCaseMapping}) {
+        for (const bool rectangle : {false, true}) {
+            TestEditor::ResetStream(editor, "aB\ncD", 2, 0);
+            if (rectangle) {
+                editor->Send(SetRectangularSelectionAnchor, 0);
+                editor->Send(SetRectangularSelectionCaret, 5);
+            } else {
+                editor->Send(AddSelection, 5, 3);
+            }
+            editor->Send(StartStyling, 3);
+            editor->Send(SetStyling, 2, locked);
+            Require(editor->Send(GetStyleIndexAt, 3) == locked, "protect the second mapping range");
+            editor->Send(command, command == CustomCaseMapping ? CustomCaseCommand::Invert : 0);
+            if (TestEditor::Text(editor) != "aB\ncD" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(GetSelections) != 2 || bool(editor->Send(SelectionIsRectangle)) != rectangle) {
+                std::println(stderr, "mapping {} rectangle={} changed protected ranges", std::to_underlying(command),
+                             rectangle);
+                preserved = false;
+            }
+        }
+    }
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    editor->Send(SetMultipleSelection, multiple);
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
+    Require(preserved, "mapping must not rewrite protected text or partially convert another range");
 }
 void Menus(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -286,6 +344,8 @@ public:
             try {
                 Require(presented, "private compositor must present the owned editor before native scenarios");
                 Mapping(frame);
+                PartialCharacterMappings(frame->Editor());
+                ProtectedMappings(frame->Editor());
                 Menus(frame);
                 Shortcuts(frame);
                 History(frame);

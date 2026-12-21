@@ -9,6 +9,7 @@
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
 #include "editor/completion_styles.h"
+#include "text/utf16_prefix.h"
 #include <ScintillaTypes.h>
 #include <ILexer.h>
 #include <ScintillaStructures.h>
@@ -696,7 +697,7 @@ public:
 } // namespace
 void WordCompletionSettings::SetFillUpPunctuation(const wxString& text) {
     wxString punctuation;
-    for (const wxUniChar ch : text.Left(WordCompletionLimits::MaxPunctuationCharacters))
+    for (const wxUniChar ch : Utf16::Prefix(text, WordCompletionLimits::MaxPunctuationCharacters))
         if (IsCompletionPunctuation(ch)) punctuation += ch;
     fillUpPunctuation = std::move(punctuation);
 }

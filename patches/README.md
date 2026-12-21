@@ -57,7 +57,10 @@ When updating Scintilla, compare these paths even if the patch applies cleanly.
 | `Document::BraceMatch` | [Brace matching](../src/editor/matching_brace.cpp) skips trail bytes while preserving nesting, scan offsets and lexer styles. | `original_matching_brace_commands`, `original_visual_brace_matching`, `original_auto_insertion` |
 | `Document::NextWordStart`, `NextWordEnd`, `WordPartLeft`, `WordPartRight`, `ExtendWordSelect`, `IsWordAt` and `Editor::DelWordOrLine` | [Word navigation, selection and deletion](../src/editor/native_word_deletion.cpp) use the DBCS classifier for marked spans. Keep ASCII-looking trail bytes inside non-ASCII word parts. Automatic whole-word highlighting checks both edges of each candidate. | `original_delete_menu_1033`, `native_undo_selection_command_boundary`, `live_position_selection_status`, `original_occurrence_marking` |
 | `Editor::HorizontalMove` and `Document::MovePositionOutsideChar` | [Character navigation](../src/editor/native_columns.cpp) keeps native pairs intact and steps over individual single-byte characters even when the bytes form valid UTF-8. Check rectangle corners after zoom and Undo. A nonempty range projected onto an intermediate row must include both bytes of a selected GBK character. | `live_position_selection_status`, `original_selection_preferences`, `original_delete_menu_1033`, `original_strip_characters` |
+| `Editor::CursorUpOrDown`, `PageMove` and `MoveCaretInsideView` | [Vertical movement](../src/editor/editor_core.cpp) keeps the preferred display column when a caret hits a native trail byte. Check that extending in either direction selects the whole pair and that single-line scrolling keeps its requested viewport. | `original_delete_menu_1033`, `original_navigation_bindings` |
+| `Editor::StartEndDisplayLine`, `VCHomeWrapPosition` and `LineEndWrapPosition` | [Wrapped Home and End](../src/editor/native_columns.cpp) stop at a complete character on the visual row. A repeated key must still reach the logical boundary with or without Shift. | `original_navigation_bindings` |
 | `Editor::ButtonDownWithModifiers`, `ButtonMoveWithModifiers` and `ButtonUpWithModifiers` | Check [mouse selection](../src/editor/editor_core.cpp) at a GBK trail byte. A click leaves an empty caret after the character. Shift+click includes both bytes in either direction. | `live_position_selection_status` |
+| `Editor::SPositionFromLocation`, `SetDragPosition` and `DropAt` | [Hit testing](../src/editor/editor_core.cpp) returns the lead byte for character queries and the end of the pair for insertion. Keep drop feedback and the actual move or copy at that same boundary. Check virtual columns both inside and beyond a selection ending at the same byte. | `live_position_selection_status`, `native_stream_drag`, `native_surface_initialization_failures` |
 | `Editor::ClearSelection`, `LineSelectionRange` and `LineCut` | Compare [clipboard transfers](../docs/observations/original-clipboard-transfer.md) with the final deletion range after filtering secondary selections. Preserve protected separators and trailing blank rows. When cutting explicitly selected rows between CR and a blank LF row, publish the complete separator and retain an LF to finish the CRLF. | `system_clipboard`, `original_line_clipboard_commands`, `original_clipboard_shapes`, `original_clipboard_swap`, `original_editing_keys`, `original_delete_menu_1033` |
 | `Editor::ThinRectangularRange`, `SetRectangularRange` and `SelectionIsRectangle` | After clearing a column, [check the selection mode](../src/editor/selection_scope.h) before using the range between the outer carets. Sorting and padding must keep each caret empty even when a corner lands on a short row. | `original_sort_lines`, `original_pad_spaces`, `replace_in_selection`, `original_code_format`, `original_shell_appearance` |
 | `Editor::Clear`, `DelCharBack`, `DelWordOrLine`, `LineDelete` and `Duplicate` | Check [column and line deletion](../src/editor/editor_core.cpp) with CR and LF on adjacent rows. Delete and Delete Line Right must skip virtual columns, including short rows inside a nonempty rectangle. Duplicating rows with a virtual bottom corner must exclude the following row. After Delete Line, only the remaining selected rows may be cleared. | `original_delete_menu_1033`, `original_duplicate_transpose`, `original_editing_keys` |
@@ -93,9 +96,32 @@ The patch has these narrowly scoped purposes:
   when duplicating selections or lines, moving lines, transposing or reversing
   lines. The host carries native ANSI byte ranges with the text during insertion
   so Save, Undo and Redo preserve their original encoding.
+- `Editor::DropAt` checks the virtual column for a single stream selection
+  before calling `Core::PrepareDrop`. The host clears the virtual column
+  when it includes the padding in the inserted bytes, so the core does
+  not add it twice.
+- `Selection::RemoveDuplicates` transfers the primary selection to the
+  surviving caret when the two coincide. Check nonadjacent selection
+  indices with `original_navigation_bindings` and `indentation_options`.
+- `Editor::DelCharBack` processes stream carets from right to left so
+  earlier edits cannot shift a later tab stop. `BackspaceUnindent` checks
+  the entire indentation or space run for protected styles. Check
+  `indentation_options` and `original_delete_menu_1033` on upgrades.
+- `Editor::Indent` uses the host's column queries for BackTab and retains
+  virtual space beyond the line end. Check short rectangular rows, blank
+  lines and retained GBK pairs with `indentation_options` on upgrades.
+- `Editor::RealizeVirtualSpace` appends spaces after protected indentation.
+  `InsertCharacter` groups virtual padding with typing, and `DelCharBack`
+  moves one virtual column even next to protected text. Check these cases
+  with `original_editing_keys` on upgrades.
+- `Editor::PositionFromLineX` is virtual so rectangle paste can advance
+  past a retained DBCS pair before inserting the next row. Check this
+  projection with `live_position_selection_status` on upgrades.
 - `Editor::Clear`, `DelCharBack` and overtype in `InsertCharacter` call
   `Core::DeleteCharacterAt`. The host deletes one character from a retained
-  ANSI range and returns its start for overtype. Ordinary text still uses
+  ANSI range and returns its start for overtype. A protected character
+  returns `Sci::invalidPosition` so overtype also skips insertion at that
+  caret. Ordinary text still uses
   `Document::DelChar` or `DelCharBack`. Check `original_delete_menu_1033`,
   `original_auto_insertion` and `native_undo_selection_command_boundary`
   when updating these calls.

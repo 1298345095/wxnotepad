@@ -108,7 +108,11 @@ public:
     void FormatCode(CodeFormatting command, const SyntaxDefinition& syntax);
     NativeByteSnapshot RawNativeBytes() const;
     bool IsNativeTrailByte(intptr_t position);
-    bool UsesNativeWordBoundaries() const;
+    bool UsesNativeCharacterBoundaries() const;
+    intptr_t NativeCharacterBoundary(intptr_t position, int direction);
+    bool IsNativePair(std::string_view bytes) const;
+    bool UsesDbcsCodePage() const;
+    bool IsNativeWordStart(intptr_t position);
     // Decode only literal native spans. Offsets remain core byte positions.
     std::string RangeUtf8(intptr_t start, intptr_t end);
     // Check any size limit in the original document's buffer encoding.
@@ -202,6 +206,7 @@ public:
     void SetCaretAppearance(CaretAppearance appearance);
     OccurrenceMarking& Occurrences() { return occurrences_; }
     void FlushPendingUIUpdate();
+    bool RangeContainsProtected(intptr_t start, intptr_t end) const;
     // Retain only native bytes and their DBCS trail bytes from hex escape spans.
     void PrepareHexReplacement(NativeTextCopy& replacement) const;
     // Requires a freshly revalidated match. Keep native bytes from both
@@ -216,6 +221,7 @@ private:
     // Interpret marked byte runs using the document's current ANSI page.
     std::optional<unsigned> nativeBufferCodePage_;
     friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);
+    friend bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage);
     class Core;
     template <typename Action> bool RunNativeEvent(Action&& action);
     template <typename Event, typename Handler>

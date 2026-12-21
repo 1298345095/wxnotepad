@@ -147,7 +147,7 @@ void OptionsEntry(EditorFrame* frame) {
     VisitCsv(frame, [](wxDialog* dialog) { dialog->Close(); });
     Require(TestEditor::Text(frame->Editor()) == text, "closing CSV Options preserves document bytes");
 }
-void FontInheritance(EditorFrame* frame) {
+void FontInheritance(EditorFrame* frame, const wxString& settingsPath) {
     const auto tsv = TestFiles::TemporaryDirectory("font-columns.tsv");
     TestFiles::WriteBytes(tsv, "A\tB\nC\tD\n");
     Require(frame->Open(TestFiles::Filename(tsv)).status == OpenStatus::Opened, "font fixture opens as TSV");
@@ -156,6 +156,8 @@ void FontInheritance(EditorFrame* frame) {
     constexpr intptr_t TextFontHundredths = 1300;
     constexpr intptr_t CodeFontHundredths = 1700;
     const auto codeStyle = frame->GetMenuBar()->FindMenuItem("Scheme", "Use Default Code Style");
+    const auto save = frame->GetMenuBar()->FindMenuItem("Settings", "Save Settings Now");
+    Require(save != wxNOT_FOUND, "CSV font inheritance can be saved explicitly");
     Require(codeStyle != wxNOT_FOUND && !frame->GetMenuBar()->IsChecked(codeStyle) &&
                 editor->Send(Message::StyleGetSizeFractional, defaultStyle) == TextFontHundredths,
             "CSV inherits the original plain-text font by default");
@@ -163,6 +165,9 @@ void FontInheritance(EditorFrame* frame) {
     Require(frame->GetMenuBar()->IsChecked(codeStyle) &&
                 editor->Send(Message::StyleGetSizeFractional, defaultStyle) == CodeFontHundredths,
             "Use Default Code Style applies the configured code font to CSV");
+    TestSyntax::Command(frame, save);
+    Require(SettingsStore(settingsPath).values.fonts.Scheme(SyntaxLanguage::Csv).useCode,
+            "CSV retains the selected code font after restarting");
     editor->Send(Message::Colourise, 0, -1);
     TestSyntax::Style(editor, 1, SCE_CSV_DELIMITER);
     TestSyntax::Style(editor, 2, SCE_CSV_COLUMN_1);
@@ -170,6 +175,9 @@ void FontInheritance(EditorFrame* frame) {
     Require(!frame->GetMenuBar()->IsChecked(codeStyle) &&
                 editor->Send(Message::StyleGetSizeFractional, defaultStyle) == TextFontHundredths,
             "CSV can return to the plain-text font without editing");
+    TestSyntax::Command(frame, save);
+    Require(!SettingsStore(settingsPath).values.fonts.Scheme(SyntaxLanguage::Csv).useCode,
+            "CSV retains the restored text font after restarting");
 }
 void Radio(wxDialog* dialog, const char* name) {
     auto* radio = wxDynamicCast(wxWindow::FindWindowByName(name, dialog), wxRadioButton);
@@ -472,7 +480,7 @@ public:
                 if (localized)
                     OptionsEntry(frame);
                 else {
-                    FontInheritance(frame);
+                    FontInheritance(frame, settings_->Path());
                     Oracle(frame);
                     OptionsEntry(frame);
                     Oracle(frame, true);

@@ -459,10 +459,10 @@ void FindReplaceDialog::ConfigureSearch(Submission action) {
     // A failed search may never move the selection. Retire the old
     // highlights on submission, while Find All manages its own bookmarks.
     const auto& previous = search_.Request();
-    if (request.query != previous.query || request.options != previous.options) {
-        if (action != Submission::FindAll && search_.MatchCount()) editor_.Occurrences().Clear();
-        if (action != Submission::ReplaceAll) ClearReplacementResult();
-    }
+    const bool searchChanged = request.query != previous.query || request.options != previous.options;
+    if (searchChanged && action != Submission::FindAll && search_.MatchCount()) editor_.Occurrences().Clear();
+    if (action != Submission::ReplaceAll && (searchChanged || request.replacement != previous.replacement))
+        ClearReplacementResult();
     search_.Configure(std::move(request));
     search_.Remember(replace_, seededTransform_.has_value());
     seededTransform_.reset();

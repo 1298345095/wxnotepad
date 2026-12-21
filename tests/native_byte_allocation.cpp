@@ -4,6 +4,7 @@
 #include "native_transform_helpers.h"
 #include "search/search_session.h"
 #include "file_helpers.h"
+#include "editor/platform/custom_case.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/latex_input.h"
 #include "editor/character_information.h"
@@ -281,16 +282,49 @@ void CheckRejectedReplacements(EditorControl& editor) {
             "one Undo restores the interrupted batch and its byte origins");
 }
 
+void TypeCharacter(EditorControl& editor, int ch) {
+    wxKeyEvent event(wxEVT_CHAR);
+    event.m_keyCode = event.m_uniChar = ch;
+    event.SetEventObject(&editor);
+    editor.GetEventHandler()->ProcessEvent(event);
+}
+
 void CheckReplacementInsertionFailure(EditorControl& editor) {
     const std::string original = "é é é é é é";
     const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
     bool retained = true;
-    for (const std::string_view operation : {"target", "native", "selection"}) {
+    const auto eol = editor.Send(GetEOLMode);
+    const auto tabs = editor.Send(GetUseTabs);
+    const auto indent = editor.Send(GetTabIndents);
+    const auto overtype = editor.Send(GetOvertype);
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 0);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor.Send(SetUseTabs, 1);
+    editor.Send(SetTabIndents, 0);
+    struct Replacement {
+        std::string_view operation;
+        bool filtered = false;
+    };
+    constexpr Replacement cases[]{{"target"},         {"native"},      {"selection"},      {"typing"},
+                                  {"enter"},          {"tab"},         {"overtype"},       {"typing", true},
+                                  {"overtype", true}, {"enter", true}, {"selection", true}};
+    for (const auto& [operation, filtered] : cases) {
         const bool native = operation == "native";
+        const bool overwrite = operation == "overtype";
+        editor.Send(SetOvertype, overwrite);
         EditorCoreObservation::SetNativeText(editor, original, raw);
         editor.Send(EmptyUndoBuffer);
         editor.Send(SetSavePoint);
-        editor.Send(SetSel, 2, 0);
+        const auto anchor = overwrite ? 0 : 2;
+        if (filtered) {
+            editor.Send(SetSel, 5, 3);
+            editor.Send(AddSelection, 0, anchor);
+        } else {
+            editor.Send(SetSel, anchor, 0);
+        }
         editor.Send(SetTargetStart, 0);
         editor.Send(SetTargetEnd, 2);
         // Inserting after removal of the first run needs a spare slot plus
@@ -300,30 +334,46 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
                 EditorCoreObservation::ReplaceNativeTarget(editor, "X", {{0, 1}});
             else if (operation == "selection")
                 editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+            else if (overwrite || operation == "typing")
+                TypeCharacter(editor, 'X');
+            else if (operation == "enter")
+                editor.Send(NewLine);
+            else if (operation == "tab")
+                editor.Send(Tab);
             else
                 editor.Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("X"));
         };
         RejectAllocation(&editor, raw.size() + (native ? 1 : 0), replace);
         if (TestEditor::Text(&editor) != original || editor.Send(GetModify) || editor.Send(CanUndo) ||
-            *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != 2 || editor.Send(GetCurrentPos) != 0) {
-            std::fprintf(stderr, "Rejected %s insertion left %lld bytes after target removal\n", operation.data(),
-                         static_cast<long long>(editor.Send(GetLength)));
+            *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != anchor || editor.Send(GetCurrentPos) != 0 ||
+            editor.Send(GetSelections) != (filtered ? 2 : 1) ||
+            (filtered && (editor.Send(GetSelectionNAnchor, 0) != 5 || editor.Send(GetSelectionNCaret, 0) != 3))) {
+            std::fprintf(stderr, "Rejected %s%s insertion left %lld bytes after target removal\n",
+                         filtered ? "filtered " : "", operation.data(), static_cast<long long>(editor.Send(GetLength)));
             retained = false;
             continue;
         }
         replace();
         const auto changed = editor.RawNativeBytes();
-        Require(TestEditor::Text(&editor) == "X é é é é é" && changed->size() == raw.size() - (native ? 0 : 1) &&
+        const char inserted = operation == "enter" ? '\n' : operation == "tab" ? '\t' : 'X';
+        const auto expected = inserted + original.substr(2);
+        Require(TestEditor::Text(&editor) == expected && changed->size() == raw.size() - (native ? 0 : 1) &&
                     changed->front().start == (native ? 0 : 2),
                 "retry records the intended inserted byte origins");
         editor.Send(Undo);
         Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
                 "retry after allocation failure is one undoable replacement");
         editor.Send(Redo);
-        Require(TestEditor::Text(&editor) == "X é é é é é" && *editor.RawNativeBytes() == *changed,
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == *changed,
                 "redo restores the insertion's prepared undo record");
         editor.Send(Undo);
     }
+    editor.Send(SetTabIndents, indent);
+    editor.Send(SetOvertype, overtype);
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+    editor.Send(SetUseTabs, tabs);
+    editor.Send(SetEOLMode, eol);
     Require(retained, "failed replacement insertion reservation keeps the original target");
 }
 
@@ -335,6 +385,412 @@ NativeByteRanges AppendRawRuns(std::string& original) {
         raw.push_back({start, start + 2});
     }
     return raw;
+}
+
+void CheckRejectedLineCopies(EditorControl& editor) {
+    std::string original = "head\n";
+    const auto raw = AppendRawRuns(original);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const auto command : {LineDuplicate, SelectionDuplicate}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto start = raw.front().start;
+        editor.Send(SetSel, start, start);
+        RejectAllocation(&editor, 2 * raw.size() + 1, [&] { editor.Send(command); });
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                    !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                "a rejected native line copy must not leave a standalone separator");
+        editor.Send(command);
+        const auto after = original + "\n" + original.substr(start);
+        Require(TestEditor::Text(&editor) == after && editor.RawNativeBytes()->size() == 2 * raw.size(),
+                "retry inserts both the separator and all copied native spans");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo after retry restores only the original line");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == after && editor.RawNativeBytes()->size() == 2 * raw.size(),
+                "Redo restores the complete native line copy");
+    }
+}
+
+void CheckRejectedCaretDeletion(EditorControl& editor) {
+    std::string original = "keep word\n  text\n";
+    const auto raw = AppendRawRuns(original);
+    for (const bool left : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetMultipleSelection, 1);
+        editor.Send(SetAdditionalSelectionTyping, 1);
+        if (left) {
+            editor.Send(SetSel, 9, 9);
+            editor.Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+            editor.Send(SetSelectionNCaretVirtualSpace, 0, 2);
+            editor.Send(AddSelection, 12, 12);
+        } else {
+            editor.Send(SetSel, 2, 1);
+            editor.Send(AddSelection, 5, 6);
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                        !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                    "a rejected caret deletion preserves the original document and history");
+            Require(editor.Send(GetSelections) == 2 && editor.Send(GetMainSelection) == 1 &&
+                        editor.Send(GetSelectionNAnchor, 0) == (left ? 9 : 2) &&
+                        editor.Send(GetSelectionNCaret, 0) == (left ? 9 : 1) &&
+                        editor.Send(GetSelectionNCaretVirtualSpace, 0) == (left ? 2 : 0) &&
+                        editor.Send(GetAnchor) == (left ? 12 : 6) && editor.Send(GetCurrentPos) == (left ? 12 : 5),
+                    "a rejected caret deletion preserves both ranges and virtual space");
+        };
+        check();
+        RejectAllocation(&editor, raw.size() + 1, [&] {
+            if (left)
+                editor.DeleteWord(true);
+            else
+                editor.Send(DelLineRight);
+        });
+        check();
+    }
+}
+
+void CheckRejectedCaretKeys(EditorControl& editor) {
+    std::string original = "first word\nnext\n";
+    const auto raw = AppendRawRuns(original);
+    const auto spaces = editor.Send(GetVirtualSpaceOptions);
+    editor.Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    bool retained = true;
+    for (const auto command : {NewLine, DelWordLeft, DelLineLeft, DelWordRight, DelWordRightEnd, DelLineRight}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const bool right = command == DelWordRight || command == DelWordRightEnd || command == DelLineRight;
+        const auto anchor = right ? 4 : 10;
+        const auto caret = right ? 1 : 10;
+        const auto virtualSpace = right ? 0 : 3;
+        editor.Send(SetSel, anchor, caret);
+        editor.Send(SetSelectionNAnchorVirtualSpace, 0, virtualSpace);
+        editor.Send(SetSelectionNCaretVirtualSpace, 0, virtualSpace);
+        RejectAllocation(&editor, raw.size() + 1, [&] { editor.Send(command); });
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                    !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                "rejected key leaves the document and history intact");
+        if (editor.Send(GetAnchor) != anchor || editor.Send(GetCurrentPos) != caret ||
+            editor.Send(GetSelectionNAnchorVirtualSpace, 0) != virtualSpace ||
+            editor.Send(GetSelectionNCaretVirtualSpace, 0) != virtualSpace) {
+            std::fprintf(stderr, "Rejected message %u changed the primary selection\n", static_cast<unsigned>(command));
+            retained = false;
+        }
+    }
+    editor.Send(SetVirtualSpaceOptions, spaces);
+    Require(retained, "rejected keys preserve virtual columns and selected text");
+}
+
+void CheckRejectedMultiCaretKeys(EditorControl& editor) {
+    std::string original = "first\nsecond\n";
+    const auto raw = AppendRawRuns(original);
+    EditorCoreObservation::SetNativeText(editor, original, raw);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetMultipleSelection, 1);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    editor.Send(SetAdditionalSelectionTyping, 0);
+    bool retained = true;
+    for (const auto command : {NewLine, Tab, Clear, DeleteBack, DeleteBackNotLine, DelLineLeft, DelLineRight,
+                               DelWordLeft, DelWordRight, DelWordRightEnd}) {
+        editor.Send(SetSel, 1, 1);
+        editor.Send(AddSelection, 8, 8);
+        RejectAllocation(&editor, raw.size() + 1, [&] { editor.Send(command); });
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                    !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                "rejected commands preserve document bytes, native spans and history");
+        if (editor.Send(GetSelections) != 2 || editor.Send(GetSelectionNCaret, 0) != 1 ||
+            editor.Send(GetCurrentPos) != 8) {
+            std::fprintf(stderr, "Rejected message %u lost a caret\n", static_cast<unsigned>(command));
+            retained = false;
+        }
+    }
+    const auto checkSelection = [&](const char* command, const auto& invoke) {
+        editor.Send(SetSel, 2, 1);
+        editor.Send(AddSelection, 8, 9);
+        RejectAllocation(&editor, raw.size() + 1, invoke);
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                    !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                "rejected multi-selection edits preserve document bytes, native spans and history");
+        if (editor.Send(GetSelections) != 2 || editor.Send(GetMainSelection) != 1 ||
+            editor.Send(GetSelectionNAnchor, 0) != 2 || editor.Send(GetSelectionNCaret, 0) != 1 ||
+            editor.Send(GetAnchor) != 9 || editor.Send(GetCurrentPos) != 8) {
+            std::fprintf(stderr, "Rejected %s changed selected ranges\n", command);
+            retained = false;
+        }
+    };
+    checkSelection("clear", [&] { editor.Send(Clear); });
+    checkSelection("replace", [&] { editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("x")); });
+    checkSelection("typing", [&] { TypeCharacter(editor, 'X'); });
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    Require(retained, "rejected commands restore secondary carets when additional typing is disabled");
+}
+
+void CheckRejectedTypedEnclosure(EditorControl& editor) {
+    std::string original;
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    for (const bool reverse : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto anchor = reverse ? 5 : 0;
+        const auto caret = reverse ? 0 : 5;
+        editor.Send(SetSel, anchor, caret);
+        const auto type = [&] { TypeCharacter(editor, reverse ? '(' : '['); };
+        RejectAllocation(&editor, raw.size() + 1, type);
+        if (TestEditor::Text(&editor) != original || editor.Send(CanUndo) || editor.Send(GetModify) ||
+            editor.Send(GetUndoSequence) || *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != anchor ||
+            editor.Send(GetCurrentPos) != caret) {
+            std::fprintf(stderr, "Rejected typed enclosure (reverse=%d) left %lld bytes\n", reverse,
+                         static_cast<long long>(editor.Send(GetLength)));
+            retained = false;
+            continue;
+        }
+        type();
+        const auto expected = (reverse ? "(é é)" : "[é é]") + original.substr(5);
+        auto enclosed = raw;
+        for (auto& range : enclosed) {
+            const auto shift = range.start < 5 ? 1 : 2;
+            range.start += shift;
+            range.end += shift;
+        }
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == enclosed,
+                "retry wraps both native runs without changing their provenance");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo removes the typed enclosure");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == enclosed,
+                "Redo restores the enclosed native runs");
+    }
+    Require(retained, "failed typed enclosure keeps the original selection intact");
+}
+
+void CheckRejectedSplitEdits(EditorControl& editor) {
+    std::string original = "中aB ";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    const auto tabs = editor.Send(GetTabIndents);
+    editor.Send(SetTabIndents, 0);
+    for (const auto command : {Clear, ReplaceSel, ReplaceRectangular, DeleteBack, DeleteBackNotLine, NewLine, Tab,
+                               FormFeed, SelectionDuplicate, UpperCase, LowerCase, CustomCaseMapping, Null}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, 5, 1);
+        const auto invoke = [&] {
+            if (command == Null)
+                TypeCharacter(editor, 'X');
+            else if (command == ReplaceSel || command == ReplaceRectangular)
+                editor.Send(command, 1, reinterpret_cast<intptr_t>("X"));
+            else
+                editor.Send(command, command == CustomCaseMapping ? CustomCaseCommand::Invert : 0);
+        };
+        RejectAllocation(&editor, raw.size() + 1, invoke);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    !editor.Send(GetModify) && !editor.Send(GetUndoSequence),
+                "a rejected stream edit preserves the original bytes and history");
+        if (editor.Send(GetAnchor) != 5 || editor.Send(GetCurrentPos) != 1) {
+            std::fprintf(stderr, "Rejected message %u changed split selection\n", static_cast<unsigned>(command));
+            retained = false;
+        }
+    }
+    editor.Send(SetTabIndents, tabs);
+    Require(retained, "a rejected stream edit preserves split byte selections");
+}
+
+void CheckRejectedSplitCarets(EditorControl& editor) {
+    std::string original = "中x ";
+    const auto raw = AppendRawRuns(original);
+    const auto overtype = editor.Send(GetOvertype);
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    bool retained = true;
+    for (const auto command : {DeleteBack, DeleteBackNotLine, Null}) {
+        const bool overwrite = command == Null;
+        editor.Send(SetOvertype, overwrite);
+        for (const int count : {1, 2}) {
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(SetSel, 1, 1);
+            if (count == 2) editor.Send(AddSelection, 2, 2);
+            const auto invoke = [&] {
+                if (overwrite)
+                    TypeCharacter(editor, 'X');
+                else
+                    editor.Send(command);
+            };
+            RejectAllocation(&editor, raw.size() + 1, invoke);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        !editor.Send(GetModify) && !editor.Send(GetUndoSequence),
+                    "a rejected caret edit preserves the original bytes and history");
+            if (editor.Send(GetSelections) != count || editor.Send(GetMainSelection) != count - 1 ||
+                !editor.Send(GetSelectionEmpty) || editor.Send(GetSelectionNCaret, 0) != 1 ||
+                editor.Send(GetCurrentPos) != count) {
+                std::fprintf(stderr, "Rejected message %u changed %d split carets\n", static_cast<unsigned>(command),
+                             count);
+                retained = false;
+            }
+            invoke();
+            Require(TestEditor::Text(&editor) == (overwrite ? "X" : "") + original.substr(3),
+                    "retry edits the shared character once");
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        editor.Send(GetSelections) == count && editor.Send(GetCurrentPos) == count &&
+                        editor.Send(GetSelectionNCaret, 0) == 1,
+                    "Undo after retry restores the character and every original caret");
+        }
+    }
+    editor.Send(SetOvertype, overtype);
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+    Require(retained, "a rejected caret edit restores every original byte offset");
+}
+
+void CheckRejectedSplitClipboardEdits(EditorControl& editor) {
+    std::string original = "中 ";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    for (const std::string_view command : {"paste", "swap", "cut", "cut allow line"}) {
+        for (const int anchor : {1, 3}) {
+            if (anchor == 1 && command.starts_with("cut")) continue;
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(SetSel, anchor, 1);
+            editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            const auto invoke = [&] {
+                if (command == "swap")
+                    editor.SwapClipboard();
+                else
+                    editor.Send(command == "paste" ? Paste : command == "cut" ? Cut : CutAllowLine);
+            };
+            RejectAllocation(&editor, raw.size() + 1, invoke);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        !editor.Send(GetModify) && !editor.Send(GetUndoSequence),
+                    "a rejected clipboard edit leaves the original text and history intact");
+            if (editor.Send(GetAnchor) != anchor || editor.Send(GetCurrentPos) != 1) {
+                std::fprintf(stderr, "Rejected %s changed selection %d/1\n", command.data(), anchor);
+                retained = false;
+            }
+            if (command == "swap") editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            invoke();
+            const auto prefix = anchor == 1 ? "中X" : command.starts_with("cut") ? "" : "X";
+            Require(TestEditor::Text(&editor) == prefix + original.substr(3),
+                    "retrying the clipboard edit resolves the complete character once");
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                    "one Undo after retry restores the entire original buffer");
+        }
+    }
+    Require(retained, "a rejected clipboard edit restores the exact byte offsets");
+}
+
+void CheckRejectedClipboardEdits(EditorControl& editor) {
+    std::string original;
+    const auto raw = AppendRawRuns(original);
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    const auto pasteMode = editor.Send(GetMultiPaste);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 0);
+    editor.Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    bool retained = true;
+    for (const std::string_view operation : {"cut", "cut allow line", "paste", "swap"}) {
+        const bool replacing = operation == "paste" || operation == "swap";
+        for (const bool insertion : {false, true}) {
+            if (insertion && !replacing) continue;
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(SetSel, 5, 3);
+            editor.Send(AddSelection, 0, 2);
+            if (replacing) editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            // Removing the first run needs a copy of its origins as well as
+            // the spare slot. Reinsertion needs only the remaining runs and a slot.
+            const auto invoke = [&] {
+                if (operation == "swap")
+                    editor.SwapClipboard();
+                else
+                    editor.Send(operation == "paste" ? Paste : operation == "cut" ? Cut : CutAllowLine);
+            };
+            RejectAllocation(&editor, raw.size() + (insertion ? 0 : 2), invoke);
+            if (TestEditor::Text(&editor) != original || editor.Send(CanUndo) || editor.Send(GetModify) ||
+                editor.Send(GetUndoSequence) || *editor.RawNativeBytes() != raw || editor.Send(GetSelections) != 2 ||
+                editor.Send(GetMainSelection) != 1 || editor.Send(GetSelectionNAnchor, 0) != 5 ||
+                editor.Send(GetSelectionNCaret, 0) != 3 || editor.Send(GetAnchor) != 2 ||
+                editor.Send(GetCurrentPos) != 0) {
+                std::fprintf(stderr, "Rejected %s (insertion=%d) left %lld bytes, %lld selections\n", operation.data(),
+                             insertion, static_cast<long long>(editor.Send(GetLength)),
+                             static_cast<long long>(editor.Send(GetSelections)));
+                retained = false;
+                continue;
+            }
+            // Swap publishes the selection before attempting to edit the document.
+            if (operation == "swap") editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            invoke();
+            Require(TestEditor::Text(&editor) == (replacing ? "X" : "") + original.substr(2) &&
+                        editor.RawNativeBytes()->size() == raw.size() - 1,
+                    "retry edits only the main selection");
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        !editor.Send(GetModify),
+                    "a single Undo restores the original clipboard edit target");
+        }
+    }
+    editor.Send(SetMultiPaste, pasteMode);
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+    Require(retained, "failed clipboard edits preserve both selections, bytes and history");
+}
+
+void CheckRejectedLineDeletion(EditorControl& editor) {
+    std::string original = "a\rB\n\nq\n";
+    const auto raw = AppendRawRuns(original);
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    bool retained = true;
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, Cut, CutAllowLine, LineCut}) {
+        for (const bool blank : {false, true}) {
+            // A blank selection has no text to offer through ordinary Cut.
+            if (blank && (command == Cut || command == CutAllowLine)) continue;
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            const auto anchor = blank ? 4 : 3;
+            const auto caret = blank ? 4 : 2;
+            editor.Send(SetSel, anchor, caret);
+            editor.Send(SetSelectionMode, lines);
+            RejectAllocation(&editor, raw.size() + 1, [&] { editor.Send(command); });
+            Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                        !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                    "failed line deletion preserves bytes, native ranges and history");
+            if (editor.Send(GetSelectionMode) != lines || editor.Send(GetAnchor) != anchor ||
+                editor.Send(GetCurrentPos) != caret) {
+                std::fprintf(stderr, "Rejected message %u changed whole-line selection (blank=%d)\n",
+                             static_cast<unsigned>(command), blank);
+                retained = false;
+                continue;
+            }
+            editor.Send(command);
+            auto expected = original;
+            expected.erase(caret, 1);
+            Require(TestEditor::Text(&editor) == expected, "retry deletes only the intended row");
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && *editor.RawNativeBytes() == raw,
+                    "one Undo restores the original rows and native byte ranges");
+        }
+    }
+    editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    Require(retained, "failed deletion keeps the original whole-line selection");
 }
 
 void CheckRejectedCommands(EditorControl& editor) {
@@ -415,6 +871,29 @@ void CheckRejectedCommands(EditorControl& editor) {
     check("remove blank lines", first, last, [&] { editor.RemoveBlankLines(false); });
     check("merge blank lines", first, last + 1, [&] { editor.RemoveBlankLines(true); });
     check("padding", first + 1, last, [&] { editor.PadWithSpaces(); });
+    check("indent", first + 1, last, [&] { editor.Send(LineIndent); });
+    check("dedent", last, first + 1, [&] { editor.Send(LineDedent); });
+    check("indent rectangle", first, first + 11, [&] { editor.Send(LineIndent); }, true);
+    check("dedent rectangle", first + 11, first, [&] { editor.Send(LineDedent); }, true);
+    check("enter rectangle", first, first + 11, [&] { editor.Send(NewLine); }, true);
+    check("reverse enter rectangle", first + 11, first, [&] { editor.Send(NewLine); }, true);
+    check("tab rectangle", first, first + 11, [&] { editor.Send(Tab); }, true);
+    check("backtab rectangle", first + 11, first, [&] { editor.Send(BackTab); }, true);
+    editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    check("enter", first + 1, first + 2, [&] { editor.Send(NewLine); });
+    check("tab", first + 1, first + 2, [&] { editor.Send(Tab); });
+    check("duplicate line", 1, 0, [&] { editor.Send(LineDuplicate); });
+    check("duplicate selection", 1, 0, [&] { editor.Send(SelectionDuplicate); });
+    check("transpose", 10, 9, [&] { editor.Send(LineTranspose); });
+    check("reverse lines", first + 1, last, [&] { editor.Send(LineReverse); });
+    check("move line down", 1, 0, [&] { editor.MoveLines(false); });
+    check("move line up", 10, 9, [&] { editor.MoveLines(true); });
+    check("move block down", first + 1, last, [&] { editor.MoveLines(false); });
+    check("move block up", last, first + 1, [&] { editor.MoveLines(true); });
+    check("move rectangle", first, first + 11, [&] { editor.MoveLines(false); }, true);
+    editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    check("direct move down", first + 1, last, [&] { editor.Send(MoveSelectedLinesDown); });
+    check("direct move up", last, first + 1, [&] { editor.Send(MoveSelectedLinesUp); });
     check("sort", first + 1, last, [&] { editor.SortLines(); });
     check("sort rectangle", first, first + 11, [&] { editor.SortLines(); }, true);
     editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
@@ -545,6 +1024,43 @@ void CheckNativeDocumentInsertion(EditorFrame* frame) {
     Require(intact, "opening or converting a native document must install the complete text and original byte ranges");
 }
 
+void CheckNativeEncodingBlocks() {
+    constexpr size_t blockBytes = 1024 * 1024;
+    for (size_t split = 1; split <= 3; ++split) {
+        const std::string prefix(blockBytes - split, 'a');
+        const std::string suffix(blockBytes + 101, 'b');
+        const auto text = prefix + "😀" + suffix;
+        const auto units = prefix.size() + 2 + suffix.size();
+        const auto storage = (std::wstring(units, L' ').capacity() + 1) * sizeof(wchar_t);
+        const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(storage);
+        std::string encoded;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            encoded = NativeBytesFromRanges(text, 0, {}, 54936);
+        }
+        Require(encoded == prefix + "\x94\x39\xfc\x36" + suffix,
+                "native encoding keeps a four-byte character across bounded UTF-8 blocks");
+        NativeByteRanges raw;
+        std::string decoded;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            decoded = NativeDefaultEncodingBuffer(encoded, raw, 54936);
+        }
+        Require(decoded == text && raw.empty(), "native decoding needs no full-document UTF-16 buffer");
+        std::optional<std::string> roundTrip;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            roundTrip = NativeDefaultEncodingRoundTrip(text, 54936);
+        }
+        Require(roundTrip == text, "switching to ANSI needs no full-document UTF-16 buffer");
+        const std::string truncated = "\xf0\x9f\x98";
+        const auto substitution = NativeDefaultEncodingRoundTrip(truncated, 1252);
+        Require(substitution && NativeDefaultEncodingRoundTrip(prefix + truncated + suffix, 1252) ==
+                                    prefix + *substitution + suffix,
+                "a truncated UTF-8 sequence gets the same ANSI substitution across a block boundary");
+    }
+}
+
 void CheckRejectedStartupEncoding(EditorFrame* frame) {
     using enum Scintilla::EndOfLine;
     auto* editor = frame->Editor();
@@ -665,7 +1181,18 @@ public:
                 CheckRejectedSearches(*frame->Editor());
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
+                CheckRejectedMultiCaretKeys(*frame->Editor());
+                CheckRejectedCaretKeys(*frame->Editor());
+                CheckRejectedLineDeletion(*frame->Editor());
+                CheckRejectedClipboardEdits(*frame->Editor());
+                CheckRejectedSplitClipboardEdits(*frame->Editor());
+                CheckRejectedSplitEdits(*frame->Editor());
+                CheckRejectedSplitCarets(*frame->Editor());
+                CheckRejectedTypedEnclosure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
+                CheckRejectedLineCopies(*frame->Editor());
+                CheckRejectedCaretDeletion(*frame->Editor());
+                CheckNativeEncodingBlocks();
                 CheckRejectedStartupEncoding(frame);
                 CheckRejectedLineEndings(frame);
                 CheckRejectedSaveCleanup(frame);

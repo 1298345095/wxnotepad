@@ -1,11 +1,10 @@
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include "editor/platform/clipboard.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
 #include "editor/selection_scope.h"
 #include "Scintilla.h"
-#include "ILexer.h"
-#include "CharClassify.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -13,7 +12,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <wx/strconv.h>
+#include <wx/string.h>
 #ifdef __WXMSW__
 #include <windows.h>
 #endif
@@ -23,30 +22,22 @@ using enum Scintilla::Message;
 constexpr size_t StyleCount = static_cast<size_t>(Scintilla::StylesCommon::Max) + 1;
 constexpr unsigned DefaultStyle = static_cast<unsigned>(Scintilla::StylesCommon::Default);
 constexpr unsigned DefaultBackground = 2;
-constexpr size_t FontFaceCapacity = 32;
 constexpr auto Paragraph = R"(\pard\box\cbpat)";
 constexpr auto ParagraphEnd = "\\par\n";
 
 struct StyledRange {
     std::string packed;
     size_t length;
-    std::vector<size_t> lineStarts;
     unsigned codePage;
+    size_t clippedStart = 0;
+    size_t clippedEnd = 0;
 };
 
 StyledRange ReadRange(EditorControl& editor, Sci_Position start, Sci_Position end) {
     std::string packed(2 * static_cast<size_t>(end - start) + 2, '\0');
     const Sci_TextRangeFull range{{start, end}, packed.data()};
     const auto length = static_cast<size_t>(editor.Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));
-    std::vector<size_t> lineStarts{0};
-    bool reachedEnd = false;
-    for (auto line = editor.Send(LineFromPosition, start) + 1; !reachedEnd; ++line) {
-        const auto position = editor.Send(PositionFromLine, line);
-        if (position > end || position <= start) break;
-        lineStarts.push_back(static_cast<size_t>(position - start));
-        reachedEnd = position == end;
-    }
-    return {std::move(packed), length, std::move(lineStarts), static_cast<unsigned>(editor.Send(GetCodePage))};
+    return {std::move(packed), length, static_cast<unsigned>(editor.Send(GetCodePage))};
 }
 
 #ifdef __WXMSW__
@@ -57,32 +48,30 @@ void ConvertAnsi(StyledRange& range, Sci_Position start, unsigned codePage, cons
     std::string convertedStyles;
     size_t offset = 0;
     auto raw = rawBytes.begin();
-    const auto append = [&](size_t boundary) {
-        while (offset < boundary) {
-            auto end = boundary;
-            const auto position = start + static_cast<Sci_Position>(offset);
-            while (raw != rawBytes.end() && raw->end <= position)
-                ++raw;
-            const bool inRaw = raw != rawBytes.end() && raw->start <= position;
-            if (raw != rawBytes.end())
-                end = std::min(end, static_cast<size_t>((inRaw ? raw->end : raw->start) - start));
-            const auto next = styles.substr(offset, end - offset).find_first_not_of(styles[offset], 1);
-            if (next != std::string_view::npos) end = offset + next;
-            const auto bytes = text.substr(offset, end - offset);
+    while (offset < range.length) {
+        auto end = range.length;
+        const auto position = start + static_cast<Sci_Position>(offset);
+        while (raw != rawBytes.end() && raw->end <= position)
+            ++raw;
+        const bool inRaw = raw != rawBytes.end() && raw->start <= position;
+        if (raw != rawBytes.end()) end = std::min(end, static_cast<size_t>((inRaw ? raw->end : raw->start) - start));
+        if (inRaw) {
+            converted += text.substr(offset, end - offset);
+            convertedStyles += styles.substr(offset, end - offset);
+        } else {
+            // Styles are byte-indexed. Like the Unicode writer, use
+            // the first byte's style for each complete UTF-8 scalar.
+            const auto limit = end;
+            end = offset;
+            do {
+                end += WindowsUtf8::ReadScalar(text.substr(end, limit - end)).consumed;
+            } while (end < limit && styles[end] == styles[offset]);
             const auto before = converted.size();
-            if (inRaw)
-                converted += bytes;
-            else
-                converted += NativeBytesFromRanges(bytes, 0, {}, codePage);
+            converted += NativeBytesFromRanges(text.substr(offset, end - offset), 0, {}, codePage);
             convertedStyles.append(converted.size() - before, styles[offset]);
-            offset = end;
         }
-    };
-    for (auto& boundary : range.lineStarts) {
-        append(boundary);
-        boundary = converted.size();
+        offset = end;
     }
-    append(range.length);
     range.length = converted.size();
     range.packed = std::move(convertedStyles);
     range.packed += '\0';
@@ -107,38 +96,8 @@ unsigned RtfAnsiCodePage() {
 #endif
 }
 
-std::string EncodeFont(const std::string& font, unsigned codePage) {
-    const auto face = wxString::FromUTF8(font);
-#ifdef __WXMSW__
-    const auto wide = face.ToStdWstring();
-    std::array<char, FontFaceCapacity> result{};
-    if (::WideCharToMultiByte(codePage, 0, wide.c_str(), -1, result.data(), static_cast<int>(result.size()), nullptr,
-                              nullptr))
-        return result.data();
-    return {};
-#else
-    const wxCSConv converter(wxString::Format("CP%u", codePage));
-    std::string result;
-    for (const auto character : face) {
-        const wxString glyph(character);
-        const auto bytes = glyph.mb_str(converter);
-        if (bytes)
-            result.append(bytes.data(), bytes.length());
-        else
-            result += '?';
-    }
-    return result.size() < FontFaceCapacity ? result : std::string();
-#endif
-}
-
 bool IsRtfDelimiter(char ch) {
     return ch == '\\' || ch == '{' || ch == '}';
-}
-
-bool StartsWithDbcsPair(std::string_view bytes, unsigned page) {
-    using namespace Scintilla::Internal;
-    return bytes.size() >= 2 && IsDBCSCodePage(page) && DBCSIsLeadByte(page, static_cast<uint8_t>(bytes[0])) &&
-           DBCSIsTrailByte(page, static_cast<uint8_t>(bytes[1]));
 }
 
 void AppendAnsiPair(std::string& output, std::string_view bytes) {
@@ -155,16 +114,20 @@ void AppendAnsiPair(std::string& output, std::string_view bytes) {
     }
 }
 
-void AppendFontName(std::string& output, std::string_view name, unsigned page) {
+void AppendUnicode(std::string& output, unsigned scalar);
+
+void AppendFontName(std::string& output, std::string_view name) {
+    // Font names come from UTF-8 styles, independently of the document's
+    // ANSI page. A literal semicolon would terminate the font table entry.
     while (!name.empty()) {
-        if (StartsWithDbcsPair(name, page)) {
-            AppendAnsiPair(output, name);
-            name.remove_prefix(2);
+        const auto scalar = WindowsUtf8::ReadScalar(name);
+        if (scalar.value >= 0x80 || scalar.value == ';') {
+            AppendUnicode(output, scalar.value);
         } else {
             if (IsRtfDelimiter(name.front())) output += '\\';
             output += name.front();
-            name.remove_prefix(1);
         }
+        name.remove_prefix(scalar.consumed);
     }
 }
 
@@ -257,7 +220,7 @@ std::vector<RtfStyle> AppendTables(std::string& output, const std::vector<Style>
             else if (specifyPage)
                 output += R"(\cpg)" + std::to_string(codePage);
             output += ' ';
-            AppendFontName(output, EncodeFont(style.font, codePage), codePage);
+            AppendFontName(output, style.font);
             output += ";}";
         }
         const auto foreground = ColorIndex(colors, style.foreground, 0);
@@ -359,13 +322,17 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
     const auto styleAt = [&](size_t offset) -> const RtfStyle& {
         return rtf[indices[static_cast<unsigned char>(packed[offset])]];
     };
-    const auto paragraphAt = [&](size_t line) -> const RtfStyle* {
-        if (line >= range.lineStarts.size() || !range.lineStarts[line]) return nullptr;
-        return &styleAt(range.lineStarts[line] - 1);
-    };
-    ParagraphStyles paragraphs(paragraphAt(1));
-    paragraphs.Start(output);
     const auto text = packed.substr(length + 1, length);
+    const auto paragraphAt = [&](size_t start) -> const RtfStyle* {
+        // Only a separator in the exported bytes can fill a paragraph.
+        // PositionFromLine also returns EOF for a missing next line.
+        auto eol = text.find_first_of("\r\n", start);
+        if (eol == text.npos) return nullptr;
+        if (text[eol] == '\r' && eol + 1 < length && text[eol + 1] == '\n') ++eol;
+        return &styleAt(eol);
+    };
+    ParagraphStyles paragraphs(paragraphAt(0));
+    paragraphs.Start(output);
     const bool useTabs = editor.Send(GetUseTabs);
     const auto tabWidth = static_cast<size_t>(editor.Send(GetTabWidth));
     size_t column = 0;
@@ -373,7 +340,10 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
         paragraphs.Apply(output, styleAt(offset));
         const auto character = text[offset];
         ++column;
-        if (character == '\t') {
+        if (offset < range.clippedStart || offset >= length - range.clippedEnd) {
+            AppendUnicode(output, Scintilla::Internal::unicodeReplacementChar);
+            offset = (offset < range.clippedStart ? range.clippedStart : length) - 1;
+        } else if (character == '\t') {
             if (useTabs) {
                 output += R"(\tab )";
             } else {
@@ -384,14 +354,23 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
         } else if (character == '\r' || character == '\n') {
             column = 0;
             if (character == '\r' && offset + 1 < length && text[offset + 1] == '\n') ++offset;
-            const auto nextLine = std::ranges::upper_bound(range.lineStarts, offset) - range.lineStarts.begin();
-            paragraphs.EndLine(output, paragraphAt(static_cast<size_t>(nextLine) + 1));
+            paragraphs.EndLine(output, paragraphAt(offset + 1));
         } else if (character == '\0') {
             // Native readers can stop at a literal NUL in the clipboard format.
             AppendUnicode(output, 0);
-        } else if (!unicode && StartsWithDbcsPair(text.substr(offset), codePage)) {
-            AppendAnsiPair(output, text.substr(offset));
-            ++offset;
+        } else if (!unicode && static_cast<unsigned char>(character) >= 0x80) {
+            const auto bytes = text.substr(offset, length - range.clippedEnd - offset);
+            const auto width = NativeLegacyCharacterWidth(bytes, codePage);
+            if (!width) {
+                // Otherwise a dangling lead can consume the next RTF control.
+                AppendUnicode(output, Scintilla::Internal::unicodeReplacementChar);
+            } else {
+                if (width == 2)
+                    AppendAnsiPair(output, bytes);
+                else
+                    output += bytes.substr(0, width);
+                offset += width - 1;
+            }
         } else if (unicode && static_cast<unsigned char>(character) >= 0x80) {
             // Decode only the selected bytes. A partial or malformed scalar
             // must not borrow the next character or emit an unpaired surrogate.
@@ -421,6 +400,13 @@ void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCod
     if (end == start) return;
     Send(Colourise, 0, end);
     auto range = ReadRange(*this, start, end);
+    // A clipped UTF-8 fragment survives ANSI conversion verbatim and can
+    // look like a different, complete DBCS character. Measure both fragments
+    // in the source buffer, keeping CR and LF independently selectable.
+    if (Send(GetCharAt, start) != '\n')
+        range.clippedStart = std::min(end, SnapToCharacterBoundary(*this, start, BoundaryDirection::Forward)) - start;
+    if (range.clippedStart < range.length && Send(GetCharAt, end) != '\n')
+        range.clippedEnd = end - SnapToCharacterBoundary(*this, end, BoundaryDirection::Backward);
 #ifdef __WXMSW__
     if (nativeCodePage && range.codePage == Scintilla::CpUtf8 && *nativeCodePage != Scintilla::CpUtf8)
         ConvertAnsi(range, start, *nativeCodePage, *RawNativeBytes());

@@ -168,6 +168,25 @@ FoldSearchControls FindFoldedMatches(EditorFrame* frame) {
     Require(caretY >= 0 && caretY < editor->GetClientSize().y && editor->Send(GetLineVisible, 82),
             "Find must scroll the distant revealed selection into the viewport");
     std::puts("PASS: distant folded match is scrolled into the native viewport");
+    Load(editor, "start\nneedle\nmiddle\nend\nspare");
+    editor->Send(HideLines, 1, 4);
+    Require(!editor->Send(GetLineVisible, 1) && editor->Send(GetFoldParent, 1) < 0,
+            "explicitly hidden search destination has no fold parent");
+    Click(dialog, wxID_FORWARD);
+    Selection(editor, 6, 12, "literal search retains the hidden match bytes");
+    Require(editor->Send(GetLineVisible, 1) && !editor->Send(GetLineVisible, 2),
+            "Find reveals a hidden match without showing its neighbour");
+    editor->Send(GotoPos, 0);
+    editor->Send(HideLines, 1, 4);
+    Toggle(regex, true);
+    query->SetValue("needle\\nmiddle\\nend");
+    Click(dialog, wxID_FORWARD);
+    Selection(editor, 6, 23, "multiline search retains the full hidden match");
+    Require(editor->Send(GetLineVisible, 1) && editor->Send(GetLineVisible, 2) && editor->Send(GetLineVisible, 3) &&
+                !editor->Send(GetLineVisible, 4) && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "Find reveals exactly the matched rows without editing");
+    Toggle(regex, false);
+    query->SetValue("needle");
     return {editor, query, dialog, regex};
 }
 

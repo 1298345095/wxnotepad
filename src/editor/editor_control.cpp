@@ -328,7 +328,9 @@ bool EditorControl::CopyAdd() {
             added = core_->ClipboardRange(0, Send(Message::GetLength));
             if (const auto nul = added.find('\0'); nul != std::string::npos) added.resize(nul);
         } else {
-            added = SelectionUtf8();
+            core::SelectionText selection;
+            core_->ClipboardSelection(selection, true);
+            added.assign(selection.AsView());
         }
         if (added.empty()) return;
         auto old = EditorClipboard::ReadPlainText(*GetParent());
@@ -388,6 +390,7 @@ void EditorControl::Cut() {
 
 void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column) {
     const auto mode = window_.GetLineSelectionMode();
+    auto original = sel;
     auto initial = CommandUndoGroup::Capture(*this);
     // Match Editor::WndProc(LineCut), including its inclusive last line
     // and reversed endpoints. Clipboard callbacks must run outside our undo group.
@@ -405,7 +408,9 @@ void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column
     if (status == CutStatus::Stale) return;
 
     const CommandUndoGroup group(*this, std::move(initial));
-    if (status == CutStatus::Ready) ClearCutSelection(expandedRows);
+    // Restore only after publication has confirmed the target is still current.
+    if (status == CutStatus::Ready && !RunSelectionEdit(std::move(original), [&] { ClearCutSelection(expandedRows); }))
+        return;
     SetLastXChosen();
     if (!column) return;
     auto line = window_.Send(Message::LineFromPosition, window_.Send(Message::GetCurrentPos));
@@ -435,9 +440,12 @@ void EditorControl::DeleteWord(bool left) {
     using enum Scintilla::Message;
     // Notepad4 CMD_CTRLBACK/CMD_CTRLDEL precede the core key map. Share these
     // host overrides with the menu, including selection collapse in read-only mode.
-    if (const auto caret = Send(GetCurrentPos); caret != Send(GetAnchor)) {
+    // A secondary selection must also trigger collapse. Otherwise the main
+    // caret's deletion command can erase text outside the selected range.
+    if (const auto caret = Send(GetCurrentPos); caret != Send(GetAnchor) || !Send(GetSelectionEmpty)) {
         Send(SetSel, caret, caret);
     } else {
+        if (Send(GetSelections) > 1 && core_->DeleteAtCarets(left ? DelWordLeft : DelWordRight, true)) return;
         const auto line = Send(LineFromPosition, caret);
         const auto start = Send(PositionFromLine, line);
         if (left) {
@@ -670,25 +678,38 @@ NativeByteSnapshot EditorControl::RawNativeBytes() const {
 }
 
 bool EditorControl::IsNativeTrailByte(intptr_t position) {
+    return NativeCharacterBoundary(position, -1) != position;
+}
+
+bool EditorControl::IsNativePair(std::string_view bytes) const {
+    return bytes.size() == 2 && nativeBufferCodePage_ && StartsWithDbcsPair(bytes, *nativeBufferCodePage_);
+}
+
+bool EditorControl::Core::IsNativeTrailByte(intptr_t position) {
     const auto raw = RawNativeBytes();
     const auto range = std::ranges::upper_bound(*raw, position, {}, &NativeByteRange::end);
-    const auto* doc = core_->pdoc;
-    if (range == raw->end() || range->start >= position || doc->UCharAt(position - 1) < 0x80) return false;
+    if (range == raw->end() || range->start >= position || pdoc->UCharAt(position - 1) < 0x80) return false;
     // Retained byte ranges without a known page can still contain a native pair.
-    if (!nativeBufferCodePage_) return true;
-    const int page = static_cast<int>(*nativeBufferCodePage_);
+    if (!window_.nativeBufferCodePage_) return true;
+    const int page = static_cast<int>(*window_.nativeBufferCodePage_);
     if (!core::IsDBCSCodePage(page)) return false;
 
-    // After a deletion a marked delimiter may follow a complete pair.
-    // An ASCII byte cannot lead a DBCS pair. Restart just after the last
-    // one so checking successive punctuation in a long run stays linear.
-    auto i = position;
-    while (i > range->start && doc->UCharAt(i - 1) >= 0x80)
-        --i;
-    while (i < position) {
-        i += core::DBCSIsLeadByte(page, doc->UCharAt(i)) && core::DBCSIsTrailByte(page, doc->UCharAt(i + 1)) ? 2 : 1;
+    // Adjacent bytes may each be both a lead and a trail. Find the first
+    // possible pair, then alternate. Reuse that chain in either direction.
+    const auto revision = window_.DocumentRevision();
+    auto first = position;
+    while (first > range->start) {
+        if (pairChain_.revision == revision && pairChain_.page == page && pairChain_.rangeStart == range->start &&
+            first >= pairChain_.first && first <= pairChain_.last) {
+            pairChain_.last = std::max(pairChain_.last, position);
+            return (position - pairChain_.first) % 2 != 0;
+        }
+        if (!core::DBCSIsLeadByte(page, pdoc->UCharAt(first - 1)) || !core::DBCSIsTrailByte(page, pdoc->UCharAt(first)))
+            break;
+        --first;
     }
-    return i > position;
+    pairChain_ = {revision, page, range->start, first, position};
+    return (position - first) % 2 != 0;
 }
 
 std::string EditorControl::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
@@ -847,6 +868,10 @@ void EditorControl::UpdateLineNumberMargin() {
         // the new display rows, rather than scrolling with the old layout.
         core_->UpdateWrapLayout();
     }
+}
+
+bool EditorControl::RangeContainsProtected(intptr_t start, intptr_t end) const {
+    return core_->RangeContainsProtected(start, end);
 }
 
 void EditorControl::PrepareHexReplacement(NativeTextCopy& replacement) const {

@@ -5,6 +5,7 @@
 #include "settings/settings_store.h"
 #include "encoded_file_helpers.h"
 #include "transliteration_test_helpers.h"
+#include <SciLexer.h>
 #include <wx/wx.h>
 #include <wx/modalhook.h>
 #include <wx/msgdlg.h>
@@ -117,6 +118,35 @@ public:
     }
     std::vector<wxString> messages;
 };
+
+void PartialHanja(EditorControl* editor) {
+    TestEditor::ResetStream(editor, "x漢y", 3, 2);
+    Require(editor->ConvertHanja() && TestEditor::Text(editor) == "x한y",
+            "the Korean dictionary receives a complete character for a split selection");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "x漢y" && !editor->Send(CanUndo), "Undo restores the whole Hanja");
+    TestEditor::RequireSelection(editor, 3, 2, "Undo restores the original partial Hanja selection");
+    {
+        UnavailableApi failure(GetModuleHandleW(L"combase.dll"), "CoCreateInstance", static_cast<DWORD>(E_FAIL));
+        Require(!editor->ConvertHanja(), "an unavailable dictionary reports failure");
+    }
+    TestEditor::RequireSelection(editor, 3, 2, "dictionary failure preserves the exact partial selection");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "x한y", "dictionary failure keeps pending Redo");
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    TestEditor::ResetStream(editor, "x漢y", 4, 1);
+    editor->Send(StartStyling, 2);
+    editor->Send(SetStyling, 1, locked);
+    Require(editor->ConvertHanja() && TestEditor::Text(editor) == "x漢y" && !editor->Send(CanUndo),
+            "a protected Hanja cannot receive a second spelling alongside the original");
+    TestEditor::RequireSelection(editor, 4, 1, "a protected Hanja keeps its original selection");
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
+}
 
 void UnavailableServices(EditorFrame* frame) {
     ServiceFeedback feedback;
@@ -237,6 +267,7 @@ public:
                 const int decomposition = frame->GetMenuBar()->FindMenuItem("Tools", "Korean Hangul Decomposition");
                 Require(hanja != wxNOT_FOUND && decomposition != wxNOT_FOUND,
                         "Tools exposes original Korean Hanja and Hangul decomposition commands");
+                PartialHanja(frame->Editor());
                 ReferenceFixtures(frame, "available");
                 SavedBytes(frame);
                 UnavailableServices(frame);

@@ -300,6 +300,28 @@ void DocumentEncodingChanges(EditorControl& editor) {
                 editor.RawNativeBytes()->empty(),
             "raw bytes spelling UTF-8 are decoded individually with the previous single-byte page");
 
+    Load(editor, "");
+    Require(document.SelectEncoding(western), "select ANSI for mixed Unicode and byte escape replacements");
+    Load(editor, "X");
+    SearchSession search(editor);
+    search.Configure({"X", R"(\u4E2D\xE9\uD83D\uDE00)", {.transformBackslashes = true}, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "中\x{e9}😀" &&
+                *editor.RawNativeBytes() == NativeByteRanges{{3, 4}},
+            "replacement inserts Unicode around a marked Windows-1252 byte");
+    Require(document.SelectEncoding(utf8) && Text(editor) == "中é😀" && editor.RawNativeBytes()->empty(),
+            "leaving ANSI preserves the Unicode text next to a marked byte");
+    Load(editor, "");
+    Require(document.SelectEncoding(gbk), "select GBK for mixed Unicode and unmarked binary edits");
+    Load(editor, "😀\x{d6}\x{d0} \x{81}@😀");
+    Require(document.SelectEncoding(utf8) && Text(editor) == "😀中 丂😀",
+            "unmarked native pairs decode without converting surrounding Unicode through GBK");
+    Load(editor, "");
+    Require(document.SelectEncoding(EncodingChoice(FileEncoding::Gb18030, false, true)),
+            "select GB18030 for a binary edit");
+    Load(editor, "中\x{94}9\x{fc}6中");
+    Require(document.SelectEncoding(utf8) && Text(editor) == "中😀中",
+            "unmarked four-byte native characters keep both digit bytes");
+
     Load(editor, "中");
     editor.Send(InsertText, 3, reinterpret_cast<intptr_t>("!"));
     editor.Send(SetSel, 0, 3);
@@ -509,9 +531,10 @@ public:
                         "original Replace All stops at document end after a consuming replacement");
                 Load(*editor, "a\nb\n");
                 search.Configure({"^", "", {false, false, true}, false});
-                Require(
-                    search.ReplaceAll().count == 2 && Text(*editor) == "a\nb\n" && !editor->Send(Message::CanUndo),
-                    "original pattern-leading caret skips the final empty line when replacement ends at line start");
+                const auto lineStarts = search.ReplaceAll();
+                Require(lineStarts.status == ReplaceAllStatus::Completed && lineStarts.count == 3 &&
+                            !lineStarts.changed && Text(*editor) == "a\nb\n" && !editor->Send(Message::CanUndo),
+                        "an empty replacement counts each line start including the final empty line without editing");
                 Load(*editor, "中文");
                 request.query = "(";
                 search.Configure(request);

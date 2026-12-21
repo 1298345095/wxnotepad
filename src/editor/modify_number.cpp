@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/ascii_character.h"
 #include "editor/platform/native_encoding.h"
 #include <array>
@@ -19,7 +20,9 @@ bool EditorControl::ModifyNumber(bool increase) {
     // bytes. Each ANSI byte can occupy up to four bytes in the UTF-8 core.
     constexpr intptr_t MaxCoreBytes = 4 * (NumberBufferSize - 1);
     if (length > MaxCoreBytes) return true;
-    const auto selected = SelectedBytes(nativeBufferCodePage_, SelectionFormat::Text);
+    const auto [source, first, last] =
+        core_->ReadConversionSelection(Core::ConversionInput::Text, nativeBufferCodePage_);
+    const auto& selected = source.bytes;
     if (selected.empty() || selected.size() >= NumberBufferSize) return true;
     const char* start = selected.c_str();
     while (*start && std::strchr(" \t\n\r\f\v", *start))
@@ -57,7 +60,6 @@ bool EditorControl::ModifyNumber(bool increase) {
         written = std::snprintf(number.data(), number.size(), "%#0*X", width, value);
     else
         written = std::snprintf(number.data(), number.size(), "%#0*x", width, value);
-    ReplaceRangeAndSelect(Send(GetSelectionStart), Send(GetSelectionEnd),
-                          std::string_view(number.data(), static_cast<size_t>(written)));
+    ReplaceRangeAndSelect(first, last, std::string_view(number.data(), static_cast<size_t>(written)));
     return true;
 }

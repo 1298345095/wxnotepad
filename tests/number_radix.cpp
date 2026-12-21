@@ -315,6 +315,13 @@ public:
                 Menu(frame, "To Hexadecimal");
                 Require(TestEditor::Text(editor) == "0 0xff 0x100", "hexadecimal matches original runtime fixture");
                 std::puts("PASS: native hexadecimal command matches original runtime fixture");
+                TestEditor::ResetStream(editor, "aé|15", 1, 2, Scintilla::EndOfLine::Lf);
+                editor->Send(Message::AddSelection, 6, 4);
+                Require(editor->ConvertNumberRadix(16) && TestEditor::Text(editor) == "aé|é\n0xf",
+                        "radix conversion gathers complete secondary characters and replaces only the main selection");
+                editor->Send(Message::Undo);
+                Require(TestEditor::Text(editor) == "aé|15" && !editor->Send(Message::CanUndo),
+                        "one Undo restores the main selection bytes");
                 Fixtures(frame);
                 SelectionAndHistory(frame);
                 NativeShortcuts(frame);

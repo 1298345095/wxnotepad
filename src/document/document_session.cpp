@@ -730,7 +730,13 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     // use the same buffer code page. Explicit formats always edit in UTF-8.
     const auto source = currentEncoding_.systemDefault ? currentEncoding_.encoding : FileEncoding::Utf8;
     const auto target = choice.systemDefault ? choice.encoding : FileEncoding::Utf8;
-    if (source != target && length < NativeConversionLimit) {
+    if (source != target) {
+        // The original skips conversion at this size. Changing the buffer
+        // code page anyway would reinterpret retained bytes on the next save.
+        if (length >= NativeConversionLimit) {
+            editor_.Send(SetStatus, std::to_underlying(Scintilla::Status::Failure));
+            return false;
+        }
         const auto prepared = PrepareDocumentData(editor_, [&]() -> std::expected<std::string, wxString> {
             auto text = ReadDocumentBytes(editor_, static_cast<size_t>(length));
             if (source != FileEncoding::Utf8) {
@@ -738,8 +744,9 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
                 if (!raw->empty() || !IsUtf8(text)) {
                     // Binary edits may also introduce unmarked native bytes.
                     const auto page = FindFileEncodingInfo(source).codePage;
-                    text = NativeDefaultEncodingUnicode(NativeBytesFromRanges(text, 0, *raw, page), page);
-                    if (!IsUtf8(text)) return std::unexpected(wxString{});
+                    auto decoded = NativeBufferToUnicode(text, *raw, page);
+                    if (!decoded || !IsUtf8(*decoded)) return std::unexpected(wxString{});
+                    text = std::move(*decoded);
                 }
             }
             if (target != FileEncoding::Utf8) {

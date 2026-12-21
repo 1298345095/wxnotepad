@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/native_byte_runs.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
@@ -163,6 +164,16 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
     const auto end = Send(Message::GetSelectionEnd);
     auto last = Send(Message::LineFromPosition, end);
     if (last > first && IsExclusiveLineStart(*this, end, last)) --last;
+    // Each replacement includes the full row but leaves its EOL alone.
+    // Check all affected rows before rewriting the first indentation.
+    if (core_->RangeContainsProtected(Send(Message::PositionFromLine, first),
+                                      Send(Message::GetLineEndPosition, last))) {
+        for (auto line = first; line <= last; ++line) {
+            if (core_->RangeContainsProtected(Send(Message::PositionFromLine, line),
+                                              Send(Message::GetLineEndPosition, line)))
+                return Complete;
+        }
+    }
     const auto columns = MeasureLines(*this, first, last);
     // Clearing a whitespace-only line can join CR and LF. The number of
     // lines after the selection stays fixed even when its last line shifts.

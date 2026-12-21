@@ -306,10 +306,9 @@ bool EditorControl::ConvertUrl(UrlConversion command) {
     const auto length = Send(Message::GetSelText);
     if (!length) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
-    NativeTextCopy source{SelectedBytes(std::nullopt, SelectionFormat::Text), {}};
+    auto [source, start, end] = core_->ReadConversionSelection(
+        command == UrlConversion::Decode ? Core::ConversionInput::ScanAscii : Core::ConversionInput::PreserveNative);
     if (source.bytes.empty()) return true;
-    source.raw =
-        command == UrlConversion::Decode ? core_->SelectedNativeRanges(source.bytes) : core_->SelectedNativeRanges();
     NativeByteRanges decoded;
     std::string unicode;
     std::string_view selection = source.bytes;
@@ -326,8 +325,6 @@ bool EditorControl::ConvertUrl(UrlConversion command) {
     auto output = command == UrlConversion::Decode ? DecodeSelection(input, source.raw, nativeBufferCodePage_)
                                                    : NativeTextCopy{Convert(input, command, selection.size()), {}};
     if (command == UrlConversion::Encode) RestoreUrlLiterals(output, source, selection, input, decoded);
-    const auto start = Send(Message::GetSelectionStart);
-    const auto end = Send(Message::GetSelectionEnd);
     ReplaceRangeAndSelect(start, end, output.bytes, std::move(output.raw));
     return true;
 }

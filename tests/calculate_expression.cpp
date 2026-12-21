@@ -25,6 +25,35 @@ public:
     }
     int shown = 0;
 };
+void ResultBoundaries(EditorFrame* frame, int id) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto check = [&](const char* text, intptr_t anchor, intptr_t caret) {
+        Require(TestEditor::Text(editor) == text, "calculation inserts after a complete character or CRLF");
+        TestEditor::RequireSelection(editor, anchor, caret, "calculation selects only complete result characters");
+        editor->Send(Undo);
+        Require(!editor->Send(CanUndo) && !editor->Send(GetModify), "one Undo removes the calculated result");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == text, "Redo restores the complete result");
+        TestEditor::RequireSelection(editor, anchor, caret, "Redo restores the complete result selection");
+    };
+    TestEditor::ResetStream(editor, "1+2\r\nnext", 4, 0);
+    NativeSearch::Command(frame, id);
+    check("1+2\r\n 3next", 5, 7);
+    TestEditor::ResetStream(editor, "1+2 中x", 0, 3);
+    editor->Send(AddSelection, 5, 5);
+    NativeSearch::Command(frame, id);
+    check("1+2 中 3x", 7, 9);
+    TestEditor::ResetStream(editor, "'x\\r'\nnext", 0, 5);
+    NativeSearch::Command(frame, id);
+    check("'x\\r' x\r\nnext", 5, 7);
+    TestEditor::ResetStream(editor, "1+2中", 0, 3);
+    editor->Send(SetReadOnly, 1);
+    NativeSearch::Command(frame, id);
+    TestEditor::RequireSelection(editor, 3, 3, "a rejected result cannot select half of the next character");
+    editor->Send(SetReadOnly, 0);
+    Require(TestEditor::Text(editor) == "1+2中" && !editor->Send(CanUndo), "read-only evaluation preserves text");
+}
 void SelectionModes(EditorFrame* frame, int id) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -358,6 +387,8 @@ void ExerciseCalculationCommands(EditorFrame* frame) {
     std::puts("PASS: independent original JavaScript/Math, types, objects, fresh state, errors and Undo/Redo");
     SelectionModes(frame, id);
     SelectionModes(frame, evaluate);
+    ResultBoundaries(frame, id);
+    ResultBoundaries(frame, evaluate);
 #ifndef __WXMSW__
     ErrorPlacement(frame, id);
     ErrorPlacement(frame, evaluate);

@@ -3,6 +3,7 @@
 #include <array>
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
@@ -93,6 +94,35 @@ void ColumnCarets(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const bool leading : {true, false}) {
         for (const bool reverse : {false, true}) {
+            const auto input = leading ? " aX1\na X2\n aX3" : "aX \naX Y\naX ";
+            Set(editor, input);
+            const auto first = leading ? 2 : 1;
+            const auto last = leading ? 13 : 12;
+            editor->Send(SetRectangularSelectionAnchor, reverse ? last : first);
+            editor->Send(SetRectangularSelectionCaret, reverse ? first : last);
+            const auto middle = leading ? 6 : 4;
+            const auto width = leading ? 1 : 2;
+            Require(editor->Send(GetSelectionNStart, 1) == middle + 1 &&
+                        editor->Send(GetSelectionNEnd, 1) == middle + 1 + width,
+                    "the middle row starts with the intended text selected");
+            NativeSearch::Command(frame, Command(frame, leading));
+            const auto check = [&](const char* step) {
+                Require(TestEditor::Text(editor) == (leading ? "aX1\na X2\naX3" : "aX\naX Y\naX"),
+                        "only whitespace is stripped from the outer rows");
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNStart, 1) == middle &&
+                            editor->Send(GetSelectionNEnd, 1) == middle + width,
+                        step);
+            };
+            check("trimming the outer rows keeps the selected middle text");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                    "one Undo restores the initial rectangle");
+            editor->Send(Redo);
+            check("Redo keeps the original selection on the untrimmed middle row");
+        }
+    }
+    for (const bool leading : {true, false}) {
+        for (const bool reverse : {false, true}) {
             Set(editor, " aX1 \n bX2 \n cX3 ");
             editor->Send(SetRectangularSelectionAnchor, reverse ? 15 : 2);
             editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 15);
@@ -164,6 +194,31 @@ void NativeKey(EditorFrame* frame, bool shift = false, bool control = false) {
     Require(released, "native private-display T release reaches editor");
 #endif
     wxYield();
+}
+void ProtectedBlanks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    for (const bool leading : {false, true}) {
+        const auto before = leading ? " \tA\n  B" : "A \t\nB  ";
+        const auto after = leading ? " \tA\nB" : "A \t\nB";
+        for (const bool selected : {false, true}) {
+            Set(editor, before, selected ? 7 : 0);
+            style.Protect(1);
+            if (leading)
+                editor->StripLeadingBlanks();
+            else
+                editor->StripTrailingBlanks();
+            Require(TestEditor::Text(editor) == after, "strip skips a protected match and continues on the next row");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo restores editable blanks");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "redo preserves protected blanks");
+        }
+    }
+    Set(editor, "A \t\nB  ", 0, 1);
+    style.Protect(2);
+    editor->StripTrailingBlanks(true);
+    Require(TestEditor::Text(editor) == "A \t\nB", "save cleanup skips protected blanks outside the selection");
 }
 void NativeAndProtection(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -336,6 +391,7 @@ public:
                 }
                 Selections(frame);
                 ColumnCarets(frame);
+                ProtectedBlanks(frame->Editor());
                 NativeAndProtection(frame);
                 SearchState(frame);
                 SavedBytes(frame);

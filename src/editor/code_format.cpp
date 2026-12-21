@@ -1,6 +1,8 @@
 // Adapted from Notepad4 89b8b36 Bridge.cpp: AddStyleSeparator, CodePretty and
 // EditFormatCode. Original BSD 3-Clause notice: licenses/Notepad4.txt.
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
+#include "editor/character_boundary.h"
 #include "editor/default_word_character.h"
 #include "editor/native_byte_runs.h"
 #include "editor/selection_scope.h"
@@ -58,10 +60,14 @@ int AddStyleSeparator(const SyntaxDefinition& syntax, int ch, int chPrev, int st
     return SpaceOption_None;
 }
 
+bool StartsWithUnicodeLineSeparator(std::string_view text) {
+    return text.starts_with("\xe2\x80\xa8") || text.starts_with("\xe2\x80\xa9");
+}
+
 std::string_view JavaScriptLineTerminator(std::string_view text) {
     if (text.starts_with("\r\n")) return text.substr(0, 2);
     if (text.front() == '\r' || text.front() == '\n') return text.substr(0, 1);
-    if (text.starts_with("\xe2\x80\xa8") || text.starts_with("\xe2\x80\xa9")) return text.substr(0, 3);
+    if (StartsWithUnicodeLineSeparator(text)) return text.substr(0, 3);
     return {};
 }
 
@@ -76,6 +82,7 @@ bool ContinuesJavaScriptOperator(char left, int right) {
 }
 
 bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_view left);
+bool LineCommentStyle(int lexer, int style);
 
 constexpr auto HexDigits = std::string_view("0123456789abcdefABCDEF");
 
@@ -111,11 +118,21 @@ bool IsCssMathSign(int ch, int style) {
     return style == SCE_CSS_OPERATOR2 && (ch == '+' || ch == '-');
 }
 
-bool CssValuesWouldMerge(int previous, int next) {
-    return IsDefaultWordCharacter(previous) && (IsDefaultWordCharacter(next) || next == '-');
+bool CssValuesWouldMerge(int previous, int previousStyle, int next) {
+    // A comment alone can separate a condition keyword from '(' or a
+    // number from a fraction. A tag such as h1 can still adjoin a class.
+    if (next == '.') return previousStyle == SCE_CSS_NUMBER;
+    // CSS identifiers can end in a hyphen or continue with an escape.
+    return (IsDefaultWordCharacter(previous) || previous == '-') &&
+           (IsDefaultWordCharacter(next) || next == '-' || next == '\\' || next == '(');
 }
 
 bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
+    // In SCSS and Less, joining the font or grid separator to a line
+    // comment would move the start of the comment one slash to the left.
+    if (previous == '/' && next == '/') return true;
+    // A gap following an escaped space or punctuation can be a combinator.
+    if (previousStyle == SCE_CSS_ESCAPECHAR) return true;
     // A comment can hide the other selector just outside the selection.
     // Retain an existing gap without adding one to div/**/.card.
     const auto blockComment = [](int token) {
@@ -126,9 +143,7 @@ bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
     if (IsCssMathSign(previous, previousStyle) || IsCssMathSign(next, style)) return true;
     // AddStyleSeparator cannot see the token outside a selection. Keep
     // separate values such as "1px solid" and "10px -2px" at either edge.
-    if (CssValuesWouldMerge(previous, next)) return true;
-    // Joining a condition keyword or container name with '(' creates a function token.
-    if (next == '(') return IsDefaultWordCharacter(previous) || previous == '-';
+    if (CssValuesWouldMerge(previous, previousStyle, next)) return true;
     // Whitespace between simple selectors is itself a combinator. A comment
     // without surrounding whitespace does not introduce one.
     if (!(IsDefaultWordCharacter(previous) || previous == ')' || previous == ']' || previous == '*' ||
@@ -144,6 +159,54 @@ struct FormattingEdges {
     int after = -1;
     int afterStyle = 0;
 };
+
+// Outside strings the CSS lexer styles escaped whitespace and punctuation
+// as trivia or operators. Restore those bytes before either formatter runs.
+void RestoreCssEscapes(EditorControl& editor, intptr_t start, std::string& packed, size_t length,
+                       FormattingEdges& edges) {
+    using enum Scintilla::Message;
+    const std::string_view text(packed.data() + length + 1, length);
+    // A selection may cut through the escape or start after its terminator.
+    // Recover the escape state just before the byte to the left of the cut.
+    constexpr intptr_t maxHexDigits = 6;
+    auto left = start > 0 ? start - 1 : 0;
+    // CRLF counts as one terminator, even when the cut falls after LF.
+    if (edges.before == '\n' && left > 0 && editor.Send(GetCharAt, left - 1) == '\r') --left;
+    auto pos = left;
+    while (pos > 0 && left - pos < maxHexDigits &&
+           HexDigits.contains(static_cast<char>(editor.Send(GetCharAt, pos - 1))))
+        --pos;
+    auto digits = left - pos;
+    const auto firstDigit = pos;
+    while (pos > 0 && editor.Send(GetCharAt, pos - 1) == '\\' &&
+           editor.Send(GetStyleIndexAt, pos - 1) == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(pos - 1))
+        --pos;
+    bool escaped = (firstDigit - pos) % 2 != 0;
+    bool escapedCR = false;
+    const auto restore = [&](int ch, int style, intptr_t position) {
+        if (std::exchange(escapedCR, false) && ch == '\n') return SCE_CSS_ESCAPECHAR;
+        if (escaped) {
+            if (digits < maxHexDigits && HexDigits.contains(static_cast<char>(ch))) {
+                ++digits;
+                return style;
+            }
+            // The first space terminates a hex escape. A second space
+            // separates selectors and must remain a distinct character.
+            const bool lineBreak = digits && (ch == '\r' || ch == '\n' || ch == '\f');
+            if ((style == SCE_CSS_DEFAULT && (ch == ' ' || ch == '\t' || lineBreak)) ||
+                (!digits && (style == SCE_CSS_OPERATOR || style == SCE_CSS_OPERATOR2)))
+                style = SCE_CSS_ESCAPECHAR;
+            escapedCR = lineBreak && ch == '\r';
+        }
+        escaped = ch == '\\' && style == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(position);
+        digits = 0;
+        return style;
+    };
+    if (start > 0) edges.beforeStyle = restore(edges.before, edges.beforeStyle, start - 1);
+    if (!escaped && !escapedCR && !text.contains('\\')) return;
+    for (size_t i = 0; i < length; ++i)
+        packed[i] = static_cast<char>(restore(text[i], packed[i], start + static_cast<intptr_t>(i)));
+}
 
 // A nested selector can continue across lines. Look only as far as the
 // first rule boundary, ignoring punctuation inside comments and strings.
@@ -224,7 +287,7 @@ public:
         eolWidth = (eolWidth == SC_EOL_CRLF) ? 2 : 1;
     }
 
-    void Run(FormattingEdges edges) {
+    void Run(FormattingEdges edges, const auto& nativePair) {
         // A partial selection can start or end in the only gap separating
         // two tokens. Either or both tokens can be outside the range.
         const std::string_view styles(styledText, textLength);
@@ -286,6 +349,13 @@ public:
             }
             EmitBefore(spaceOption);
             EmitCharacter(style, ch, offset, operatorLen, spaceOption);
+            // Keep the lead byte as the previous token. A trail byte can
+            // look like a brace, an operator or an unstyled backslash.
+            if (nativePair(offset, ch)) {
+                ++offset;
+                copied.Copy(offset, output.size() + fmtlen);
+                fmtbuf[fmtlen++] = textBuffer[offset];
+            }
             EmitAfter(style, spaceOption);
             stylePrev = style;
             styleBefore = style;
@@ -293,8 +363,15 @@ public:
         if (fmtlen != 0) output += std::string_view{fmtbuf.data(), fmtlen};
         if (edges.after >= 0 && (syntax.lexer == SCLEX_JAVASCRIPT ||
                                  KeepCssSpace(chPrevNonWhite, stylePrev, edges.after, edges.afterStyle))) {
-            const auto last = styles.find_last_not_of('\0');
+            auto last = styles.find_last_not_of('\0');
+            if (last != styles.npos && nativePair(last, textBuffer[last])) ++last;
             size_t start = last == std::string_view::npos ? 0 : last + 1;
+            // Whitespace belonging to an escape cannot stand in for the
+            // descendant combinator at the end of a selection.
+            if (syntax.lexer == SCLEX_CSS && stylePrev == SCE_CSS_ESCAPECHAR) {
+                CopyGap(start, textLength - start);
+                return;
+            }
             // A semicolon or closing brace already emitted a newline. Keep
             // the original indentation without doubling that line break.
             const std::string_view tail(textBuffer + start, textLength - start);
@@ -521,7 +598,8 @@ private:
     }
 
     void RemoveTrailingNewline(uint8_t ch, int spaceOption) {
-        if (chPrev != '\n') return;
+        // Joining punctuation to a line comment would comment it out.
+        if (chPrev != '\n' || LineCommentStyle(syntax.lexer, stylePrev)) return;
         if (ch == ',' || ch == ')' || ch == ';' || ch == '=' || ch == ':' || (ch == '.' && syntax.lexer != SCLEX_CSS) ||
             ((ch == ']' || ch == '}') && chPrevNonWhite == ch - 2)) {
             // JavaScript punctuation following {}, [], or an empty pair.
@@ -567,7 +645,7 @@ private:
     }
 
     void EmitBefore(int spaceOption) {
-        if (chPrev > ' ') {
+        if (chPrev > ' ' || (syntax.lexer == SCLEX_CSS && stylePrev == SCE_CSS_ESCAPECHAR)) {
             if (spaceOption & SpaceOption_NewLineBefore) {
                 chPrev = '\n';
                 memcpy(&fmtbuf[fmtlen], &eol, 2);
@@ -592,7 +670,11 @@ private:
     }
 
     void EmitCharacter(uint8_t style, uint8_t ch, size_t& offset, unsigned operatorLen, int& spaceOption) {
-        if (ch == '\r' || ch == '\n') {
+        // Copy a CSS escape terminator verbatim, including a selected half
+        // of CRLF. It must not trigger indentation or newline removal.
+        const bool escapedBreak =
+            syntax.lexer == SCLEX_CSS && style == SCE_CSS_ESCAPECHAR && (ch == '\r' || ch == '\n');
+        if ((ch == '\r' || ch == '\n') && !escapedBreak) {
             spaceOption |= SpaceOption_NewLineAfter;
             if (ch == '\r' && textBuffer[offset + 1] == '\n') ++offset;
             return;
@@ -605,7 +687,7 @@ private:
             offset += operatorLen - 1;
             chPrevNonWhite = chPrev = fmtbuf[fmtlen - 1];
         } else {
-            chPrev = ch;
+            chPrev = escapedBreak ? '\r' : ch;
             fmtbuf[fmtlen++] = static_cast<char>(ch);
         }
     }
@@ -655,48 +737,145 @@ bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_
     return previousStyle == SCE_JS_REGEX && word(next);
 }
 
-std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax,
-                              FormattingEdges edges, NativeByteRuns::OrderedCopy& copied) {
-    auto* styledText = packed.data();
+bool JavaScriptCommentTag(int style) {
+    return style >= SCE_JS_COMMENTTAGAT && style <= SCE_JS_TASKMARKER;
+}
+
+int FormattingEdgeStyle(EditorControl& editor, int lexer, intptr_t position) {
+    // TODO markers and documentation tags have the same styles inside
+    // both kinds of JavaScript comments. Find the enclosing comment.
+    using enum Scintilla::Message;
+    auto style = static_cast<int>(editor.Send(GetStyleIndexAt, position));
+    if (lexer == SCLEX_JAVASCRIPT) {
+        while (position > 0 && JavaScriptCommentTag(style))
+            style = static_cast<int>(editor.Send(GetStyleIndexAt, --position));
+    }
+    return style;
+}
+
+bool BlockCommentStyle(int lexer, int style) {
+    if (lexer == SCLEX_JSON) return style == SCE_JSON_BLOCKCOMMENT;
+    if (lexer == SCLEX_CSS) return style == SCE_CSS_COMMENTBLOCK || style == SCE_CSS_COMMENTBLOCKDOC;
+    return style == SCE_JS_COMMENTBLOCK || style == SCE_JS_COMMENTBLOCKDOC || JavaScriptCommentTag(style);
+}
+
+bool LineCommentStyle(int lexer, int style) {
+    if (lexer == SCLEX_JSON) return style == SCE_JSON_LINECOMMENT;
+    if (lexer == SCLEX_CSS) return style == SCE_CSS_COMMENTLINE || style == SCE_CSS_COMMENTLINEDOC;
+    return style == SCE_JS_COMMENTLINE || style == SCE_JS_COMMENTLINEDOC || JavaScriptCommentTag(style);
+}
+
+bool IsLineEnding(int ch) {
+    return ch == '\r' || ch == '\n';
+}
+
+// A comment crossing a selection edge must keep its delimiter.
+// Adjacent comments can have the same style on both sides of the cut.
+std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_view styles, int lexer,
+                                            FormattingEdges edges) {
+    size_t first = 0;
+    size_t limit = text.size();
+    if (text.empty()) return {first, limit};
+    const auto block = [lexer](int style) { return BlockCommentStyle(lexer, style); };
+    const auto line = [lexer](int style) { return LineCommentStyle(lexer, style); };
+    const bool left =
+        block(edges.beforeStyle) && block(styles.front()) && !(edges.before == '/' && text.starts_with("/*"));
+    const bool right = block(edges.afterStyle) && block(styles.back()) && !(edges.after == '/' && text.ends_with("*/"));
+    // JavaScript styles the interpreter directive as a line comment.
+    // Keep its separator just like the end of a partially selected // line.
+    const bool hashbang = lexer == SCLEX_JAVASCRIPT && edges.before < 0 && text.starts_with("#!");
+    if (hashbang || (line(edges.beforeStyle) && !IsLineEnding(edges.before))) {
+        const auto eol = text.find_first_of("\r\n");
+        if (eol == text.npos) return {0, 0};
+        first = eol + (text.substr(eol).starts_with("\r\n") ? 2 : 1);
+    } else if (left) {
+        if (edges.before == '*' && text.front() == '/') {
+            first = 1;
+        } else if (const auto close = text.find("*/"); close != text.npos) {
+            first = close + 2;
+        } else {
+            // Removing comment text must neither split a delimiter nor
+            // join the unselected edges into a new closing delimiter.
+            if ((edges.before == '/' && text.front() == '*') || (text.back() == '*' && edges.after == '/') ||
+                (edges.before == '*' && edges.after == '/'))
+                return {0, 0};
+            return {0, limit};
+        }
+    }
+    if (line(edges.afterStyle) && !IsLineEnding(edges.after)) {
+        // Stop at a previous line even if it has the same comment style.
+        while (limit > first && !IsLineEnding(text[limit - 1]) && line(styles[limit - 1]))
+            --limit;
+    } else if (right) {
+        while (limit > first && block(styles[limit - 1])) {
+            --limit;
+            if (limit >= 2 && text.substr(limit - 2, 2) == "*/") break;
+        }
+    }
+    return {first, limit};
+}
+
+std::string_view CompressCode(std::string& output, const char* styledText, size_t textLength,
+                              const SyntaxDefinition& syntax, FormattingEdges edges,
+                              NativeByteRuns::OrderedCopy& copied, const auto& nativePair) {
     const auto* textBuffer = styledText + textLength + 1;
     const std::string_view text(textBuffer, textLength);
+    const auto [first, limit] = CompressionBounds(text, {styledText, textLength}, syntax.lexer, edges);
+    if (first == limit) return text;
+    // A separator in a+++b can grow the prefix before later gaps shrink it.
+    // Keep the unread styles intact even when the output overtakes the input.
+    output.reserve(textLength);
+    if (first) {
+        copied.Copy(0, 0, first);
+        output += text.substr(0, first);
+    }
     std::string_view pendingBreak;
     bool cssSpace = false;
-    size_t index = 0;
     const auto emitBreak = [&] {
-        copied.Copy(pendingBreak.data() - text.data(), index, pendingBreak.size());
-        pendingBreak.copy(styledText + index, pendingBreak.size());
-        index += pendingBreak.size();
+        copied.Copy(pendingBreak.data() - text.data(), output.size(), pendingBreak.size());
+        output += pendingBreak;
         pendingBreak = {};
     };
-    int chPrev = 0;
-    int stylePrev = static_cast<uint8_t>(styledText[0]);
-    int tokenStyle = SCE_JS_DEFAULT;
+    int chPrev = first ? text[first - 1] : 0;
+    int stylePrev = static_cast<uint8_t>(styledText[first]);
+    // Retained comment fragments still separate selectors and values.
+    // Let KeepCssSpace see the comment on either side of the editable span.
+    int tokenStyle = first ? edges.beforeStyle : SCE_JS_DEFAULT;
     const auto needsCssSpace = [&](int next, int style) {
         if (syntax.lexer != SCLEX_CSS || stylePrev > syntax.original.commentStyleMarker) return false;
-        const auto previous = index ? chPrev : edges.before;
-        const auto previousStyle = index ? tokenStyle : edges.beforeStyle;
+        const auto previous = output.empty() ? edges.before : chPrev;
+        const auto previousStyle = output.empty() ? edges.beforeStyle : tokenStyle;
         if (cssSpace) return KeepCssSpace(previous, previousStyle, next, style);
         // A removed comment can separate values even without whitespace.
         // It does not turn a compound selector such as a/**/.b into a descendant.
         return previousStyle > syntax.original.commentStyleMarker && style > syntax.original.commentStyleMarker &&
-               CssValuesWouldMerge(previous, next);
+               CssValuesWouldMerge(previous, previousStyle, next);
     };
-    const auto needsSeparator = [&](int next, bool atEdge) {
-        const auto previous = index ? chPrev : edges.before;
-        // Inside the range AddStyleSeparator owns the original prefix/postfix
-        // operator spacing. At a selection edge it cannot see both tokens.
-        if (atEdge && previous == next && (next == '+' || next == '-')) return true;
-        return KeepJavaScriptSpace(index ? tokenStyle : edges.beforeStyle, previous, next, {styledText, index});
+    const auto needsSeparator = [&](int next) {
+        const auto previous = output.empty() ? edges.before : chPrev;
+        // Only called across a gap. Merging + ++ or - -- would move
+        // the increment or decrement from the right operand to the left.
+        if (previous == next && (next == '+' || next == '-')) return true;
+        return KeepJavaScriptSpace(output.empty() ? edges.beforeStyle : tokenStyle, previous, next, output);
     };
-    for (size_t offset = 0; offset < textLength; ++offset) {
+    for (size_t offset = first; offset < limit; ++offset) {
         const uint8_t style = styledText[offset];
         if (style <= syntax.original.commentStyleMarker) {
+            // The lexer ends // only at CR or LF. After a JS Unicode line
+            // separator it can mark executable code as comment text, even
+            // missing the start of a multiline string. Keep that suffix verbatim.
+            if (syntax.lexer == SCLEX_JAVASCRIPT && (style == SCE_JS_COMMENTLINE || style == SCE_JS_COMMENTLINEDOC) &&
+                StartsWithUnicodeLineSeparator(text.substr(offset))) {
+                if (!pendingBreak.empty()) emitBreak();
+                copied.Copy(offset, output.size(), textLength - offset);
+                output += text.substr(offset);
+                return output;
+            }
             // Removing a line terminator (even in a block comment) can change
             // automatic semicolon insertion. Delimiters with an unfinished
             // expression or an explicit semicolon allow the line break to go.
-            if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() && (index || edges.before >= 0) &&
-                (!index || CanEndJavaScriptStatement(chPrev)))
+            if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() &&
+                (output.empty() ? edges.before >= 0 && !IsLineEnding(edges.before) : CanEndJavaScriptStatement(chPrev)))
                 pendingBreak = JavaScriptLineTerminator(text.substr(offset));
             if (syntax.lexer == SCLEX_CSS && style == SCE_CSS_DEFAULT) cssSpace = true;
             stylePrev = style;
@@ -704,7 +883,12 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         }
         const uint8_t ch = textBuffer[offset];
         constexpr uint8_t backslash = 0x5c;
-        if (ch == backslash && style != syntax.original.escapeCharacterStyle) {
+        // Template tags can observe raw source through strings.raw.
+        // JSX text and quoted attributes also treat the slash as data.
+        const bool literal =
+            syntax.lexer == SCLEX_JAVASCRIPT && (style == SCE_JS_TEMPLATELITERAL || style == SCE_JSX_TEXT ||
+                                                 style == SCE_JSX_STRING_SQ || style == SCE_JSX_STRING_DQ);
+        if (ch == backslash && !literal && style != syntax.original.escapeCharacterStyle) {
             const uint8_t next = textBuffer[offset + 1];
             if (next == '\n' || next == '\r') {
                 offset += (next == '\r' && textBuffer[offset + 2] == '\n') ? 2 : 1;
@@ -716,29 +900,41 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             emitBreak();
         } else if ((spaceOption & SpaceOption_SpaceBefore) || needsCssSpace(ch, style) ||
                    (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker && offset &&
-                    needsSeparator(ch, index == 0))) {
-            styledText[index++] = ' ';
+                    needsSeparator(ch))) {
+            output += ' ';
         }
         cssSpace = false;
         tokenStyle = style;
-        copied.Copy(offset, index);
+        copied.Copy(offset, output.size());
         chPrev = ch;
-        styledText[index++] = static_cast<char>(ch);
+        output += static_cast<char>(ch);
+        if (nativePair(offset, ch)) {
+            ++offset;
+            copied.Copy(offset, output.size());
+            output += textBuffer[offset];
+        }
         if (spaceOption & SpaceOption_SpaceAfter) {
             chPrev = ' ';
-            styledText[index++] = ' ';
+            output += ' ';
         }
         stylePrev = style;
     }
-    if (edges.after >= 0 && !pendingBreak.empty()) {
-        emitBreak();
-    } else if (edges.after >= 0 &&
-               (needsCssSpace(edges.after, edges.afterStyle) ||
-                (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
-                 needsSeparator(edges.after, true)))) {
-        styledText[index++] = ' ';
+    // A retained comment starts at the compression boundary even if it
+    // falls inside the selection. Keep its slash separate from division.
+    const int next = limit < textLength ? static_cast<uint8_t>(text[limit]) : edges.after;
+    if (next >= 0) {
+        if (!pendingBreak.empty())
+            emitBreak();
+        else if (needsCssSpace(next, edges.afterStyle) ||
+                 (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
+                  needsSeparator(next)))
+            output += ' ';
     }
-    return {styledText, index};
+    if (limit < textLength) {
+        copied.Copy(limit, output.size(), textLength - limit);
+        output += text.substr(limit);
+    }
+    return output;
 }
 
 } // namespace
@@ -764,6 +960,8 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         start = 0;
         end = Send(GetLength);
         if (!end) return;
+    } else {
+        AlignFormattingRange(*this, start, end);
     }
     try {
         // CSS needs the next token's style to distinguish a pseudo-class
@@ -772,35 +970,43 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         const auto styleEnd =
             syntax.lexer == SCLEX_CSS && hasSuffix ? Send(PositionFromLine, Send(LineFromPosition, end) + 1) : end;
         Send(Colourise, 0, styleEnd);
+        if (wholeDocument && core_->RangeContainsProtected(start, end)) return;
         std::string packed(2 * static_cast<size_t>(end - start) + 4, '\0');
         const Sci_TextRangeFull range{{start, end}, packed.data()};
         const auto textLength = static_cast<size_t>(Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));
         const auto raw = RawNativeBytes();
         NativeByteRuns::OrderedCopy copied(*raw, start);
+        const auto nativePair = [&](size_t offset, uint8_t ch) {
+            return ch >= 0x80 && !raw->empty() && offset + 1 < textLength &&
+                   IsNativeTrailByte(start + static_cast<intptr_t>(offset) + 1);
+        };
         std::string output;
         std::string_view result;
         bool changed = false;
         FormattingEdges edges;
-        if (syntax.lexer == SCLEX_JAVASCRIPT || syntax.lexer == SCLEX_CSS) {
+        if (syntax.lexer == SCLEX_JAVASCRIPT || syntax.lexer == SCLEX_CSS || command == CodeFormatting::Compress) {
             if (start > 0) {
                 edges.before = static_cast<int>(Send(GetCharAt, start - 1));
-                edges.beforeStyle = static_cast<int>(Send(GetStyleIndexAt, start - 1));
+                edges.beforeStyle = FormattingEdgeStyle(*this, syntax.lexer, start - 1);
             }
             if (hasSuffix) {
                 edges.after = static_cast<int>(Send(GetCharAt, end));
-                edges.afterStyle = static_cast<int>(Send(GetStyleIndexAt, end));
+                edges.afterStyle = FormattingEdgeStyle(*this, syntax.lexer, end);
             }
         }
-        if (syntax.lexer == SCLEX_CSS) RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
+        if (syntax.lexer == SCLEX_CSS) {
+            RestoreCssEscapes(*this, start, packed, textLength, edges);
+            RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
+        }
         if (command == CodeFormatting::Compress) {
-            result = CompressCode(packed, textLength, syntax, edges, copied);
+            result = CompressCode(output, packed.data(), textLength, syntax, edges, copied, nativePair);
             changed = result.size() < textLength;
         } else {
             if (syntax.lexer == SCLEX_JAVASCRIPT && !wholeDocument) {
                 if (start > 0) RestoreJavaScriptEdgeEscape(*this, start, end, start, packed);
                 if (hasSuffix) RestoreJavaScriptEdgeEscape(*this, start, end, end, packed);
             }
-            PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied).Run(edges);
+            PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied).Run(edges, nativePair);
             changed = output.size() != textLength;
             result = output;
         }

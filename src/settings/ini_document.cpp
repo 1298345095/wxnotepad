@@ -5,7 +5,6 @@
 #include <wx/convauto.h>
 #include <wx/ffile.h>
 #include <wx/filefn.h>
-#include <wx/tokenzr.h>
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
@@ -48,18 +47,23 @@ bool IniDocument::Load(const wxString& defaultText) {
         if (!decoded || !IsValidIniText(*decoded)) return false;
         text = wxString(*decoded);
     }
-    wxStringTokenizer lines(text, "\n", wxTOKEN_RET_EMPTY_ALL);
-    while (lines.HasMoreTokens()) {
-        wxString line = lines.GetNextToken();
-        if (line.EndsWith("\r")) line.RemoveLast();
-        lines_.push_back(line);
+    // Treat CR, LF and CRLF as line endings, including in mixed files.
+    // Otherwise rewriting a key can remove the next CR-separated field.
+    auto first = text.cbegin();
+    const auto end = text.cend();
+    while (first != end) {
+        auto next = std::find_if(first, end, [](wxUniChar ch) { return ch == '\r' || ch == '\n'; });
+        lines_.emplace_back(first, next);
+        if (next == end) break;
+        const auto separator = *next++;
+        if (separator == '\r' && next != end && *next == '\n') ++next;
+        first = next;
     }
-    if (!lines_.empty() && lines_.back().empty()) lines_.pop_back();
     return true;
 }
 
 void IniDocument::IndexValues() {
-    auto& sections = index_.emplace();
+    std::map<wxString, Fields, SectionLess> sections;
     Fields* fields = nullptr;
     for (auto line : lines_) {
         line.Trim().Trim(false);
@@ -69,6 +73,7 @@ void IniDocument::IndexValues() {
             fields->try_emplace(line.BeforeFirst('=').Trim().Trim(false), line.AfterFirst('='));
         }
     }
+    index_ = std::move(sections);
 }
 
 std::optional<wxString> IniDocument::FindValue(const wxString& key, const wxString& sectionName,
@@ -146,20 +151,16 @@ std::vector<wxString> IniDocument::ReadHistory(const wxString& sectionName, size
 
 void IniDocument::ReplaceHistorySection(const wxString& sectionName, const std::vector<wxString>& history) {
     index_.reset();
+    const auto header = "[" + sectionName + "]";
     bool section = false;
-    for (size_t index = 0; index < lines_.size();) {
-        wxString line = lines_[index];
-        line.Trim().Trim(false);
-        if (line.StartsWith("[")) {
-            section = line.CmpNoCase("[" + sectionName + "]") == 0;
-        }
-        if (section)
-            lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(index));
-        else
-            ++index;
-    }
+    // Compact once even when a large history precedes unrelated sections.
+    std::erase_if(lines_, [&](const wxString& original) {
+        const auto line = original.Strip(wxString::both);
+        if (line.StartsWith("[")) section = line.CmpNoCase(header) == 0;
+        return section;
+    });
     if (history.empty()) return;
-    lines_.push_back("[" + sectionName + "]");
+    lines_.push_back(header);
     for (size_t index = 0; index < history.size(); ++index)
         lines_.push_back(wxString::Format("%02zu=\"", index + 1) + history[index] + "\"");
 }
@@ -264,10 +265,18 @@ bool IniDocument::Update(const std::function<void()>& edit) {
 bool IniDocument::Update(IniDirectoryUpdate& update, const std::function<bool()>& edit) {
     if (!update) return false;
     auto previous = std::move(lines_);
-    if (update.Load(*this) && edit() && update.Commit(*this)) return true;
-    // Callers still read this snapshot after a refused read or replacement.
-    lines_ = std::move(previous);
-    index_.reset();
+    // Callers still read this snapshot after a failed load, edit or commit.
+    const auto restore = [&] {
+        lines_ = std::move(previous);
+        index_.reset();
+    };
+    try {
+        if (update.Load(*this) && edit() && update.Commit(*this)) return true;
+    } catch (...) {
+        restore();
+        throw;
+    }
+    restore();
     return false;
 }
 

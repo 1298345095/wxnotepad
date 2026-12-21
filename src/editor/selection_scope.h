@@ -32,12 +32,20 @@ inline SelectionColumns GetSelectionColumns(EditorControl& editor, Scintilla::Se
     const auto count = editor.Send(GetSelections);
     intptr_t column = 0;
     intptr_t emptyRowSpace = 0;
+    intptr_t virtualColumn = 0;
+    bool allVirtual = true;
     for (intptr_t i = 0; i < count; ++i) {
         const auto pos = editor.Send(GetSelectionNCaret, i);
         const auto physical = editor.Send(GetColumn, pos, -1);
+        const auto space = editor.Send(GetSelectionNCaretVirtualSpace, i);
+        if (!space) allVirtual = false;
+        virtualColumn = std::max(virtualColumn, physical + space);
         column = std::max(column, physical);
-        if (!physical) emptyRowSpace = std::max(emptyRowSpace, editor.Send(GetSelectionNCaretVirtualSpace, i));
+        if (!physical) emptyRowSpace = std::max(emptyRowSpace, space);
     }
+    // When every row ends before the caret, no physical stop represents
+    // the selected column. Include the requested padding beyond the text.
+    if (allVirtual) column = virtualColumn;
     return {column, column, emptyRowSpace};
 }
 

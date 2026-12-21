@@ -35,7 +35,9 @@ untouched on Cancel. Original lower bounds are eight visible rows, one word
 character, zero number characters and 50 ms scanning timeout. Zero number length
 disables number completion. Invalid timeout text retains its previous value;
 other numeric fields accept a decimal prefix and clamp invalid input from zero.
-Fill-up punctuation retains ASCII punctuation in order, including duplicates.
+Fill-up punctuation uses the first 31 UTF-16 code units, then retains ASCII
+punctuation in order, including duplicates and double quotes at either end.
+An empty INI field restores the default punctuation.
 
 Persistence uses the existing settings lifecycle and original keys:
 `AutoCompleteOption`, `AutoCompleteScope`, `AutoCScanWordsTimeout`,

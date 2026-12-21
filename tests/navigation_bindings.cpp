@@ -1,5 +1,7 @@
 #include "diagnostics/print.h"
 #include "editor/editor_control.h"
+#include "document/document_session.h"
+#include "file_helpers.h"
 #include "ScintillaTypes.h"
 #include <wx/wx.h>
 #include <cstdio>
@@ -50,6 +52,28 @@ void Unchanged(EditorControl* editor, const std::string& expected) {
             "pending redo still performs the original edit");
     editor->Send(Undo);
 }
+void CoincidentCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto text = "abcde\nfgh";
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text));
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const auto command : {Home, LineEnd}) {
+        SeedHistory(editor);
+        editor->Send(SetSel, 1, 1);
+        editor->Send(AddSelection, 7, 7);
+        editor->Send(AddSelection, 3, 3);
+        editor->Send(command);
+        const auto first = command == Home ? 0 : 5;
+        const auto second = command == Home ? 6 : 9;
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == first &&
+                    editor->Send(GetSelectionNCaret, 1) == second,
+                "merge two nonadjacent carets on the first row");
+        Require(editor->Send(GetMainSelection) == 0 && editor->Send(GetCurrentPos) == first,
+                "Home and End keep the surviving caret on the primary row");
+        Unchanged(editor, text);
+    }
+}
 void Visible(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto position = editor->Send(GetCurrentPos);
@@ -57,6 +81,65 @@ void Visible(EditorControl* editor) {
     const auto y = editor->Send(PointYFromPosition, 0, position);
     Require(x >= 0 && x < editor->GetClientSize().x && y >= 0 && y < editor->GetClientSize().y,
             "navigation reveals the caret on both axes");
+}
+void CheckNativeRows(EditorControl* editor, std::string_view character) {
+    using enum Scintilla::Message;
+    std::string source;
+    for (int i = 0; i < 200; ++i)
+        source += character;
+    const auto width = static_cast<intptr_t>(character.size());
+    const auto length = static_cast<intptr_t>(source.size());
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(source, {{0, length}});
+    editor->Send(SetWrapMode, std::to_underlying(Scintilla::Wrap::Char));
+    editor->Send(GotoPos, 0);
+    Layout(editor);
+    Require(editor->Send(WrapCount, 0) > 3, "native characters span multiple display rows");
+    const auto y = editor->Send(PointYFromPosition, 0, 0);
+    intptr_t second = 0;
+    while (second < length && editor->Send(PointYFromPosition, 0, second) == y)
+        ++second;
+    Require(second > 2 * width && second + 2 * width < length, "locate a wrapped row inside the native run");
+    // A narrow row can have just two valid stops for a four-byte character.
+    // Start each command from the other stop to avoid the repeated-key action.
+    const auto first = (second + width - 1) / width * width;
+    for (const bool home : {false, true}) {
+        const auto inside = home ? first + width : first;
+        for (const bool extend : {false, true}) {
+            editor->Send(GotoPos, inside);
+            Key(editor, home ? WXK_HOME : WXK_END, false, extend);
+            const auto target = editor->Send(GetCurrentPos);
+            if (target % width)
+                std::println(stderr, "Wrapped {} at byte {}, next row starts at {}", home ? "Home" : "End", target,
+                             second);
+            Require((home ? target < inside : target > inside) && target % width == 0 &&
+                        editor->Send(PointYFromPosition, 0, target) == editor->Send(PointYFromPosition, 0, inside),
+                    "visual boundary keeps native characters intact on the same display row");
+            Selection(editor, extend ? inside : target, target, "wrapped movement respects the selection anchor");
+            Key(editor, home ? WXK_HOME : WXK_END, false, extend);
+            const auto logical = home ? 0 : length;
+            Selection(editor, extend ? inside : logical, logical, "repeated key reaches the logical boundary");
+            editor->Send(GotoPos, inside);
+            editor->Send(home ? (extend ? HomeDisplayExtend : HomeDisplay)
+                              : (extend ? LineEndDisplayExtend : LineEndDisplay));
+            Selection(editor, extend ? inside : target, target, "display commands share the native boundary");
+        }
+    }
+}
+void NativeWrappedNavigation(EditorControl* editor) {
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "wrapped.txt";
+    TestFiles::WriteBytes(path, "seed");
+    DocumentSession document(*editor);
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a GBK document for wrapped navigation");
+    CheckNativeRows(editor, "\x81]");
+    CheckNativeRows(editor, "\x81\x81");
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status == OpenStatus::Opened,
+            "open a GB18030 document for wrapped navigation");
+    CheckNativeRows(editor, "\x94\x39\xfc\x36");
 }
 class NavigationApp final : public wxApp {
 public:
@@ -144,6 +227,8 @@ public:
                 editor->Send(SetWrapMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::Wrap::Word)));
                 Paragraphs(editor);
                 FoldedParagraphs(editor);
+                NativeWrappedNavigation(editor);
+                CoincidentCarets(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
