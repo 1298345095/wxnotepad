@@ -191,6 +191,150 @@ void EmptyLineConversions(EditorFrame* frame) {
                 "a whole-line selection still includes the empty last row in both directions");
     }
 }
+void ConversionAfterSearchError(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    constexpr auto warning = std::to_underlying(Scintilla::Status::RegEx);
+    for (const auto& [mode, after] : {std::pair{Cr, "a\r\rb"}, std::pair{CrLf, "a\r\n\r\nb"}}) {
+        Load(editor, "a\n\nb");
+        editor->Send(SetSel, 1, 2);
+        editor->Send(SetStatus, warning);
+        editor->Send(ConvertEOLs, std::to_underlying(mode));
+        Require(editor->Send(GetStatus) == warning, "successful conversion leaves the prior regex warning available");
+        editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        const auto check = [&] {
+            Require(NativeSearch::Text(editor) == after && editor->Send(GetAnchor) == 1 &&
+                        editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 1),
+                    "a previous search warning cannot collapse the selected line ending");
+        };
+        check();
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "a\n\nb" && editor->Send(GetAnchor) == 1 &&
+                    editor->Send(GetCurrentPos) == 2 && !editor->Send(CanUndo),
+                "one Undo restores the original selected LF");
+        editor->Send(Redo);
+        check();
+    }
+}
+void BookmarkRows(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    for (const auto& [mode, separator] : {std::pair{Cr, "\r"}, std::pair{Lf, "\n"}, std::pair{CrLf, "\r\n"}}) {
+        for (const std::string source :
+             {"a\n\nb", "a\n\rb", "a\n\r\nb", "a\r\rb", "a\r\r\nb", "a\r\n\nb", "a\r\n\rb", "a\r\n\r\nb"}) {
+            const auto converted = std::string("a") + separator + separator + "b";
+            if (source == converted) continue;
+            Load(editor, source.c_str());
+            editor->Send(MarkerDeleteAll, 0);
+            const auto blank = editor->Send(MarkerAdd, 1, 0);
+            const auto last = editor->Send(MarkerAdd, 2, 0);
+            const auto caret = editor->Send(PositionFromLine, 2);
+            editor->Send(SetSel, caret, caret);
+            const auto check = [&](const std::string& expected, const char* phase) {
+                const auto middle = editor->Send(MarkerLineFromHandle, blank);
+                const auto bottom = editor->Send(MarkerLineFromHandle, last);
+                if (middle != 1 || bottom != 2)
+                    std::println(stderr, "{} mode={} source={:?} rows={}/{}", phase, std::to_underlying(mode), source,
+                                 middle, bottom);
+                Require(NativeSearch::Text(editor) == expected && middle == 1 && bottom == 2,
+                        "line ending conversion keeps bookmarks on their original rows");
+                Require(editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 2),
+                        "the caret remains at the start of the bookmarked last line");
+            };
+            editor->Send(ConvertEOLs, std::to_underlying(mode));
+            check(converted, "conversion");
+            editor->Send(Undo);
+            check(source, "undo");
+            editor->Send(Redo);
+            check(converted, "redo");
+        }
+    }
+    editor->Send(MarkerDeleteAll, 0);
+}
+void PartialSelections(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    struct Fixture {
+        const char* before;
+        const char* after;
+        Scintilla::EndOfLine mode;
+        int start;
+        int end;
+        int newStart;
+        int newEnd;
+    };
+    const Fixture cases[] = {
+        {"a\r\nb", "a\rb", Cr, 0, 2, 0, 1},
+        {"a\r\nb", "a\nb", Lf, 0, 2, 0, 1},
+        {"a\r\nb", "a\rb", Cr, 2, 4, 2, 3},
+        {"a\r\nb", "a\nb", Lf, 2, 4, 2, 3},
+        {"a\r\nb\nc", "a\r\nb\r\nc", CrLf, 0, 2, 0, 1},
+        {"a\rb", "a\r\nb", CrLf, 0, 2, 0, 3},
+        // Save cleanup also calls ConvertEOLs. Keep its forward snap for
+        // text characters, even when every line ending is already correct.
+        {"中x文\n", "中x文\r\n", CrLf, 1, 5, 3, 7},
+        {"中x文\n", "中x文\n", Lf, 1, 5, 3, 7},
+    };
+    for (const auto& item : cases) {
+        for (const bool reverse : {false, true}) {
+            Load(editor, item.before);
+            editor->Send(SetSel, reverse ? item.end : item.start, reverse ? item.start : item.end);
+            editor->Send(ConvertEOLs, std::to_underlying(item.mode));
+            const auto check = [&] {
+                Require(NativeSearch::Text(editor) == item.after, "convert only line endings");
+                TestEditor::RequireSelection(editor, reverse ? item.newEnd : item.newStart,
+                                             reverse ? item.newStart : item.newEnd,
+                                             "conversion keeps complete separators and restores text boundaries");
+            };
+            check();
+            if (std::string_view(item.before) == item.after) {
+                Require(!editor->Send(CanUndo), "boundary repair alone creates no history");
+                continue;
+            }
+            editor->Send(Undo);
+            TestEditor::RequireSelection(editor, reverse ? item.end : item.start, reverse ? item.start : item.end,
+                                         "Undo restores the original partial byte range");
+            editor->Send(Redo);
+            check();
+        }
+    }
+}
+void MergedCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const auto mode : {Cr, Lf}) {
+        Load(editor, "a\r\nb");
+        const auto edge = mode == Cr ? 3 : 1;
+        editor->Send(SetSel, edge, edge);
+        editor->Send(AddSelection, 2, 2);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 2,
+                "two carets straddle one byte of CRLF");
+        editor->Send(ConvertEOLs, std::to_underlying(mode));
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'X';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        Require(NativeSearch::Text(editor) == (mode == Cr ? "a\rXb" : "aX\nb"),
+                "typing inserts once when two carets meet during line ending conversion");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (mode == Cr ? 2 : 1),
+                "undoing typing restores one caret");
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "a\r\nb" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == edge && editor->Send(GetCurrentPos) == 2 &&
+                    !editor->Send(CanUndo),
+                "undoing conversion restores the two distinct byte positions");
+        editor->Send(Redo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (mode == Cr ? 2 : 1),
+                "redoing conversion restores the merged caret");
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
 void History(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -474,6 +618,10 @@ public:
                 }
                 ReadOnlyConversions(frame);
                 ProtectedEndings(frame);
+                BookmarkRows(editor);
+                ConversionAfterSearchError(editor);
+                PartialSelections(editor);
+                MergedCarets(editor);
                 History(frame);
                 ColumnConversions(frame);
                 ShortRows(frame);

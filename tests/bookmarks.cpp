@@ -6,6 +6,7 @@
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
 #include "native_paint_helpers.h"
+#include "steady_stopwatch.h"
 #include "settings/settings_store.h"
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
@@ -112,6 +113,34 @@ void WholeLineSelections(EditorFrame* frame, int toggle, int clear, int select) 
     Require(Text(editor) == "aa\r\nbb\ncc\rdd\nlast" && !editor->Send(GetModify) && !editor->Send(CanUndo),
             "whole-line selection preserves mixed EOL bytes, save point and undo history");
     std::puts("PASS: reverse whole-line ranges, final line, nearest main selection and earlier tie");
+}
+void DenseBookmarks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr intptr_t rows = 12000;
+    std::string input;
+    for (intptr_t i = 0; i < rows; ++i)
+        input += "x\n";
+    editor->Send(ClearAll);
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(MarkerDeleteAll, EditorMarker::Bookmark);
+    for (intptr_t i = 0; i <= rows; ++i)
+        editor->Send(MarkerAdd, i, EditorMarker::Bookmark);
+    editor->Send(GotoPos, rows + 1);
+    TestClock::StopWatch timer;
+    editor->SelectAllBookmarks();
+    std::println(stderr, "dense bookmark selection: {} rows in {} ms", rows, timer.Time());
+    Require(editor->Send(GetSelections) == rows + 1 && editor->Send(GetMainSelection) == rows / 2 &&
+                editor->Send(GetCurrentPos) == rows && editor->Send(GetAnchor) == rows + 2,
+            "selecting adjacent bookmarks preserves the nearest reversed range");
+    Require(editor->Send(GetSelectionNCaret, rows) == rows * 2 && editor->Send(GetSelectionNAnchor, rows) == rows * 2 &&
+                editor->Send(GetSelectionNAnchor, rows - 1) == rows * 2,
+            "the final empty bookmark coexists with its preceding selected newline");
+    Require(Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "dense bookmark selection preserves text and history");
+    editor->Send(ClearSelections);
+    editor->Send(MarkerDeleteAll, EditorMarker::Bookmark);
 }
 void BookmarkShortcuts(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -297,6 +326,7 @@ void RunBookmarkCases(EditorFrame* frame) {
     MarkerHistory(frame, toggle, next, select, clear);
     FoldedBookmarks(frame, toggle, next);
     FindAllBookmarks(frame, toggle, clear);
+    DenseBookmarks(frame->Editor());
 }
 class BookmarksApp final : public wxApp {
 public:

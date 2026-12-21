@@ -46,6 +46,94 @@ void PartialCharacterMappings(EditorControl* editor) {
         }
     }
 }
+void MappingBookmarks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    EditorCoreObservation::SetNativeText(*editor, "aΐ\xc3\xa9z", {{3, 5}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 6, 0);
+    const auto only = editor->Send(MarkerAdd, 0, 0);
+    const auto checkOnlyRow = [&] {
+        Require(TestEditor::Text(editor) == "AΪ́\xc3\xa9Z" && *editor->RawNativeBytes() == NativeByteRanges{{7, 9}},
+                "mapping a single line retains the opaque bytes after expansion");
+        Require(editor->Send(MarkerLineFromHandle, only) == 0, "mapping the only row retains its bookmark");
+        TestEditor::RequireSelection(editor, 10, 0, "expansion retains the reversed selection");
+    };
+    editor->Send(UpperCase);
+    checkOnlyRow();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "aΐ\xc3\xa9z" && *editor->RawNativeBytes() == NativeByteRanges{{3, 5}} &&
+                editor->Send(MarkerLineFromHandle, only) == 0 && !editor->Send(CanUndo),
+            "one Undo restores the original single row with its bookmark");
+    editor->Send(Redo);
+    checkOnlyRow();
+    editor->Send(MarkerDeleteHandle, only);
+    for (const auto command : {UpperCase, LowerCase, CustomCaseMapping}) {
+        const auto lower = command == LowerCase;
+        for (const bool single : {true, false}) {
+            const auto before = single ? "1\rb\n2" : "a\r123\nb";
+            const auto upper = single ? "1\rB\n2" : "A\r123\nB";
+            const auto input = lower ? upper : before;
+            const auto output = lower ? before : upper;
+            const auto start = single ? 2 : 0;
+            const auto end = single ? 3 : 7;
+            TestEditor::ResetStream(editor, input, end, start);
+            const auto middle = editor->Send(MarkerAdd, 1, 0);
+            const auto last = editor->Send(MarkerAdd, 2, 0);
+            const auto check = [&] {
+                Require(editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                            editor->Send(MarkerLineFromHandle, last) == 2,
+                        single ? "changing a full row between CR and LF keeps its bookmarks"
+                               : "changing case across rows preserves the untouched middle line's bookmark");
+                TestEditor::RequireSelection(editor, end, start, "mapping retains the reversed selection");
+            };
+            editor->Send(command, command == CustomCaseMapping ? CustomCaseCommand::Invert : 0);
+            Require(TestEditor::Text(editor) == output, "only the selected letters change case");
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "one Undo restores all letter cases");
+            check();
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == output, "Redo restores the converted letters");
+            check();
+            editor->Send(MarkerDeleteHandle, middle);
+            editor->Send(MarkerDeleteHandle, last);
+        }
+    }
+    TestEditor::ResetStream(editor, "ΐ\r123\nΐ", 9, 0);
+    const auto bookmark = editor->Send(MarkerAdd, 1, 0);
+    const auto checkExpansion = [&] {
+        Require(TestEditor::Text(editor) == "Ϊ́\r123\nΪ́" && editor->Send(MarkerLineFromHandle, bookmark) == 1,
+                "expanding both outer rows keeps the middle bookmark");
+        TestEditor::RequireSelection(editor, 17, 0, "both expansions count toward the reversed selection");
+    };
+    editor->Send(UpperCase);
+    checkExpansion();
+    editor->Send(Undo);
+    TestEditor::RequireSelection(editor, 9, 0, "Undo restores the shorter selection");
+    editor->Send(Redo);
+    checkExpansion();
+    editor->Send(MarkerDeleteHandle, bookmark);
+
+    EditorCoreObservation::SetNativeText(*editor, "a\rqΐ\xc3\xa9z\nb", {{5, 7}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SelectAll);
+    const auto nativeRow = editor->Send(MarkerAdd, 1, 0);
+    const auto checkNative = [&] {
+        Require(TestEditor::Text(editor) == "A\rQΪ́\xc3\xa9Z\nB" &&
+                    *editor->RawNativeBytes() == NativeByteRanges{{9, 11}} &&
+                    editor->Send(MarkerLineFromHandle, nativeRow) == 1,
+                "case expansion between mixed separators retains the opaque pair and its row");
+    };
+    editor->Send(UpperCase);
+    checkNative();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "a\rqΐ\xc3\xa9z\nb" && *editor->RawNativeBytes() == NativeByteRanges{{5, 7}} &&
+                editor->Send(MarkerLineFromHandle, nativeRow) == 1 && !editor->Send(CanUndo),
+            "one Undo restores native byte offsets and the original row");
+    editor->Send(Redo);
+    checkNative();
+    editor->Send(MarkerDeleteHandle, nativeRow);
+}
 void ProtectedMappings(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr int locked = 60;
@@ -145,6 +233,11 @@ void History(EditorFrame* frame) {
                     !editor->Send(GetModify),
                 "uncased selection preserves clean history and pending redo");
         TestEditor::RequireSelection(editor, 0, 9, "unchanged mapping retains selection");
+        editor->Send(SetSel, 6, 2);
+        editor->Send(mapping == CustomCaseCommand::Upper ? UpperCase : LowerCase);
+        TestEditor::RequireSelection(editor, 6, 2, "an unchanged mapping restores both partial character endpoints");
+        Require(!editor->Send(CanUndo) && editor->Send(CanRedo) && !editor->Send(GetModify),
+                "temporary character alignment leaves the pending redo intact");
         editor->Send(SetSel, 3, 3);
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
         Require(!frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Edit", "Upper Case")) &&
@@ -345,6 +438,7 @@ public:
                 Require(presented, "private compositor must present the owned editor before native scenarios");
                 Mapping(frame);
                 PartialCharacterMappings(frame->Editor());
+                MappingBookmarks(frame->Editor());
                 ProtectedMappings(frame->Editor());
                 Menus(frame);
                 Shortcuts(frame);

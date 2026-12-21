@@ -7,6 +7,7 @@
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "settings/settings_store.h"
 #include <SciLexer.h>
 #include <array>
@@ -412,6 +413,20 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
             editor->Send(Redo);
             Require(TestEditor::Text(editor) == after, "Redo preserves the neighboring word");
         }
+        const auto second = left ? 7 : 2;
+        TestEditor::ResetStream(editor, before, left ? 9 : 1, left ? 10 : 0);
+        editor->Send(AddSelection, second, second);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == after,
+                "overlapping line-mode word deletions must not reach the neighboring word");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 1) == second && editor->Send(GetMainSelection) == 0,
+                "Undo restores the main line and secondary word caret");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo removes only the original word in line mode");
     }
     struct Fixture {
         const char* before;
@@ -466,9 +481,113 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
     }
     editor->Send(SetVirtualSpaceOptions, spaces);
 }
+void SharedWordDeletionColumns(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetTabWidth, 4);
+    editor->Send(SetUseTabs, 1);
+    for (const auto command : {DelWordRight, DelWordRightEnd}) {
+        for (const bool reverse : {false, true}) {
+            for (const bool physical : {false, true}) {
+                constexpr auto original = "a\r  \nword";
+                const int pos[] = {physical ? 3 : 4, 4};
+                const int space[] = {physical ? 0 : 1, 3};
+                TestEditor::ResetStream(editor, original, pos[reverse], pos[reverse]);
+                editor->Send(SetMultipleSelection, 1);
+                editor->Send(SetAdditionalSelectionTyping, 1);
+                for (int i = 0; i < 2; ++i) {
+                    const auto index = reverse ? 1 - i : i;
+                    if (i) editor->Send(AddSelection, pos[index], pos[index]);
+                    editor->Send(SetSelectionNAnchorVirtualSpace, i, space[index]);
+                    editor->Send(SetSelectionNCaretVirtualSpace, i, space[index]);
+                }
+                const auto checkOriginal = [&] {
+                    Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                                editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                                editor->Send(GetSelectionNCaret, 0) == pos[reverse] &&
+                                editor->Send(GetSelectionNCaret, 1) == pos[!reverse] &&
+                                editor->Send(GetSelectionNCaretVirtualSpace, 0) == space[reverse] &&
+                                editor->Send(GetSelectionNCaretVirtualSpace, 1) == space[!reverse],
+                            "word deletion starts and undoes at both original indentation columns");
+                };
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == (physical ? "a\r word" : "a\r   word") &&
+                                editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (physical ? 3 : 5),
+                            "word deletion joins at the leftmost column regardless of caret order");
+                };
+                checkOriginal();
+                if (!physical) {
+                    TestEditor::ProtectedStyle locked(editor);
+                    locked.Protect(4);
+                    editor->Send(command);
+                    checkOriginal();
+                }
+                editor->Send(command);
+                check();
+                editor->Send(Undo);
+                checkOriginal();
+                editor->Send(Redo);
+                check();
+            }
+        }
+    }
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(SetTabWidth, width);
+}
 void VirtualForwardDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto spaces = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    SharedWordDeletionColumns(editor);
+    for (const auto command : {DelLineRight, DelWordRight, DelWordRightEnd}) {
+        for (const bool physical : {false, true}) {
+            const auto anchor = physical ? 1 : 3;
+            const auto gap = physical ? 0 : 4;
+            const auto reset = [&](const char* text) {
+                TestEditor::ResetStream(editor, text, anchor, 3);
+                editor->Send(SetSelectionNAnchorVirtualSpace, 0, gap);
+                editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+                Require(!editor->Send(GetSelectionEmpty), "the directed selection ends at a virtual caret");
+            };
+            reset("end");
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "end" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                    "forward deletion at a selection's virtual EOF caret never pads the file");
+            if (command == DelLineRight) continue;
+            constexpr auto original = "end\r\nnext";
+            reset(original);
+            {
+                TestEditor::ProtectedStyle locked(editor);
+                locked.Protect(4);
+                editor->Send(command);
+                Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelectionNAnchorVirtualSpace, 0) == gap &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                        "a blocked virtual word deletion leaves the original selection intact");
+            }
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "end  next" && editor->Send(GetCurrentPos) == 5,
+                    "word deletion joins from the caret without clearing selected text");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                        editor->Send(GetAnchor) == anchor && editor->Send(GetSelectionNAnchorVirtualSpace, 0) == gap &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                    "Undo restores the physical or virtual anchor and active virtual caret");
+        }
+    }
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::RectangularSelection));
+    for (const auto command : {DelWordRight, DelWordRightEnd}) {
+        TestEditor::ResetStream(editor, "end", 3, 3);
+        editor->Send(SetRectangularSelectionAnchor, 1);
+        editor->Send(SetRectangularSelectionCaret, 3);
+        editor->Send(SetRectangularSelectionCaretVirtualSpace, 2);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "end" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionCaretVirtualSpace) == 2,
+                "word deletion at a one-row rectangle's virtual EOF leaves the file untouched");
+    }
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
     for (const auto command : {Clear, DelLineRight, DelWordRight, DelWordRightEnd}) {
         TestEditor::ResetStream(editor, "end", 3, 3);
@@ -508,6 +627,44 @@ void VirtualForwardDeletion(EditorControl* editor) {
     editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
     editor->Send(Clear);
     Require(TestEditor::Text(editor) == "a  b", "a single virtual Delete can still join the next line");
+    const auto tabs = editor->Send(GetUseTabs);
+    editor->Send(SetUseTabs, 0);
+    for (const auto command : {Clear, DelWordRight, DelWordRightEnd}) {
+        constexpr auto original = "a\r  \r\nb";
+        TestEditor::ResetStream(editor, original, 4, 4);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+        TestEditor::ProtectedStyle locked(editor);
+        locked.Protect(5);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                "a protected LF blocks virtual padding before deleting CRLF");
+    }
+    for (const auto command : {Clear, DelWordRight, DelWordRightEnd}) {
+        constexpr auto original = "a\r  \nb";
+        TestEditor::ResetStream(editor, original, 4, 4);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+        const auto row = editor->Send(MarkerAdd, 1, 0);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\r    b" && editor->Send(GetCurrentPos) == 6,
+                    "virtual forward deletion joins the next line at the requested column");
+            Require(editor->Send(MarkerLineFromHandle, row) == 1,
+                    "rewriting indentation before forward deletion preserves the current row's bookmark");
+        };
+        editor->Send(command);
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2 &&
+                    editor->Send(MarkerLineFromHandle, row) == 1,
+                "Undo restores the virtual caret, indentation and bookmark");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, row);
+    }
+    editor->Send(SetUseTabs, tabs);
     editor->Send(SetVirtualSpaceOptions, spaces);
 }
 void MixedWordSelections(EditorFrame* frame, const std::array<int, 4>& commands) {
@@ -696,6 +853,44 @@ void ProtectedCharacterDeletion(EditorControl* editor) {
     editor->Send(SetLexer, lexer);
 }
 
+void BlankLineDeletionWithCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool keepCarets : {false, true}) {
+        editor->Send(SetAdditionalSelectionTyping, keepCarets);
+        for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+            for (const auto* input : {"ab\r\n\ncd", "ab\r\n"}) {
+                TestEditor::ResetStream(editor, input, 4, 4);
+                editor->Send(AddSelection, 1, 1);
+                editor->Send(SetMainSelection, 0);
+                editor->Send(SetSelectionMode, lines);
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty),
+                        "an empty main line and a secondary caret");
+                editor->Send(command);
+                if (std::string_view(input) == "ab\r\n") {
+                    Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) &&
+                                editor->Send(GetSelections) == 2,
+                            "a trailing blank line has no terminator and must not delete preceding bytes");
+                    continue;
+                }
+                Require(TestEditor::Text(editor) == "ab\r\ncd" && editor->Send(GetSelections) == (keepCarets ? 2 : 1) &&
+                            (!keepCarets || editor->Send(GetSelectionNCaret, 1) == 1),
+                        "a selected blank line consumes its own LF and leaves both neighbors untouched");
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                            editor->Send(GetSelectionMode) == lines,
+                        "Undo restores the empty main line and the secondary caret");
+            }
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 void SelectedLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
@@ -738,6 +933,20 @@ void SelectedLineDeletion(EditorControl* editor) {
             Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
                     "Redo leaves the caret after the joined CRLF");
         }
+        TestEditor::ResetStream(editor, before, left ? 7 : 6, edge);
+        editor->Send(AddSelection, 6, 6);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, lines);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
+                "line-mode carets on the same row cannot delete through a newly joined CRLF");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionMode) == lines && editor->Send(GetSelectionNCaret, 1) == 6,
+                "Undo restores the selected row and its interior caret");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
+                "Redo keeps the neighboring rows intact");
     }
     struct Case {
         const char* input;
@@ -776,20 +985,67 @@ void SelectedLineDeletion(EditorControl* editor) {
                 "a protected row does not block deletion of its writable neighbor");
     }
     editor->Send(StyleSetChangeable, protectedStyle, 1);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const bool secondary : {false, true}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, "a\nB\nC\nnext", reverse ? 5 : 2, reverse ? 2 : 5);
+            if (secondary) {
+                editor->Send(AddSelection, 0, 0);
+                editor->Send(SetMainSelection, 0);
+            }
+            editor->Send(SetSelectionMode, lines);
+            editor->DeleteLine();
+            Require(TestEditor::Text(editor) == (reverse ? "a\nC\nnext" : "a\nB\nnext"),
+                    "Delete Line only removes the row at the caret");
+            Require(editor->Send(GetSelections) == (secondary ? 2 : 1) && editor->Send(GetMainSelection) == 0,
+                    "Delete Line preserves secondary carets until the next command");
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == "a\nnext", "the remaining line selection excludes the following row");
+            editor->Send(Undo);
+            TestEditor::RequireSelection(editor, reverse ? 3 : 2, reverse ? 2 : 3, "Undo restores the remaining row");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\nB\nC\nnext" && !editor->Send(CanUndo),
+                    "the two deletion commands undo separately");
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, 1);
     for (const bool reverse : {false, true}) {
-        TestEditor::ResetStream(editor, "a\nB\nC\nnext", reverse ? 5 : 2, reverse ? 2 : 5);
+        TestEditor::ResetStream(editor, "a\nB\nC\nnext\nZ", reverse ? 5 : 2, reverse ? 2 : 5);
+        editor->Send(AddSelection, 12, 11);
+        editor->Send(SetMainSelection, 0);
         editor->Send(SetSelectionMode, lines);
         editor->DeleteLine();
-        Require(TestEditor::Text(editor) == (reverse ? "a\nC\nnext" : "a\nB\nnext"),
-                "Delete Line only removes the row at the caret");
-        editor->Send(Clear);
-        Require(TestEditor::Text(editor) == "a\nnext", "the remaining line selection excludes the following row");
+        Require(TestEditor::Text(editor) == (reverse ? "a\nC\nnext\nZ" : "a\nB\nnext\nZ"),
+                "Delete Line keeps the selected text in the other range");
+        editor->DeleteLine();
+        Require(TestEditor::Text(editor) == "a\nnext\nZ" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNStart, 1) == 7 && editor->Send(GetSelectionNEnd, 1) == 8,
+                "repeated Delete Line stays on the selected rows even with a nonempty secondary range");
         editor->Send(Undo);
-        TestEditor::RequireSelection(editor, reverse ? 3 : 2, reverse ? 2 : 3, "Undo restores the remaining row");
+        TestEditor::RequireSelection(editor, reverse ? 3 : 2, reverse ? 2 : 3, "Undo restores the surviving row");
         editor->Send(Undo);
-        Require(TestEditor::Text(editor) == "a\nB\nC\nnext" && !editor->Send(CanUndo),
-                "the two deletion commands undo separately");
+        Require(TestEditor::Text(editor) == "a\nB\nC\nnext\nZ" && !editor->Send(CanUndo),
+                "the two caret-row deletions undo separately");
     }
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    TestEditor::ResetStream(editor, "a\nB\nnext", 2, 2);
+    editor->Send(AddSelection, 0, 0);
+    editor->Send(SetMainSelection, 0);
+    editor->Send(SetSelectionMode, lines);
+    editor->DeleteLine();
+    Require(TestEditor::Text(editor) == "a\nnext" && editor->Send(GetSelections) == 2 &&
+                editor->Send(GetSelectionNCaret, 1) == 0 && editor->Send(GetCurrentPos) == 2 &&
+                editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream),
+            "consuming the only selected row keeps the secondary caret without selecting the next row");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "a\nB\nnext" && editor->Send(GetSelectionMode) == lines &&
+                editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+            "Undo restores the selected row and secondary caret");
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
     for (const auto input : {"a\nB\nnext", "a\rB\n\nnext"}) {
         const bool mixed = input[1] == '\r';
         const auto expected = mixed ? "a\r\n\nnext" : "a\nnext";
@@ -1490,6 +1746,7 @@ private:
             OriginalEditing(frame, commands);
             FilePolicy(frame, commands);
             SelectedLineDeletion(frame->Editor());
+            BlankLineDeletionWithCarets(frame->Editor());
             ProtectedCharacterDeletion(frame->Editor());
             RepeatedColumnDeletion(frame->Editor());
             std::puts("PASS: original deletion menu, shortcuts and file policy");

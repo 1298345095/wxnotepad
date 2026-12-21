@@ -467,6 +467,13 @@ public:
 };
 void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    const auto emptyField = wxString::FromUTF8("\0$(N)", 5);
+    Require(!emptyField.empty(), "the test field contains text beyond a leading NUL");
+    TestEditor::ResetStream(editor, "aa\nbb\ncc", 4, 1);
+    editor->ModifyLines(emptyField, emptyField);
+    TestEditor::RequireSelection(editor, 4, 1, "two empty effective fields leave the partial selection alone");
+    Require(!editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify),
+            "truncated empty fields do not create history");
     {
         TestEditor::ProtectedStyle style(editor);
         for (const auto pos : {3, 5, 6}) {
@@ -479,9 +486,14 @@ void Protection(EditorFrame* frame) {
                     "a protected insertion on a later row prevents partial Modify Lines edits");
             TestEditor::RequireSelection(editor, 8, 0, "blocked Modify Lines retains reversed selection");
             const bool prefixBlocked = pos != 5;
-            editor->ModifyLines(prefixBlocked ? "" : "[", prefixBlocked ? "]" : "");
-            Require(TestEditor::Text(editor) == (prefixBlocked ? "aa]\nbb]\ncc]" : "[aa\n[bb\n[cc"),
-                    "a protected unused field does not block the opposite side");
+            for (const auto& unused : {wxString{}, emptyField}) {
+                editor->ModifyLines(prefixBlocked ? unused : wxString("["), prefixBlocked ? wxString("]") : unused);
+                Require(TestEditor::Text(editor) == (prefixBlocked ? "aa]\nbb]\ncc]" : "[aa\n[bb\n[cc"),
+                        "a protected unused field does not block the opposite side");
+                editor->Send(Message::Undo);
+                Require(TestEditor::Text(editor) == "aa\nbb\ncc" && !editor->Send(Message::CanUndo),
+                        "Undo restores the rows after editing only one side");
+            }
         }
         TestEditor::ResetStream(editor, "aa\n\ncc", 0, 6);
         style.Protect(2);

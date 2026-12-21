@@ -4,18 +4,18 @@
 #include "editor/target_edit.h"
 #include "editor/whitespace_edit.h"
 #include <ScintillaTypes.h>
-#include <ScintillaStructures.h>
+#include <algorithm>
 #include <string_view>
 #include <utility>
+#include <wx/scopeguard.h>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
 namespace {
-intptr_t TrailingBlanksStart(EditorControl& editor, intptr_t start, intptr_t end) {
-    using enum Scintilla::Message;
+intptr_t TrailingBlanksStart(const Scintilla::Internal::Document& document, intptr_t start, intptr_t end) {
     auto position = end;
     while (position > start) {
-        const auto ch = editor.Send(GetCharAt, position - 1);
+        const auto ch = document.CharAt(position - 1);
         if (ch != ' ' && ch != '\t') break;
         --position;
     }
@@ -23,50 +23,82 @@ intptr_t TrailingBlanksStart(EditorControl& editor, intptr_t start, intptr_t end
 }
 } // namespace
 
+bool EditorControl::Core::NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement) {
+    using enum Scintilla::EndOfLine;
+    auto& doc = *pdoc;
+    if (replacement.empty()) {
+        // At EOF the first blank row survives. Otherwise these are whole
+        // rows before an unselected suffix. Undo must insert them ahead
+        // of that suffix so its markers follow it back down.
+        if (end == doc.LengthNoExcept()) return DeleteFollowingRows(start, end);
+        return doc.DeleteChars(start, LineDeletionEnd(window_, start, end) - start);
+    }
+    if (replacement.front() != '\r' && replacement.front() != '\n') {
+        // Undo must restore the break after the joining space, before
+        // removing that space, so the first row keeps its markers.
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        return InsertBeforeRemoving(start, end, replacement, ReplacementRange::Target) != 0;
+    }
+    const auto mode = replacement.starts_with("\r\n") ? CrLf : replacement.front() == '\r' ? Cr : Lf;
+    const bool keepBlank = replacement.size() > (mode == CrLf ? 2u : 1u);
+    const auto first = doc.SciLineFromPosition(start);
+    const auto last = doc.SciLineFromPosition(end) - 1;
+    // Keep the separator immediately before the next paragraph. Removing
+    // that line start would merge its markers into the preceding paragraph.
+    const auto from = keepBlank ? doc.LineStart(first + 1) : start;
+    const auto to = doc.LineEnd(last);
+    if (from < to) {
+        if (from && doc.CharAt(from - 1) == '\r' && doc.CharAt(to) == '\n' && !ConvertLineEnding(last, CrLf))
+            return false;
+        if (!DeleteFollowingRows(from, to)) return false;
+    }
+    if (!keepBlank) return ConvertLineEnding(first, mode);
+    // Convert the neighbour which could absorb a new CR or LF first.
+    return ConvertLineEnding(first + (mode == Cr), mode) && ConvertLineEnding(first + (mode != Cr), mode);
+}
+
+void EditorControl::WhitespaceEdit::ApplyChanges() {
+    if (IsProtectedEdit(editor_, start_, start_ + static_cast<intptr_t>(bytes_.size()))) return;
+    editor_.core_->ApplyLineChanges(start_, output_, ranges_, changes_);
+}
+
 void EditorControl::Core::StripSelectedBlanks(bool leading) {
     using enum Scintilla::Message;
     auto& editor = window_;
-    // EditReplaceAllInSelection searches through EOF with real line anchors,
-    // accepting only complete matches inside the live selection endpoint.
-    const std::string_view pattern = leading ? "^[ \t]+" : "[ \t]+$";
-    Scintilla::TextToFindFull find{{editor.Send(GetSelectionStart), editor.Send(GetLength)},
-                                   pattern.data(),
-                                   static_cast<Scintilla::Position>(pattern.size()),
-                                   {0, 0}};
-    const auto lines = editor.Send(GetLineCount);
+    // Preserve the original line anchors without overwriting regex captures
+    // or scanning the document beyond the selected lines.
+    const auto first = editor.Send(GetSelectionStart);
+    const auto lines = pdoc->LinesTotal();
+    const auto initialRevision = editor.DocumentRevision();
     bool editing = false;
-    while (editor.Send(FindTextFull, static_cast<uintptr_t>(std::to_underlying(Scintilla::FindOption::RegExp)),
-                       reinterpret_cast<intptr_t>(&find)) >= 0 &&
-           find.chrgText.cpMax <= editor.Send(GetSelectionEnd)) {
-        if (RangeContainsProtected(find.chrgText.cpMin, find.chrgText.cpMax)) {
-            find.chrg.cpMin = find.chrgText.cpMax;
-            continue;
-        }
+    for (auto line = pdoc->SciLineFromPosition(first); line < pdoc->LinesTotal(); ++line) {
+        const auto lineStart = pdoc->LineStart(line);
+        const auto limit = editor.Send(GetSelectionEnd);
+        if (lineStart >= limit) break;
+        if (leading && lineStart < first) continue;
+        const auto end = leading ? pdoc->GetLineIndentPosition(line) : pdoc->LineEnd(line);
+        if (end > limit) break;
+        const auto start = leading ? lineStart : TrailingBlanksStart(*pdoc, std::max(first, lineStart), end);
+        if (start >= end || RangeContainsProtected(start, end)) continue;
         if (!editing) {
             editor.Send(BeginUndoAction);
             editing = true;
         }
-        editor.Send(SetTargetStart, find.chrgText.cpMin);
-        editor.Send(SetTargetEnd, find.chrgText.cpMax);
+        editor.Send(SetTargetStart, start);
+        editor.Send(SetTargetEnd, end);
         const auto revision = editor.DocumentRevision();
         editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
         // Both a rejected edit and a successful deletion return zero.
         if (editor.DocumentRevision() == revision) {
-            RepairJoinedCharacters(editor, lines);
+            RepairLineEditSelections(initialRevision, pdoc->LinesTotal() < lines);
             editor.Send(EndUndoAction);
             return;
         }
-        find.chrg.cpMin = find.chrgText.cpMin;
-        find.chrg.cpMax += find.chrg.cpMin - find.chrgText.cpMax;
-        if (leading && find.chrg.cpMin != find.chrg.cpMax) {
-            if (const auto line = editor.Send(LineFromPosition, find.chrg.cpMin);
-                editor.Send(PositionFromLine, line) == find.chrg.cpMin)
-                find.chrg.cpMin = editor.Send(PositionFromLine, line + 1);
-        }
-        if (find.chrg.cpMin == find.chrg.cpMax) break;
+        // Removing the blanks between CR and LF can join two lines.
+        line = pdoc->SciLineFromPosition(start);
     }
     if (editing) {
-        RepairJoinedCharacters(editor, lines);
+        RepairLineEditSelections(initialRevision, pdoc->LinesTotal() < lines);
         editor.Send(EndUndoAction);
         // The old deletion target may now be between the joined CR and LF.
         const auto end = SnapToCharacterBoundary(editor, editor.Send(GetTargetEnd), BoundaryDirection::Backward);
@@ -98,14 +130,16 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
         const auto line = editor.Send(GetLineCount) - remaining;
         const auto lineStart = editor.Send(PositionFromLine, line);
         const auto end = editor.Send(leading ? GetLineIndentPosition : GetLineEndPosition, line);
-        const auto start = leading ? lineStart : TrailingBlanksStart(editor, lineStart, end);
+        const auto start = leading ? lineStart : TrailingBlanksStart(*pdoc, lineStart, end);
         if (!RangeContainsProtected(start, end) && !DeleteTextRange(editor, start, end)) break;
     }
-    RepairLineEditSelections(editor, revision, editor.Send(GetLineCount) < lines);
+    const bool joined = editor.Send(GetLineCount) < lines;
+    RepairLineEditSelections(revision, joined);
     if (sel.IsRectangular() && editor.DocumentRevision() != revision) {
-        // Trimming can move just the outer rows. Redo must not project
-        // their new columns onto an unchanged selection in the middle.
-        RunNativeOperation([this] { SyncColumnRanges(sel.selType); });
+        SyncEditedColumn();
+        // The first repair only sees the corners. A removed interior row
+        // can leave a separate caret between CR and LF after conversion.
+        if (joined && !sel.IsRectangular()) RepairJoinedCharacters(editor);
     }
     editor.Send(EndUndoAction);
 }
@@ -118,6 +152,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
     auto selectionStart = Send(Message::GetSelectionStart);
     auto selectionEnd = Send(Message::GetSelectionEnd);
     const bool wholeLines = IsWholeLineSelection(*this);
+    const bool reversed = wholeLines && Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
     if (selectionStart == selectionEnd && !wholeLines) {
         if (!Send(Message::GetSelectionEmpty)) return true;
         selectionStart = 0;
@@ -151,7 +186,21 @@ bool EditorControl::RemoveBlankLines(bool merge) {
             lastLine -= deleted;
         }
     }
-    RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
+    if (wholeLines && DocumentRevision() != revision) {
+        // Deleting a trailing run moves its endpoint to the first unselected
+        // row. Line mode includes that row even at column zero. Rebuild the
+        // main range from the surviving rows, preserving any other ranges.
+        const auto first = Send(Message::PositionFromLine, firstLine);
+        const auto main = Send(Message::GetMainSelection);
+        if (lastLine < firstLine) {
+            Send(Message::ChangeSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+            Send(Message::SetMoveExtendsSelection, 0);
+        }
+        const auto last = lastLine < firstLine ? first : Send(Message::GetLineEndPosition, lastLine);
+        Send(Message::SetSelectionNAnchor, main, reversed ? last : first);
+        Send(Message::SetSelectionNCaret, main, reversed ? first : last);
+    }
+    core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     Send(Message::EndUndoAction);
     return true;
 }

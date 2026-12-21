@@ -210,6 +210,19 @@ void UnchangedHistory(EditorFrame* frame, const char* label, int mapping) {
     Require(!editor->Send(CanUndo) && editor->Send(CanRedo) && !editor->Send(GetModify),
             "unchanged custom mapping preserves clean pending redo");
     TestEditor::RequireSelection(editor, 0, 9, "unchanged custom mapping retains range");
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetSel, 7, 3);
+    editor->Send(AddSelection, 3, 0);
+    editor->Send(SetSelectionNCaret, 1, 9);
+    editor->Send(SetMainSelection, 0);
+    NativeSearch::Command(frame, id);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 && editor->Send(GetAnchor) == 7 &&
+                editor->Send(GetCurrentPos) == 3 && editor->Send(GetSelectionNAnchor, 1) == 0 &&
+                editor->Send(GetSelectionNCaret, 1) == 9 && !editor->Send(CanUndo) && editor->Send(CanRedo) &&
+                !editor->Send(GetModify),
+            "an unchanged mapping preserves the nested reversed selection and pending redo");
+    editor->Send(SetMultipleSelection, multiple);
     editor->Send(SetSel, 3, 3);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(!frame->GetMenuBar()->IsEnabled(id), "empty selection disables original custom menu");

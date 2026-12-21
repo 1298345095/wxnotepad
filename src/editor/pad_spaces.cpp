@@ -1,4 +1,4 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include <algorithm>
@@ -112,6 +112,6 @@ bool EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
     // Rebuilding unchanged corners with FindColumn discards virtual space.
     if (selection.rectangular && DocumentRevision() == revision) return true;
     selection.Restore(*this);
-    if (!selection.rectangular) RepairLineEditSelections(*this, revision, false);
+    if (!selection.rectangular) core_->RepairLineEditSelections(revision, false);
     return true;
 }

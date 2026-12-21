@@ -309,6 +309,8 @@ wxString SingleLineBoostPattern(const wxString& text) {
 struct LineAnchorPatterns {
     std::string joined;
     std::string suppressed;
+    bool hasCaret = false;
+    bool needsEditedPrefix = false;
 };
 
 // A replacement may join the next original line to the current one.
@@ -317,7 +319,14 @@ struct LineAnchorPatterns {
 LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
     LineAnchorPatterns patterns;
     size_t copied = 0;
-    VisitBoostPattern(query, [&](size_t i, std::string_view token, BoostPatternModes modes) {
+    const auto complete = VisitBoostPattern(query, [&](size_t i, std::string_view token, BoostPatternModes modes) {
+        // Assertions about the prefix must see the text after the edit.
+        // A negated class, a quoted literal or an escaped caret can contain
+        // the same bytes without depending on earlier text.
+        if (token == "^") patterns.hasCaret = true;
+        if (token == "(?<=" || token == "(?<!" || token == R"(\b)" || token == R"(\B)" || token == R"(\<)" ||
+            token == R"(\>)" || token == R"(\A)" || token == "\\`" || token == "[[:<:]]" || token == "[[:>:]]")
+            patterns.needsEditedPrefix = true;
         // Even a non-leading anchor can match the target start when the
         // preceding expression matches zero characters (e.g. a?^).
         if (modes.multiline && token == "^") {
@@ -329,6 +338,8 @@ LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
             copied = i + 1;
         }
     });
+    if (!complete && query.contains('^')) patterns.hasCaret = true;
+    patterns.needsEditedPrefix |= !complete;
     if (copied) {
         patterns.joined.append(query.substr(copied));
         patterns.suppressed.append(query.substr(copied));
@@ -375,12 +386,12 @@ void RepairReplacementSelection(EditorControl& editor, intptr_t replacementEnd, 
 
 class DeferredUndoAction {
 public:
-    explicit DeferredUndoAction(EditorControl& editor) : editor_(editor) {}
+    explicit DeferredUndoAction(EditorControl& editor) : editor_(editor), revision_(editor.DocumentRevision()) {}
     DeferredUndoAction(const DeferredUndoAction&) = delete;
     DeferredUndoAction& operator=(const DeferredUndoAction&) = delete;
     ~DeferredUndoAction() {
         if (started_) {
-            RepairJoinedCharacters(editor_);
+            editor_.RepairReplacementSelections(revision_);
             editor_.Send(Scintilla::Message::EndUndoAction);
         }
     }
@@ -394,6 +405,7 @@ public:
 
 private:
     EditorControl& editor_;
+    const uint64_t revision_;
     bool started_ = false;
 };
 
@@ -436,14 +448,111 @@ bool SearchTarget(EditorControl& editor, std::string_view pattern, intptr_t from
 struct TargetReplacement {
     intptr_t length;
     bool changed;
+    intptr_t additionalBytes = 0;
+    size_t matches = 1;
 };
+
+struct AdjacentSearch {
+    struct Match {
+        intptr_t length;
+        NativeTextCopy output;
+    };
+    std::string_view pattern;
+    Scintilla::FindOption flags;
+    intptr_t limit = 0;
+    std::optional<Match> pending = std::nullopt;
+};
+
+struct AdjacentBatch {
+    NativeTextCopy output;
+    std::vector<EditorControl::TargetEdit> edits;
+
+    void Append(intptr_t length, const NativeTextCopy& text) {
+        edits.push_back({length, static_cast<intptr_t>(text.bytes.size())});
+        NativeByteRuns::CopyRanges(output.raw, text.raw, 0, text.bytes.size(), output.bytes.size());
+        output.bytes += text.bytes;
+    }
+};
+
+// A batch must keep corresponding rows and complete line endings so the
+// editor can convert them without temporarily joining two bookmarked rows.
+bool CanBatchRows(EditorControl& editor, intptr_t start, intptr_t end, std::string_view text) {
+    using enum Scintilla::Message;
+    if (start >= end || !text.ends_with('\r') || editor.Send(GetCharAt, end - 1) != '\n') return false;
+    if (start && editor.Send(GetCharAt, start - 1) == '\r' && editor.Send(GetCharAt, start) == '\n') return false;
+    auto rows = editor.Send(LineFromPosition, end) - editor.Send(LineFromPosition, start);
+    char previous = 0;
+    for (const char ch : text) {
+        if (ch == '\r' || (ch == '\n' && previous != '\r')) --rows;
+        previous = ch;
+    }
+    return rows == 0;
+}
+
+// Writing CR before another LF would join the rows and cause the regex
+// engine to skip the next search position inside the resulting CRLF.
+// Validate each following LF while it is still a separate line ending.
+// Use the original query here: ^ must see the original line boundary,
+// and other alternatives may match even in the middle of a line.
+std::expected<intptr_t, ReplaceAllStatus> PrepareAdjacentMatches(EditorControl& editor, AdjacentSearch& search,
+                                                                 const NativeTextCopy& replacement,
+                                                                 const NativeTextCopy& output, AdjacentBatch& batch) {
+    using enum Scintilla::Message;
+    const auto start = editor.Send(GetTargetStart);
+    const auto firstEnd = editor.Send(GetTargetEnd);
+    if (output.bytes.empty() && (!start || editor.Send(GetCharAt, start - 1) != '\r')) return 0;
+    if (editor.Send(GetCharAt, firstEnd) != '\n') return 0;
+    const bool convert = CanBatchRows(editor, start, firstEnd, output.bytes);
+    auto end = firstEnd;
+    const bool regex = Scintilla::FlagSet(search.flags, Scintilla::FindOption::RegExp);
+    const bool literalLF = search.pattern == "\n" || (regex && search.pattern == R"(\n)");
+    const auto append = [&](intptr_t nextEnd, const NativeTextCopy& text) {
+        if (end == firstEnd) batch.Append(firstEnd - start, output);
+        batch.Append(nextEnd - end, text);
+        end = nextEnd;
+    };
+    while (end <= search.limit && editor.Send(GetCharAt, end) == '\n') {
+        if (literalLF && convert) {
+            if (end == search.limit || IsProtectedEdit(editor, end, end + 1)) break;
+            append(end + 1, output);
+        } else {
+            // Keep the full suffix for lookahead, even for Replace in Selection.
+            if (!SearchTarget(editor, search.pattern, end, editor.Send(GetLength), search.flags)) {
+                const auto status = UnmatchedSearchStatus(editor);
+                if (status == FindStatus::InvalidPattern) return std::unexpected(ReplaceAllStatus::InvalidPattern);
+                if (status == FindStatus::Failed) return std::unexpected(ReplaceAllStatus::EditFailed);
+                break;
+            }
+            const auto nextEnd = editor.Send(GetTargetEnd);
+            // A zero-width match can insert at the selection end or before
+            // a protected LF. The regular cursor step advances it once.
+            if (editor.Send(GetTargetStart) != end || nextEnd < end || nextEnd > search.limit ||
+                IsProtectedEdit(editor, end, nextEnd))
+                break;
+            auto next = regex ? editor.ExpandRegexReplacement(replacement) : std::optional{replacement};
+            if (!next) return std::unexpected(ReplaceAllStatus::ExpansionFailed);
+            // Keep other matches and their captures for the next iteration.
+            if (!convert || next->bytes.starts_with('\n') || !CanBatchRows(editor, end, nextEnd, next->bytes)) {
+                search.pending.emplace(nextEnd - end, std::move(*next));
+                break;
+            }
+            append(nextEnd, *next);
+        }
+    }
+    editor.Send(SetTargetRange, start, end);
+    return end - firstEnd;
+}
 
 std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(EditorControl& editor, intptr_t matchLength,
                                                                           const NativeTextCopy& replacement, bool regex,
-                                                                          DeferredUndoAction* undo = nullptr) try {
+                                                                          DeferredUndoAction* undo = nullptr,
+                                                                          AdjacentSearch* adjacent = nullptr) try {
     using enum Scintilla::Message;
     std::optional<NativeTextCopy> expanded;
-    if (regex) {
+    if (adjacent && adjacent->pending) {
+        expanded = std::move(adjacent->pending->output);
+        adjacent->pending.reset();
+    } else if (regex) {
         expanded = editor.ExpandRegexReplacement(replacement);
         if (!expanded) return std::unexpected(ReplaceAllStatus::ExpansionFailed);
     }
@@ -463,19 +572,25 @@ std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(Editor
             if (original == output.raw) return TargetReplacement{matchLength, false};
         }
     }
-    if (undo) undo->Begin();
+    intptr_t additionalBytes = 0;
+    AdjacentBatch batch;
+    if (adjacent && matchLength && (bytes.empty() || bytes.back() == '\r')) {
+        const auto following = PrepareAdjacentMatches(editor, *adjacent, replacement, output, batch);
+        if (!following) return std::unexpected(following.error());
+        additionalBytes = *following;
+    }
     intptr_t inserted;
-    if (!output.raw.empty()) {
-        auto ranges = expanded ? std::move(expanded->raw) : replacement.raw;
-        inserted = editor.ReplaceTargetWithNativeBytes(bytes, std::move(ranges));
+    if (undo) undo->Begin();
+    if (additionalBytes) {
+        inserted = editor.ReplaceTargetPreservingLines(batch.output.bytes, std::move(batch.output.raw), batch.edits);
     } else {
-        inserted = editor.Send(ReplaceTarget, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
+        inserted = editor.ReplaceTargetPreservingLines(bytes, expanded ? std::move(expanded->raw) : replacement.raw);
     }
     // Zero is also a successful deletion. Read the status before the next
     // search clears it and advances using a length that was never applied.
     if (editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok))
         return std::unexpected(ReplaceAllStatus::EditFailed);
-    return TargetReplacement{inserted, true};
+    return TargetReplacement{inserted, true, additionalBytes, additionalBytes ? batch.edits.size() : 1};
 } catch (const std::bad_alloc&) {
     editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
     return std::unexpected(ReplaceAllStatus::EditFailed);
@@ -788,7 +903,11 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
         if (skip) after = editor_.Send(PositionAfter, start);
         editor_.Send(SetSel, after, after);
     }
-    return {changesBytes, Find(SearchDirection::Forward)};
+    // EditReplace resumes at the target end. The visible caret may have
+    // moved past a newly joined CRLF, but a literal LF is still searchable.
+    const auto next = FindTarget(after, SearchDirection::Forward, true);
+    if (next.status == FindStatus::Found) SelectMatch(next);
+    return {changesBytes, next};
 }
 
 ReplaceAllResult SearchSession::ReplaceAll() {
@@ -819,13 +938,16 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     const bool regexStartOfLine = regex && query->starts_with('^');
     const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
     const auto flags = SearchFlags();
-    const bool boostAnchors = Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx) && query->contains('^');
     std::optional<LineAnchorPatterns> anchors;
-    if (boostAnchors) {
+    if (Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx)) {
         anchors = PrepareSearchText(editor_, [&] { return PrepareLineAnchors(*query); });
         if (!anchors) return {ReplaceAllStatus::EditFailed};
-        if (anchors->joined.empty()) anchors.reset();
     }
+    const bool boostAnchors = anchors && anchors->hasCaret;
+    const bool checkAdjacent =
+        !request_.options.wordStart && !request_.options.wholeWord &&
+        (anchors ? !anchors->needsEditedPrefix : query->starts_with('\n') || (regex && *query == R"(\n)"));
+    AdjacentSearch adjacent{*query, flags};
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
     intptr_t replacementEnd = cursor.position;
@@ -841,7 +963,9 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
             if (suppressLineStart)
                 editor_.Send(SetSearchFlags, std::to_underlying(flags | Scintilla::FindOption::RegexNotBol));
-            const bool found = SearchTarget(editor_, pattern, cursor.position, cursor.limit, flags);
+            if (adjacent.pending)
+                editor_.Send(SetTargetRange, cursor.position, cursor.position + adjacent.pending->length);
+            const bool found = adjacent.pending || SearchTarget(editor_, pattern, cursor.position, cursor.limit, flags);
             if (suppressLineStart) editor_.Send(SetSearchFlags, std::to_underlying(flags));
             if (!found) {
                 const auto status = UnmatchedSearchStatus(editor_);
@@ -852,10 +976,12 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             }
             const MatchRange match{.start = editor_.Send(GetTargetStart), .end = editor_.Send(GetTargetEnd)};
             // Keep document-end matching context and the live selection limit.
-            if (secondaryOnly || (inSelection && match.end > editor_.Send(GetSelectionEnd))) break;
+            const auto limit = inSelection ? editor_.Send(GetSelectionEnd) : cursor.limit;
+            if (secondaryOnly || match.end > limit) break;
             // ReplaceTarget bypasses style protection. A skipped match may
             // overlap an editable one, even when the first ends at EOF.
             if (IsProtectedEdit(editor_, match.start, match.end)) {
+                adjacent.pending.reset();
                 cursor.position = editor_.Send(PositionAfter, match.start);
                 pattern = *query;
                 suppressLineStart = false;
@@ -866,11 +992,13 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             // consuming the line ending already advances to the next line.
             const bool consumedLineEnd = (regexStartOfLine || boostAnchors) && matchLength &&
                                          LineStartAt(editor_, match.end, boostAnchors) != LineStart::None;
-            const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo);
+            adjacent.limit = limit;
+            const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo,
+                                                       checkAdjacent ? &adjacent : nullptr);
             if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};
-            cursor.limit += result->length - matchLength;
+            cursor.limit += result->length - (matchLength + result->additionalBytes);
             cursor.position = match.start + result->length;
-            ++count;
+            count += result->matches;
             replacementEnd = cursor.position;
             // Deleting a prefix exposes a new line start. Suppress only that
             // anchor so other branches such as the y in ^x|y can still match.
@@ -879,8 +1007,9 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             if (boostAnchors && matchLength) {
                 const auto start = LineStartAt(editor_, cursor.position, true);
                 suppressLineStart = !consumedLineEnd && start == LineStart::Editor;
-                if (anchors && consumedLineEnd && start == LineStart::None) pattern = anchors->joined;
-                if (anchors && !consumedLineEnd && start == LineStart::BoostOnly) pattern = anchors->suppressed;
+                if (!anchors->joined.empty() && consumedLineEnd && start == LineStart::None) pattern = anchors->joined;
+                if (!anchors->suppressed.empty() && !consumedLineEnd && start == LineStart::BoostOnly)
+                    pattern = anchors->suppressed;
             }
             // Keep the original empty-anchor progress and the built-in engine's line skip.
             const bool advanceByLine =

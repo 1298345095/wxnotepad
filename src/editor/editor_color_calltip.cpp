@@ -60,7 +60,6 @@ void EditorControl::ShowColorCallTip(intptr_t position) {
             colorCallTip_->mode == colorCallTipMode_ && position >= colorCallTip_->start &&
             position < colorCallTip_->end)
             return;
-        colorCallTip_.reset();
         Send(CallTipCancel);
     }
     if (position < 0 || colorCallTipMode_ == ColorCallTipMode::Off) return;
@@ -90,14 +89,15 @@ void EditorControl::ShowColorCallTip(intptr_t position) {
     // The original 0x edit consumes one following space. Extending that
     // range to any byte can delete punctuation, a line break or a native lead.
     if (!hash && *tail == ' ') ++replacementEnd;
-    colorCallTip_ = ColorCallTipRange{anchor, replacementEnd, DocumentRevision(), color, colorCallTipMode_};
     *tail++ = '\n';
     *tail = '\0';
     auto* label = prefix - (hash ? 1 : 2);
     *label = '\n';
-    Send(CallTipSetBack, color);
-    Send(CallTipSetFore, ~color & RgbMask);
-    Send(CallTipShow, anchor, reinterpret_cast<intptr_t>(label));
+    // A preview owns its color and click target from the first paint.
+    // Public CallTipShow requests instead start an ordinary tip.
+    colorCallTip_ = ColorCallTipRange{anchor, replacementEnd, DocumentRevision(), color, colorCallTipMode_};
+    core_->WndProc(CallTipShow, anchor, reinterpret_cast<intptr_t>(label));
+    if (!Send(CallTipActive)) colorCallTip_.reset();
 }
 
 void EditorControl::QueueColorCallTipEdit() {

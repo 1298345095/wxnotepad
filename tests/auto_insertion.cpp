@@ -41,6 +41,128 @@ void State(EditorControl* editor, const AutoInsertionReference::State& state) {
         bool(editor->Send(CanRedo)) != state.canRedo)
         throw std::runtime_error("original modification and history state");
 }
+void CheckMixedRowTyping(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
+    for (const auto ch : {'X', '('}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, "a\rbc\nd", reverse ? 4 : 2, reverse ? 2 : 4);
+            const auto middle = editor->Send(MarkerAdd, 1, 0);
+            const auto last = editor->Send(MarkerAdd, 2, 0);
+            const auto check = [&] {
+                const bool enclosed = ch == '(';
+                if (NativeSearch::Text(editor) != (enclosed ? "a\r(bc)\nd" : "a\rX\nd"))
+                    throw std::runtime_error("typing replaces or encloses the middle row");
+                TestEditor::RequireSelection(editor, enclosed && reverse ? 5 : 3, enclosed && !reverse ? 5 : 3,
+                                             "typing keeps the correct selection direction");
+                if (editor->Send(MarkerLineFromHandle, middle) != 1 || editor->Send(MarkerLineFromHandle, last) != 2)
+                    throw std::runtime_error("typing keeps bookmarks on the same mixed-ending rows");
+            };
+            Character(editor, ch);
+            check();
+            editor->Send(Undo);
+            if (NativeSearch::Text(editor) != "a\rbc\nd" || editor->Send(CanUndo) ||
+                editor->Send(MarkerLineFromHandle, middle) != 1 || editor->Send(MarkerLineFromHandle, last) != 2)
+                throw std::runtime_error("Undo restores the original row and both bookmarks");
+            TestEditor::RequireSelection(editor, reverse ? 4 : 2, reverse ? 2 : 4, "Undo restores the directed range");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    const auto overtype = editor->Send(GetOvertype);
+    editor->Send(SetOvertype, 1);
+    TestEditor::ResetStream(editor, "a\r中\nd", 2, 2);
+    const auto marker = editor->Send(MarkerAdd, 1, 0);
+    Character(editor, 'Z');
+    editor->Send(SetOvertype, overtype);
+    if (NativeSearch::Text(editor) != "a\rZ\nd" || editor->Send(MarkerLineFromHandle, marker) != 1)
+        throw std::runtime_error("overtype keeps the bookmark when replacing a one-character row");
+    editor->Send(Undo);
+    if (NativeSearch::Text(editor) != "a\r中\nd" || editor->Send(CanUndo) ||
+        editor->Send(MarkerLineFromHandle, marker) != 1)
+        throw std::runtime_error("Undo restores the multibyte row and its bookmark");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret after the overtyped character");
+}
+void CheckMixedRowMultiTyping(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    const auto overtype = editor->Send(GetOvertype);
+    for (const bool overwrite : {false, true}) {
+        editor->Send(SetOvertype, overwrite);
+        for (const bool rectangle : {false, true}) {
+            for (const bool reverse : {false, true}) {
+                constexpr auto before = "a\rb\nc\rd\ne";
+                TestEditor::ResetStream(editor, before, 0, 0);
+                const auto endFirst = overwrite ? 2 : 3;
+                const auto endLast = overwrite ? 6 : 7;
+                if (rectangle) {
+                    editor->Send(SetRectangularSelectionAnchor, reverse ? endLast : 2);
+                    editor->Send(SetRectangularSelectionCaret, reverse ? 2 : endLast);
+                } else {
+                    editor->Send(SetSel, reverse ? endLast : 2, reverse ? 6 : endFirst);
+                    editor->Send(AddSelection, reverse ? 2 : endLast, reverse ? endFirst : 6);
+                }
+                const auto first = editor->Send(MarkerAdd, 1, 0);
+                const auto third = editor->Send(MarkerAdd, 3, 0);
+                const auto check = [&] {
+                    if (NativeSearch::Text(editor) != (rectangle ? "a\rX\nX\rX\ne" : "a\rX\nc\rX\ne") ||
+                        editor->Send(GetSelections) != (rectangle ? 3 : 2) ||
+                        editor->Send(GetSelectionNCaret, 0) != (reverse ? 7 : 3) ||
+                        editor->Send(GetSelectionNCaret, rectangle ? 2 : 1) != (reverse ? 3 : 7))
+                        throw std::runtime_error("typing follows each original row in creation order");
+                    if (editor->Send(MarkerLineFromHandle, first) != 1 ||
+                        editor->Send(MarkerLineFromHandle, third) != 3)
+                        throw std::runtime_error("multi-selection typing preserves the bookmarks on both mixed rows");
+                };
+                Character(editor, 'X');
+                check();
+                editor->Send(Undo);
+                if (NativeSearch::Text(editor) != before || editor->Send(CanUndo) ||
+                    bool(editor->Send(SelectionIsRectangle)) != rectangle ||
+                    bool(editor->Send(GetSelectionEmpty)) != overwrite)
+                    throw std::runtime_error("one Undo restores the original mixed rows and selection shape");
+                editor->Send(Redo);
+                check();
+            }
+        }
+    }
+    editor->Send(SetOvertype, overtype);
+    for (const auto ch : {'X', '('}) {
+        for (const bool reverse : {false, true}) {
+            constexpr auto before = "p\nqa\rXY\nb";
+            TestEditor::ResetStream(editor, before, reverse ? 5 : 1, reverse ? 7 : 2);
+            editor->Send(AddSelection, reverse ? 2 : 7, reverse ? 1 : 5);
+            const auto row = editor->Send(MarkerAdd, 2, 0);
+            const auto following = editor->Send(MarkerAdd, 3, 0);
+            const auto check = [&] {
+                const bool enclose = ch == '(';
+                const auto line = enclose ? 2 : 1;
+                if (NativeSearch::Text(editor) != (enclose ? "p(\n)qa\r(XY)\nb" : "pXqa\rX\nb") ||
+                    editor->Send(GetSelections) != 2)
+                    throw std::runtime_error("typing edits both the earlier separator and the selected row");
+                if (editor->Send(MarkerLineFromHandle, row) != line ||
+                    editor->Send(MarkerLineFromHandle, following) != line + 1)
+                    throw std::runtime_error("a multiline selection must not displace another row's bookmark");
+            };
+            Character(editor, ch);
+            check();
+            editor->Send(Undo);
+            if (NativeSearch::Text(editor) != before || editor->Send(CanUndo) || editor->Send(GetSelections) != 2 ||
+                editor->Send(MarkerLineFromHandle, row) != 2 || editor->Send(MarkerLineFromHandle, following) != 3)
+                throw std::runtime_error("Undo restores the earlier separator and both bookmarks");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 void CheckNativeEnclosure(EditorControl* editor) {
     using enum Scintilla::Message;
     ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
@@ -215,6 +337,8 @@ private:
             auto* editor = frame_->Editor();
             if (!next_) {
                 CheckBeforePaint(editor);
+                CheckMixedRowTyping(editor);
+                CheckMixedRowMultiTyping(editor);
                 CheckQuoteEscapes(editor);
                 CheckSingleQuotePrefixes(editor);
                 CheckNativeBraceInsertion(editor);

@@ -61,15 +61,15 @@ bool EditorControl::Core::TransposeAcrossMixedEndings() {
     if (RangeContainsProtected(pdoc->LineStart(line - 1), pdoc->LineEnd(line))) return true;
 
     // LineTranspose swaps content while leaving separators in place.
-    // Moving an empty line between CR and LF would collapse two lines.
+    // It clears both rows first. Even a temporary CR/LF join transfers
+    // the intervening row's markers to its neighbour.
     const auto start = pdoc->LineStart(line);
     const auto separator = pdoc->LineEnd(line - 1);
     if (start - separator != 1) return false;
     const auto previous = pdoc->LineStart(line - 1);
     const auto end = pdoc->LineEnd(line);
-    const bool beforeLF =
-        start == end && previous > 0 && pdoc->CharAt(previous - 1) == '\r' && pdoc->CharAt(separator) == '\n';
-    const bool afterCR = previous == separator && pdoc->CharAt(separator) == '\r' && pdoc->CharAt(end) == '\n';
+    const bool beforeLF = previous > 0 && pdoc->CharAt(previous - 1) == '\r' && pdoc->CharAt(separator) == '\n';
+    const bool afterCR = pdoc->CharAt(separator) == '\r' && pdoc->CharAt(end) == '\n';
     if (!beforeLF && !afterCR) return false;
 
     const Scintilla::Internal::UndoGroup group(pdoc);
@@ -77,56 +77,60 @@ bool EditorControl::Core::TransposeAcrossMixedEndings() {
         // Appending LF at the caret can leave it inside the widened separator.
         SetEmptySelection(start + 1);
         ScintillaBase::KeyCommand(Message::LineTranspose);
+        // Only an incoming empty row needs the widened separator permanently.
+        if (beforeLF ? start != end : previous != separator)
+            pdoc->DeleteChars(pdoc->LineEnd(line - 1) + (beforeLF ? 0 : 1), 1);
     }
     return true;
 }
 
 void EditorControl::Core::ReverseSelectedLines() {
     // Editor::LineReverse swaps the contents, leaving separators at their
-    // original rows. An empty incoming row must not join a CR to an LF.
+    // original rows. Keep both separators while each pair is empty.
     const auto range = sel.RangeMain();
     if (range.Empty()) return;
     const bool whole = sel.selType == Scintilla::Internal::Selection::SelTypes::lines;
     const auto first = pdoc->SciLineFromPosition(range.Start().Position());
     const auto last = pdoc->SciLineFromPosition(range.End().Position() - (whole ? 0 : 1));
     if (first >= last || RangeContainsProtected(pdoc->LineStart(first), pdoc->LineEnd(last))) return;
-    const CommandUndoGroup group(*this);
-    for (auto destination = last; destination > 0 && destination >= first; --destination) {
-        const auto start = pdoc->LineStart(destination);
+    std::vector<Sci::Line> rows;
+    for (auto line = first; line <= last; ++line) {
+        if (!line || line - first == last - line) continue;
+        const auto start = pdoc->LineStart(line);
         if (pdoc->CharAt(start - 1) != '\r') continue;
-        const auto end = pdoc->LineEnd(destination);
-        if (pdoc->CharAt(end) != '\n') continue;
-        const auto source = first + (last - destination);
-        if (pdoc->LineStart(source) == pdoc->LineEnd(source) && !pdoc->InsertString(end, "\r")) return;
+        if (pdoc->CharAt(pdoc->LineEnd(line)) == '\n') rows.push_back(line);
     }
-    if (!whole) {
-        ScintillaBase::KeyCommand(Message::LineReverse);
-        return;
-    }
-    // LineReverse treats the end as exclusive. An empty EOF row has no
-    // separator to include, so swap the outer pair before reversing the rest.
-    auto begin = first;
-    auto limit = last + 1;
-    const auto start = pdoc->LineStart(first);
-    if (pdoc->LineStart(last) == pdoc->LengthNoExcept()) {
-        const auto length = pdoc->LineEnd(first) - start;
-        if (length) {
-            auto copy = CopyDocumentRange(start, start + length);
-            if (InsertDocumentCopy(pdoc->LengthNoExcept(), std::move(copy)) != length) return;
-            if (!pdoc->DeleteChars(start, length)) return;
+    const CommandUndoGroup group(*this);
+    WithSeparateRowEndings(rows, [&] {
+        if (!whole) {
+            ScintillaBase::KeyCommand(Message::LineReverse);
+            return;
         }
-        ++begin;
-        --limit;
-    }
-    if (limit - begin > 1) {
-        sel.RangeMain() = Scintilla::Internal::SelectionRange(pdoc->LineStart(limit), pdoc->LineStart(begin));
-        ScintillaBase::KeyCommand(Message::LineReverse);
-    }
-    const auto end = pdoc->LineEnd(last);
-    if (range.caret < range.anchor)
-        SetSelection(start, end);
-    else
-        SetSelection(end, start);
+        // LineReverse treats the end as exclusive. An empty EOF row has no
+        // separator to include, so swap the outer pair before reversing the rest.
+        auto begin = first;
+        auto limit = last + 1;
+        const auto start = pdoc->LineStart(first);
+        if (pdoc->LineStart(last) == pdoc->LengthNoExcept()) {
+            const auto length = pdoc->LineEnd(first) - start;
+            if (length) {
+                auto copy = CopyDocumentRange(start, start + length);
+                if (InsertDocumentCopy(pdoc->LengthNoExcept(), std::move(copy)) != length) return;
+                if (!pdoc->DeleteChars(start, length)) return;
+            }
+            ++begin;
+            --limit;
+        }
+        if (limit - begin > 1) {
+            sel.RangeMain() = Scintilla::Internal::SelectionRange(pdoc->LineStart(limit), pdoc->LineStart(begin));
+            ScintillaBase::KeyCommand(Message::LineReverse);
+        }
+        const auto end = pdoc->LineEnd(last);
+        if (range.caret < range.anchor)
+            SetSelection(start, end);
+        else
+            SetSelection(end, start);
+    });
 }
 
 void EditorControl::Core::DuplicateSelectedLines() {
@@ -167,7 +171,9 @@ std::vector<Sci::Line> EditorControl::Core::DistinctCaretLines() const {
 
 bool EditorControl::Core::DuplicateCaretLines() {
     const bool native = !RawNativeBytes()->empty();
-    if (!native && (sel.Count() < 2 || sel.selType != Scintilla::Internal::Selection::SelTypes::stream)) return false;
+    // A rectangle has one range per row. Expanding the main range in
+    // line mode can leave other carets on that same row.
+    if (!native && (sel.Count() < 2 || sel.IsRectangular())) return false;
     const auto rows = DistinctCaretLines();
     if (!native && rows.size() == sel.Count()) return false;
 

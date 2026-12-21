@@ -27,7 +27,7 @@ bool EditorControl::StripFirstCharacter() {
         if (core_->RangeContainsProtected(position, after)) continue;
         if (!DeleteTextRange(*this, position, after)) break;
     }
-    RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
+    core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     return true;
 }
 
@@ -56,6 +56,6 @@ bool EditorControl::StripLastCharacter() {
             if (!DeleteTextRange(*this, position, lineEnd)) break;
         }
     }
-    RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
+    core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
     return true;
 }

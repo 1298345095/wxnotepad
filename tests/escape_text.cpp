@@ -20,6 +20,23 @@ void Require(bool condition, const char* message) {
 }
 void EscapeC(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "a\r\\nX\\r\nb\r\\nY\\r\nc", 2, 7);
+    editor->Send(Message::AddSelection, 10, 15);
+    editor->Send(Message::CustomCaseMapping, CustomCaseCommand::UnescapeC);
+    const auto check = [&] {
+        Require(TestEditor::Text(editor) == "a\r\nX\r\nb\r\nY\r\nc" && editor->Send(Message::GetSelections) == 2 &&
+                    editor->Send(Message::GetSelectionNAnchor, 0) == 3 &&
+                    editor->Send(Message::GetSelectionNCaret, 0) == 4 &&
+                    editor->Send(Message::GetSelectionNAnchor, 1) == 10 &&
+                    editor->Send(Message::GetSelectionNCaret, 1) == 9,
+                "C unescaping excludes newly joined CRLFs from both directed selections");
+    };
+    check();
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "a\r\\nX\\r\nb\r\\nY\\r\nc" && !editor->Send(Message::CanUndo),
+            "one Undo restores all literal C escapes");
+    editor->Send(Message::Redo);
+    check();
     const int id = frame->GetMenuBar()->FindMenuItem("Edit", "Escape C Chars");
     Require(id != wxNOT_FOUND, "native Convert menu exposes Escape C Chars");
     TestEditor::ResetStream(editor, "a\t\"'\\\r\nb", 0, 9);

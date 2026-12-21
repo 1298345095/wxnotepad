@@ -437,6 +437,9 @@ void CheckPreview(EditorFrame* frame, bool typingInteraction = true) {
     NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
 #endif
     const auto* focus = wxWindow::FindFocus();
+    constexpr auto style = std::to_underlying(Scintilla::StylesCommon::CallTip);
+    const auto background = editor->Send(StyleGetBack, style);
+    const auto foreground = editor->Send(StyleGetFore, style);
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
     editor->Send(SetSel, 0, 0);
     NativePaint::Complete(editor);
@@ -459,6 +462,8 @@ void CheckPreview(EditorFrame* frame, bool typingInteraction = true) {
     }
     Require(std::ranges::all_of(sample, [](const wxColour& color) { return color == wxColour(170, 187, 51); }),
             "the native popup paints the RGB independently observed in the original chooser");
+    Require(editor->Send(StyleGetBack, style) == background && editor->Send(StyleGetFore, style) == foreground,
+            "a color preview keeps the configured colors for subsequent notifications");
     const auto display = wxDisplay::GetFromWindow(frame);
     Require(display != wxNOT_FOUND && wxDisplay(display).GetClientArea().Contains(popup->GetScreenRect()),
             "the native popup fits the active monitor's work area");
@@ -700,6 +705,40 @@ void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& e
                 editor->Send(GetModify),
             "one Redo restores the native color replacement");
     NativeSearch::Selection(editor, edit.caret, edit.caret, "Redo restores the replacement caret");
+}
+
+void CheckReplacedPreview(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    NativeSearch::Command(frame, CallTipMenu(frame)->FindItem("RGBA"));
+    struct RejectColorChooser final : wxModalDialogHook {
+        bool opened = false;
+        int Enter(wxDialog* dialog) override {
+            if (!wxDynamicCast(dialog, wxColourDialog)) return wxID_NONE;
+            opened = true;
+            return wxID_CANCEL;
+        }
+    } chooser;
+    chooser.Register();
+    for (const auto message : {ShowNotification, CallTipShow}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
+        editor->Send(SetSel, 1, 3);
+        NativePaint::Complete(editor);
+        Hover(editor, 5);
+        Require(WaitFor([editor] { return VisibleCallTip(editor); }), "show the original color preview");
+        editor->Send(message, 0, reinterpret_cast<intptr_t>("Invalid expression"));
+        auto* popup = VisibleCallTip(editor);
+        Require(popup && editor->Send(CallTipActive), "the new message replaces the color preview");
+        wxColour background;
+        background.SetRGB(editor->Send(StyleGetBack, std::to_underlying(Scintilla::StylesCommon::CallTip)));
+        const auto pixels = NativePaint::Read(popup, wxRect(3, 3, 2, 2));
+        Require(std::ranges::all_of(pixels, [&](const wxColour& color) { return color == background; }),
+                "the replacement popup paints its configured background");
+        ClickCallTip(popup);
+        wxTheApp->ProcessPendingEvents();
+        Require(!chooser.opened && !editor->Send(CallTipActive),
+                "clicking a replacement message cannot edit the previous color");
+    }
 }
 
 void CheckDeferredEdit(EditorFrame* frame) {
@@ -963,6 +1002,7 @@ public:
 #endif
                 CheckModes(frame);
                 CheckPreview(frame);
+                CheckReplacedPreview(frame);
                 CheckBlockedColorEdit(frame);
                 CheckColorEdit(frame, 8, {"RGBA", "pre 0x12a5ef中", 6, {18, 165, 239}, "pre 0xcdabef中", 6, 12, 12});
                 CheckColorEdit(frame, 9,

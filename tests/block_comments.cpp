@@ -44,7 +44,7 @@ void Cases(EditorFrame* frame) {
         intptr_t newAnchor;
         intptr_t newCaret;
     };
-    const std::array<Case, 33> cases = {{
+    const std::array<Case, 39> cases = {{
         {"/*中文*/", 3, 3, "中文", 3, 3},
         {"/*中文*/", 4, 6, "中文", 0, 6},
         {"/*中文*/", 6, 4, "中文", 6, 0},
@@ -77,10 +77,37 @@ void Cases(EditorFrame* frame) {
         {"/*a*//*b*/", 5, 4, "a/*b*/", 1, 1},
         {"/*a*//*b*/", 5, 6, "/*a*/b", 5, 5},
         {"/*a*//*b*/", 6, 5, "/*a*/b", 5, 5},
+        {"/*/abc*/", 2, 2, "/abc", 0, 0},
+        {"/*abc/*/", 5, 5, "abc/", 3, 3},
+        {"/*/abc/*/", 7, 2, "/abc/", 5, 0},
+        {"/*/abc/*/", 0, 9, "/abc/", 0, 5},
+        {"/*/abc/*//*x*/", 1, 1, "/abc//*x*/", 0, 0},
+        {"/*x*//*/abc/*/", 13, 13, "/*x*//abc/", 10, 10},
         {"//alpha", 3, 3, "//a/**/lpha", 5, 5},
     }};
     for (const char* language : {"C/C++", "JSON"}) {
         Choose(frame, language);
+        {
+            using enum Scintilla::Message;
+            TestEditor::ResetStream(editor, "/*x*/\n中", 7, 7);
+            editor->Send(AddSelection, 2, 3);
+            editor->Send(Colourise, 0, -1);
+            Toggle(frame);
+            const auto check = [&] {
+                Text(editor, "x\n中", "uncomment only the selected block");
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetAnchor) == 1 && editor->Send(GetCurrentPos) == 0 &&
+                            editor->Send(GetSelectionNCaret, 0) == 5 && editor->Send(GetSelectionNAnchor, 0) == 5,
+                        "removing delimiters repairs a secondary caret inside an untouched character");
+            };
+            check();
+            editor->Send(Undo);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == 7 &&
+                        editor->Send(GetSelectionNAnchor, 0) == 7 && !editor->Send(GetModify),
+                    "Undo restores the secondary byte offset before uncommenting");
+            editor->Send(Redo);
+            check();
+        }
         for (const auto& item : cases) {
             using enum Scintilla::Message;
             TestEditor::ResetStream(editor, item.before, item.anchor, item.caret);
@@ -99,6 +126,43 @@ void Cases(EditorFrame* frame) {
                                          "Redo restores block-comment selection");
         }
     }
+    for (const auto* language : {"C/C++", "JSON", "Rust", "JavaScript"}) {
+        Choose(frame, language);
+        for (const auto& item :
+             {Case{"// /*a\n/*b*/", 5, 5, "// /*/**/a\n/*b*/", 7, 7},
+              Case{"// /*a\r\n// b*/", 5, 5, "// /*/**/a\r\n// b*/", 7, 7},
+              Case{"// /*a\r/*b*/", 9, 9, "// /*a\rb", 7, 7}, Case{"/*a\n// b\nc*/", 7, 7, "a\n// b\nc", 5, 5}}) {
+            using enum Scintilla::Message;
+            TestEditor::ResetStream(editor, item.before, item.anchor, item.caret);
+            editor->Send(Colourise, 0, -1);
+            Toggle(frame);
+            Text(editor, item.after, "line comment boundaries separate independent block markers");
+            TestEditor::RequireSelection(editor, item.newAnchor, item.newCaret, "caret follows the edited marker");
+            editor->Send(Undo);
+            Text(editor, item.before, "Undo restores both comments");
+            editor->Send(Redo);
+            Text(editor, item.after, "Redo keeps the next comment intact");
+        }
+    }
+    for (const auto* language : {"Rust", "Kotlin Source", "Swift Source"}) {
+        Choose(frame, language);
+        using enum Scintilla::Message;
+        constexpr auto nested = "/*a/*b*/c*/";
+        for (const auto& item : {Case{nested, 2, 2, "a/*b*/c", 0, 0}, Case{nested, 8, 8, "a/*b*/c", 6, 6},
+                                 Case{nested, 5, 5, "/*abc*/", 3, 3}, Case{nested, 9, 2, "a/*b*/c", 7, 0},
+                                 Case{"/*a/*b*//*c*/d*/", 10, 10, "/*a/*b*/cd*/", 8, 8}}) {
+            TestEditor::ResetStream(editor, item.before, item.anchor, item.caret);
+            editor->Send(Colourise, 0, -1);
+            Toggle(frame);
+            Text(editor, item.after, "nested comments remove the innermost pair containing the entire selection");
+            TestEditor::RequireSelection(editor, item.newAnchor, item.newCaret, "selection follows the nested body");
+            editor->Send(Undo);
+            Text(editor, item.before, "Undo restores both levels of comment markers");
+            TestEditor::RequireSelection(editor, item.anchor, item.caret, "Undo restores the nested selection");
+            editor->Send(Redo);
+            Text(editor, item.after, "Redo removes only the chosen level");
+        }
+    }
     Choose(frame, "Web Source Code");
     for (const auto caret : {6, 7, 8, 9, 10, 11}) {
         using enum Scintilla::Message;
@@ -110,8 +174,47 @@ void Cases(EditorFrame* frame) {
         Text(editor, "<!--a--><!--b-->", "Undo restores both adjacent HTML comments");
         TestEditor::RequireSelection(editor, caret, caret, "Undo restores the caret inside the HTML delimiter");
     }
+    constexpr std::string_view declaration = "<!DOCTYPE html --alpha-->";
+    constexpr auto start = static_cast<intptr_t>(declaration.find("--"));
+    constexpr auto end = static_cast<intptr_t>(declaration.rfind('>'));
+    for (auto caret = start; caret < end; ++caret) {
+        using enum Scintilla::Message;
+        TestEditor::ResetStream(editor, declaration.data(), caret, caret);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame);
+        constexpr auto expected = "<!DOCTYPE html alpha>";
+        Text(editor, expected, "identical SGML delimiters are paired within the comment under the caret");
+        editor->Send(Undo);
+        Text(editor, declaration.data(), "Undo restores the SGML comment");
+        TestEditor::RequireSelection(editor, caret, caret, "Undo restores the SGML caret");
+        editor->Send(Redo);
+        Text(editor, expected, "Redo strips only the original SGML pair");
+    }
     std::puts("PASS: empty/reversed/UTF-8 selections, partial/outside ranges, caret/EOF, line/doc styles, innermost "
               "and crossing delimiters, grouped Undo/Redo");
+}
+void NestedMarkers(EditorControl* editor) {
+    using enum SyntaxLanguage;
+    using enum Scintilla::Message;
+    for (const auto language : {Cangjie, Dart, FSharp, Haskell, Julia, Mathematica, Matlab, Nim, OCaml, Octave,
+                                PowerBuilder, Scala, Typst, Wasm}) {
+        ApplySyntaxLanguage(*editor, language);
+        const auto& syntax = SyntaxFor(language);
+        const auto separate = syntax.blockCommentNewLine;
+        const std::string separator = separate ? "\n" : "";
+        const auto open = syntax.blockCommentOpen + separator;
+        const auto close = syntax.blockCommentClose + separator;
+        const auto body = "a" + separator + open + "b" + separator + close + "c" + separator;
+        const auto input = open + body + close;
+        const auto caret = static_cast<intptr_t>(open.size());
+        TestEditor::ResetStream(editor, input.c_str(), caret, caret, Scintilla::EndOfLine::Lf);
+        editor->Send(Colourise, 0, -1);
+        editor->ToggleBlockComments(syntax.blockCommentOpen, syntax.blockCommentClose, syntax.commentStyleLast,
+                                    separate);
+        Text(editor, body.c_str(), "the active lexer permits nested block markers");
+        editor->Send(Undo);
+        Text(editor, input.c_str(), "Undo restores nested delimiters and line breaks");
+    }
 }
 void PendingStyles(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -167,11 +270,16 @@ void PausedStyles(EditorFrame* frame) {
     Require(editor->ToggleBlockComments(syntax.blockCommentOpen, syntax.blockCommentClose, syntax.commentStyleLast),
             "public block-comment operation accepts retained styles");
     Text(editor, "alpha", "paused lexer still removes delimiters when current styles classify comment");
-    TestEditor::ResetStream(editor, "--alpha--", 7, 7);
-    editor->Send(StartStyling, 0);
-    editor->Send(SetStyling, 9, 1);
-    editor->ToggleBlockComments("--", "--", 1);
-    Text(editor, "alpha", "an identical closing delimiter under the caret is not another opening delimiter");
+    constexpr std::string_view adjacent = "--a----b--";
+    constexpr auto second = static_cast<intptr_t>(adjacent.find("--b"));
+    for (intptr_t caret = 0; caret < static_cast<intptr_t>(adjacent.size()); ++caret) {
+        TestEditor::ResetStream(editor, adjacent.data(), caret, caret);
+        editor->Send(StartStyling, 0);
+        editor->Send(SetStyling, adjacent.size(), 1);
+        editor->ToggleBlockComments("--", "--", 1);
+        Text(editor, caret < second ? "a--b--" : "--a--b",
+             "one style run can contain multiple non-overlapping pairs of identical markers");
+    }
     TestEditor::ResetStream(editor, "/*alpha*/", 4, 4);
     editor->Send(ClearDocumentStyle);
     Require(editor->Send(GetStyleIndexAt, 4) == 0, "paused unstyled fixture has default style");
@@ -468,6 +576,7 @@ public:
                 TestEditor::RequireSelection(editor, 2, 2, "uncomment uses core selection adjustment");
                 Keys(frame);
                 Cases(frame);
+                NestedMarkers(frame->Editor());
                 PendingStyles(frame);
                 PausedStyles(frame);
                 ProtectedDelimiters(editor);

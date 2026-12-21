@@ -12,6 +12,7 @@
 #include "settings/settings_store.h"
 #include "syntax/syntax_catalog.h"
 #include "SciLexer.h"
+#include <ScintillaStructures.h>
 #include <array>
 #include <string_view>
 #ifdef __WXGTK__
@@ -479,6 +480,132 @@ void CheckProtectedSingleChoice(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+void CheckVirtualChoice(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabWidth, 4);
+    for (const bool reverse : {false, true}) {
+        constexpr auto original = "a\r  \nb\r   \nc";
+        TestEditor::ResetStream(editor, original, 4, 4);
+        const int left = reverse ? 1 : 0;
+        const int right = 1 - left;
+        for (int i = 0; i < 3; ++i) {
+            const auto pos = i == 2 ? 10 : 4;
+            const auto space = i == right ? 3 : 1;
+            if (i) editor->Send(AddSelection, pos, pos);
+            editor->Send(SetSelectionNAnchorVirtualSpace, i, space);
+            editor->Send(SetSelectionNCaretVirtualSpace, i, space);
+        }
+        const auto marker = editor->Send(MarkerAdd, 3, 0);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\r   X  X\nb\r\tX\nc" && editor->Send(GetSelections) == 3 &&
+                        editor->Send(GetSelectionNCaret, left) == 6 && editor->Send(GetSelectionNCaret, right) == 9 &&
+                        editor->Send(GetCurrentPos) == 14,
+                    "prefix-free completion inserts once at each requested virtual column");
+            Require(editor->Send(MarkerLineFromHandle, marker) == 3,
+                    "completing a virtual column retains the original row's bookmark");
+        };
+        editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("X"));
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, left) == 1 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, right) == 3 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 2) == 1,
+                "one Undo restores the virtual columns before completion");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    bool matched = true;
+    for (const bool reverse : {false, true}) {
+        for (const bool virtualOnly : {false, true}) {
+            constexpr auto original = "ab\r  \nx";
+            const auto left = virtualOnly ? 2 : 1;
+            const auto leftSpace = virtualOnly ? 1 : 0;
+            const auto anchorSpace = reverse ? 3 : leftSpace;
+            const auto caretSpace = reverse ? leftSpace : 3;
+            TestEditor::ResetStream(editor, original, reverse ? 2 : left, reverse ? left : 2);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, anchorSpace);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, caretSpace);
+            editor->Send(AddSelection, 5, 5);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 1, 3);
+            editor->Send(SetSelectionNCaretVirtualSpace, 1, 3);
+            const auto marker = editor->Send(MarkerAdd, 1, 0);
+            editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("X"));
+            const auto completed = [&] {
+                return TestEditor::Text(editor) == (virtualOnly ? "ab X\r\t X\nx" : "aXb\r\t X\nx") &&
+                       editor->Send(GetSelectionNCaret, 0) == (virtualOnly ? 4 : 2) &&
+                       editor->Send(GetCurrentPos) == (virtualOnly ? 8 : 7) &&
+                       editor->Send(MarkerLineFromHandle, marker) == 1;
+            };
+            if (!completed()) {
+                std::println(stderr, "each reverse={} virtualOnly={} got [{}], marker={}", reverse, virtualOnly,
+                             TestEditor::Text(editor), editor->Send(MarkerLineFromHandle, marker));
+                matched = false;
+            }
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNAnchorVirtualSpace, 0) == anchorSpace &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == caretSpace,
+                    "Undo restores both ends of the original virtual range");
+            editor->Send(Redo);
+            if (!completed()) matched = false;
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+    Require(matched, "Each uses the same start column in both directions and preserves the other row's bookmark");
+    for (const bool reverse : {false, true}) {
+        constexpr auto original = "al\nXY\nal";
+        TestEditor::ResetStream(editor, original, reverse ? 5 : 2, reverse ? 2 : 5);
+        editor->Send(reverse ? SetSelectionNCaretVirtualSpace : SetSelectionNAnchorVirtualSpace, 0, 3);
+        editor->Send(AddSelection, 8, 8);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                "Each cannot replace a physical prefix before a virtual range start");
+    }
+    editor->Send(SetTabWidth, width);
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(SetVirtualSpaceOptions, options);
+}
+
+void CheckColumnChoice(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool reverse : {false, true}) {
+        for (const bool replace : {false, true}) {
+            TestEditor::ResetStream(editor, "al\nal", 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 2);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 5);
+            editor->Send(AutoCSetIgnoreCase, replace);
+            const auto original = [&] {
+                Require(TestEditor::Text(editor) == "al\nal" && !editor->Send(CanUndo) &&
+                            editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == 2,
+                        "completion starts and undoes with the original column");
+                TestEditor::RequireSelection(editor, reverse ? 5 : 2, reverse ? 2 : 5, "original completion corners");
+            };
+            const auto completed = [&] {
+                Require(TestEditor::Text(editor) == "alpha\nalpha" && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                            editor->Send(GetSelectionEmpty),
+                        "single-choice completion retains two aligned column carets");
+                TestEditor::RequireSelection(editor, reverse ? 11 : 5, reverse ? 5 : 11,
+                                             "completion corners follow the ends of both inserted labels");
+            };
+            original();
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            completed();
+            editor->Send(Undo);
+            original();
+            editor->Send(Redo);
+            completed();
+        }
+    }
+}
+
 void CheckDirectSingleChoice(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -526,6 +653,33 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "al al" && !editor->Send(CanUndo), "undo direct completion once");
         editor->Send(AutoCSetIgnoreCase, 1);
+        constexpr auto before = "a\ral\nb\rAL\nc";
+        TestEditor::ResetStream(editor, before, 9, 9);
+        if (each) editor->Send(AddSelection, 4, 4);
+        const auto first = editor->Send(MarkerAdd, 1, 0);
+        const auto last = editor->Send(MarkerAdd, 3, 0);
+        const auto checkMarkers = [&] {
+            Require(editor->Send(MarkerLineFromHandle, first) == 1 && editor->Send(MarkerLineFromHandle, last) == 3,
+                    "single-choice completion preserves the bookmarked prefix rows");
+        };
+        const auto checkCompletion = [&] {
+            Require(TestEditor::Text(editor) == (each ? "a\ralpha\nb\ralpha\nc" : "a\ral\nb\ralpha\nc") &&
+                        editor->Send(GetSelectionNCaret, 0) == (each ? 15 : 12) &&
+                        editor->Send(GetCurrentPos) == (each ? 7 : 12),
+                    "each completed prefix ends at its own caret before LF");
+            checkMarkers();
+        };
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+        checkCompletion();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                    editor->Send(GetCurrentPos) == (each ? 4 : 9),
+                "Undo restores the original prefixes and main caret");
+        checkMarkers();
+        editor->Send(Redo);
+        checkCompletion();
+        editor->Send(MarkerDeleteHandle, first);
+        editor->Send(MarkerDeleteHandle, last);
         TestEditor::ResetStream(editor, "al al", 2, 2);
         editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);
@@ -542,7 +696,29 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
         if (TestEditor::Text(editor) != "al al!") intact = false;
     }
     editor->Send(AutoCSetMulti, std::to_underlying(Scintilla::MultiAutoComplete::Each));
+    for (const bool replace : {false, true}) {
+        editor->Send(AutoCSetIgnoreCase, replace);
+        for (const bool column : {false, true}) {
+            constexpr auto input = "alXY\nalXY";
+            TestEditor::ResetStream(editor, input, 2, 4);
+            if (column) {
+                editor->Send(SetRectangularSelectionAnchor, 2);
+                editor->Send(SetRectangularSelectionCaret, 9);
+            } else {
+                editor->Send(AddSelection, 7, 9);
+            }
+            style.Protect(8);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetSelections) == 2 && bool(editor->Send(SelectionIsRectangle)) == column &&
+                        editor->Send(GetSelectionNStart, 0) == 2 && editor->Send(GetSelectionNEnd, 0) == 4 &&
+                        editor->Send(GetSelectionNStart, 1) == 7 && editor->Send(GetSelectionNEnd, 1) == 9,
+                    "a protected selection prevents partial completion even when both prefixes are writable");
+        }
+    }
     editor->Send(AutoCSetIgnoreCase, 1);
+    CheckVirtualChoice(editor);
+    CheckColumnChoice(editor);
     TestEditor::ResetStream(editor, "AL al", 2, 2);
     editor->Send(AddSelection, 5, 5);
     editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("al"));
@@ -691,12 +867,15 @@ void NativeDocumentCompletion(EditorFrame* frame) {
         const auto before = TestEditor::Text(&editor);
         const auto raw = editor.RawNativeBytes();
         if (!candidate && !deleteLead) {
-            // A pending popup can still identify the apparent "al" as its prefix.
             editor.Send(AutoCSetChooseSingle, 0);
             editor.Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
-            Require(editor.Send(AutoCActive) && editor.Send(AutoCGetCurrent) == 0,
-                    "offer a completion starting on a GBK trail byte");
-            editor.Send(AutoCComplete);
+            Require(!editor.Send(AutoCActive), "do not offer a prefix starting on a GBK trail byte");
+            // Confirmation must also reject a stale range independently of the opening check.
+            Scintilla::NotificationData notification{};
+            notification.listCompletionMethod = Scintilla::CompletionMethods::Command;
+            notification.position = lead + 1;
+            notification.text = "alpha";
+            AcceptWordCompletion(editor, editor.GetCompletionSettings(), notification);
             Require(!editor.Send(AutoCActive) && TestEditor::Text(&editor) == before &&
                         *editor.RawNativeBytes() == *raw && !editor.Send(CanUndo) && !editor.Send(GetModify),
                     "a completion prefix cannot consume the lead byte before it");

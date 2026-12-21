@@ -545,6 +545,26 @@ public:
                 Require(editor->ConvertBase64(Base64Conversion::Decode) && editor->Send(Message::CanRedo),
                         "invalid Base64 input keeps pending Redo");
                 TestEditor::RequireSelection(editor, 2, 3, "empty decoding keeps the exact input selection");
+                const auto decode = [&](const char* input, intptr_t start, const char* expected, intptr_t caret) {
+                    const auto end = start + 4;
+                    TestEditor::ResetStream(editor, input, end, start);
+                    const auto check = [&] {
+                        Require(TestEditor::Text(editor) == expected, "decoded bytes complete a UTF-8 character");
+                        TestEditor::RequireSelection(editor, editor->Send(Message::GetLength), caret,
+                                                     "exclude the character spanning the original selection start");
+                    };
+                    Require(editor->ConvertBase64(Base64Conversion::Decode), "decode one Base64 quartet");
+                    check();
+                    editor->Send(Message::Undo);
+                    Require(TestEditor::Text(editor) == input && !editor->Send(Message::CanUndo),
+                            "one Undo restores both UTF-8 fragments and the Base64 input");
+                    TestEditor::RequireSelection(editor, end, start, "Undo restores the reversed Base64 selection");
+                    editor->Send(Message::Redo);
+                    check();
+                };
+                decode("\xc3qQ==", 1, "é", 2);
+                decode("\xe4uK1Y", 1, "中X", 3);
+                decode("\xf0\x9fmA==\x80", 2, "😀", 4);
                 Progress("498 captured command samples");
                 CapturedCommands(frame);
                 Progress("command availability and selection states");

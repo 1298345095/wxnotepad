@@ -7,6 +7,7 @@
 #include <span>
 #include <utility>
 #include <vector>
+struct LineChange;
 namespace EditorClipboard {
 struct ReadResult;
 }
@@ -58,6 +59,10 @@ public:
     };
     enum class ConversionInput { Text, Binary, PreserveNative, ScanAscii };
     ConversionSelection ReadConversionSelection(ConversionInput input, std::optional<unsigned> page = {});
+    void ApplyLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
+                          std::span<LineChange> changes);
+    bool ReplaceLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
+                            std::span<LineChange> changes);
     bool HeaderFollowedByLF();
     std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
     void ClipboardSelection(Scintilla::Internal::SelectionText& text, bool wholeCharacters = false) const;
@@ -94,16 +99,21 @@ public:
     void CutLines(bool lineCopy, std::optional<intptr_t> column = std::nullopt);
     void StripBlanks(bool leading, bool wholeDocument = false);
     bool MoveStreamBlock(bool upwards);
-    template <typename Action> bool RunSelectionEdit(Action&& edit) {
+    enum class SelectionCommit { OnSuccess, OnTextChange };
+    template <typename Action>
+    bool RunSelectionEdit(Action&& edit, SelectionCommit commit = SelectionCommit::OnSuccess) {
         bool completed = false;
-        RunNativeOperation([&] { completed = RunSelectionEdit(sel, std::forward<Action>(edit)); });
+        RunNativeOperation([&] { completed = RunSelectionEdit(sel, std::forward<Action>(edit), commit); });
         return completed;
     }
-    template <typename Action> bool RunSelectionEdit(Scintilla::Internal::Selection original, Action&& edit) {
+    template <typename Action>
+    bool RunSelectionEdit(Scintilla::Internal::Selection original, Action&& edit,
+                          SelectionCommit commit = SelectionCommit::OnSuccess) {
         const auto revision = window_.DocumentRevision();
         errorStatus = Scintilla::Status::Ok;
         RunNativeOperation(std::forward<Action>(edit));
-        if (errorStatus == Scintilla::Status::Ok) return true;
+        const bool completed = errorStatus == Scintilla::Status::Ok;
+        if (completed && commit == SelectionCommit::OnSuccess) return true;
         // Old offsets are safe only if no edit ran.
         if (window_.DocumentRevision() == revision) {
             InvalidateWholeSelection();
@@ -113,7 +123,7 @@ public:
             SetLastXChosen();
             EnsureCaretVisible();
         }
-        return false;
+        return completed;
     }
     bool DeleteAtCarets(Scintilla::Message message, bool wordShortcut = false);
     void SwapSelection(const std::string& text, intptr_t replacementLength);
@@ -134,10 +144,19 @@ public:
     std::optional<intptr_t> ImeMessage(unsigned message, uintptr_t wParam, intptr_t& lParam);
 #endif
     void RepairFoldSelection();
+    void RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines);
+    void SyncEditedColumn();
+    bool RealizeCompletionCaret();
+    void MergeStreamCaretsAfterEdit();
     void UpdateVisualBraceMatching();
 
 private:
     void StripSelectedBlanks(bool leading);
+    void JoinTargetLines();
+    void RecordIdenticalConversion();
+    bool DeleteFollowingRows(Sci::Position start, Sci::Position end);
+    bool NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement);
+    bool ConvertLineEnding(Sci::Line line, Scintilla::EndOfLine mode);
     void ConvertLineEndings(uintptr_t mode);
     bool ConvertEditableLineEndings(Scintilla::EndOfLine mode);
     void SyncColumnCarets();
@@ -155,22 +174,75 @@ private:
         // whether to remove selected text or the preceding character.
         return !additionalSelectionTyping && !sel.IsRectangular() ? sel.RangeMain().Empty() : sel.Empty();
     }
+    int ApplyBackspace(Scintilla::Message message);
     bool DeletionMayJoinCharacters(Scintilla::Message message);
+    void RepairAfterDeletion(Sci::Line previousLineCount);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
-    std::vector<Sci::Line> SelectedRowsBetweenCRAndLF() const;
+    enum class ReplacementRange { Target, Selection };
+    bool PrepareVirtualInsertions(bool multiple);
+    bool PrepareVirtualIndentation(Scintilla::Internal::SelectionPosition pos,
+                                   ReplacementRange source = ReplacementRange::Selection);
+    void PadSharedIndentation(const std::vector<Scintilla::Internal::SelectionRange*>& ranges,
+                              bool singleLineOnly = false);
+    int EnterAtStreamRanges(std::span<const size_t> order);
+    std::vector<Sci::Line> SelectedRowsBetweenCRAndLF(bool overtype = false) const;
+    void WithTrackedSeparators(std::span<Scintilla::Internal::SelectionPosition> positions, char separator,
+                               const auto& edit);
+    // Keep rows addressable through temporary deletions. The caller groups
+    // the edits and must leave line numbers stable throughout the operation.
+    template <typename Action> void WithSeparateRowEndings(std::span<const Sci::Line> rows, Action&& edit) {
+        if (rows.empty()) return edit();
+        size_t widened = 0;
+        RunNativeOperation([&] {
+            for (const auto line : rows) {
+                if (!pdoc->InsertString(pdoc->LineEnd(line), "\r")) return;
+                ++widened;
+            }
+            edit();
+        });
+        // An empty replacement still needs two distinct line endings.
+        while (widened) {
+            const auto line = rows[--widened];
+            const auto end = pdoc->LineEnd(line);
+            if (end > pdoc->LineStart(line) && pdoc->IsCrLf(end)) pdoc->DeleteChars(end, 1);
+        }
+    }
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
     void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
-    bool CanInsertSingleCompletion(uintptr_t entered, std::string_view label) const;
-    enum class StreamEdit { Selection, SelectionEach, Insert, InsertMain, InsertEach, MapText, Backspace, Overtype };
+    intptr_t ShowCompletion(uintptr_t entered, intptr_t listParam);
+    Sci::Position CompletionPrefixStart(Sci::Position end, uintptr_t entered) const;
+    bool PlanSingleCompletion(uintptr_t entered, std::string_view label,
+                              std::vector<Scintilla::Internal::SelectionPosition>& separators) const;
+    enum class StreamEdit {
+        Selection,
+        SelectionEach,
+        CutLines,
+        Insert,
+        InsertMain,
+        InsertEach,
+        MapText,
+        MapUnion,
+        Backspace,
+        Overtype
+    };
+    static constexpr bool IsTextMapping(StreamEdit edit) noexcept {
+        return edit == StreamEdit::MapText || edit == StreamEdit::MapUnion;
+    }
+    bool HasStreamRanges() const noexcept {
+        // Switching to line mode expands only the main range. Secondary
+        // ranges still have arbitrary byte endpoints.
+        using SelTypes = Scintilla::Internal::Selection::SelTypes;
+        return sel.selType == SelTypes::stream || (sel.selType == SelTypes::lines && sel.Count() > 1);
+    }
     bool FiltersStreamRanges(StreamEdit edit) const noexcept {
         return !additionalSelectionTyping &&
-               (edit == StreamEdit::Selection || edit == StreamEdit::Insert || edit == StreamEdit::InsertMain ||
-                edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
+               (edit == StreamEdit::Selection || edit == StreamEdit::CutLines || edit == StreamEdit::Insert ||
+                edit == StreamEdit::InsertMain || edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
     }
     struct AdjustedRanges {
         std::vector<Scintilla::Internal::SelectionRange> ranges;
@@ -181,6 +253,7 @@ private:
     bool CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const;
     void ApplyStreamRanges(const AdjustedRanges& adjusted);
     void RunStreamEdit(StreamEdit mode, const auto& edit);
+    void RunPreparedStreamEdit(StreamEdit mode, const AdjustedRanges& adjusted, const auto& edit);
     void AlignStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);
     bool MoveNativeWord(Scintilla::Message message);
@@ -202,6 +275,7 @@ private:
     enum class PastePlacement { Selection, SelectInserted, AppendWithNewlines, PasteBoard };
     bool PasteShapeProtected(const EditorClipboard::ReadResult& text, const AdjustedRanges& adjusted);
     bool RectangularPasteProtected(std::string_view rows, bool dropAdditional, const AdjustedRanges& adjusted);
+    void PasteAtRanges(std::string_view text);
     void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
     class TextDropTarget;
     class CallTipPopup;
@@ -232,6 +306,11 @@ private:
     void CancelStaleCompletion();
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
+    bool ReplaceMainText(std::string_view text);
+    Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text,
+                                       ReplacementRange source = ReplacementRange::Selection);
+    std::optional<Sci::Position> TryInsertBeforeRemoval(ReplacementRange source, std::string_view text);
+    Scintilla::Internal::SelectionSegment StreamReplacementRange(bool keepAdditional) const;
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
     int ApplyIndent(Scintilla::Message message);
@@ -252,6 +331,7 @@ private:
     } gb18030Index_{};
     enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces };
     KeyInsertion keyInsertion_ = KeyInsertion::None;
+    std::span<Scintilla::Internal::SelectionPosition> trackedSeparators_;
     NativeByteRanges* typedEnclosure_ = nullptr;
     bool nativeSmartBackspace_ = false;
     std::optional<EditTarget> dragSource_;
@@ -268,13 +348,16 @@ private:
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
     enum class CutStatus { Ready, Blocked, Stale };
-    std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool dropAdditional = false) const noexcept;
-    bool WriteClipboardSelection(bool lineCopy) const;
+    enum class CutPurpose { Delete, ExpandedLines, Swap };
+    std::optional<Scintilla::Internal::SelectionRange> SelectedClipboardRows(bool dropAdditional) const noexcept;
+    std::optional<Scintilla::Internal::SelectionRange> ReplacementLineRange(bool mainOnly) const noexcept;
+    bool WriteClipboardSelection(const std::optional<Scintilla::Internal::SelectionRange>& rows, bool lineTag) const;
+    void ClearExactLineRange(Sci::Position start, Sci::Position end, bool keepAdditional);
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool PasteSelectionProtected() const noexcept;
+    bool SelectionExpansionProtected() const noexcept;
     bool ClipboardRangeExpansionProtected(const Scintilla::Internal::SelectionRange& range) const noexcept;
-    bool ClipboardSelectionProtected(Scintilla::MultiPaste mode = Scintilla::MultiPaste::Once) const noexcept;
-    CutStatus PrepareCut(bool lineCopy);
+    CutStatus PrepareCut(bool lineCopy, CutPurpose purpose = CutPurpose::Delete);
     void ClearCutSelection(bool expandedRows = false);
     void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;
@@ -295,7 +378,8 @@ private:
     void UpdateNotificationState(const Scintilla::NotificationData& notification) const;
     std::unique_ptr<Scintilla::Internal::CaseFolder> CaseFolderForEncoding() const override;
     std::string CaseMapString(const std::string& value, CaseMapping mapping) const override;
-    bool MapAroundNativeBytes(CaseMapping mapping, std::span<NativeTextCopy> prepared = {});
+    bool ReplaceMappedText(Sci::Position start, const NativeTextCopy& source, const NativeTextCopy& result);
+    bool MapSelectionText(CaseMapping mapping, std::span<NativeTextCopy> prepared = {});
 #ifdef __WXMSW__
     bool TransliterateSelections(int command);
 #endif
@@ -341,6 +425,6 @@ private:
     bool workScheduled_ = false;
     bool workFinalising_ = false;
 #ifdef __WXMSW__
-    mutable std::span<const std::string> preparedElsMappings_;
+    mutable std::span<const NativeTextCopy> preparedElsMappings_;
 #endif
 };

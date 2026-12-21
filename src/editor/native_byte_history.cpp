@@ -16,17 +16,18 @@ void Append(NativeByteRanges& output, intptr_t start, intptr_t end) {
 NativeByteHistory::NativeByteHistory() : empty_(std::make_shared<const NativeByteRanges>()), current_(empty_) {
 }
 
-void NativeByteHistory::ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges) {
+void NativeByteHistory::ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges,
+                                        const char* source) {
     if (ranges.empty()) return;
     // Enclosures and moves prepare the snapshot and its undo node before
     // deletion. DropAt resolves the final insertion position afterwards.
     if (expected_ && (expected_->position == position || expected_->position == PendingDropPosition) &&
-        expected_->length == length && *expected_->ranges == ranges) {
+        expected_->length == length && expected_->source == source && *expected_->ranges == ranges) {
         expected_->position = position;
         return;
     }
-    expected_ = std::make_unique<ExpectedInsertion>(position, length,
-                                                    std::make_shared<const NativeByteRanges>(std::move(ranges)));
+    expected_ = std::make_unique<ExpectedInsertion>(
+        position, length, std::make_shared<const NativeByteRanges>(std::move(ranges)), source);
     active_ = true;
 }
 
@@ -49,8 +50,19 @@ void NativeByteHistory::ReserveReplacement(intptr_t start, intptr_t end, bool co
     }
 }
 
+void NativeByteHistory::ReserveDeletionAfterInsertion(intptr_t start, intptr_t end, intptr_t inserted,
+                                                      bool collecting) {
+    if (current_->empty() || start >= current_->back().end) return;
+    // The original bytes will move together, so their relative undo ranges
+    // can be captured now. The actual action index follows the insertion.
+    BeforeChange(0, collecting, false, false, false, start, end - start);
+    if (expected_) next_->reserve(current_->size() + expected_->ranges->size() + 1);
+    reservedDeletion_.emplace(start + inserted, end - start, std::move(next_), std::move(preparedAction_));
+}
+
 void NativeByteHistory::FinishInsertion() {
     expected_.reset();
+    reservedDeletion_.reset();
     reservedInsertion_.reset();
     reservedAction_ = {};
     next_.reset();
@@ -60,17 +72,30 @@ void NativeByteHistory::FinishInsertion() {
 }
 
 void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, bool redo, bool insertion,
-                                     intptr_t position, intptr_t length) {
+                                     intptr_t position, intptr_t length, const char* source) {
     next_.reset();
     preparedAction_.reset();
     if (!active_) return;
     changed_ = empty_;
+    if (!insertion && !undo && !redo && reservedDeletion_ && reservedDeletion_->position == position &&
+        reservedDeletion_->length == length) {
+        next_ = std::move(reservedDeletion_->next);
+        preparedAction_ = std::move(reservedDeletion_->action);
+        reservedDeletion_.reset();
+        if (preparedAction_) {
+            preparedAction_->index = action;
+            if (!preparedAction_->node.empty()) preparedAction_->node.key() = action;
+        }
+        return;
+    }
     const bool affectsExistingRanges = !current_->empty() && position < current_->back().end;
     if (undo || redo) {
         const auto found = actions_.find(undo ? action - 1 : action);
         if (found != actions_.end()) changed_ = found->second;
     } else if (insertion) {
-        if (expected_ && expected_->position == position && expected_->length == length) changed_ = expected_->ranges;
+        if (expected_ && expected_->length == length &&
+            (expected_->source ? expected_->source == source : expected_->position == position))
+            changed_ = expected_->ranges;
     } else if (affectsExistingRanges) {
         auto removed = std::make_shared<NativeByteRanges>();
         for (const auto& range : *current_) {

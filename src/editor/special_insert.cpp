@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/editor_core.h"
+#include "editor/stream_carets.h"
 #include <algorithm>
 #include <utility>
 #include "syntax/syntax_catalog.h"
@@ -51,17 +52,18 @@ bool EditorControl::Core::HeaderFollowedByLF() {
     // ReplaceSel at the document start clears a whole selected line through
     // its EOL, or all contiguous ranges retained by ClearSelection.
     const bool mainOnly = !additionalSelectionTyping && !sel.IsRectangular();
-    if (const auto lines = ClipboardLineRange(mainOnly)) return pdoc->CharAt(lines->End().Position()) == '\n';
-    const bool stream = sel.selType == Scintilla::Internal::Selection::SelTypes::stream;
+    if (const auto lines = ReplacementLineRange(mainOnly)) return pdoc->CharAt(lines->End().Position()) == '\n';
+    // Use the same character boundaries as ReplaceSel on each retained row.
+    const bool align = HasStreamRanges() || sel.IsRectangular();
     if (sel.Count() == 1 || mainOnly) {
         const auto end = sel.RangeMain().End().Position();
-        return pdoc->CharAt(stream ? CharacterBoundary(end, 1) : end) == '\n';
+        return pdoc->CharAt(align ? CharacterBoundary(end, 1) : end) == '\n';
     }
     Sci::Position end = 0;
-    for (const auto* selected : sel.SortedRanges()) {
+    for (const auto* selected : OrderedSelectionRanges(sel, SelectionOrder::Start)) {
         if (!selected->Length()) continue;
         auto range = *selected;
-        if (stream) AlignCharacterRange(range);
+        if (align) AlignCharacterRange(range);
         if (range.Start().Position() > end) break;
         end = std::max(end, range.End().Position());
     }

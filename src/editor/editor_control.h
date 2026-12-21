@@ -21,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -94,7 +95,7 @@ public:
     bool ModifyNumber(bool increase);
     // False reports the original unsupported rectangular-selection operation.
     bool ToggleLineComments(const char* prefix, bool spaceAfterComment);
-    bool ToggleBlockComments(const char* open, const char* close, int commentStyleLast, bool newLine = false,
+    bool ToggleBlockComments(std::string_view open, std::string_view close, int commentStyleLast, bool newLine = false,
                              bool alternative = false);
     bool EncloseSelection(const wxString& before, const wxString& after);
     bool ConvertUrl(UrlConversion command);
@@ -208,6 +209,7 @@ public:
     const CaretAppearance& GetCaretAppearance() const { return caretAppearance_; }
     void SetCaretAppearance(CaretAppearance appearance);
     OccurrenceMarking& Occurrences() { return occurrences_; }
+    bool SelectSearchMatches(std::span<const OccurrenceRange> matches, bool firstBatch);
     void FlushPendingUIUpdate();
     bool RangeContainsProtected(intptr_t start, intptr_t end) const;
     // Retain only native bytes and their DBCS trail bytes from hex escape spans.
@@ -215,7 +217,14 @@ public:
     // Requires a freshly revalidated match. Keep native bytes from both
     // captured text and high-byte hex escapes in the replacement.
     std::optional<NativeTextCopy> ExpandRegexReplacement(const NativeTextCopy& replacement);
+    struct TargetEdit {
+        intptr_t removed;
+        intptr_t inserted;
+    };
+    intptr_t ReplaceTargetPreservingLines(std::string_view text, NativeByteRanges ranges,
+                                          std::span<const TargetEdit> edits = {});
     intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
+    void RepairReplacementSelections(uint64_t previousRevision);
 
 private:
     friend struct EditorCoreObservation;
@@ -224,6 +233,8 @@ private:
     // Interpret marked byte runs using the document's current ANSI page.
     std::optional<unsigned> nativeBufferCodePage_;
     friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);
+    friend void RepairJoinedCharacters(EditorControl& editor);
+    friend void AcceptWordCompletion(EditorControl&, const WordCompletionSettings&, const Scintilla::NotificationData&);
     friend bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage);
     class Core;
     template <typename Action> bool RunNativeEvent(Action&& action);

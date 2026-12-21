@@ -209,6 +209,45 @@ void MarkerLikeText(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     Choose(frame, 39);
+    constexpr auto adjacent = "#cs\na\n#ce\n#cs\nb\n#ce\n";
+    for (const bool second : {false, true}) {
+        const auto line = second ? 3 : 0;
+        const std::string_view text = adjacent;
+        const auto start = second ? text.rfind("#cs") : 0;
+        for (const std::string_view delimiter : {"#cs", "#ce"}) {
+            const auto marker = static_cast<intptr_t>(text.find(delimiter, start));
+            for (intptr_t offset = 0; offset < static_cast<intptr_t>(delimiter.size()); ++offset) {
+                const auto caret = marker + offset;
+                TestEditor::ResetStream(editor, adjacent, caret, caret, Scintilla::EndOfLine::Lf);
+                editor->Send(Colourise, 0, -1);
+                const auto body = editor->Send(MarkerAdd, line + 1, 0);
+                const auto check = [&] {
+                    Text(editor, second ? "#cs\na\n#ce\nb\n" : "a\n#cs\nb\n#ce\n",
+                         "a caret within a standalone marker removes only the containing block");
+                    Require(editor->Send(MarkerLineFromHandle, body) == line, "uncomment preserves the body bookmark");
+                };
+                Toggle(frame, true);
+                check();
+                editor->Send(Undo);
+                Text(editor, adjacent, "Undo restores both standalone markers");
+                TestEditor::RequireSelection(editor, caret, caret, "Undo restores the caret inside the marker");
+                Require(editor->Send(MarkerLineFromHandle, body) == line + 1 && !editor->Send(CanUndo),
+                        "one Undo restores the bookmarked body to its original line");
+                editor->Send(Redo);
+                check();
+                editor->Send(MarkerDeleteHandle, body);
+            }
+        }
+    }
+    constexpr auto spaced = "#cs  \nalpha\n  #ce  \nnext";
+    for (const auto caret : {16, 17, 18}) {
+        TestEditor::ResetStream(editor, spaced, caret, caret, Scintilla::EndOfLine::Lf);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, true);
+        Text(editor, "alpha\nnext", "trailing whitespace belongs to the standalone closing marker");
+        editor->Send(Undo);
+        Text(editor, spaced, "Undo restores the whitespace around both markers");
+    }
     const auto check = [&](const std::string& body) {
         const std::string original = "#cs\r\n" + body + "#ce\r\nnext";
         const auto start = static_cast<intptr_t>(original.find("alpha"));
@@ -232,6 +271,32 @@ void WholeLineBlocks(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     Choose(frame, 39);
+    for (const std::string_view block : {"#cs\nalpha\n#ce\n", "  #cs\r\nalpha\n  #ce\r\n", "#cs\ralpha\n#ce  \r"}) {
+        const auto input = std::string(block) + "next";
+        const auto end = static_cast<intptr_t>(block.size());
+        for (const bool reverse : {false, true}) {
+            const auto anchor = reverse ? end : 0;
+            const auto caret = reverse ? 0 : end;
+            TestEditor::ResetStream(editor, input.c_str(), anchor, caret, Scintilla::EndOfLine::Lf);
+            editor->Send(Colourise, 0, -1);
+            Toggle(frame, true);
+            Text(editor, "alpha\nnext", "a complete selection includes the closing marker's line ending");
+            TestEditor::RequireSelection(editor, reverse ? 6 : 0, reverse ? 0 : 6, "the body stays selected");
+            editor->Send(Undo);
+            Text(editor, input.c_str(), "Undo restores both marker lines with their original separators");
+            TestEditor::RequireSelection(editor, anchor, caret, "Undo restores the complete comment selection");
+            editor->Send(Redo);
+            Text(editor, "alpha\nnext", "Redo retains the line after the closing marker");
+        }
+    }
+    constexpr std::string_view beyond = "#cs\nalpha\n#ce\nnext";
+    const auto pastMarker = static_cast<intptr_t>(beyond.find("next") + 1);
+    TestEditor::ResetStream(editor, beyond.data(), 0, pastMarker, Scintilla::EndOfLine::Lf);
+    editor->Send(Colourise, 0, -1);
+    Toggle(frame, true);
+    Text(editor, "#cs\n#cs\nalpha\n#ce\nn\n#ce\next", "selection beyond the marker line encloses the entire range");
+    editor->Send(Undo);
+    Text(editor, beyond.data(), "Undo restores both the existing comment and the following text");
     struct Fixture {
         const char* text;
         intptr_t anchor;
@@ -269,6 +334,38 @@ void NewlineBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     Choose(frame, 39);
+    for (const auto& [mode, markers] : {std::pair{Scintilla::EndOfLine::Cr, "#cs\r#ce\r\n"},
+                                        {Scintilla::EndOfLine::Lf, "#cs\n#ce\n"},
+                                        {Scintilla::EndOfLine::CrLf, "#cs\r\n#ce\r\n"}}) {
+        constexpr auto original = "p\n\n\nq";
+        const auto commented = std::string("p\n") + markers + "\n\nq";
+        TestEditor::ResetStream(editor, original, 2, 2, mode);
+        const auto blank = editor->Send(MarkerAdd, 1, 0);
+        const auto next = editor->Send(MarkerAdd, 2, 0);
+        const auto check = [&](bool enclosed) {
+            Text(editor, enclosed ? commented.c_str() : original,
+                 "adjacent markers preserve both original blank lines");
+            const auto line = enclosed ? 3 : 1;
+            Require(editor->Send(MarkerLineFromHandle, blank) == line &&
+                        editor->Send(MarkerLineFromHandle, next) == line + 1,
+                    "the original empty row and its neighbour keep their bookmarks");
+        };
+        Toggle(frame, true);
+        check(true);
+        editor->Send(Undo);
+        check(false);
+        editor->Send(Redo);
+        check(true);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, true);
+        check(false);
+        editor->Send(Undo);
+        check(true);
+        editor->Send(Redo);
+        check(false);
+        editor->Send(MarkerDeleteHandle, blank);
+        editor->Send(MarkerDeleteHandle, next);
+    }
     struct Fixture {
         Scintilla::EndOfLine eol;
         const char* text;

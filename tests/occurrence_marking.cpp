@@ -67,6 +67,45 @@ void Ranges(EditorControl* editor, const std::vector<std::pair<intptr_t, intptr_
     }
     Require(actual == expected, message);
 }
+void CheckSelectionSeparator(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto eol = editor->Send(GetEOLMode);
+    const auto separator = [&](const char* value) {
+        editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(value));
+        editor->FlushPendingUIUpdate();
+    };
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("one two one|two one:two one\ntwo one\rtwo"));
+    editor->Send(SetSel, 0, 3);
+    editor->Send(AddSelection, 7, 4);
+    editor->FlushPendingUIUpdate();
+    Ranges(editor, {{24, 31}}, "automatic marking joins the selected ranges with LF");
+    const auto revision = editor->SelectionRevision();
+    separator("+");
+    Ranges(editor, {}, "the combined selection has no match yet");
+    editor->Send(AppendText, 8, reinterpret_cast<intptr_t>(" one+two"));
+    editor->FlushPendingUIUpdate();
+    Ranges(editor, {{40, 47}}, "an append introduces the first match without moving either selection");
+    Require(editor->SelectionRevision() == revision, "the append keeps both selection ranges");
+    separator("|");
+    Ranges(editor, {{8, 15}}, "custom separator refreshes the combined needle");
+    separator(":");
+    Ranges(editor, {{16, 23}}, "a separator of the same byte length changes the needle");
+    separator("");
+    Ranges(editor, {{24, 31}}, "clearing the separator restores the current line ending");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Cr));
+    editor->FlushPendingUIUpdate();
+    Ranges(editor, {{32, 39}}, "the default separator follows the new line ending");
+    editor->Occurrences().FindAll("one two", Scintilla::FindOption::MatchCase, false, false);
+    separator("|");
+    separator("");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->FlushPendingUIUpdate();
+    Ranges(editor, {{0, 7}}, "separator changes leave explicit Find All results intact");
+    Require(editor->Occurrences().FindAllCount() == 1 && editor->SelectionRevision() == revision,
+            "separator changes keep the search count and the actual selection");
+    editor->Send(SetEOLMode, eol);
+}
 void CheckDocumentTransitions(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -149,6 +188,27 @@ void CheckDetachedDocuments(EditorFrame* frame) {
             "the new document has its own unfolded view");
 }
 
+void CheckBookmarkNavigation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("hit\nhit\nmanual"));
+    editor.Send(SetSel, 0, 3);
+    editor.FlushPendingUIUpdate();
+    editor.Occurrences().SetOptions(MarkOccurrenceOption_Enabled | MarkOccurrenceOption_Bookmark);
+    const auto manual = editor.Send(MarkerAdd, 2, EditorMarker::Bookmark);
+    editor.GoToBookmark(true);
+    editor.FlushPendingUIUpdate();
+    Require(editor.Send(GetCurrentPos) == 4 && editor.Occurrences().MatchCount() == 2,
+            "jumping to a matching bookmark keeps automatic marks");
+    editor.Send(EditToggleOvertype);
+    editor.FlushPendingUIUpdate();
+    Require(editor.Send(MarkerLineFromHandle, manual) == 2 && editor.Occurrences().MatchCount() == 2 &&
+                editor.Send(IndicatorValueAt, 8, 0) && editor.Send(IndicatorValueAt, 8, 4),
+            "changing insertion mode after a bookmark jump keeps manual bookmarks and automatic marks");
+    editor.Send(SetSel, 8, 14);
+    editor.FlushPendingUIUpdate();
+    Ranges(&editor, {{8, 14}}, "a new selection after the jump still refreshes automatic marks");
+}
 void CheckBookmarkReuse(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -276,10 +336,28 @@ void CheckPendingSelection(EditorControl* editor) {
     std::string text(prefixBytes, ' ');
     for (size_t i = 1023; i < text.size(); i += 1024)
         text[i] = '\n';
+    // The initial 1 MiB window extends through the next line ending.
+    constexpr intptr_t boundary = 1024 * 1024 + 1024;
+    text.replace(0, 7, "one two");
+    text.replace(boundary - 4, 7, "one\ntwo");
     text += "late\n";
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text.c_str()));
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
+    const auto eol = editor->Send(GetEOLMode);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->Send(SetSel, 0, 3);
+    editor->Send(AddSelection, 7, 4);
+    editor->FlushPendingUIUpdate();
+    const auto timeout = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (marks.Pending() && std::chrono::steady_clock::now() < timeout) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    Require(!marks.Pending() && marks.MatchCount() == 1 && editor->Send(IndicatorValueAt, 8, boundary - 4) &&
+                editor->Send(IndicatorValueAt, 8, boundary + 2),
+            "automatic marking finds the combined selection across a slice boundary exactly once");
+    editor->Send(SetEOLMode, eol);
     const auto start = [&] {
         editor->Send(SetSel, prefixBytes, prefixBytes + 4);
         editor->FlushPendingUIUpdate();
@@ -309,22 +387,66 @@ void CheckPendingSelection(EditorControl* editor) {
     editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     editor->Send(SetSavePoint);
 
+    const auto finish = [&] {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (marks.Pending() && std::chrono::steady_clock::now() < end) {
+            wxYield();
+            wxMilliSleep(1);
+        }
+        Require(!marks.Pending(), "the pending scan finishes");
+    };
+    editor->Send(SetSel, prefixBytes, prefixBytes);
+    editor->FlushPendingUIUpdate();
+    start();
+    editor->Send(AppendText, 5, reinterpret_cast<intptr_t>(" late"));
+    // Deliver the scan timer before paint can report the pending text edit.
+    wxTimer timer(&marks);
+    wxTimerEvent tick(timer);
+    marks.ProcessEvent(tick);
+    editor->FlushPendingUIUpdate();
+    finish();
+    Require(marks.MatchCount() == 3 && editor->Send(IndicatorValueAt, 8, prefixBytes + 10),
+            "a timer before the text notification must restart the automatic scan");
+
     const auto options = marks.Options();
     marks.SetOptions(0);
+    marks.FindAll("late", Scintilla::FindOption::MatchCase, false, false);
+    Require(marks.Pending(), "explicit Find All has not reached the matches");
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    wxTimerEvent findTick(timer);
+    marks.ProcessEvent(findTick);
+    Require(!marks.Pending() && !marks.FindAllCount() && !editor->Send(IndicatorValueAt, 8, prefixBytes),
+            "a timer after an edit cancels explicit Find All even before paint");
+    const auto bookmark = [&] { marks.FindAll("two", Scintilla::FindOption::MatchCase, false, true); };
+    const auto laterLine = editor->Send(LineFromPosition, boundary);
+    bookmark();
+    Require(marks.Pending() && marks.MatchCount() == 1 && (editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask),
+            "the first search slice has bookmarked just the first match");
+    editor->Send(MarkerDeleteAll, EditorMarker::Bookmark);
+    finish();
+    Require(marks.FindAllCount() == 2 && editor->Send(IndicatorValueAt, 8, boundary) &&
+                editor->Send(MarkerNext, 0, EditorMarker::BookmarkMask) == -1,
+            "Clear All during a scan suppresses later bookmarks without interrupting highlighting");
+    bookmark();
+    editor->Send(MarkerDelete, 0, EditorMarker::Bookmark);
+    finish();
+    Require(editor->Send(MarkerNext, 0, EditorMarker::BookmarkMask) == laterLine,
+            "removing one bookmark leaves later matching lines eligible");
+    bookmark();
+    finish();
+    Require((editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask) &&
+                (editor->Send(MarkerGet, laterLine) & EditorMarker::BookmarkMask),
+            "repeating Find All restores both matching bookmarks");
     bool retained = true;
     for (const bool earlyMatch : {false, true}) {
         if (earlyMatch) editor->Send(InsertText, 0, reinterpret_cast<intptr_t>("late "));
         editor->Send(SetSel, 9, 9);
         marks.FindAll("late", Scintilla::FindOption::MatchCase, false, false, true);
         Require(marks.Pending() && marks.MatchCount() == (earlyMatch ? 1u : 0u),
-                "Select All yields before the final two matches");
+                "Select All yields before the final matches");
         editor->Send(SetSel, 12, 8);
         editor->FlushPendingUIUpdate();
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (marks.Pending() && std::chrono::steady_clock::now() < end) {
-            wxYield();
-            wxMilliSleep(1);
-        }
+        finish();
         if (marks.Pending() || marks.FindAllCount() || editor->Send(GetSelections) != 1 ||
             editor->Send(GetAnchor) != 12 || editor->Send(GetCurrentPos) != 8) {
             std::println(stderr, "Interrupted Select All: early match={} selections={}", earlyMatch,
@@ -467,6 +589,7 @@ public:
                 editor->Send(Message::AddSelection, 7, 4);
                 NativePaint::Complete(editor);
                 Ranges(editor, {}, "multiple selections use original combined selection text");
+                CheckSelectionSeparator(editor);
                 load("one\none\n", 0, 7);
                 editor->Send(Message::SetSelectionMode, 1);
                 NativePaint::Complete(editor);
@@ -567,6 +690,7 @@ public:
                 CheckDetachedDocuments(frame);
                 CheckBatchChanges(frame);
                 CheckBookmarkReuse(frame);
+                CheckBookmarkNavigation(frame);
                 CheckFindAllBookmarkLifetime(frame);
                 result_ = 0;
             } catch (const std::exception& error) {

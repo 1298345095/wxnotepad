@@ -1,37 +1,37 @@
 // Original Notepad4 89b8b36 Notepad4.cpp SCN_AUTOCSELECTION and
 // ScintillaWin.cpp HandleLaTeXTabCompletion; licenses/Notepad4.txt.
 #include "editor/character_boundary.h"
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/latex_input.h"
-#include "editor/platform/core_headers.h"
 #include "editor/target_edit.h"
 #include <LaTeXInput.h>
+#include <algorithm>
 #include <array>
+#include <string_view>
 #include <utility>
 using Scintilla::Message;
 
-bool CompleteLatex(EditorControl& editor) {
+namespace {
+// Resolve the prospective command before editing. A popup replaces only
+// the word, but conversion also consumes the preceding backslash and any
+// sequence characters outside that word (such as the emoji colon).
+bool ReplaceLatex(EditorControl& editor, intptr_t start, intptr_t caret, std::string_view candidate) {
     using enum Scintilla::Message;
-    if (editor.Send(AutoCActive) || editor.Send(GetSelections) > 1 || !editor.Send(GetSelectionEmpty) ||
-        editor.Send(GetReadOnly) || editor.Send(GetSelectionNCaretVirtualSpace, 0))
-        return false;
-    const auto caret = editor.Send(GetCurrentPos);
-    if (caret <= MinLaTeXInputSequenceLength) return false;
-    auto position = caret - 1;
-    std::array<char, MaxLaTeXInputBufferLength> buffer;
-    char* ptr = buffer.data() + buffer.size() - 1;
-    *ptr = 0;
-    char ch;
-    do {
-        ch = static_cast<char>(editor.Send(GetCharAt, position));
-        if (!IsLaTeXInputSequenceChar(ch)) break;
-        --position;
-        --ptr;
-        *ptr = ch;
-    } while (position >= 0 && ptr != buffer.data());
-    // The original DBCS check excludes a backslash that is a trail byte.
-    if (ch != '\\' || editor.IsNativeTrailByte(position)) return false;
-    const auto length = buffer.data() + buffer.size() - 1 - ptr;
+    std::array<char, MaxLaTeXInputBufferLength> buffer{};
+    if (candidate.size() >= buffer.size() || !std::ranges::all_of(candidate, IsLaTeXInputSequenceChar)) return false;
+    const auto end = buffer.data() + buffer.size() - 1;
+    auto ptr = std::copy_backward(candidate.begin(), candidate.end(), end);
+    auto position = start;
+    while (true) {
+        if (!position || ptr == buffer.data()) return false;
+        const auto ch = static_cast<char>(editor.Send(GetCharAt, --position));
+        if (ch == '\\') break;
+        if (!IsLaTeXInputSequenceChar(ch)) return false;
+        *--ptr = ch;
+    }
+    if (editor.IsNativeTrailByte(position)) return false;
+    const auto length = end - ptr;
+    if (length < MinLaTeXInputSequenceLength) return false;
     const uint32_t character = GetLaTeXInputUnicodeCharacter(ptr, length);
     if (!character) return false;
     // Consume a recognized command's Tab even when replacement is blocked.
@@ -47,6 +47,16 @@ bool CompleteLatex(EditorControl& editor) {
     // Consume Tab even when the edit failed, leaving the input sequence in place.
     if (inserted == static_cast<intptr_t>(text.size())) editor.Send(SetSel, position + inserted, position + inserted);
     return true;
+}
+} // namespace
+
+bool CompleteLatex(EditorControl& editor) {
+    using enum Scintilla::Message;
+    if (editor.Send(AutoCActive) || editor.Send(GetSelections) > 1 || !editor.Send(GetSelectionEmpty) ||
+        editor.Send(GetReadOnly) || editor.Send(GetSelectionNCaretVirtualSpace, 0))
+        return false;
+    const auto caret = editor.Send(GetCurrentPos);
+    return ReplaceLatex(editor, caret, caret, {});
 }
 
 namespace {
@@ -146,7 +156,7 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
         return;
     }
     const auto completion = PrepareCompletionText(editor, notification.text, caret);
-    const auto newPosition = notification.position + completion.offset;
+    auto newPosition = notification.position + completion.offset;
     const bool convertLatex = method == CompletionMethods::Tab && settings.latexInputMethod;
     // Replacing identical bytes loses Redo and adds a spurious Undo before LaTeX conversion.
     const auto length = static_cast<intptr_t>(completion.text.size());
@@ -165,7 +175,19 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     // One Tab can both finish a command and convert it to a symbol.
     // Keep the conversion in the same undo action as the prefix edit.
     const TargetEditGroup group(editor);
-    editor.Send(Message::SetSel, notification.position, caret);
+    if (editor.Send(Message::GetSelectionNCaretVirtualSpace, editor.Send(Message::GetMainSelection))) {
+        if (notification.position != caret || !editor.core_->RealizeCompletionCaret()) {
+            editor.Send(Message::AutoCCancel);
+            return;
+        }
+        newPosition = editor.Send(Message::GetCurrentPos) + completion.offset;
+    } else if (convertLatex && completion.offset == length &&
+               ReplaceLatex(editor, notification.position, caret, completion.text)) {
+        editor.Send(Message::AutoCCancel);
+        return;
+    } else {
+        editor.Send(Message::SetSel, notification.position, caret);
+    }
     if (editor.Send(Message::GetStatus) == ok)
         editor.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(completion.text.c_str()));
     // ReplaceSel can delete the prefix before insertion fails. The proposed

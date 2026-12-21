@@ -8,6 +8,7 @@
 #include <wx/display.h>
 #include <cstdio>
 #include <print>
+#include <string_view>
 
 namespace {
 using Scintilla::Message;
@@ -55,6 +56,31 @@ void CheckInitialPopup(EditorControl* editor) {
 }
 void CheckCompletionRange(EditorControl* editor) {
     using enum Scintilla::Message;
+    const auto hide = editor->Send(AutoCGetAutoHide);
+    editor->Send(AutoCSetAutoHide, 0);
+    bool rejected = true;
+    for (const auto* input : {"al", "x\nal", "x\r\nal", "中al", "😀al"}) {
+        const auto caret = std::string_view(input).size();
+        TestEditor::ResetStream(editor, input, caret, caret);
+        editor->Send(AutoCShow, 3, reinterpret_cast<intptr_t>("alpha alpine"));
+        if (editor->Send(AutoCActive)) {
+            std::println(stderr, "invalid popup prefix accepted for [{}]", input);
+            rejected = false;
+            editor->Send(AutoCCancel);
+        }
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        Require(editor->Send(AutoCActive), "a valid prefix can still show the list after a rejected range");
+        editor->Send(AutoCComplete);
+        Require(TestEditor::Text(editor) == std::string(input) + "pha", "the valid prefix completes normally");
+    }
+    for (const auto* input : {"a中", "a😀", "a\r\n"}) {
+        TestEditor::ResetStream(editor, input, 2, 2);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        Require(!editor->Send(AutoCActive) && !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 2,
+                "a prefix ending inside a character or CRLF leaves the popup closed");
+    }
+    editor->Send(AutoCSetAutoHide, hide);
+    Require(rejected, "the popup cannot capture keys for a prefix outside the current line or split character");
     for (const bool partial : {false, true}) {
         TestEditor::ResetStream(editor, "xx al!", 5, 5);
         editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
@@ -172,6 +198,56 @@ void CheckExactPopupSelection(EditorControl* editor) {
                 "accepting an exact popup match preserves secondary selections and columns");
     }
     editor->Send(SetMultipleSelection, multiple);
+}
+void CheckVirtualCompletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    const auto choose = editor->Send(AutoCGetChooseSingle);
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabWidth, 4);
+    bool correct = true;
+    for (const bool single : {false, true}) {
+        editor->Send(AutoCSetChooseSingle, single);
+        for (const bool blank : {false, true}) {
+            const auto input = blank ? "a\r  \nb" : "a\rab\nb";
+            const auto expected = blank ? "a\r\t X\nb" : "a\rab   X\nb";
+            const auto end = blank ? 5 : 8;
+            TestEditor::ResetStream(editor, input, 4, 4);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+            const auto marker = editor->Send(MarkerAdd, 1, 0);
+            editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("X"));
+            if (!single) {
+                Require(editor->Send(AutoCActive) && TestEditor::Text(editor) == input && !editor->Send(CanUndo),
+                        "opening the list leaves virtual space untouched");
+                editor->Send(AutoCComplete);
+            }
+            const auto completed = [&] {
+                return TestEditor::Text(editor) == expected && editor->Send(GetCurrentPos) == end &&
+                       editor->Send(GetAnchor) == end && editor->Send(MarkerLineFromHandle, marker) == 1;
+            };
+            if (!completed()) {
+                std::println(stderr, "virtual completion single={} blank={} got [{}]", single, blank,
+                             TestEditor::Text(editor));
+                correct = false;
+            }
+            editor->Send(Undo);
+            if (TestEditor::Text(editor) != input || editor->Send(CanUndo) ||
+                editor->Send(GetSelectionNCaretVirtualSpace, 0) != 3 || editor->Send(MarkerLineFromHandle, marker) != 1)
+                correct = false;
+            editor->Send(Redo);
+            if (!completed()) correct = false;
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+    editor->Send(SetTabWidth, width);
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(AutoCSetChooseSingle, choose);
+    editor->Send(SetVirtualSpaceOptions, options);
+    Require(correct, "completion without a prefix retains the requested column through Undo and Redo");
 }
 void CheckLiteralCandidates(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -350,6 +426,7 @@ void CheckPopup(EditorFrame* frame) {
     CheckCompletionRange(editor);
     CheckStalePrefixInput(frame);
     CheckExactPopupSelection(editor);
+    CheckVirtualCompletion(editor);
     CheckLiteralCandidates(editor);
     CheckPopupWorkArea(frame);
     CheckPopupWheelAndFocus(frame);

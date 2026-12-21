@@ -93,6 +93,32 @@ void History(EditorControl* editor, std::string_view before, std::string_view af
             "single Redo restores complete operation");
 }
 void StreamFixtures(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    for (const bool mixed : {false, true}) {
+        for (const bool above : {false, true}) {
+            auto* editor = frame->Editor();
+            const auto before = mixed ? "a\rXY\nb" : "a\nXY\nb";
+            const auto after = above ? (mixed ? "a\rb\nXY" : "a\nb\nXY") : (mixed ? "XY\ra\nb" : "XY\na\nb");
+            const int pos = above ? 5 : 3;
+            TestEditor::ResetStream(editor, before, pos, pos);
+            const auto middle = editor->Send(MarkerAdd, 1, 0);
+            const auto bottom = editor->Send(MarkerAdd, 2, 0);
+            const auto check = [&] {
+                Require(editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                            editor->Send(MarkerLineFromHandle, bottom) == 2,
+                        mixed ? "Transpose preserves mixed-ending row markers" : "Transpose preserves LF row markers");
+            };
+            Menu(frame, "Transpose");
+            check();
+            History(editor, before, after);
+            check();
+            TestEditor::RequireSelection(editor, above ? 4 : 3, above ? 4 : 3, "Transpose caret follows the separator");
+            editor->Send(Undo);
+            check();
+            editor->Send(MarkerDeleteHandle, middle);
+            editor->Send(MarkerDeleteHandle, bottom);
+        }
+    }
     struct Fixture {
         const char* command;
         const char* before;
@@ -217,6 +243,28 @@ void RectangleDuplication(EditorFrame* frame) {
                 "rectangle restores original column span and vertical direction");
         History(editor, "ABC\nDEF", "ABCBC\nDEFEF");
         TestEditor::ResetStream(editor, "ABC\nDEF", 0, 0, Scintilla::EndOfLine::Lf);
+        Rectangle(editor, reverse ? 5 : 3, reverse ? 3 : 5);
+        Menu(frame, "Duplicate");
+        const auto checkOriginal = [&] {
+            Require(TestEditor::Text(editor) == "ABCBC\nDEFEF" && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 7 : 3) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 7),
+                    "Duplicate retains the top-right and bottom-left corners of the original columns");
+        };
+        checkOriginal();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABC\nDEF" && !editor->Send(CanUndo) &&
+                    editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 3) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 5),
+                "Undo restores the original right-to-left rectangle");
+        editor->Send(Redo);
+        checkOriginal();
+        Menu(frame, "Duplicate");
+        Require(TestEditor::Text(editor) == "ABCBCBC\nDEFEFEF",
+                "repeating Duplicate copies only the original columns again");
+        TestEditor::ResetStream(editor, "ABC\nDEF", 0, 0, Scintilla::EndOfLine::Lf);
         Rectangle(editor, reverse ? 7 : 1, reverse ? 1 : 7);
         Menu(frame, "Duplicate Line");
         Require(TestEditor::Text(editor) == "ABC\nABC\nDEF\nDEF" && editor->Send(SelectionIsRectangle),
@@ -225,6 +273,27 @@ void RectangleDuplication(EditorFrame* frame) {
                     editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 15),
                 "line duplication extends original rectangle over inserted lines");
         History(editor, "ABC\nDEF", "ABC\nABC\nDEF\nDEF");
+        TestEditor::ResetStream(editor, "ABC\nD\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+        Rectangle(editor, reverse ? 5 : 1, reverse ? 1 : 5);
+        editor->Send(reverse ? SetRectangularSelectionAnchorVirtualSpace : SetRectangularSelectionCaretVirtualSpace, 2);
+        const auto checkCorner = [&](int bottom, int rows) {
+            Require(editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == rows &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? bottom : 1) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : bottom) &&
+                        editor->Send(reverse ? GetRectangularSelectionAnchorVirtualSpace
+                                             : GetRectangularSelectionCaretVirtualSpace) == 2,
+                    "the virtual corner stays on the bottom row without extending into TAIL");
+        };
+        checkCorner(5, 2);
+        Menu(frame, "Duplicate Line");
+        Require(TestEditor::Text(editor) == "ABC\nABC\nD\nD\nTAIL", "duplicate the selected rows only");
+        checkCorner(11, 4);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABC\nD\nTAIL" && !editor->Send(CanUndo),
+                "one Undo restores the two original rows");
+        checkCorner(5, 2);
+        editor->Send(Redo);
+        checkCorner(11, 4);
         TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::Lf);
         editor->Send(TargetWholeDocument);
         editor->ReplaceTargetWithNativeBytes("ABC\n\x81@F", {{4, 6}});
@@ -313,6 +382,25 @@ void ProtectedDuplication(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == after, "protected text can still be copied at its edge");
         History(editor, before, after);
     }
+    for (const bool protectBlank : {false, true}) {
+        TestEditor::ResetStream(editor, "AB\n\nCD", 3, 3, Scintilla::EndOfLine::Lf);
+        editor->Send(AddSelection, 1, 1);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        const int destination = protectBlank ? 3 : 2;
+        style.Protect(destination - 1);
+        style.Protect(destination);
+        Menu(frame, "Duplicate");
+        if (protectBlank) {
+            Require(TestEditor::Text(editor) == "AB\n\nCD" && !editor->Send(CanUndo),
+                    "protection at the selected blank row blocks duplication");
+        } else {
+            Require(TestEditor::Text(editor) == "AB\n\n\nCD" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 1) == 1,
+                    "duplicating a blank selection does not write to the secondary caret's row");
+            History(editor, "AB\n\nCD", "AB\n\n\nCD");
+        }
+    }
     editor->Send(SetMultipleSelection, multiple);
     Require(preserved, "duplication checks all destinations before inserting a selection or a line separator");
 }
@@ -321,6 +409,47 @@ void WholeLineDuplication(EditorFrame* frame) {
     using enum Scintilla::EndOfLine;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
     auto* editor = frame->Editor();
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "ABCD\nEF\nTAIL", reverse ? 3 : 1, reverse ? 1 : 3, Lf);
+        editor->Send(AddSelection, 4, 4);
+        editor->Send(AddSelection, 6, 6);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, lines);
+        Require(editor->Send(GetSelections) == 3, "two carets share the selected row and one is on another row");
+        Menu(frame, "Duplicate Line");
+        constexpr auto expected = "ABCD\nABCD\nEF\nEF\nTAIL";
+        Require(TestEditor::Text(editor) == expected && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionNCaret, 2) == 11,
+                "Duplicate Line visits each physical row once even with a whole-line selection");
+        History(editor, "ABCD\nEF\nTAIL", expected);
+    }
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "p\nAB\r\nq", reverse ? 4 : 2, reverse ? 2 : 4, Lf);
+        editor->Send(AddSelection, 7, 7);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, lines);
+        const auto anchor = editor->Send(GetAnchor);
+        const auto caret = editor->Send(GetCurrentPos);
+        Menu(frame, "Duplicate");
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "p\nAB\r\nAB\r\nq",
+                    "an unrelated empty caret must not turn a whole-row duplicate into inline text");
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                        editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == anchor &&
+                        editor->Send(GetCurrentPos) == caret && editor->Send(GetSelectionNCaret, 1) == 11,
+                    "the original row stays selected and the secondary caret follows its text");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "p\nAB\r\nq" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 1) == 7,
+                "Undo restores the original secondary caret");
+        editor->Send(Redo);
+        check();
+    }
+    editor->Send(SetMultipleSelection, multiple);
     struct Fixture {
         const char* before;
         intptr_t last;
@@ -355,6 +484,31 @@ void MultipleSelectionDuplication(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     for (const auto label : {"Duplicate", "Duplicate Line"}) {
+        TestEditor::ResetStream(editor, "a中b", 2, 2, Scintilla::EndOfLine::Lf);
+        const auto typing = editor->Send(GetAdditionalSelectionTyping);
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        editor->Send(AddSelection, 4, 4);
+        Menu(frame, label);
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'X';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        Require(TestEditor::Text(editor) == "a中Xb\na中b",
+                "typing after duplication inserts once at a shared character boundary");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 4,
+                "undoing typing restores the aligned caret");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a中b" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetCurrentPos) == 4 &&
+                    !editor->Send(CanUndo),
+                "undoing duplication restores both original byte carets");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "a中b\na中b" && editor->Send(GetSelections) == 1 &&
+                    editor->Send(GetCurrentPos) == 4,
+                "redoing duplication keeps the merged caret");
+        editor->Send(SetAdditionalSelectionTyping, typing);
         for (const bool backwards : {false, true}) {
             constexpr auto before = "ABCD\nEF\nTAIL";
             constexpr auto after = "ABCD\nABCD\nEF\nEF\nTAIL";

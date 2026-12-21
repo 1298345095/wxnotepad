@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/editor_core.h"
+#include "editor/line_body_changes.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
@@ -168,6 +169,60 @@ std::string FormatSortLines(const std::vector<SortLine>& lines, std::string_view
     return output;
 }
 
+// Walk retained line starts in source order and pair them with the sorted
+// output. Dropped rows form gaps. Only moved bodies need to be rewritten.
+std::optional<std::vector<LineChange>> SortRowChanges(const std::vector<SortLine>& lines, intptr_t firstLine,
+                                                      intptr_t start, std::string_view source,
+                                                      std::string_view output) {
+    std::vector<const SortLine*> retained;
+    if (!std::ranges::is_sorted(lines, {}, &SortLine::index)) {
+        // Pure permutations use the editor's batched line replacement.
+        if (std::ranges::none_of(lines, &SortLine::dropped)) return std::nullopt;
+        retained.resize(lines.size());
+        for (const auto& line : lines) {
+            if (!line.dropped) retained[line.index - firstLine] = &line;
+        }
+        std::erase(retained, nullptr);
+    }
+    size_t nextRetained = 0;
+    std::vector<LineChange> changes;
+    size_t consumed = 0;
+    size_t written = 0;
+    const auto removeUntil = [&](size_t end) {
+        if (consumed < end) changes.push_back({consumed, end, written, written});
+    };
+    const auto ending = [](std::string_view rest) { return rest.substr(0, rest.starts_with("\r\n") ? 2 : 1); };
+    for (const auto& result : lines) {
+        if (result.dropped) continue;
+        const auto& line = retained.empty() ? result : *retained[nextRetained++];
+        const auto offset = static_cast<size_t>(line.start - start);
+        removeUntil(offset);
+        consumed = offset + line.bytes.size();
+        if (line.index != result.index) changes.push_back({offset, consumed, written, written + result.bytes.size()});
+        written += result.bytes.size();
+        // An unterminated final row may have been followed by discarded rows.
+        if (written == output.size()) {
+            if (consumed < source.size())
+                changes.push_back({consumed, source.size(), written, written, LineChange::Kind::FollowingRows});
+            return changes;
+        }
+        const auto before = ending(source.substr(consumed));
+        const auto after = ending(output.substr(written));
+        if (before.empty()) return std::nullopt;
+        // Clearing this body before removing a preceding row can join
+        // its CR to our LF. Stage even an unchanged LF through CRLF so
+        // both line starts survive the edit and its inverse.
+        const bool joinsCRLF = result.bytes.empty() && before == "\n" && offset && source[offset - 1] == '\r';
+        if (before != after || joinsCRLF)
+            changes.push_back(
+                {consumed, consumed + before.size(), written, written + after.size(), LineChange::Kind::LineEnding});
+        consumed += before.size();
+        written += after.size();
+    }
+    removeUntil(source.size());
+    return changes;
+}
+
 void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode selectionMode, bool backwards,
                           SelectionColumns columns, size_t eolLength) {
     using enum Scintilla::Message;
@@ -245,8 +300,11 @@ void EditorControl::SortLines(unsigned options) {
                                                                     : "\n";
     NativeByteRanges outputRanges;
     auto output = FormatSortLines(lines, eol, *raw, outputRanges);
+    // Every retained row still has a separator here. Once the final
+    // separator is removed a lone blank row also occupies zero bytes.
+    const bool hasRows = !output.empty();
     const bool unterminated = Send(Message::GetLineEndPosition, lastLine) == targetEnd;
-    if (!output.empty() && unterminated) output.resize(output.size() - eol.size());
+    if (hasRows && unterminated) output.resize(output.size() - eol.size());
     // An LF after an outside CR, or a CR before an outside LF, would
     // consume an empty line. Widen only that generated separator to CRLF.
     if (output.starts_with('\n') && targetStart > 0 && Send(Message::GetCharAt, targetStart - 1) == '\r') {
@@ -257,16 +315,31 @@ void EditorControl::SortLines(unsigned options) {
         }
     }
     if (output.ends_with('\r') && Send(Message::GetCharAt, targetEnd) == '\n') output += '\n';
-    const auto replaceEnd = output.empty() ? LineDeletionEnd(*this, targetStart, targetEnd) : targetEnd;
+    const auto replaceEnd = hasRows ? targetEnd : LineDeletionEnd(*this, targetStart, targetEnd);
     Send(Message::SetTargetRange, targetStart, replaceEnd);
-    // Ordinary replacement intentionally preserves the original identical-byte history.
-    const auto revision = DocumentRevision();
-    const auto inserted = ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
-    // Deleting the old lines alone changes the revision even when the
-    // sorted bytes could not be inserted.
-    if ((inserted != static_cast<intptr_t>(output.size()) || DocumentRevision() == revision) &&
-        !Send(Message::GetReadOnly))
-        return;
+    const bool readOnly = Send(Message::GetReadOnly);
+    std::optional<std::vector<LineChange>> changes;
+    if (!readOnly && hasRows) {
+        const auto length = targetEnd - targetStart;
+        const auto* data = reinterpret_cast<const char*>(Send(Message::GetRangePointer, targetStart, length));
+        changes = SortRowChanges(lines, firstLine, targetStart, {data, static_cast<size_t>(length)}, output);
+    }
+    if (changes) {
+        Send(Message::SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        if (!core_->ReplaceLineChanges(targetStart, output, outputRanges, *changes)) return;
+    } else {
+        const auto revision = DocumentRevision();
+        // A permutation keeps one output body per source row. Retain
+        // the line starts even when other bodies change places.
+        const auto inserted = std::ranges::none_of(lines, &SortLine::dropped)
+                                  ? ReplaceTargetPreservingLines(output, std::move(outputRanges))
+                                  : ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
+        // Only a deletion needs the revision to distinguish success from
+        // failure. Identical rows can exchange places without changing bytes.
+        if (!readOnly &&
+            (inserted != static_cast<intptr_t>(output.size()) || (output.empty() && DocumentRevision() == revision)))
+            return;
+    }
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);

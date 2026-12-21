@@ -204,7 +204,94 @@ void SplitNativeCharacters(EditorFrame* frame, FileEncoding encoding, std::strin
                 "Redo saves the same native characters and line endings");
         editor->Send(Undo);
     }
+    const auto size = static_cast<intptr_t>(source.size());
+    const auto before = source + "\n" + source;
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(before, {{0, size}, {size + 1, 2 * size + 1}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 0, 0);
+    const auto anchor = size - static_cast<intptr_t>(character.size());
+    editor->Send(SetRectangularSelectionAnchor, anchor);
+    editor->Send(SetRectangularSelectionCaret, 2 * size + 1);
+    editor->Send(TargetFromSelection);
+    editor->Send(LinesSplit, 5 * unit);
+    const auto after = TestEditor::Text(editor);
+    const auto marked = editor->RawNativeBytes();
+    const auto check = [&] {
+        Require(after.starts_with(source + "\n") && editor->Send(GetLineCount) > 2 &&
+                    TestEditor::Text(editor) == after && *editor->RawNativeBytes() == *marked &&
+                    !editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == anchor && editor->Send(GetSelectionNCaret, 0) == size &&
+                    editor->Send(GetSelectionNCaret, 1) == editor->Send(GetLength),
+                "native Split and Redo keep both selected suffixes without selecting the new rows between them");
+    };
+    check();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == before && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+            "Undo restores the native rectangle in one step");
+    editor->Send(Redo);
+    check();
     editor->Send(SetSavePoint);
+}
+void NativeVirtualTarget(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr std::string_view pair = "\x81]";
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabWidth, 4);
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("a\r   \n\x81]", {{6, 8}});
+    editor->Send(EmptyUndoBuffer);
+    const auto marker = editor->Send(MarkerAdd, 1, 0);
+    editor->Send(SetTargetRange, 5, 5);
+    editor->Send(SetTargetStartVirtualSpace, 1);
+    editor->Send(SetTargetEndVirtualSpace, 1);
+    const auto checkMixed = [&] {
+        Require(TestEditor::Text(editor) == "a\r\t\x81]\n\x81]" &&
+                    *editor->RawNativeBytes() == NativeByteRanges{{3, 5}, {6, 8}},
+                "virtual target padding preserves both GBK pairs across the indentation rewrite");
+        Require(editor->Send(MarkerLineFromHandle, marker) == 1, "virtual target keeps the blank row's marker");
+    };
+    Require(editor->ReplaceTargetWithNativeBytes(pair, {{0, 2}}) == 2 && editor->Send(GetTargetStart) == 3 &&
+                editor->Send(GetTargetEnd) == 5,
+            "the virtual target follows the shortened prefix");
+    checkMixed();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "a\r   \n\x81]" && !editor->Send(CanUndo) &&
+                *editor->RawNativeBytes() == NativeByteRanges{{6, 8}} &&
+                editor->Send(MarkerLineFromHandle, marker) == 1,
+            "Undo restores the indentation, marker and original GBK suffix");
+    editor->Send(Redo);
+    checkMixed();
+    editor->Send(MarkerDeleteHandle, marker);
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(SetTabWidth, width);
+    for (const int spaces : {2, 3}) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("a\n\x81]", {{2, 4}});
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetTargetRange, 1, 1);
+        editor->Send(SetTargetStartVirtualSpace, spaces);
+        editor->Send(SetTargetEndVirtualSpace, spaces);
+        const auto inserted = editor->ReplaceTargetWithNativeBytes(pair, {{0, 2}});
+        const auto pos = 1 + spaces;
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a" + std::string(spaces, ' ') + "\x81]\n\x81]" &&
+                        *editor->RawNativeBytes() == NativeByteRanges{{pos, pos + 2}, {pos + 3, pos + 5}} &&
+                        editor->Send(PositionAfter, pos) == pos + 2,
+                    "only the inserted GBK pair and the original suffix have native byte marks");
+        };
+        Require(inserted == 2 && editor->Send(GetTargetStart) == pos && editor->Send(GetTargetEnd) == pos + 2,
+                "virtual replacement reports the physical GBK target after padding");
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\n\x81]" && *editor->RawNativeBytes() == NativeByteRanges{{2, 4}} &&
+                    !editor->Send(CanUndo),
+                "one Undo removes the virtual padding and native insertion together");
+        editor->Send(Redo);
+        check();
+    }
 }
 void NativeWordParts(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -877,6 +964,7 @@ void NativeColumns(EditorFrame* frame) {
     Require(editor->Send(GetSelectionNCaret, 0) == 0 && editor->Send(GetSelectionNCaret, 1) == 6,
             "unshifted Left collapses the two ranges to their starts");
     editor->Send(SetMultipleSelection, multiple);
+    NativeVirtualTarget(editor);
     NativeWordParts(editor);
     NativeInsertionCarets(editor);
     PartialNativeMovement(editor);

@@ -224,6 +224,25 @@ void WholeLineIndent(EditorControl* editor) {
         History(editor, tabIndents ? "  \nxyz" : "    \nxyz", "abc\nxyz");
     }
     editor->Send(SetTabIndents, 1);
+    for (const auto command : {LineIndent, Tab}) {
+        for (const bool reverse : {false, true}) {
+            constexpr auto original = "a\n  b\nc";
+            Reset(editor, original, reverse ? 2 : 0, reverse ? 0 : 2);
+            editor->Send(AddSelection, 6, 6);
+            editor->Send(SetSelectionMode, lines);
+            TestEditor::ProtectedStyle style(editor);
+            if (reverse) style.Protect(2);
+            editor->Send(command);
+            History(editor, "  a\n  b\n  c", original);
+            Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNEnd, 0) == 4 &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 0 : 4),
+                    "the secondary range still ends at the start of the excluded row");
+            editor->Send(SetSavePoint);
+            editor->Send(command == Tab ? BackTab : LineDedent);
+            History(editor, original, "  a\n  b\n  c");
+        }
+    }
     for (const bool reverse : {false, true}) {
         Reset(editor, "a\n\n  xyz", reverse ? 2 : 0, reverse ? 0 : 2);
         editor->Send(SetSelectionMode, lines);
@@ -365,6 +384,86 @@ void MixedEndingIndent(EditorControl* editor) {
     editor->SetIndentationWidths(4, 2);
     editor->Send(SetUseTabs, 0);
     editor->Send(SetTabIndents, 1);
+    for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {
+        constexpr auto original = "A\r    \nB";
+        Reset(editor, original, 3, 3);
+        const auto row = editor->Send(MarkerAdd, 1, 1);
+        const auto following = editor->Send(MarkerAdd, 2, 1);
+        const auto check = [&] {
+            Require(editor->Send(MarkerLineFromHandle, row) == 1 && editor->Send(MarkerLineFromHandle, following) == 2,
+                    "rewriting a whitespace-only row keeps the bookmarks on their own lines");
+        };
+        editor->Send(command);
+        check();
+        History(editor, command == Tab || command == LineIndent ? "A\r      \nB" : "A\r  \nB", original);
+        check();
+        editor->Send(Undo);
+        check();
+        editor->Send(MarkerDeleteHandle, row);
+        editor->Send(MarkerDeleteHandle, following);
+    }
+    for (const auto command : {Tab, BackTab}) {
+        constexpr auto original = "A\r    \nB";
+        Reset(editor, original, 0, 0);
+        editor->Send(SetRectangularSelectionAnchor, 0);
+        editor->Send(SetRectangularSelectionCaret, 7);
+        const auto row = editor->Send(MarkerAdd, 1, 1);
+        editor->Send(command);
+        History(editor, command == Tab ? "  A\r      \n  B" : "A\r  \nB", original);
+        Require(editor->Send(GetSelections) == 3 && editor->Send(MarkerLineFromHandle, row) == 1 &&
+                    editor->Send(GetSelectionNCaret, 1) == (command == Tab ? 10 : 4),
+                "the middle column caret stays on its whitespace-only row");
+        editor->Send(MarkerDeleteHandle, row);
+    }
+    Reset(editor, "A\r X \nB", 3, 4);
+    const auto middle = editor->Send(MarkerAdd, 1, 1);
+    editor->Send(Tab);
+    History(editor, "A\r    \nB", "A\r X \nB");
+    Require(editor->Send(MarkerLineFromHandle, middle) == 1,
+            "Tab preserves the bookmark when the selection exposes trailing whitespace");
+    editor->Send(MarkerDeleteHandle, middle);
+    const auto saved = editor->Send(GetBackSpaceUnIndents);
+    editor->Send(SetBackSpaceUnIndents, 1);
+    for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        for (const bool column : {false, true}) {
+            // Equal space prefixes align the column even with a proportional font.
+            constexpr auto original = "  A\r    \n  B";
+            Reset(editor, original, 6, 6);
+            if (column) {
+                editor->Send(SetRectangularSelectionAnchor, 2);
+                editor->Send(SetRectangularSelectionCaret, 11);
+                Require(editor->Send(GetSelectionEmpty) && editor->Send(GetSelectionNCaret, 1) == 6,
+                        "the column has an empty caret inside the indentation");
+            }
+            const auto row = editor->Send(MarkerAdd, 1, 1);
+            editor->Send(command);
+            History(editor, column ? "A\r  \nB" : "  A\r  \n  B", original);
+            Require(editor->Send(MarkerLineFromHandle, row) == 1 &&
+                        editor->Send(GetSelectionNCaret, column ? 1 : 0) == (column ? 4 : 6),
+                    "partial Backspace unindent preserves the row's bookmark and caret");
+            editor->Send(Undo);
+            Require(editor->Send(MarkerLineFromHandle, row) == 1 && bool(editor->Send(SelectionIsRectangle)) == column,
+                    "Undo restores the partially unindented row with its original selection shape");
+            editor->Send(MarkerDeleteHandle, row);
+        }
+        constexpr auto original = "p\nA\r    \nB";
+        Reset(editor, original, 2, 2);
+        editor->Send(AddSelection, 8, 8);
+        const auto row = editor->Send(MarkerAdd, 2, 1);
+        editor->Send(command);
+        History(editor, command == DeleteBack ? "pA\r  \nB" : "p\nA\r  \nB", original);
+        Require(editor->Send(MarkerLineFromHandle, row) == (command == DeleteBack ? 1 : 2) &&
+                    editor->Send(GetCurrentPos) == (command == DeleteBack ? 5 : 6),
+                "the unindented row follows a simultaneous edit to an earlier newline");
+        editor->Send(MarkerDeleteHandle, row);
+        Reset(editor, original, 8, 8);
+        TestEditor::ProtectedStyle locked(editor);
+        locked.Protect(4);
+        editor->Send(command);
+        Require(NativeSearch::Text(editor) == original && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "rejected Backspace cannot leave a temporary separator in history");
+    }
+    editor->Send(SetBackSpaceUnIndents, saved);
     for (const auto command : {Tab, BackTab}) {
         constexpr auto original = "A\r    \nB";
         Reset(editor, original, 3, 3);
@@ -407,6 +506,34 @@ void MixedEndingIndent(EditorControl* editor) {
                     "Undo restores the original carets or ranges in creation order");
         }
     }
+    for (const bool literal : {false, true}) {
+        editor->Send(SetUseTabs, literal);
+        for (const bool reverse : {false, true}) {
+            Reset(editor, "aXY!", reverse ? 3 : 1, reverse ? 1 : 3);
+            editor->Send(AddSelection, 3, 3);
+            editor->Send(Tab);
+            History(editor, literal ? "a\t\t!" : "a       !", "aXY!");
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaret, 0) == (literal ? 2 : 4) &&
+                        editor->Send(GetSelectionNCaret, 1) == (literal ? 3 : 8),
+                    "Tab reaches the next stop again at the trailing caret");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelectionNAnchor, 0) == (reverse ? 3 : 1) &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 1 : 3) && editor->Send(GetCurrentPos) == 3,
+                    "Undo restores the direction and the trailing caret");
+        }
+        Reset(editor, "aXY!", 3, 2);
+        editor->Send(AddSelection, 3, 3);
+        editor->Send(AddSelection, 2, 1);
+        editor->Send(Tab);
+        History(editor, literal ? "a\t\t\t!" : "a           !", "aXY!");
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == (literal ? 3 : 8) &&
+                    editor->Send(GetSelectionNCaret, 1) == (literal ? 4 : 12) &&
+                    editor->Send(GetSelectionNCaret, 2) == (literal ? 2 : 4),
+                "Tab keeps adjacent ranges and a trailing caret in creation order");
+    }
+    editor->Send(SetUseTabs, 0);
     for (const auto command : {LineDedent, BackTab}) {
         Reset(editor, "A\r  \nB", 4, 4);
         editor->Send(command);
@@ -442,19 +569,44 @@ void MixedEndingIndent(EditorControl* editor) {
         for (const bool tabIndents : {true, false}) {
             editor->Send(SetTabIndents, tabIndents);
             Reset(editor, "A\rX\n  B", reverse ? 3 : 2, reverse ? 2 : 3);
+            const auto marker = editor->Send(MarkerAdd, 1, 1);
             editor->Send(Tab);
+            Require(editor->Send(MarkerLineFromHandle, marker) == 1, "Tab keeps the selected row's marker");
             History(editor, tabIndents ? "A\r  \n  B" : "A\r    \n  B", "A\rX\n  B");
+            Require(editor->Send(MarkerLineFromHandle, marker) == 1, "Redo keeps the selected row's marker");
+            editor->Send(MarkerDeleteHandle, marker);
             const auto pos = tabIndents ? 4 : 6;
             NativeSearch::Selection(editor, pos, pos, "Tab replacement stays on the selected mixed-ending row");
         }
     }
-    editor->Send(SetTabIndents, 1);
-    Reset(editor, "A\rX\nB\rY\nC", 3, 2);
-    editor->Send(AddSelection, 7, 6);
-    editor->Send(Tab);
-    History(editor, "A\r  \nB\r  \nC", "A\rX\nB\rY\nC");
-    Require(editor->Send(GetSelectionNCaret, 0) == 4 && editor->Send(GetSelectionNCaret, 1) == 9,
-            "Tab restores both lone CR separators and follows each insertion");
+    for (const bool tabIndents : {false, true}) {
+        editor->Send(SetTabIndents, tabIndents);
+        for (const bool literal : {true, false}) {
+            editor->Send(SetUseTabs, literal);
+            Reset(editor, "A\rX\nB\rY\nC", 3, 2);
+            editor->Send(AddSelection, 7, 6);
+            const auto first = editor->Send(MarkerAdd, 1, 1);
+            const auto second = editor->Send(MarkerAdd, 3, 1);
+            const auto checkMarkers = [&] {
+                Require(editor->Send(MarkerLineFromHandle, first) == 1 &&
+                            editor->Send(MarkerLineFromHandle, second) == 3,
+                        "Tab and its history keep both mixed-ending row markers");
+            };
+            editor->Send(Tab);
+            checkMarkers();
+            const std::string padding = tabIndents ? "  " : literal ? "\t" : "    ";
+            History(editor, "A\r" + padding + "\nB\r" + padding + "\nC", "A\rX\nB\rY\nC");
+            checkMarkers();
+            const auto length = std::ssize(padding);
+            Require(editor->Send(GetSelectionNCaret, 0) == 2 + length &&
+                        editor->Send(GetSelectionNCaret, 1) == 5 + 2 * length,
+                    "Tab restores both lone CR separators and follows each insertion");
+            editor->Send(Undo);
+            checkMarkers();
+            editor->Send(MarkerDeleteHandle, first);
+            editor->Send(MarkerDeleteHandle, second);
+        }
+    }
     Reset(editor, "AB\rXY\nCD", 0, 0);
     editor->Send(SetRectangularSelectionAnchor, 0);
     editor->Send(SetRectangularSelectionCaret, 8);
@@ -551,8 +703,51 @@ void VirtualTab(EditorControl* editor) {
                 "stream Tab uses the virtual column before inserting a tab or spaces");
         editor->Send(Undo);
         Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == 5, "Undo restores stream virtual space");
+        for (const bool reverse : {false, true}) {
+            Reset(editor, "  \nend", 2, 2);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, reverse ? 3 : 1);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, reverse ? 3 : 1);
+            editor->Send(AddSelection, 2, 2);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 1, reverse ? 1 : 3);
+            editor->Send(SetSelectionNCaretVirtualSpace, 1, reverse ? 1 : 3);
+            editor->Send(Tab);
+            History(editor, literal ? "   \t  \t\nend" : "        \nend", "  \nend");
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaret, reverse) == 4 &&
+                        editor->Send(GetSelectionNCaret, !reverse) == (literal ? 7 : 8),
+                    "Tab preserves both virtual stops on the same blank row");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelectionNCaretVirtualSpace, reverse) == 1 &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, !reverse) == 3,
+                    "Undo restores both virtual columns on the blank row");
+            editor->Send(SetTabIndents, 1);
+            editor->Send(Tab);
+            History(editor, literal ? "\t  \nend" : "      \nend", "  \nend");
+            Require(editor->Send(GetSelections) == 1 && editor->Send(GetColumn, editor->Send(GetCurrentPos)) == 6,
+                    "Tab indents once from the furthest virtual column");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, reverse) == 1 &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, !reverse) == 3,
+                    "Undo restores both virtual indentation carets");
+            editor->Send(SetTabIndents, 0);
+        }
     }
     editor->Send(SetTabIndents, 1);
+    Reset(editor, "  \nend", 1, 1);
+    editor->Send(AddSelection, 4, 4);
+    editor->Send(AddSelection, 2, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 2, 3);
+    editor->Send(SetSelectionNCaretVirtualSpace, 2, 3);
+    editor->Send(Tab);
+    History(editor, "\t  \ne\tnd", "  \nend");
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                editor->Send(GetCurrentPos) == 3 && editor->Send(GetSelectionNCaret, 1) == 6,
+            "merging physical and virtual indentation carets keeps the main row and creation order");
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 2) == 3,
+            "Undo restores the virtual main caret and the other two carets");
     Reset(editor, "a\r  \nb", 4, 4);
     editor->Send(SetSelectionNAnchorVirtualSpace, 0, 4);
     editor->Send(SetSelectionNCaretVirtualSpace, 0, 4);
@@ -598,6 +793,16 @@ void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     History(editor, "\x81Z   \nx\x81Z  !", "\x81Zxy\nx\x81Z!");
     Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 2}, {7, 9}},
             "Tab preserves both native ranges across a reversed selection and another caret");
+    reset("\x81Z\x81Z!", {{0, 4}}, 4, 2);
+    editor->Send(AddSelection, 4, 4);
+    editor->Send(Tab);
+    History(editor, "\x81Z       !", "\x81Z\x81Z!");
+    Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 2}} && editor->Send(GetSelectionNCaret, 0) == 5 &&
+                editor->Send(GetSelectionNCaret, 1) == 9,
+            "Tab counts a native prefix once and keeps the trailing caret at column eight");
+    editor->Send(Undo);
+    Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 4}},
+            "Undo restores both native pairs at adjacent Tab destinations");
     reset("\x81Z\x81!Z", {{0, 3}, {4, 5}}, 3, 4);
     editor->Send(Tab);
     History(editor, "\x81Z\x81  Z", "\x81Z\x81!Z");

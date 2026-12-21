@@ -2,10 +2,12 @@
 
 #include "editor/editor_control.h"
 #include "editor/character_boundary.h"
+#include "editor/line_body_changes.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
 #include <utility>
+#include <vector>
 
 // Match the original UTF-16 conversion for tab stops and wrapping while
 // leaving incomplete sequences intact in the source bytes.
@@ -53,19 +55,53 @@ public:
     void Replace(size_t begin, size_t end, std::string_view whitespace) {
         if (bytes_.substr(begin, end - begin) == whitespace) return;
         if (!consumed_) output_.reserve(bytes_.size());
+        const bool separate = bytes_.substr(consumed_, begin - consumed_).find_first_of("\r\n") != bytes_.npos;
         CopyTo(begin);
+        // Coalesce changes on one row, but never replace a copied line
+        // ending. Deleting it would merge the next row's markers into this one.
+        // A leading break belongs to an empty first row. Keep its edit
+        // separate even when joining it to the next row with a space.
+        const bool insertsBreak = whitespace.starts_with('\r') || whitespace.starts_with('\n');
+        const bool paragraph =
+            begin < end && (bytes_[begin] == '\r' || bytes_[begin] == '\n') && (begin == 0 || insertsBreak);
+        using enum LineChange::Kind;
+        if (changes_.empty() || separate || paragraph || !CanExtend(changes_.back(), insertsBreak))
+            changes_.push_back({begin, end, output_.size(), 0, paragraph ? Paragraph : Body});
+        // A generated LF must start a separate break after a lone CR,
+        // including when that CR lies just outside the replacement.
+        if (whitespace.starts_with('\n')) {
+            const bool afterCR = output_.empty()
+                                     ? start_ > 0 && editor_.Send(Scintilla::Message::GetCharAt, start_ - 1) == '\r'
+                                     : output_.back() == '\r';
+            if (afterCR) output_ += '\r';
+        }
         output_ += whitespace;
+        changes_.back().end = end;
+        changes_.back().outputEnd = output_.size();
         consumed_ = end;
     }
 
     void Apply(bool replaceIdentical = false) {
         if (!consumed_ && !replaceIdentical) return;
         CopyTo(bytes_.size());
+        if ((bytes_.find_first_of("\r\n") != bytes_.npos || output_.find_first_of("\r\n") != output_.npos) &&
+            !editor_.Send(Scintilla::Message::GetReadOnly))
+            return ApplyChanges();
         editor_.ReplaceRangeAndSelect(start_, start_ + static_cast<intptr_t>(bytes_.size()), output_,
                                       std::move(ranges_));
     }
 
 private:
+    bool CanExtend(const LineChange& change, bool insertsBreak) const {
+        if (change.kind == LineChange::Kind::Paragraph) return false;
+        if (change.begin && bytes_[change.begin - 1] != '\r' && bytes_[change.begin - 1] != '\n') return true;
+        // Inserting line breaks at column zero moves markers past all of
+        // them. Keep indentation separate from wraps after the first word.
+        return !insertsBreak && (change.outputBegin == change.outputEnd ||
+                                 (output_[change.outputBegin] != '\r' && output_[change.outputBegin] != '\n'));
+    }
+
+    void ApplyChanges();
     static intptr_t SelectionLineStart(EditorControl& editor) {
         using enum Scintilla::Message;
         // GetSelectionEmpty checks all ranges, but conversions operate on
@@ -91,4 +127,5 @@ private:
     size_t consumed_ = 0;
     std::string output_;
     NativeByteRanges ranges_;
+    std::vector<LineChange> changes_;
 };

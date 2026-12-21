@@ -1,7 +1,7 @@
 #include "editor/editor_core.h"
 #include "editor/command_undo_group.h"
-#include "editor/character_boundary.h"
 #include "editor/target_edit.h"
+#include "editor/stream_carets.h"
 #include "editor/bookmarks.h"
 #include "editor/ascii_character.h"
 #include "editor/generated/completion_constants.h"
@@ -11,6 +11,7 @@
 #include <SciLexer.h>
 #include <algorithm>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,7 +83,31 @@ struct IndentBlock {
     bool reverse;
     bool main;
     bool multiline;
+    Sci::Position virtualSpace = 0;
 };
+
+bool UsesStreamEndpoint(const core::Selection& selection, size_t index) noexcept {
+    // Line mode expands only the main range. A secondary range ending at
+    // column zero still excludes that row, including on repeated indents.
+    using SelTypes = core::Selection::SelTypes;
+    return selection.selType == SelTypes::stream || (selection.selType == SelTypes::lines && index != selection.Main());
+}
+
+// A single-line Tab removes its selection before computing indentation.
+// Whitespace after the selection can become part of the rewritten prefix.
+std::optional<Sci::Position> TabIndentLimit(const core::Document& doc, Sci::Line line,
+                                            const core::SelectionRange& range, Message message) noexcept {
+    const bool replace = message == Message::Tab;
+    if (!doc.tabIndents || (!replace && range.caret.VirtualSpace())) return std::nullopt;
+    auto limit = doc.GetLineIndentPosition(line);
+    if ((replace ? range.Start() : range.caret).Position() > limit) return std::nullopt;
+    if (replace && range.End().Position() > limit) {
+        limit = range.End().Position();
+        while (doc.CharAt(limit) == ' ' || doc.CharAt(limit) == '\t')
+            ++limit;
+    }
+    return limit;
+}
 
 std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const core::Document& doc, Message message) {
     std::vector<IndentBlock> blocks;
@@ -99,7 +124,8 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         if (tabKey && !multiline) {
             // Preserve inline stops and single-line replacements. Only a
             // leading caret or BackTab inside indentation rewrites the row.
-            if (!doc.tabIndents || range.caret.VirtualSpace() || (message == Message::Tab && !range.Empty()) ||
+            if (!doc.tabIndents || (message == Message::BackTab && range.caret.VirtualSpace()) ||
+                (message == Message::Tab && !range.Empty()) ||
                 range.caret.Position() > doc.GetLineIndentPosition(first)) {
                 independent.push_back({first, last, i, false, i == selection.Main(), false});
                 continue;
@@ -107,10 +133,9 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         }
         // Only a stream selection crossing a line break excludes its final
         // column-zero endpoint. A selected prefix includes its own line.
-        if (selection.selType == core::Selection::SelTypes::stream && first < last &&
-            range.End().Position() == doc.LineStart(last))
-            --last;
-        blocks.push_back({first, last, i, range.caret <= range.anchor, rectangle || i == selection.Main(), multiline});
+        if (UsesStreamEndpoint(selection, i) && first < last && range.End().Position() == doc.LineStart(last)) --last;
+        blocks.push_back({first, last, i, range.caret <= range.anchor, rectangle || i == selection.Main(), multiline,
+                          range.caret.VirtualSpace()});
     }
     if (blocks.empty()) return independent;
 
@@ -130,6 +155,9 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         block.index = std::min(block.index, next.index);
         block.main |= next.main;
         block.multiline |= next.multiline;
+        // On a blank row Tab pads to the furthest caret before indenting
+        // the shared whitespace once. Keep the earliest index for ordering.
+        block.virtualSpace = std::max(block.virtualSpace, next.virtualSpace);
     }
     blocks.resize(current + 1);
     blocks.insert(blocks.end(), independent.begin(), independent.end());
@@ -148,25 +176,14 @@ bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept
         const auto first = pdoc->SciLineFromPosition(start);
         auto last = pdoc->SciLineFromPosition(end);
         if (tabKey && first == last) {
-            const bool replace = message == Message::Tab;
-            if (replace && IsProtectedEdit(window_, start, end)) return true;
+            if (message == Message::Tab && IsProtectedEdit(window_, start, end)) return true;
             // Virtual padding can append after protected whitespace. Only
             // the following indentation step would rewrite that prefix.
-            if (!pdoc->tabIndents || (!replace && range.caret.VirtualSpace())) continue;
-            const auto indent = pdoc->GetLineIndentPosition(first);
-            const auto pos = replace ? start : range.caret.Position();
-            if (pos > indent) continue;
-            // Removing the selection can expose more leading whitespace.
-            auto limit = indent;
-            if (replace && end > indent) {
-                limit = end;
-                while (pdoc->CharAt(limit) == ' ' || pdoc->CharAt(limit) == '\t')
-                    ++limit;
-            }
-            if (RangeContainsProtected(pdoc->LineStart(first), limit)) return true;
+            const auto limit = TabIndentLimit(*pdoc, first, range, message);
+            if (limit && RangeContainsProtected(pdoc->LineStart(first), *limit)) return true;
             continue;
         }
-        if (sel.selType == core::Selection::SelTypes::stream && first < last && end == pdoc->LineStart(last)) --last;
+        if (UsesStreamEndpoint(sel, i) && first < last && end == pdoc->LineStart(last)) --last;
         for (auto line = first; line <= last; ++line) {
             const auto left = pdoc->LineStart(line);
             const auto indent = pdoc->GetLineIndentPosition(line);
@@ -186,12 +203,15 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
     // Tab stops depend on earlier insertions and leading dedents.
     // Keep the user's selection order separately for the final carets.
     const auto start = [&](const IndentBlock& block) { return sel.Range(block.index).Start(); };
-    const bool columnDependent = message == Message::Tab ? !pdoc->useTabs : pdoc->tabIndents;
+    const bool mixedTabRanges =
+        message == Message::Tab && !sel.Empty() &&
+        std::ranges::any_of(blocks, [&](const IndentBlock& block) { return sel.Range(block.index).Empty(); });
+    const bool columnDependent = message == Message::Tab ? !pdoc->useTabs || mixedTabRanges : pdoc->tabIndents;
     const bool reorder = columnDependent && !std::ranges::is_sorted(blocks, {}, start);
-    if (!reorder && blocks.size() == sel.Count()) {
+    if (!mixedTabRanges && !reorder && blocks.size() == sel.Count()) {
         const core::UndoGroup group(pdoc, message == Message::BackTab);
         const auto result = ApplyKeyCommand(message);
-        if (message == Message::BackTab) sel.RemoveDuplicates();
+        if (message == Message::BackTab) RemoveDuplicateCarets(sel);
         return result;
     }
     std::vector<size_t> order;
@@ -211,8 +231,27 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
             // range as a block even when it covers just one complete row.
             ranges.emplace_back(pdoc->LineStart(block.last + 1), pdoc->LineStart(block.first));
             if (block.reverse) ranges.back().Swap();
+        } else if (block.virtualSpace) {
+            ranges.emplace_back(core::SelectionPosition(pdoc->LineEnd(block.first), block.virtualSpace));
         } else {
             ranges.push_back(sel.Range(block.index));
+        }
+    }
+    if (mixedTabRanges) {
+        // Deleting a range pulls a trailing empty caret back to its start.
+        // Insert there first, then replace each adjacent range. Nonempty
+        // ranges follow insertions at their start, unlike empty carets.
+        for (size_t i = ranges.size() - 1; i > 0; --i) {
+            auto& caret = ranges[i];
+            auto& left = ranges[i - 1];
+            if (!caret.Empty() || !left.Length() || left.End() != caret.Start()) continue;
+            const auto pos = left.Start().Position();
+            const auto line = pdoc->SciLineFromPosition(pos);
+            if (left.End().Position() > pdoc->LineEnd(line) ||
+                (pdoc->tabIndents && pos <= pdoc->GetLineIndentPosition(line)))
+                continue;
+            caret = left;
+            left = core::SelectionRange(pos);
         }
     }
     const CommandUndoGroup group(*this);
@@ -228,7 +267,7 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
             sel.SetRanges(ranges);
             sel.SetMain(order[main]);
         }
-        if (message == Message::BackTab) sel.RemoveDuplicates();
+        if (message == Message::BackTab) RemoveDuplicateCarets(sel);
     });
     return result;
 }
@@ -273,14 +312,11 @@ int EditorControl::Core::IndentCaretLines(Message message) {
         if (block.reverse) sel.Rectangular().Swap();
         SetRectangularRange();
     } else {
-        // A Lines selection ends before the last terminator. Using the next
-        // line start here would include an extra row on the next command.
         sel.selType = original.selType;
-        const bool wholeLines = sel.selType == core::Selection::SelTypes::lines;
         for (size_t i = 0; i < blocks.size(); ++i) {
             const auto& block = blocks[i];
             auto& range = sel.Range(i);
-            const auto end = wholeLines ? pdoc->LineEnd(block.last) : pdoc->LineStart(block.last + 1);
+            const auto end = UsesStreamEndpoint(sel, i) ? pdoc->LineStart(block.last + 1) : pdoc->LineEnd(block.last);
             range = core::SelectionRange(end, pdoc->LineStart(block.first));
             if (block.reverse) range.Swap();
         }
@@ -292,34 +328,57 @@ int EditorControl::Core::IndentCaretLines(Message message) {
 }
 
 int EditorControl::Core::ApplyIndent(Message message) {
-    if (message == Message::LineIndent) return ScintillaBase::KeyCommand(message);
     const Scintilla::Internal::UndoGroup group(pdoc);
-    // Removing the last indentation between a lone CR and an LF would
-    // collapse two logical lines. Complete the CR before dedenting the row.
-    bool widened = false;
+    const bool tab = message == Message::Tab || message == Message::BackTab;
+    // SetLineIndentation deletes the entire prefix before rebuilding it.
+    // Even a partial dedent can temporarily join two line endings.
+    std::vector<Sci::Line> rewritten;
     for (size_t i = 0; !pdoc->IsReadOnly() && i < sel.Count(); ++i) {
         const auto range = sel.Range(i);
         const auto first = pdoc->SciLineFromPosition(range.Start().Position());
         auto last = pdoc->SciLineFromPosition(range.End().Position());
-        if (first == last && message == Message::BackTab) {
-            if (!pdoc->tabIndents || range.caret.VirtualSpace()) continue;
-        } else if (range.End().Position() == pdoc->LineStart(last)) {
-            --last;
-        }
+        const bool single = first == last && tab;
+        if (!single && range.End().Position() == pdoc->LineStart(last)) --last;
         for (auto line = last; line >= first; --line) {
             const auto start = pdoc->LineStart(line);
             if (!start || pdoc->CharAt(start - 1) != '\r') continue;
             const auto end = pdoc->LineEnd(line);
-            if (start == end || pdoc->CharAt(end) != '\n' || pdoc->GetLineIndentPosition(line) != end ||
-                pdoc->GetLineIndentation(line) > pdoc->IndentSize())
+            if (start == end || pdoc->CharAt(end) != '\n') continue;
+            if (single) {
+                const bool full =
+                    message == Message::Tab && range.Start().Position() == start && range.End().Position() == end;
+                if (!full && TabIndentLimit(*pdoc, line, range, message) != end) continue;
+            } else if (pdoc->GetLineIndentPosition(line) != end)
                 continue;
-            if (!pdoc->InsertString(start, "\n")) return 0;
-            widened = true;
+            rewritten.push_back(line);
         }
     }
-    if (widened) FixSelectionBoundaries(window_);
-    if (message == Message::BackTab) return TabAtCarets(message);
-    return ScintillaBase::KeyCommand(message);
+    const auto indent = [&] { return tab ? TabAtCarets(message) : ScintillaBase::KeyCommand(message); };
+    if (rewritten.empty()) return indent();
+    std::ranges::sort(rewritten);
+    rewritten.erase(std::unique(rewritten.begin(), rewritten.end()), rewritten.end());
+    int result = 0;
+    size_t widened = 0;
+    RunNativeOperation([&] {
+        for (const auto line : rewritten) {
+            if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
+            ++widened;
+        }
+        // Empty carets at a row start stay before the inserted LF.
+        // Move each range, including interior rows of a rectangle.
+        const auto followLF = [&](core::SelectionPosition& pos) {
+            if (pos.Position() > 0 && pdoc->IsCrLf(pos.Position() - 1)) pos.Add(1);
+        };
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            followLF(sel.Range(i).anchor);
+            followLF(sel.Range(i).caret);
+        }
+        result = indent();
+    });
+    // A completely dedented row still needs two separators.
+    rewritten.resize(widened);
+    RestoreRowEndings(rewritten);
+    return result;
 }
 
 // Adapted from Notepad4 EditAutoC.cpp::EditAutoIndent, pinned 89b8b36.
@@ -331,8 +390,22 @@ void TypingAssistance::IndentNewLine() {
     // per caret (two for CRLF, filtered in CharacterAdded). Even an unindented
     // line consumes its notification.
     const auto count = editor_.Send(Message::GetSelections);
-    const auto index = count > 1 ? nextIndentSelection_++ : 0;
+    intptr_t index = 0;
+    if (count > 1) {
+        // A line split several times inherits indentation from the fragment
+        // above it. Visit the new lines top to bottom without reordering sel.
+        if (!nextIndentSelection_) {
+            indentOrder_.clear();
+            indentOrder_.reserve(static_cast<size_t>(count));
+            for (intptr_t i = 0; i < count; ++i)
+                indentOrder_.emplace_back(editor_.Send(Message::GetSelectionNCaret, i), i);
+            if (!std::ranges::is_sorted(indentOrder_)) std::ranges::sort(indentOrder_);
+        }
+        if (nextIndentSelection_ >= indentOrder_.size()) return;
+        index = indentOrder_[nextIndentSelection_++].second;
+    }
     if (index >= count) return;
+    // Earlier indentation may have moved this caret since the first notification.
     const auto position = editor_.Send(Message::GetSelectionNCaret, index);
     const auto line = editor_.Send(Message::LineFromPosition, position);
     if (line <= 0) return;
