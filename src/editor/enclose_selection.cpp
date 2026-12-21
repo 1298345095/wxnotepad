@@ -29,6 +29,10 @@ bool EditorControl::EncloseSelection(const wxString& before, const wxString& aft
 void EncloseTextRange(EditorControl& editor, intptr_t start, intptr_t end, std::string_view prefix,
                       std::string_view suffix) {
     using enum Scintilla::Message;
+    // Check both positions before the prefix can shift the suffix.
+    if ((!prefix.empty() && IsProtectedEdit(editor, start, start)) ||
+        (!suffix.empty() && IsProtectedEdit(editor, end, end)))
+        return;
     const bool reversed = editor.Send(GetCurrentPos) < editor.Send(GetAnchor);
     const auto length = static_cast<intptr_t>(prefix.size());
     const TargetEditGroup group(editor);

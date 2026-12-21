@@ -15,6 +15,7 @@
 #include <print>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <stdexcept>
 #include <algorithm>
 
@@ -57,6 +58,7 @@ public:
     int confirmations = 0;
     int errors = 0;
     wxString selectedType;
+    std::function<void()> beforeChoose;
     void Notify() override {
 #ifdef __WXMSW__
         EnumThreadWindows(
@@ -88,6 +90,7 @@ private:
                 ++copyChoosers;
             else
                 ++choosers;
+            if (beforeChoose) beforeChoose();
             if (!selectedType.empty()) NativeDialogs::ChooseFileType(widget, selectedType);
             NativeDialogs::ChooseFile(widget, destination_);
         } else if (cancelChooser_)
@@ -125,6 +128,7 @@ private:
                     ++copyChoosers;
                 else
                     ++choosers;
+                if (beforeChoose) beforeChoose();
                 if (!selectedType.empty()) NativeDialogs::ChooseFileType(window, selectedType);
                 NativeDialogs::ChooseFile(window, destination_);
             } else if (cancelChooser_)
@@ -190,6 +194,34 @@ void Shortcut(EditorFrame* frame, int key, bool control = false, bool shift = fa
 #endif
     wxYield();
 }
+void ChangedWhileChoosing(EditorFrame* frame, const std::filesystem::path& directory) {
+    const auto destination = directory / "unconfirmed.txt";
+    {
+        NativeDriver driver(Filename(destination));
+        driver.beforeChoose = [frame] { Append(frame, "late"); };
+        const auto result = frame->Save();
+        Require(result.status == SaveStatus::Cancelled && driver.choosers == 1 && frame->DocumentPath().empty() &&
+                    TestEditor::Text(frame) == "late" && frame->DocumentIsModified() &&
+                    !std::filesystem::exists(destination),
+                "first Save cannot publish edits made during the file chooser");
+        frame->Editor()->Send(Scintilla::Message::Undo);
+    }
+    const auto original = directory / "original.txt";
+    const auto other = directory / "other.txt";
+    TestFiles::WriteBytes(original, "original");
+    TestFiles::WriteBytes(other, "other");
+    for (const bool copy : {false, true}) {
+        Require(frame->Open(Filename(original)).status == OpenStatus::Opened, "open the original save target");
+        NativeDriver driver(Filename(destination));
+        driver.beforeChoose = [&] { frame->Open(Filename(other)); };
+        const auto result = copy ? frame->SaveCopy() : frame->SaveAs();
+        Require(result.status == SaveStatus::Cancelled && frame->DocumentPath() == Filename(other) &&
+                    TestEditor::Text(frame) == "other" && !std::filesystem::exists(destination) &&
+                    Bytes(original) == "original" && Bytes(other) == "other",
+                "Save As and Save Copy cannot publish another document using the previous file chooser");
+    }
+}
+
 class SaveNativeApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -205,6 +237,7 @@ public:
             const auto directory = TestFiles::TemporaryDirectory("wxnotepad-save-native");
             try {
                 std::filesystem::create_directory(directory);
+                ChangedWhileChoosing(frame, directory);
                 const auto source = directory / "source.txt";
                 const auto copy = directory / "copy.txt";
                 {

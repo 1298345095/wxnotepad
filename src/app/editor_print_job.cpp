@@ -7,12 +7,14 @@
 #include "editor/platform/native_drawing_error.h"
 #include "editor/platform/print_surface.h"
 #include "editor/print_font.h"
+#include "editor/selection_scope.h"
 #include "editor/platform/text_measurement.h"
 #include "settings/print_options.h"
 #include <ScintillaStructures.h>
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <wx/datetime.h>
 #include <wx/dcprint.h>
@@ -260,13 +262,32 @@ private:
     int footerHeight_ = 0;
 };
 
+std::optional<Scintilla::CharacterRangeFull> SelectedPrintLines(EditorControl& editor) {
+    using enum Scintilla::Message;
+    auto start = editor.Send(GetSelectionStart);
+    auto end = editor.Send(GetSelectionEnd);
+    const bool wholeLines = IsWholeLineSelection(editor);
+    if (start == end && !wholeLines) {
+        if (editor.Send(GetSelectionEmpty)) return std::nullopt;
+        // An empty main caret must not expand a secondary selection to the whole file.
+        const auto count = editor.Send(GetSelections);
+        for (intptr_t index = 0; index < count && start == end; ++index) {
+            start = editor.Send(GetSelectionNStart, index);
+            end = editor.Send(GetSelectionNEnd, index);
+        }
+    }
+    const auto firstLine = editor.Send(LineFromPosition, start);
+    const auto lastLine = editor.Send(LineFromPosition, wholeLines || start == end ? end : end - 1);
+    return Scintilla::CharacterRangeFull{editor.Send(PositionFromLine, firstLine),
+                                         editor.Send(GetLineEndPosition, lastLine)};
+}
+
 class PrintBuffer {
 public:
     PrintBuffer(EditorControl& editor, const wxString& title, PrintOptions& options)
-        : editor_(editor), title_(title), options_(options),
-          selection_{editor.Send(Message::GetSelectionStart), editor.Send(Message::GetSelectionEnd)} {}
+        : editor_(editor), title_(title), options_(options), selection_(SelectedPrintLines(editor)) {}
 
-    bool HasSelection() const { return selection_.cpMin < selection_.cpMax; }
+    bool HasSelection() const { return selection_.has_value(); }
     const wxString& Title() const { return title_; }
     int PageCount() const { return static_cast<int>(pages_.size()); }
 
@@ -276,13 +297,7 @@ public:
         SetPrintFormat();
         const auto layout = Layout(surface.dc, area);
         if (!layout.HasContentArea()) return false;
-        Scintilla::CharacterRangeFull range{0, editor_.Send(Message::GetLength)};
-        if (HasSelection()) {
-            const auto firstLine = editor_.Send(Message::LineFromPosition, selection_.cpMin);
-            const auto lastLine = editor_.Send(Message::LineFromPosition, selection_.cpMax - 1);
-            range = {editor_.Send(Message::PositionFromLine, firstLine),
-                     editor_.Send(Message::GetLineEndPosition, lastLine)};
-        }
+        const auto range = selection_.value_or(Scintilla::CharacterRangeFull{0, editor_.Send(Message::GetLength)});
         pages_.clear();
         auto position = range.cpMin;
         do {
@@ -333,7 +348,7 @@ private:
     PrintOptions& options_;
     int unitsPerInch_ = 0;
     wxString date_;
-    Scintilla::CharacterRangeFull selection_;
+    std::optional<Scintilla::CharacterRangeFull> selection_;
     std::vector<Scintilla::CharacterRangeFull> pages_;
 };
 

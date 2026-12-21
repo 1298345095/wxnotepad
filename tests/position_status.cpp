@@ -10,6 +10,7 @@
 #include "settings/settings_store.h"
 #include "tab_settings_helpers.h"
 #include "native_fold_helpers.h"
+#include "native_selection_helpers.h"
 #include <SciLexer.h>
 #include <wx/statusbr.h>
 #include <wx/textctrl.h>
@@ -64,6 +65,42 @@ void Status(EditorFrame* frame, const wxString& expected) {
 }
 void PressRight(EditorControl* editor, bool shift = false);
 void Mouse(EditorControl* editor, intptr_t position, bool shift = false);
+void PartialSelectionCounts(EditorControl* editor, intptr_t start, intptr_t end) {
+    using enum Scintilla::Message;
+    for (intptr_t first = start; first < end; ++first) {
+        for (intptr_t last = first + 1; last <= end; ++last) {
+            for (const bool reverse : {false, true}) {
+                const auto anchor = reverse ? last : first;
+                const auto caret = reverse ? first : last;
+                editor->Send(SetSel, anchor, caret);
+                Require(editor->SelectionCharacterCount() == 1 &&
+                            editor->SelectionByteCount() == static_cast<uint64_t>(last - first),
+                        "selecting part of one character counts it once and reports the exact selected bytes");
+                TestEditor::RequireSelection(editor, anchor, caret, "counting a fragment preserves its direction");
+            }
+        }
+    }
+}
+void PartialCaretStatus(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "a😀z\r\n", 2, 2);
+    for (const auto offset : {2, 3, 4, 7, 6}) {
+        editor->Send(SetSel, offset, offset);
+        const bool emoji = offset < editor->Send(GetLineEndPosition, 0);
+        Status(frame, emoji ? "Ln 1, Col 2" : "Ln 1, Col 4");
+        auto* status = frame->GetStatusBar();
+        Require(status->GetStatusText(StatusField::Character) == (emoji ? "Ch 2 / 3" : "Ch 4 / 3") &&
+                    status->GetStatusText(StatusField::Column) == (emoji ? "Col 2 / 3" : "Col 4 / 3"),
+                "split UTF-8 and CRLF offsets cannot inflate cached line totals");
+        TestEditor::RequireSelection(editor, offset, offset, "position reporting preserves the requested byte offset");
+    }
+    PartialSelectionCounts(editor, 1, 5);
+    PartialSelectionCounts(editor, 6, 7);
+    PartialSelectionCounts(editor, 7, 8);
+    editor->Send(SetSel, 6, 8);
+    Require(editor->SelectionCharacterCount() == 2, "CR and LF remain separately counted");
+}
 void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
     using enum Scintilla::Message;
     const auto original = TestEditor::Text(editor);
@@ -600,6 +637,42 @@ void NativeMouseBoundaries(EditorControl* editor) {
         Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "undo restores clicked text");
     }
 }
+void NativeMouseWords(EditorControl* editor, const std::string& word) {
+    using enum Scintilla::Message;
+    const auto row = "!" + word + "!";
+    const auto firstEnd = std::ssize(row) - 1;
+    const auto secondStart = std::ssize(row) + 2;
+    const auto secondEnd = secondStart + std::ssize(word);
+    const NativeByteRanges raw{{1, firstEnd}, {secondStart, secondEnd}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(row + "\n" + row, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 0, 0);
+    NativeFold::Paint(editor);
+    const auto point = [&](intptr_t position) {
+        return wxPoint(
+            static_cast<int>(editor->Send(PointXFromPosition, 0, position)) + 2,
+            static_cast<int>(editor->Send(PointYFromPosition, 0, position) + editor->Send(TextHeight, 0) / 2));
+    };
+    const auto drag = [&](intptr_t start, intptr_t finish) {
+        editor->Send(SetSel, 0, 0);
+        NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, point(start));
+        NativeSelection::Mouse(editor, wxEVT_LEFT_UP, point(start));
+        NativeSelection::Mouse(editor, wxEVT_LEFT_DCLICK, point(start));
+        NativeSelection::Mouse(editor, wxEVT_LEFT_UP, point(finish));
+    };
+    drag(2, 2);
+    TestEditor::RequireSelection(editor, 1, firstEnd, "double clicking an interior byte selects both ideographs");
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "!!\n" + row, "deleting the word keeps the surrounding punctuation");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == row + "\n" + row && *editor->RawNativeBytes() == raw,
+            "Undo restores both native words and their byte ranges");
+    drag(secondEnd - 1, firstEnd - 1);
+    TestEditor::RequireSelection(editor, secondEnd, 1, "backward word drag includes the complete native word");
+    drag(2, secondStart + 1);
+    TestEditor::RequireSelection(editor, 1, secondEnd, "forward word drag includes the complete native word");
+}
 void Gb18030Mouse(EditorControl* editor) {
     using enum Scintilla::Message;
     const std::string row = "x\x94\x39\xfc\x36y";
@@ -685,6 +758,11 @@ void Gb18030Columns(EditorControl* editor) {
         editor->Send(EmptyUndoBuffer);
     };
     load(four + pair);
+    PartialSelectionCounts(editor, 0, 4);
+    PartialSelectionCounts(editor, 4, 6);
+    editor->Send(SetSel, 5, 3);
+    Require(editor->SelectionCharacterCount() == 2 && editor->SelectionByteCount() == 2,
+            "fragments of two adjacent native characters count once each");
     Require(editor->Send(PositionAfter, 0) == 4 && editor->Send(PositionBefore, 4) == 0 &&
                 editor->Send(FindColumn, 0, 1) == 4 && editor->Send(GetColumn, 6) == 2 &&
                 editor->Send(CountCharacters, 0, 6) == 2,
@@ -809,6 +887,7 @@ void NativeColumns(EditorFrame* frame) {
     MixedNativeInsertionCarets(editor);
     NativeRectanglePaste(editor, "\x81]");
     NativeMouseBoundaries(editor);
+    NativeMouseWords(editor, "\x81]\x81[");
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("!  \x81]\x81[  !", {{3, 7}});
     editor->Send(SetSel, 3, 3);
@@ -878,6 +957,7 @@ void NativeColumns(EditorFrame* frame) {
     Gb18030Columns(editor);
     Gb18030Words(editor);
     Gb18030Mouse(editor);
+    NativeMouseWords(editor, "\x95\x32\x82\x36\x95\x32\x82\x37");
     NativeRectanglePaste(editor, "\x94\x39\xfc\x36");
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("[\x94\x39\xfc\x36\x81]x]", {{1, 7}});
@@ -956,6 +1036,7 @@ public:
 #endif
                     Status(frame, "Ln 1, Col 1");
                 }
+                PartialCaretStatus(frame);
                 editor->Send(Message::SetText, 0,
                              reinterpret_cast<intptr_t>("one\r\n\t\x{E4}\x{B8}\x{AD}\x{F0}\x{9F}\x{98}\x{80}"));
                 editor->Send(Message::SetTabWidth, 4);

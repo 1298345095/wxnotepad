@@ -36,7 +36,9 @@ void MergeFileHistory(std::vector<wxString>& merged, const std::vector<wxString>
         positions.try_emplace(*it, it);
     const auto additions =
         std::count_if(changed, local.rend(), [&](const auto& item) { return !positions.contains(item); });
-    const auto start = !tailInPlace && std::ssize(order) + additions <= capacity ? local.rbegin() : changed;
+    // Once full, replaying the untouched tail makes a peer's newest file
+    // the first one evicted by the next addition.
+    const auto start = !tailInPlace && std::ssize(order) + additions < capacity ? local.rbegin() : changed;
     for (auto item = start; item != local.rend(); ++item) {
         const auto found = positions.find(*item);
         if (found != positions.end()) {
@@ -56,7 +58,8 @@ void MergeFileHistory(std::vector<wxString>& merged, const std::vector<wxString>
 } // namespace
 
 void SettingsStore::HistoryOptions::MergeStored(const IniDocument& document, const HistoryOptions& previous,
-                                                const OriginalSettings& current, const OriginalSettings& saved) {
+                                                const OriginalSettings& current, const OriginalSettings& saved,
+                                                SearchHistoryEdits edits) {
     if (saveFiles == previous.saveFiles) saveFiles = (StoredRecentFiles(document) & 1) != 0;
     if (capacity == previous.capacity) capacity = StoredCapacity(document);
     const bool localSearchEnabled = saveSearch;
@@ -69,7 +72,7 @@ void SettingsStore::HistoryOptions::MergeStored(const IniDocument& document, con
         if (!localSearchEnabled)
             searchFlags = storedFlags;
         else if (previous.saveSearch)
-            searchFlags = MergeSearchFlags(current, saved, previous.searchFlags, storedFlags);
+            searchFlags = MergeSearchFlags(current, saved, previous.searchFlags, storedFlags, edits);
     }
 }
 
@@ -90,9 +93,15 @@ void SettingsStore::HistorySection::EraseRemoved(HistoryEntries& items) const {
     std::erase_if(items, [this](const auto& item) { return removed.contains(item); });
 }
 
-SettingsStore::HistoryEntries SettingsStore::ReadHistory(const HistorySection& section) const {
+SettingsStore::HistoryEntries SettingsStore::ReadHistory(const HistorySection& section, bool* truncated) const {
+    if (truncated) *truncated = false;
     if (!section.IsFileHistory()) return document_.ReadHistory(section.name, SearchLimits::HistoryEntries);
-    auto items = document_.ReadHistory(section.name, StoredCapacity(document_), true);
+    const size_t capacity = StoredCapacity(document_);
+    auto items = document_.ReadHistory(section.name, capacity + (truncated ? 1 : 0), true);
+    if (truncated && items.size() > capacity) {
+        *truncated = true;
+        items.resize(capacity);
+    }
     for (auto& path : items)
         path = RecentFiles::ExpandPath(path);
     return items;
@@ -111,12 +120,17 @@ void SettingsStore::WriteHistory(const HistorySection& section, const HistoryEnt
 }
 
 void SettingsStore::AddRecentFile(const wxString& path) {
-    RecentFiles::Add(values.recentFiles, path, recentFileCapacity_);
+    // Reopening several files can restore their original order. Remember the
+    // distinct promoted prefix even when a snapshot comparison cannot see it.
+    const auto index = RecentFiles::Add(values.recentFiles, path, recentFileCapacity_);
+    if (index && *index >= promotedFileCount_)
+        promotedFileCount_ = std::min(promotedFileCount_ + 1, values.recentFiles.size());
 }
 
 void SettingsStore::ClearRecentFiles(const wxString& currentPath) {
     if (values.saveRecentFiles) RemoveStoredHistory(recentFiles_);
     RecentFiles::ClearKeepingCurrent(values.recentFiles, currentPath);
+    promotedFileCount_ = values.recentFiles.size();
 }
 
 void SettingsStore::ClearSearchHistory(bool replacement) {
@@ -126,6 +140,12 @@ void SettingsStore::ClearSearchHistory(bool replacement) {
 }
 
 void SettingsStore::RemoveRecentFile(size_t index) {
+    const auto& files = values.recentFiles;
+    if (index >= files.size()) return;
+    // Removing an imported duplicate also removes its promoted copy.
+    if (std::any_of(files.begin(), files.begin() + std::min(promotedFileCount_, files.size()),
+                    [&](const auto& file) { return RecentFiles::Equal(file, files[index]); }))
+        --promotedFileCount_;
     if (const auto removed = RecentFiles::RemoveAt(values.recentFiles, index))
         RemoveStoredHistory(recentFiles_, &*removed);
 }
@@ -166,15 +186,29 @@ void SettingsStore::ConfirmHistoryRemovals(HistorySection& section) {
     section.removed.clear();
 }
 
-std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const HistorySection& section, bool enabled) {
+std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const HistorySection& section, bool enabled,
+                                                                         size_t promoted) {
     const auto& local = values.*section.entries;
-    if (section.removed.empty() && (!enabled || local.empty())) return std::nullopt;
-    auto merged = ReadHistory(section);
+    if (section.removed.empty() && (!enabled || (local.empty() && !section.IsFileHistory()))) return std::nullopt;
+    bool truncated = false;
+    auto merged = ReadHistory(section, &truncated);
+    // A peer may have filled the file list since this window cleared it.
+    // Apply the new limit without importing the peer's files into an empty window.
+    if (local.empty() && section.removed.empty()) {
+        if (truncated) WriteHistory(section, merged);
+        return std::nullopt;
+    }
     section.EraseRemoved(merged);
     if (enabled) {
         const HistoryEntries empty;
         const auto& previous = savedValues_ ? (*savedValues_).*section.entries : empty;
-        if (section.removed.empty() && local == previous && merged != local) return merged;
+        promoted = std::min(promoted, local.size());
+        if (!promoted && section.removed.empty() && local == previous && merged != local) {
+            // A smaller limit can hide old paths without changing the local
+            // list. Commit the peer's current prefix so they stay evicted.
+            if (truncated) WriteHistory(section, merged);
+            return merged;
+        }
         const int capacity =
             section.IsFileHistory() ? StoredCapacity(document_) : static_cast<int>(SearchLimits::HistoryEntries);
         const auto equal = [&](const wxString& left, const wxString& right) {
@@ -184,7 +218,8 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
         // in its original relative order, possibly with gaps.
         auto prior = previous.rbegin();
         auto changed = local.rbegin();
-        for (; changed != local.rend(); ++changed) {
+        const auto limit = local.rend() - promoted;
+        for (; changed != limit; ++changed) {
             prior = std::find_if(prior, previous.rend(), [&](const auto& old) { return equal(old, *changed); });
             if (prior == previous.rend() || section.removed.contains(*changed)) break;
             ++prior;
@@ -193,11 +228,10 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
             MergeFileHistory(merged, local, changed, capacity);
         } else {
             const auto stored = [&](const wxString& item) { return std::ranges::contains(merged, item); };
-            // Keep MergeSave order when everything fits. Otherwise replay only
-            // local changes so shared old entries cannot evict a peer's new ones.
+            // As with files, keep MergeSave order while there is spare capacity.
             const auto additions =
                 std::count_if(changed, local.rend(), [&](const auto& item) { return !stored(item); });
-            const auto start = std::ssize(merged) + additions <= capacity ? local.rbegin() : changed;
+            const auto start = std::ssize(merged) + additions < capacity ? local.rbegin() : changed;
             for (auto item = start; item != local.rend(); ++item) {
                 if (item < changed && !stored(*item)) continue;
                 std::erase(merged, *item);

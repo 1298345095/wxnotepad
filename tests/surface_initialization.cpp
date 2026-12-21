@@ -607,6 +607,32 @@ void CheckNativeRecovery(EditorControl* editor) {
 
 void CheckPartialReplacements(EditorFrame* frame) {
     using enum Scintilla::Message;
+    for (const int prefix : {0, 1}) {
+        EditorControl editor(frame);
+        TestEditor::ResetStream(&editor, "ab\ncd", 0, 0, Scintilla::EndOfLine::Lf);
+        editor.Send(SetRectangularSelectionAnchor, 1);
+        editor.Send(SetRectangularSelectionCaret, 4);
+        editor.Send(AutoCSetChooseSingle, 0);
+        editor.Send(AutoCShow, prefix, reinterpret_cast<intptr_t>("code"));
+        Require(editor.Send(AutoCActive), "open a completion at a zero-width column");
+        {
+            CommittedModificationFailure failure(editor, DocumentFailurePoint::BeforeInsertion);
+            editor.Send(AutoCComplete);
+        }
+        Require(editor.Send(GetStatus) == BadAlloc && !editor.Send(AutoCActive) && !editor.Send(GetUndoSequence),
+                "a failed completion closes the popup and undo group");
+        if (prefix) {
+            Require(TestEditor::Text(&editor) == "ab\nd" && editor.Send(GetCurrentPos) == 3 &&
+                        editor.Send(GetAnchor) == 3 && editor.Send(GetSelections) == 1,
+                    "failed insertion after prefix deletion does not restore stale offsets");
+            editor.Send(Undo);
+        }
+        Require(!editor.Send(CanUndo) && !editor.Send(GetModify) && TestEditor::Text(&editor) == "ab\ncd",
+                "rejected or undone completion preserves the document");
+        Require(editor.Send(SelectionIsRectangle) && editor.Send(GetRectangularSelectionAnchor) == 1 &&
+                    editor.Send(GetRectangularSelectionCaret) == 4 && editor.Send(GetSelections) == 2,
+                "rejected or undone completion restores the original column");
+    }
     bool stopped = true;
     for (const bool sort : {false, true}) {
         EditorControl editor(frame);
@@ -708,6 +734,35 @@ void CheckAppendFailure(EditorFrame* frame) {
         Require(TestEditor::Text(&editor) == "seed" && !editor.Send(CanUndo),
                 "one Undo removes the entire retried append");
     }
+}
+
+void CheckClipboardAppendSelection(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.Send(CopyText, 4, reinterpret_cast<intptr_t>("text"));
+    constexpr auto original = "one\ntwo\nthree";
+    constexpr auto appended = "one\ntwo\nthree\ntext\n";
+    bool preserved = true;
+    for (const bool board : {false, true}) {
+        for (const auto mode : {Scintilla::SelectionMode::Lines, Scintilla::SelectionMode::Rectangle,
+                                Scintilla::SelectionMode::Thin, Scintilla::SelectionMode::Stream}) {
+            TestEditor::ResetStream(&editor, original, 1, 5, Scintilla::EndOfLine::Lf);
+            if (mode == Scintilla::SelectionMode::Lines)
+                editor.SelectLines();
+            else
+                editor.Send(SetSelectionMode, std::to_underlying(mode));
+            const auto result = board ? editor.CapturePasteBoardClipboard() : editor.ImportStartupClipboard();
+            if (result != StartupClipboardResult::Imported || TestEditor::Text(&editor) != appended) {
+                std::println(stderr, "Append board={} selection={} gave [{}]", board, std::to_underlying(mode),
+                             TestEditor::Text(&editor));
+                preserved = false;
+            }
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo),
+                    "one Undo restores pre-import bytes");
+        }
+    }
+    Require(preserved, "clipboard appends must not extend the current selection and replace existing text");
 }
 
 void CheckPasteBoundaries(EditorFrame* frame) {
@@ -1071,6 +1126,39 @@ void CheckProtectedDrop(EditorFrame* frame) {
         }
     }
     Require(preserved, "dragging cannot duplicate protected source text or replace protected indentation");
+    for (const std::string_view operation : {"copy", "move", "external", "at caret"}) {
+        EditorControl target(frame);
+        target.Send(SetLexer, SCLEX_CONTAINER);
+        target.Send(StyleSetChangeable, protectedStyle, 0);
+        target.Send(TextHeight);
+        for (const int pos : {3, 4, 5}) {
+            const int anchor = operation == "at caret" ? pos : 2;
+            const int caret = operation == "at caret" ? pos : 0;
+            TestEditor::ResetStream(&target, "ab XX!", anchor, caret);
+            target.Send(StartStyling, 3);
+            target.Send(SetStyling, 2, protectedStyle);
+            const bool accepted = operation == "external" || operation == "at caret"
+                                      ? EditorCoreObservation::ExternalDrop(target, pos, 0, "ab")
+                                      : EditorCoreObservation::DropSelection(target, pos, 0, operation == "move");
+            if (pos == 4) {
+                if (accepted || TestEditor::Text(&target) != "ab XX!" || target.Send(CanUndo) ||
+                    target.Send(GetModify) || target.Send(GetAnchor) != anchor || target.Send(GetCurrentPos) != caret) {
+                    std::println(stderr, "Protected drop target accepted {}: <{}>", operation,
+                                 TestEditor::Text(&target));
+                    preserved = false;
+                }
+            } else {
+                std::string expected = "ab XX!";
+                expected.insert(pos, "ab");
+                if (operation == "move") expected.erase(0, 2);
+                Require(accepted && TestEditor::Text(&target) == expected && target.Send(CanUndo),
+                        "a drop at either edge of protected text remains available");
+                target.Send(Undo);
+                Require(TestEditor::Text(&target) == "ab XX!" && !target.Send(CanUndo), "undo a boundary drop");
+            }
+        }
+    }
+    Require(preserved, "a protected drop target rejects moves and copies without deleting their source");
     EditorControl editor(frame);
     editor.Send(SetLexer, SCLEX_CONTAINER);
     editor.Send(StyleSetChangeable, protectedStyle, 0);
@@ -1283,6 +1371,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckPartialDrag(frame);
     CheckDropBeyondSelection(frame);
     CheckAppendFailure(frame);
+    CheckClipboardAppendSelection(frame);
     CheckSwapFailure(frame);
     CheckPartialReplacements(frame);
     CheckProtectedReflow(frame->Editor());

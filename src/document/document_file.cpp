@@ -60,6 +60,14 @@ std::optional<FileTimes> ReadFileTimes(const wxString& path) {
 
 } // namespace
 
+int DocumentFiles::ComparePathNames(const wxString& left, const wxString& right) {
+#ifdef __WXMSW__
+    return CompareStringOrdinal(left.wc_str(), -1, right.wc_str(), -1, TRUE) - CSTR_EQUAL;
+#else
+    return left.Cmp(right);
+#endif
+}
+
 wxString DocumentFiles::AbsoluteDocumentPath(const wxString& path) {
 #ifdef __WXMSW__
     wxFileName name(path);
@@ -372,6 +380,12 @@ std::optional<FileVersion> ReadVersion(const wxString& path) {
     return PathVersion(path, true);
 }
 
+bool CopyReplacedSource(const wxString& source, const wxString& destination, const FileVersion& saved) {
+    // Compare after the safe write. Replacing one hard link may have
+    // separated it from the source, while a symbolic link still follows it.
+    return !source.empty() && saved.exists && (destination == source || saved == ReadVersion(source));
+}
+
 std::optional<FileVersion> ReadEntryVersion(const wxString& path) {
     return PathVersion(path, false);
 }
@@ -439,7 +453,9 @@ wxString PrepareSaveCopy(const wxString& destination) {
     if (wxDirExists(destination)) return _("Choose a file as the save destination.");
     const auto target = ResolveSaveDestination(destination);
     if (!target) return _("Could not open the destination for writing.");
-    const bool opened = wxFileExists(*target) ? file.Open(*target, wxFile::read_write) : file.Create(*target, false);
+    // The final safe write inherits this placeholder's permissions.
+    const bool opened = wxFileExists(*target) ? file.Open(*target, wxFile::read_write)
+                                              : file.Create(*target, false, wxS_IRUSR | wxS_IWUSR);
     if (!opened || !file.Close()) return _("Could not open the destination for writing.");
     return {};
 }

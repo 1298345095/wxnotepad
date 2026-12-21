@@ -362,6 +362,7 @@ void LargeCsv(EditorFrame* frame) {
 class SchemePicker final : public wxModalDialogHook {
 public:
     SchemePicker() { Register(); }
+    std::function<void()> beforeAccept;
     int Enter(wxDialog* dialog) override {
         if (dialog->GetTitle() == "Select Scheme") {
             wxTheApp->CallAfter([this, dialog] {
@@ -373,6 +374,7 @@ public:
                                 "F12 exposes CSV through the shared catalog");
                         Require(tree->GetItemText(tree->GetItemParent(tree->GetSelection())) == "Favorite Schemes",
                                 "stable original favorite ID 80 selects the CSV favorite");
+                        if (beforeAccept) beforeAccept();
                         NativeSearch::Click(dialog, wxID_OK);
                     } catch (...) {
                         failure = std::current_exception();
@@ -408,6 +410,34 @@ void ChooserAndFiles(EditorFrame* frame) {
                     !frame->Editor()->Send(Message::CanUndo),
                 "F12/favorites preserve CSV bytes and history");
     }
+}
+void SwitchDuringSchemeChoice(EditorFrame* frame) {
+    const auto source = TestFiles::TemporaryDirectory("before.csv");
+    const auto next = TestFiles::TemporaryDirectory("after.cpp");
+    TestFiles::WriteBytes(source, "a,b\n");
+    TestFiles::WriteBytes(next, "int value;\n");
+    const auto switchFile = [&] {
+        Require(frame->Open(TestFiles::Filename(next)).status == OpenStatus::Opened, "switch to a C++ file");
+    };
+    Require(frame->Open(TestFiles::Filename(source)).status == OpenStatus::Opened, "start with a CSV file");
+    VisitCsv(frame, [&](wxDialog* dialog) {
+        switchFile();
+        dialog->Close();
+    });
+    const bool retained = frame->Editor()->Send(Message::GetLexer) == SCLEX_CPP && !frame->DocumentLanguageOverride();
+    Require(frame->Open(TestFiles::Filename(source)).status == OpenStatus::Opened, "reopen the CSV source");
+    SchemePicker picker;
+    picker.beforeAccept = switchFile;
+    CsvDialogDriver options([](wxDialog* dialog) { dialog->Close(); });
+    NativePaint::Complete(frame->Editor());
+    frame->SetTitle("wxnotepad CSV F12");
+    NativeKeys::Shortcut(frame, WXK_F12, false, false, false, nullptr, "wxnotepad CSV F12");
+    if (picker.failure) std::rethrow_exception(picker.failure);
+    if (options.failure) std::rethrow_exception(options.failure);
+    Require(retained, "closing CSV Options after switching files must preserve the new file's automatic scheme");
+    Require(!options.opened && frame->DocumentPath() == TestFiles::Filename(next) &&
+                frame->Editor()->Send(Message::GetLexer) == SCLEX_CPP && !frame->DocumentLanguageOverride(),
+            "accepting a previous file's scheme cannot open CSV Options or override the new file");
 }
 class DismissUnexpectedPopup final : public wxTimer {
 public:
@@ -488,6 +518,7 @@ public:
                     LargeCsv(frame);
                     ChooserAndFiles(frame);
                     StatusOptions(frame);
+                    SwitchDuringSchemeChoice(frame);
                 }
                 std::puts("PASS: original CSV options, snapshots, runtime/file/history and native layout");
             } catch (const std::exception& error) {

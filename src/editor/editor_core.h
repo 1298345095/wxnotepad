@@ -46,6 +46,7 @@ public:
     bool IsNativeTrailByte(intptr_t position);
     intptr_t Gb18030Boundary(intptr_t position, int direction);
     bool IsNativeWordRange(intptr_t start, std::optional<intptr_t> end);
+    std::pair<intptr_t, intptr_t> BlockCommentRange(intptr_t position, int commentStyleLast);
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
     // Collect all selected input but replace only the main range. Keep the
@@ -83,6 +84,7 @@ public:
     struct EditTarget {
         uint64_t revision;
         bool readOnly;
+        bool additionalTyping;
         Scintilla::Internal::Selection selection;
     };
     EditTarget CaptureEditTarget() const;
@@ -121,7 +123,7 @@ public:
     void TickWiden();
     void TickDwell();
     void Scroll(const wxScrollWinEvent& event);
-    void Wheel(const wxMouseEvent& event);
+    void Wheel(wxMouseEvent& event);
     void Mouse(const wxMouseEvent& event);
     void MouseDeparted();
     void CaptureLost();
@@ -137,6 +139,7 @@ public:
 private:
     void StripSelectedBlanks(bool leading);
     void ConvertLineEndings(uintptr_t mode);
+    bool ConvertEditableLineEndings(Scintilla::EndOfLine mode);
     void SyncColumnCarets();
     void SyncColumnRanges(Scintilla::Internal::Selection::SelTypes mode);
     bool TransposeAcrossMixedEndings();
@@ -162,15 +165,18 @@ private:
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
     void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
-    enum class StreamEdit { Selection, SelectionEach, Insert, InsertEach, MapText, Backspace, Overtype };
+    bool CanInsertSingleCompletion(uintptr_t entered, std::string_view label) const;
+    enum class StreamEdit { Selection, SelectionEach, Insert, InsertMain, InsertEach, MapText, Backspace, Overtype };
     bool FiltersStreamRanges(StreamEdit edit) const noexcept {
-        return !additionalSelectionTyping && (edit == StreamEdit::Selection || edit == StreamEdit::Insert ||
-                                              edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
+        return !additionalSelectionTyping &&
+               (edit == StreamEdit::Selection || edit == StreamEdit::Insert || edit == StreamEdit::InsertMain ||
+                edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
     }
     struct AdjustedRanges {
         std::vector<Scintilla::Internal::SelectionRange> ranges;
         size_t main = 0;
         bool removeDuplicates = false;
+        bool hasVirtualSelection = false;
     };
     bool CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const;
     void ApplyStreamRanges(const AdjustedRanges& adjusted);
@@ -179,6 +185,7 @@ private:
     bool ExtendNativeRectangle(bool right);
     bool MoveNativeWord(Scintilla::Message message);
     intptr_t NativeWordPosition(intptr_t position, bool left, bool onlyWord);
+    void RepairNativeMouseWord(Scintilla::Internal::Point point, bool initial);
     const Scintilla::Internal::DBCSCharClassify& NativeWordClasses(int page);
     std::unique_ptr<Scintilla::Internal::DBCSCharClassify> nativeWordClasses_;
     int nativeWordPage_ = 0;
@@ -192,7 +199,9 @@ private:
                              intptr_t offset);
     void ReserveSelectionReplacement(bool dropAdditional = false);
     void ApplySwap(const std::string& text, intptr_t replacementLength);
-    enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
+    enum class PastePlacement { Selection, SelectInserted, AppendWithNewlines, PasteBoard };
+    bool PasteShapeProtected(const EditorClipboard::ReadResult& text, const AdjustedRanges& adjusted);
+    bool RectangularPasteProtected(std::string_view rows, bool dropAdditional, const AdjustedRanges& adjusted);
     void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
     class TextDropTarget;
     class CallTipPopup;
@@ -220,6 +229,8 @@ private:
     int ApplyKeyCommand(Scintilla::Message message);
     int RunPreparedKeyCommand(Scintilla::Message message);
     void TypeCharacter(std::string_view text);
+    void CancelStaleCompletion();
+    void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
@@ -260,6 +271,8 @@ private:
     std::optional<Scintilla::Internal::SelectionRange> ClipboardLineRange(bool dropAdditional = false) const noexcept;
     bool WriteClipboardSelection(bool lineCopy) const;
     bool ReplacementProtected(bool mainOnly) const noexcept;
+    bool PasteSelectionProtected() const noexcept;
+    bool ClipboardRangeExpansionProtected(const Scintilla::Internal::SelectionRange& range) const noexcept;
     bool ClipboardSelectionProtected(Scintilla::MultiPaste mode = Scintilla::MultiPaste::Once) const noexcept;
     CutStatus PrepareCut(bool lineCopy);
     void ClearCutSelection(bool expandedRows = false);
@@ -274,6 +287,7 @@ private:
     bool CanPaste() const noexcept override;
     void Paste(bool) override;
     void NotifyChange() const noexcept override;
+    void ListNotify(Scintilla::Internal::ListBoxEvent* event) override;
     void NotifyParent(Scintilla::NotificationData& notification) const noexcept override;
     void NotifyModified(Scintilla::Internal::Document* document, Scintilla::Internal::DocModification modification,
                         void* userData) override;
@@ -295,6 +309,8 @@ private:
     bool SetIdle(bool on) noexcept override;
     void QueueIdleWork(Scintilla::Internal::WorkItems items, Sci::Position upTo = 0) noexcept override;
     void IdleWork() override;
+    enum class MouseTracking { None, Local, Captured };
+    MouseTracking mouseTracking_ = MouseTracking::None;
     void SetMouseCapture(bool on) noexcept override;
     bool HaveMouseCapture() const noexcept override;
     void UpdateBaseElements() noexcept override;

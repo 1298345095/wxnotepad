@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include <array>
 #include "settings/settings_store.h"
@@ -193,6 +194,14 @@ void Policies(EditorFrame* frame, const std::filesystem::path& directory) {
                 Bytes(directory / "policy.txt") == source && !editor->Send(CanUndo),
             "original read-only save must bypass both cleanup policies");
     editor->Send(SetReadOnly, 0);
+    {
+        TestEditor::ProtectedStyle style(editor);
+        Load(editor, "a \r\nb \r\nc ");
+        style.Protect(2);
+        Require(frame->Save().status == SaveStatus::Saved && NativeSearch::Text(editor) == "a\r\nb\nc" &&
+                    Bytes(directory / "policy.txt") == "a\r\nb\nc",
+                "save cleanup retains protected CRLF and cleans editable whitespace and line endings");
+    }
     std::puts("PASS: native original options; independent/together policies, selection, undo order, final lines, no-op "
               "and read-only");
 }

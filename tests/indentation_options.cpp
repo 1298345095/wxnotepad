@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "tab_settings_helpers.h"
+#include "protected_style.h"
 #include <string_view>
 #include <print>
 #include "file_helpers.h"
@@ -41,6 +42,46 @@ void History(EditorControl* editor, const std::string& edited, std::string_view 
             "one Undo must restore original text and save point");
     editor->Send(Redo);
     Require(NativeSearch::Text(editor) == edited, "one Redo must restore the indent edit");
+}
+void ProtectedLineStarts(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetUseTabs, 0);
+    constexpr auto text = "abc\nxyz";
+    bool intact = true;
+    for (const auto command : {LineIndent, Tab}) {
+        for (const bool block : {false, true}) {
+            const int caret = block ? 1 : command == Tab ? 4 : 5;
+            const int anchor = block ? 6 : caret;
+            Reset(editor, text, anchor, caret);
+            style.Protect(3);
+            style.Protect(4);
+            editor->Send(command);
+            if (NativeSearch::Text(editor) != text || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(GetAnchor) != anchor || editor->Send(GetCurrentPos) != caret) {
+                std::println(stderr, "Protected line start command={} block={} produced <{}>",
+                             command == Tab ? "Tab" : "Indent", block, NativeSearch::Text(editor));
+                intact = false;
+            }
+        }
+    }
+    Require(intact, "an unindented protected line start blocks the whole indentation command");
+    Reset(editor, text, 6, 1);
+    style.Protect(4);
+    style.Protect(5);
+    editor->IndentLines(true);
+    History(editor, "  abc\n  xyz", text);
+    Reset(editor, "a\n\nb", 0, 4);
+    style.Protect(1);
+    style.Protect(2);
+    editor->IndentLines(true);
+    History(editor, "  a\n\n  b", "a\n\nb");
+    Reset(editor, "  a\nb", 0, 5);
+    style.Protect(3);
+    style.Protect(4);
+    editor->IndentLines(false);
+    History(editor, "a\nb", "  a\nb");
 }
 void CurrentLineIndent(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -818,6 +859,7 @@ public:
                         "Save As applies the new filename scheme");
                 Check(editor, 9, 5, false);
                 std::puts("PASS: Tab, Shift+Tab, Backspace, block indent, independent widths, selection and Undo/Redo");
+                ProtectedLineStarts(editor);
                 CurrentLineIndent(editor);
                 SelectedLineIndent(editor);
                 OverlappingBlocks(editor);

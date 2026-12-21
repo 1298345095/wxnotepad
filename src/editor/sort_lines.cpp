@@ -257,9 +257,7 @@ void EditorControl::SortLines(unsigned options) {
         }
     }
     if (output.ends_with('\r') && Send(Message::GetCharAt, targetEnd) == '\n') output += '\n';
-    const auto replaceEnd = output.empty() && (rectangular || IsWholeLineSelection(*this))
-                                ? LineDeletionEnd(*this, targetStart, targetEnd)
-                                : targetEnd;
+    const auto replaceEnd = output.empty() ? LineDeletionEnd(*this, targetStart, targetEnd) : targetEnd;
     Send(Message::SetTargetRange, targetStart, replaceEnd);
     // Ordinary replacement intentionally preserves the original identical-byte history.
     const auto revision = DocumentRevision();

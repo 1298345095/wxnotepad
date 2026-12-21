@@ -5,6 +5,7 @@
 #include <array>
 #include "native_key_helpers.h"
 #include "encoded_file_helpers.h"
+#include "protected_style.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
 #include <memory>
@@ -280,6 +281,41 @@ void ThinDuplication(EditorFrame* frame) {
         }
     }
 }
+void ProtectedDuplication(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ProtectedStyle style(editor);
+    constexpr auto before = "AB\nCD\nEF";
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    bool preserved = true;
+    for (const bool line : {false, true}) {
+        for (const bool two : {false, true}) {
+            TestEditor::ResetStream(editor, before, 4, line ? 4 : 3, Scintilla::EndOfLine::Lf);
+            if (two) editor->Send(AddSelection, line ? 0 : 1, 0);
+            const int destination = line ? 5 : 4;
+            style.Protect(destination - 1);
+            style.Protect(destination);
+            Menu(frame, line ? "Duplicate Line" : "Duplicate");
+            if (TestEditor::Text(editor) != before || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(GetSelections) != (two ? 2 : 1) || editor->Send(GetSelectionNAnchor, 0) != 4 ||
+                editor->Send(GetSelectionNCaret, 0) != (line ? 4 : 3)) {
+                std::println(stderr, "Duplicate line={} multiple={} produced <{}>", line, two,
+                             TestEditor::Text(editor));
+                preserved = false;
+            }
+        }
+        TestEditor::ResetStream(editor, before, 3, 5, Scintilla::EndOfLine::Lf);
+        style.Protect(3);
+        style.Protect(4);
+        Menu(frame, line ? "Duplicate Line" : "Duplicate");
+        const auto after = line ? "AB\nCD\nCD\nEF" : "AB\nCDCD\nEF";
+        Require(TestEditor::Text(editor) == after, "protected text can still be copied at its edge");
+        History(editor, before, after);
+    }
+    editor->Send(SetMultipleSelection, multiple);
+    Require(preserved, "duplication checks all destinations before inserting a selection or a line separator");
+}
 void WholeLineDuplication(EditorFrame* frame) {
     using enum Scintilla::Message;
     using enum Scintilla::EndOfLine;
@@ -456,6 +492,7 @@ void VirtualSpaceDuplication(EditorFrame* frame) {
 void ShapedSelections(EditorFrame* frame) {
     RectangleDuplication(frame);
     ThinDuplication(frame);
+    ProtectedDuplication(frame);
     WholeLineDuplication(frame);
     MultipleSelectionDuplication(frame);
     VirtualSpaceDuplication(frame);

@@ -9,6 +9,7 @@
 #include "app/editor_frame.h"
 #include "app/paste_board.h"
 #include "editor_test_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "clipboard_peer_response.h"
 #include "clipboard_peer_observation.h"
@@ -390,6 +391,34 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     SettleClipboard();
     Require(peer.Request("shape-read") == "rectangle", "rectangle Cut publishes native rectangle meaning");
     undo("A\t中文Z\nB\t日本Q");
+    for (const bool board : {false, true}) {
+        const auto append = [&] {
+            const auto result = board ? editor->CapturePasteBoardClipboard() : editor->ImportStartupClipboard();
+            Require(result == StartupClipboardResult::Imported, "append the peer clipboard");
+        };
+        load("seed\r", 1, 1);
+        peer.OfferText("text");
+        append();
+        Require(Text(editor) == "seed\r\r\ntext\n", "the leading separator stays distinct from an existing CR");
+        undo("seed\r");
+        load("seed", 1, 1);
+        Require(peer.Request("shape-rectangle") == "ready", "offer a rectangle for clipboard append");
+        append();
+        const std::string expected = "seed\n中文\tX\n日本\tY\n";
+        Require(Text(editor) == expected, "append the final newline after all clipboard rectangle rows");
+        Require(editor->Send(Message::GetCurrentPos) == editor->Send(Message::GetLength),
+                "a clipboard append leaves the caret at document end");
+        undo("seed");
+        Require(Text(editor) == expected, "Redo restores the complete rectangular append");
+        Require(peer.Request("shape-line") == "ready", "offer copied lines without a final newline");
+        for (const auto end : {1, 3}) {
+            load("seed", 1, end);
+            append();
+            Require(Text(editor) == (board ? "seed\n中文\tX\n日本\tY\n" : "seed\n中文\tX\n日本\tY\n\n"),
+                    "append honors the line marker independently of the previous selection");
+            undo("seed");
+        }
+    }
     load("ab12\ncd34", 2, 2);
     paste("shape-rectangle");
     Require(Text(editor) == "ab中文\tX12\ncd日本\tY34", "rectangle inserts each Unicode/tab row at the same column");
@@ -405,6 +434,99 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     load("ab12\ncd34", 2, 2);
     paste("shape-both");
     Require(Text(editor) == "ab中文\tX12\ncd日本\tY34", "rectangle wins over line metadata");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        bool retained = true;
+        for (const bool rectangle : {false, true}) {
+            constexpr auto input = "ab12\nab34";
+            const auto caret = rectangle ? 2 : 7;
+            const auto insertion = rectangle ? 7 : 5;
+            load(input, caret, caret);
+            style.Protect(insertion - 1);
+            style.Protect(insertion);
+            paste(rectangle ? "shape-rectangle" : "shape-line");
+            editor->SwapClipboard();
+            if (Text(editor) != input || editor->Send(Message::CanUndo) || editor->Send(Message::GetModify) ||
+                editor->Send(Message::GetCurrentPos) != caret || !EditorClipboard::HasText()) {
+                std::println(stderr, "Protected {} paste produced <{}>", rectangle ? "rectangle" : "line",
+                             Text(editor));
+                retained = false;
+            }
+            load(input, caret, caret);
+            style.Protect(insertion);
+            style.Protect(insertion + 1);
+            editor->Send(Message::Paste);
+            Require(Text(editor) == (rectangle ? "ab中文\tX12\nab日本\tY34" : "ab12\n中文\tX\n日本\tY\nab34"),
+                    "shaped paste may insert just before a protected span");
+            undo(input);
+        }
+        Require(retained, "a protected line start or subsequent column blocks the entire shaped paste");
+        constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+        for (const auto input : {std::string_view("A\nB\nC"), std::string_view("A\r\nB\nC")}) {
+            load(input.data(), 0, 1);
+            editor->Send(Message::SetSelectionMode, lines);
+            style.Protect(input.size() - 2);
+            style.Protect(input.size() - 1);
+            paste("shape-rectangle");
+            Require(Text(editor) == input && !editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify) &&
+                        editor->Send(Message::GetSelectionMode) == lines,
+                    "removing a whole row must not shift a rectangle paste into a protected later row");
+            TestEditor::RequireSelection(editor, 0, 1, "blocked rectangular paste keeps the whole line selected");
+            editor->Send(Message::ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            Require(Text(editor) == input && !editor->Send(Message::CanUndo) &&
+                        editor->Send(Message::GetSelectionMode) == lines,
+                    "direct rectangular replacement also checks the row after the removed line ending");
+            load(input.data(), 0, 1);
+            editor->Send(Message::SetSelectionMode, lines);
+            style.Protect(input.size() - 1);
+            editor->Send(Message::Paste);
+            Require(Text(editor) == "中文\tXB\n日本\tYC", "a rectangle may start its second row at a protected edge");
+            undo(input.data());
+        }
+        using enum Scintilla::Message;
+        constexpr auto input = "abc\nabc\nabc";
+        for (const bool reverse : {false, true}) {
+            load(input, 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 2);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 5);
+            style.Protect(8);
+            style.Protect(9);
+            editor->Send(ReplaceRectangular, 5, reinterpret_cast<intptr_t>("X\nY\nZ"));
+            Require(Text(editor) == input && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 2) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 2 : 5),
+                    "rectangle replacement projects the top row's left edge beyond the selected rows");
+        }
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        for (const bool direct : {false, true}) {
+            load(input, 1, 2);
+            editor->Send(AddSelection, 8, 4);
+            editor->Send(SetMainSelection, 0);
+            style.Protect(8);
+            style.Protect(9);
+            if (direct)
+                editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            else
+                paste("shape-rectangle");
+            Require(Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0,
+                    "a removed secondary row shifts the protected destination for rectangular paste");
+        }
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+        Require(Text(editor) == "aXc\naYbc\nabc", "discarded secondary selections do not shift projected rows");
+        undo(input);
+        load(input, 1, 2);
+        editor->Send(AddSelection, 4, 8);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+        style.Protect(9);
+        style.Protect(10);
+        paste("shape-rectangle");
+        Require(Text(editor) == "a中文\tXc\na日本\tYbc", "paste after removing a row may touch a protected edge");
+        undo(input);
+    }
     for (const char* offer : {"shape-line", "shape-vsline"}) {
         load("ab12\ncd34", 2, 2);
         paste(offer);
@@ -637,20 +759,34 @@ void LineCommandSelections(EditorControl* editor, Peer& peer) {
         editor->Send(Redo);
         Require(Text(editor) == "aa\ndd", "redo does not cut an adjacent line");
     }
-    for (const bool line : {true, false}) {
-        TestEditor::ResetStream(editor, line ? "a\rB\n\nq" : "a\rB\nq", 2, 3, Scintilla::EndOfLine::Lf);
+    for (const bool explicitLine : {true, false}) {
+        const auto input = explicitLine ? "a\rB\n\nq" : "a\rB\r\n\nq";
+        TestEditor::ResetStream(editor, input, 2, explicitLine ? 3 : 2, Scintilla::EndOfLine::Lf);
         Gesture(editor);
-        if (line)
+        if (explicitLine)
             editor->CutLine();
         else
             editor->Cut();
-        Require(Text(editor) == "a\r\nq", "Cut removes only the requested bytes between CR and LF");
+        Require(Text(editor) == "a\r\n\nq", "cutting the caret row preserves the following LF row");
+        Require(peer.Request("shape-read") == "line" && peer.SavedText() == (explicitLine ? "B\n" : "B\r\n"),
+                "the clipboard still receives the entire row with its separator");
         TestEditor::RequireSelection(editor, 3, 3, "Cut leaves caret at the start of the remaining line");
         editor->Send(Message::Undo);
-        TestEditor::RequireSelection(editor, 2, 3, "Undo restores the original Cut range");
+        Require(Text(editor) == input && !editor->Send(Message::CanUndo), "Undo restores the cut row");
+        TestEditor::RequireSelection(editor, 2, explicitLine ? 3 : 2, "Undo restores the original Cut range");
         editor->Send(Message::Redo);
+        Require(Text(editor) == "a\r\n\nq", "Redo retains the adjacent empty row");
         TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the Cut caret outside CRLF");
     }
+    TestEditor::ResetStream(editor, "a\rB\nq", 2, 3, Scintilla::EndOfLine::Lf);
+    Gesture(editor);
+    editor->Cut();
+    Require(Text(editor) == "a\r\nq", "ordinary stream Cut removes only the selected bytes between CR and LF");
+    TestEditor::RequireSelection(editor, 3, 3, "Cut keeps the caret outside CRLF");
+    editor->Send(Message::Undo);
+    TestEditor::RequireSelection(editor, 2, 3, "Undo restores the original stream selection");
+    editor->Send(Message::Redo);
+    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the Cut caret outside CRLF");
     struct Fixture {
         const char* before;
         intptr_t anchor;
@@ -742,16 +878,14 @@ void LineCommandShapes(EditorControl* editor, Peer& peer) {
         Gesture(editor);
         editor->CutLine();
         Require(Text(editor) == "a12\nc34\ne56", "rectangle Cut Line retains the original rectangle deletion");
-        Require(peer.Request("shape-read") == (line ? "line" : "rectangle"),
-                "rectangle Cut Line's mode argument retains original line-versus-rectangle publication");
+        Require(peer.Request("shape-read") == "rectangle", "Cut Line publishes the shape of the deleted column");
         const auto rectangleBytes =
 #ifdef __WXGTK__
             "b\nd\nf\n";
 #else
             "b\nd\nf";
 #endif
-        Require(peer.SavedText() == (line ? "f" : rectangleBytes),
-                "rectangle Cut Line publishes the original main-range or complete rectangle text");
+        Require(peer.SavedText() == rectangleBytes, "Cut Line publishes every deleted row of the rectangle");
         editor->Send(Message::Undo);
         Require(Text(editor) == "ab12\ncd34\nef56" && !editor->Send(Message::GetModify),
                 "one Undo restores rectangle Cut Line");
@@ -782,9 +916,8 @@ void LineCommandShapes(EditorControl* editor, Peer& peer) {
         editor->CutLine();
         Require(Text(editor) == "bb\ncc\nd" && editor->Send(Message::GetSelections) == 2,
                 "Cut Line retains original additional-selection typing deletion");
-        Require(peer.Request("shape-read") == (line ? "line" : "stream") &&
-                    peer.SavedText() == (line ? "aa\n" : "aa\n\nd"),
-                "multiple-selection Cut Line's mode argument controls main-line versus combined-stream publication");
+        Require(peer.Request("shape-read") == "stream" && peer.SavedText() == "aa\n\nd",
+                "Cut Line publishes the main row and the text removed from the secondary range");
         editor->Send(Message::Undo);
         Require(Text(editor) == "aa\nbb\ncc\ndd" && !editor->Send(Message::GetModify),
                 "one Undo restores multiple-selection Cut Line");
@@ -795,6 +928,14 @@ void LineCommandShapes(EditorControl* editor, Peer& peer) {
     editor->CutLine();
     Require(Text(editor) == "bb\ncc\ndd" && editor->Send(Message::GetSelections) == 1,
             "Cut Line drops additional selections when original additional typing is disabled");
+    Require(peer.Request("shape-read") == "line" && peer.SavedText() == "aa\n",
+            "filtering the secondary selection keeps the line tag and omits undeleted text");
+    multiple(true);
+    editor->Send(Message::SetSelectionNCaret, 1, 9);
+    Gesture(editor);
+    editor->CutLine();
+    Require(Text(editor) == "bb\ncc\ndd" && peer.Request("shape-read") == "line" && peer.SavedText() == "aa\n",
+            "an empty secondary caret does not turn a line cut into a stream");
     multiple(true);
     editor->DeleteLine();
     Require(Text(editor) == "bb\ncc\ndd" && editor->Send(Message::GetSelections) == 2,
@@ -1778,7 +1919,9 @@ void SwapCharacterBoundaries(EditorControl* editor, Peer& peer) {
     peer.OfferText("中", "utility-offer-line");
     SwapNow(editor);
     Require(Text(editor) == "中\r\nAoldZ", "line Swap inserts the Unicode offer before the caret line");
-    TestEditor::RequireSelection(editor, 0, 7, "line Swap avoids starting inside a pasted character");
+    TestEditor::RequireSelection(editor, 0, 5, "line Swap selects the character and generated CRLF only");
+    editor->Send(Clear);
+    Require(Text(editor) == "AoldZ", "Delete after line Swap preserves the original line prefix");
 }
 
 void SwapBoundaries(EditorControl* editor, Peer& peer) {
@@ -1932,6 +2075,51 @@ void RequireRectangleRanges(EditorControl* editor, bool reverse) {
                 "native rectangular ranges match independent original byte positions");
     }
 }
+void SwapColumnCarets(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    const auto savedMode = editor->Send(GetMultiPaste);
+    for (const bool reverse : {false, true}) {
+        const auto reset = [&] {
+            TestEditor::ResetStream(editor, "ab\r\nab", 0, 0, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 5);
+            Require(editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 2,
+                    "column Swap starts at two empty carets");
+        };
+        for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
+            reset();
+            editor->Send(SetMultiPaste, std::to_underlying(mode));
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
+            SwapNow(editor);
+            const bool each = mode == Scintilla::MultiPaste::Each;
+            const auto start = each && !reverse ? 6 : 1;
+            Require(Text(editor) == (each ? "aQb\r\naQb" : "aQb\r\nab"), "column Swap follows Once and Each");
+            TestEditor::RequireSelection(editor, start, start + 1, "column Swap selects just the main insertion");
+            editor->Send(Undo);
+            Require(Text(editor) == "ab\r\nab" && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                    "Undo restores the empty column");
+            editor->Send(Redo);
+            TestEditor::RequireSelection(editor, start, start + 1, "Redo selects the main column insertion");
+            editor->Send(Clear);
+            Require(Text(editor) == (!each     ? "ab\r\nab"
+                                     : reverse ? "ab\r\naQb"
+                                               : "aQb\r\nab"),
+                    "clearing a column Swap leaves adjacent text and line endings intact");
+        }
+        reset();
+        peer.OfferText("X\r\nY\r\n", "utility-offer-rectangle");
+        SwapNow(editor);
+        Require(Text(editor) == "aXb\r\naYb", "rectangle offer inserts at the top of the empty column");
+        TestEditor::RequireSelection(editor, 1, 1, "rectangle Swap does not select the text between the corners");
+        editor->Send(Undo);
+        Require(Text(editor) == "ab\r\nab" && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 1) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 5),
+                "Undo restores both corners after a rectangular offer");
+    }
+    editor->Send(SetMultiPaste, savedMode);
+}
+
 void SwapSelectedRectangles(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
     for (const bool reverse : {false, true}) {
@@ -1949,8 +2137,11 @@ void SwapSelectedRectangles(EditorControl* editor, Peer& peer) {
         SwapNow(editor);
         Require(Text(editor) == (reverse ? "aQ\r\nRcd\r\nacd\r\nacd" : "acd\r\nacd\r\naQ\r\nRcd"),
                 "selected rectangle Swap retains original main-range insertion site");
-        TestEditor::RequireSelection(editor, reverse ? 5 : 1, reverse ? 1 : 5,
-                                     "rectangle Swap uses original rectangle endpoint direction and becomes stream");
+        const auto check = [&] {
+            TestEditor::RequireSelection(editor, reverse ? 5 : 11, reverse ? 1 : 15,
+                                         "rectangle Swap selects the actual replacement in the original direction");
+        };
+        check();
         Require(!editor->Send(SelectionIsRectangle) && peer.Request("utility-read") == "rectangle",
                 "selected rectangle Swap independently publishes original rectangular Cut metadata");
 #ifdef __WXGTK__
@@ -1959,6 +2150,13 @@ void SwapSelectedRectangles(EditorControl* editor, Peer& peer) {
         Require(peer.SavedText() == "b\r\nb\r\nb", "Windows native rectangle retains original cut text bytes");
 #endif
         peer.PreserveSavedText("clipboard-swap-rectangle-peer.txt");
+        editor->Send(Undo);
+        Require(Text(editor) == "abcd\r\nabcd\r\nabcd" && !editor->Send(CanUndo),
+                "one Undo restores the rectangle before Swap");
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(Text(editor) == "acd\r\nacd\r\nacd", "Delete after rectangle Swap only removes the replacement");
     }
 }
 void SwapRectanglePlainText(EditorControl* editor) {
@@ -1996,9 +2194,16 @@ void SwapShapes(EditorControl* editor, Peer& peer) {
         peer.OfferText("X\r\nY", marker);
         SwapNow(editor);
         Require(Text(editor) == "X\r\nY\r\nAoldZ", "caret Swap uses original tagged line insertion at line start");
-        TestEditor::RequireSelection(editor, 1, 8, "line Swap moves the old caret out of the pasted CRLF");
+        TestEditor::RequireSelection(editor, 0, 6, "line Swap selects the inserted rows and their final separator");
         Require(peer.Request("utility-formats") == "empty",
                 "tagged line Swap independently clears every native format");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == "AoldZ" && !editor->Send(Message::CanUndo), "Undo removes both inserted rows");
+        TestEditor::RequireSelection(editor, 2, 2, "Undo restores the column before line Swap");
+        editor->Send(Message::Redo);
+        TestEditor::RequireSelection(editor, 0, 6, "Redo selects the inserted lines above the caret");
+        editor->Send(Message::Clear);
+        Require(Text(editor) == "AoldZ", "clearing a line Swap leaves the original text intact");
     }
     for (const char* marker : {"utility-offer-rectangle", "utility-offer-both"}) {
         TestEditor::ResetStream(editor, "AA\r\nAA", 1, 1, Scintilla::EndOfLine::CrLf);
@@ -2052,10 +2257,18 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
         SwapNow(editor);
         Require(Text(editor) == (additional ? "ad eQQQh ijkl" : "abcd eQQQh ijkl"),
                 "Swap retains original selected-range filtering and main insertion");
-        TestEditor::RequireSelection(editor, 6, 9, "multiple-selection Swap retains recorded original endpoints");
+        const auto start = additional ? 4 : 6;
+        TestEditor::RequireSelection(editor, start, start + 3, "Swap follows the main range after earlier deletions");
         Require(editor->Send(GetSelections) == 1 && peer.Request("utility-read") == "stream" &&
                     peer.SavedText() == "bc\r\nfg",
                 "Cut extracts every original range before selection filtering");
+        editor->Send(Undo);
+        Require(Text(editor) == "abcd efgh ijkl" && !editor->Send(CanUndo), "one Undo restores both swapped ranges");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, start, start + 3, "Redo selects the shifted ASCII replacement");
+        editor->Send(Clear);
+        Require(Text(editor) == (additional ? "ad eh ijkl" : "abcd eh ijkl"),
+                "Delete after Swap keeps all neighboring ASCII characters");
     }
     for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
         TestEditor::ResetStream(editor, "abcd efgh", 1, 1);
@@ -2068,9 +2281,16 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
         SwapNow(editor);
         Require(Text(editor) == (mode == Scintilla::MultiPaste::Once ? "abcd eQfgh" : "aQbcd eQfgh"),
                 "caret Swap retains original Once/Each multi-paste behavior");
-        TestEditor::RequireSelection(editor, 6, mode == Scintilla::MultiPaste::Once ? 7 : 8,
-                                     "multi-caret Swap selects the recorded old/new main caret span");
+        const auto start = mode == Scintilla::MultiPaste::Once ? 6 : 7;
+        TestEditor::RequireSelection(editor, start, start + 1, "multi-caret Swap selects just the main insertion");
         Require(peer.Request("utility-formats") == "empty", "multi-caret Swap clears independent native ownership");
+        editor->Send(Undo);
+        Require(Text(editor) == "abcd efgh" && !editor->Send(CanUndo), "Undo removes all caret insertions");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, start, start + 1, "Redo follows the shifted main insertion");
+        editor->Send(Clear);
+        Require(Text(editor) == (mode == Scintilla::MultiPaste::Once ? "abcd efgh" : "aQbcd efgh"),
+                "clearing the main insertion leaves the preceding original character intact");
     }
     editor->Send(SetMultipleSelection, 0);
     editor->Send(SetAdditionalSelectionTyping, 0);
@@ -2085,6 +2305,43 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
     TestEditor::RequireSelection(editor, 1, 4, "virtual caret Swap selects padding and inserted text together");
     editor->Send(Undo);
     Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2, "Undo restores the original virtual caret state");
+    TestEditor::ResetStream(editor, "ab\r\ncd", 1, 1, Scintilla::EndOfLine::CrLf);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+    editor->Send(AddSelection, 6, 6);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 1, 2);
+    editor->Send(SetSelectionNCaretVirtualSpace, 1, 2);
+    peer.OfferText("Q");
+    SwapNow(editor);
+    Require(Text(editor) == "aQb\r\ncd  Q", "Swap realizes the main virtual caret after an earlier paste");
+    TestEditor::RequireSelection(editor, 7, 10, "only the main padding and pasted bytes are selected");
+    editor->Send(Undo);
+    Require(Text(editor) == "ab\r\ncd" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 1) == 2,
+            "Undo restores both carets including virtual space");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 7, 10, "Redo selects the shifted virtual paste");
+    editor->Send(Clear);
+    Require(Text(editor) == "aQb\r\ncd", "clearing the virtual paste leaves preceding text alone");
+    editor->Send(SetMultipleSelection, 0);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    TestEditor::ResetStream(editor, "   \r\nZ", 3, 3, Scintilla::EndOfLine::CrLf);
+    const auto useTabs = editor->Send(GetUseTabs);
+    const auto tabWidth = editor->Send(GetTabWidth);
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabWidth, 4);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 1);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 1);
+    peer.OfferText("Q");
+    SwapNow(editor);
+    Require(Text(editor) == "\tQ\r\nZ", "Swap expands the virtual caret using the configured tab stop");
+    TestEditor::RequireSelection(editor, 1, 2, "a tab covering pre-existing indentation stays outside the selection");
+    editor->Send(Clear);
+    Require(Text(editor) == "\t\r\nZ", "clearing the swapped text retains indentation and the next row");
+    editor->Send(SetUseTabs, useTabs);
+    editor->Send(SetTabWidth, tabWidth);
     TestEditor::ResetStream(editor, "a\r\nb", 0, 0, Scintilla::EndOfLine::CrLf);
     editor->Send(SetSelectionMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Rectangle)));
     editor->Send(SetRectangularSelectionAnchor, 1);
@@ -2400,6 +2657,7 @@ void Swap(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     Require(Text(editor) == "AoXldZ" && peer.Request("utility-formats") == "empty",
             "empty-selection Redo retains independently observed clipboard emptiness");
     std::puts("PASS: empty-selection Paste, selected span and independent Clear Clipboard history");
+    SwapColumnCarets(editor, peer);
     SwapCharacterBoundaries(editor, peer);
     SwapBoundaries(editor, peer);
     SwapAvailability(frame, editor, peer);
@@ -2726,6 +2984,56 @@ void CheckClipboardRelease(EditorControl* editor) {
     Require(retained, "clipboard ownership changes cannot redirect Cut or Swap to another selection");
 }
 
+void CheckDeferredMultiSelection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    const auto mode = editor->Send(GetMultiPaste);
+    editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    bool retained = true;
+    for (const std::string_view command : {"Cut Line", "Swap", "Paste", "Paste Each"}) {
+        TestEditor::ResetStream(editor, "one\ntwo", 0, 3, Scintilla::EndOfLine::Lf);
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+        editor->Send(AddSelection, 7, 4);
+        editor->Send(SetMainSelection, 0);
+        const bool cut = command == "Cut Line";
+        auto callback = std::make_shared<std::function<void()>>();
+        {
+            wxClipboardLocker lock;
+            Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, cut)), "offer multi-range text");
+        }
+        bool changed = false;
+        *callback = [&] {
+            changed = true;
+            if (command == "Paste Each")
+                editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+            else
+                editor->Send(SetAdditionalSelectionTyping, 1);
+        };
+        if (cut)
+            editor->CutLine();
+        else if (command == "Swap")
+            editor->SwapClipboard();
+        else
+            editor->Send(Paste);
+        *callback = {};
+        Require(changed, "clipboard callback enabled editing additional ranges");
+        const auto offer = EditorClipboard::ReadPlainText(*editor);
+        if (Text(editor) != "one\ntwo" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            editor->Send(GetSelections) != 2 || offer != (cut ? "one\n" : "offer")) {
+            std::println(stderr, "{} changed multi-selection targets: text=<{}> offer=<{}>", command, Text(editor),
+                         offer.value_or(""));
+            retained = false;
+        }
+    }
+    editor->Send(SetMultiPaste, mode);
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+    Require(retained, "clipboard callbacks cannot extend an edit to previously excluded selections");
+}
+
 void CheckLineCutRelease(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
@@ -2796,6 +3104,18 @@ void CheckAllowLine(EditorControl* editor, Peer& peer) {
             "CutAllowLine deletes the line after successful publication");
     editor->Send(Undo);
     Require(Text(editor) == "one\ntwo" && !editor->Send(CanUndo), "one Undo restores the last line");
+    TestEditor::ResetStream(editor, "a\rB\n\nq", 2, 2, Scintilla::EndOfLine::Lf);
+    Gesture(editor);
+    editor->Send(CutAllowLine);
+    SettleClipboard();
+    Require(Text(editor) == "a\r\n\nq" && peer.Request("shape-read") == "line" && peer.SavedText() == "B\n",
+            "CutAllowLine copies the full line without consuming the following empty row");
+    TestEditor::RequireSelection(editor, 3, 3, "CutAllowLine leaves the caret outside CRLF");
+    editor->Send(Undo);
+    Require(Text(editor) == "a\rB\n\nq" && !editor->Send(CanUndo), "Undo restores the cut row");
+    editor->Send(Redo);
+    Require(Text(editor) == "a\r\n\nq", "Redo preserves the following empty row");
+    TestEditor::RequireSelection(editor, 3, 3, "Redo leaves the caret outside CRLF");
 }
 
 void CheckProtectedClipboardRanges(EditorControl* editor) {
@@ -3250,7 +3570,7 @@ void RichTextCopy(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     }();
     const auto copy = [&](std::string_view fixture, bool enabled) {
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-        Require(rich->IsEnabled() == enabled, "original rich-text enablement for selection shape");
+        Require(rich->IsEnabled() == enabled, "rich-text copy requires a nonempty export range");
         const auto bytes = Text(editor);
         const auto state = RtfSelectionState(editor);
         Gesture(editor);
@@ -3276,8 +3596,13 @@ void RichTextCopy(EditorFrame* frame, EditorControl* editor, Peer& peer) {
         TestEditor::ResetStream(editor, rows, 1, 2, Scintilla::EndOfLine::Lf);
         editor->Send(SetMultipleSelection, 1);
         editor->Send(AddSelection, emptyMain ? 10 : 12, 10);
-        copy(emptyMain ? "multiple-empty-main" : "multiple", true);
+        // An empty main range leaves the preceding selection's RTF untouched.
+        copy("multiple", !emptyMain);
     }
+    // The original empty-main capture contains the whole file. Only a
+    // direct command with no selection at all may produce those bytes.
+    TestEditor::ResetStream(editor, rows, 0, 0, Scintilla::EndOfLine::Lf);
+    copy("multiple-empty-main", false);
     TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::Lf);
     copy("multiple-empty-main", false);
     TestEditor::ResetStream(editor, "x\tY\tZ", 0, 5, Scintilla::EndOfLine::Lf);
@@ -3414,6 +3739,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             CheckDeferredProtection(editor);
             CheckClipboardRelease(editor);
             CheckDeferredRectangle(editor);
+            CheckDeferredMultiSelection(editor);
             CheckLineCutRelease(editor);
             CheckAllowLine(editor, peer);
             CheckProtectedClipboardRanges(editor);

@@ -6,6 +6,7 @@
 #include "native_search_helpers.h"
 #include "native_transform_helpers.h"
 #include "native_renderer_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #ifdef __WXMSW__
@@ -726,6 +727,45 @@ void CheckDeferredEdit(EditorFrame* frame) {
             "stale color acceptance retains the new reversed selection");
 }
 
+void CheckBlockedColorEdit(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    NativeSearch::Command(frame, CallTipMenu(frame)->FindItem("RGBA"));
+    TestEditor::ProtectedStyle style(editor);
+    for (const bool readOnly : {true, false}) {
+#ifdef __WXGTK__
+        // Finish the previous chooser's focus transition before starting another dwell.
+        wxString focusFile;
+        NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
+#endif
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("pre #aB3 and"));
+        editor->Send(SetSel, 3, 1);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        NativePaint::Complete(editor);
+        DwellEvents events(editor);
+        Hover(editor, readOnly ? 6 : 4);
+        const bool preview = WaitFor([editor] { return VisibleCallTip(editor); });
+        if (!preview) events.Report();
+        Require(preview, readOnly ? "preview before enabling read-only" : "preview before protecting a digit");
+        ChooseColor chooser({170, 187, 51}, false, {205, 171, 239}, false);
+        chooser.onEnter = [&] {
+            if (readOnly)
+                editor->Send(SetReadOnly, 1);
+            else
+                style.Protect(6);
+        };
+        ClickCallTip(VisibleCallTip(editor));
+        Require(WaitFor([&chooser] { return chooser.completed; }) && chooser.matched,
+                "confirm the color after protection changes");
+        Require(NativeSearch::Text(editor) == "pre #aB3 and" && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                    editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 1,
+                readOnly ? "read-only color edits preserve the reversed selection, text and save point"
+                         : "protected color edits preserve the reversed selection, text and save point");
+        editor->Send(SetReadOnly, 0);
+    }
+}
+
 void CheckEdits(EditorFrame* frame) {
     CheckColorEdit(frame, 1, {"ARGB", "pre #1Bd4 and", 5, {187, 221, 68}, "pre #11cdabef and", 5, 9, 13});
     CheckColorEdit(frame, 2, {"RGBA", "pre #aB3 and", 5, {170, 187, 51}, "pre #aB3 and", 0, 0, 0, ColorChoice::Cancel});
@@ -923,6 +963,7 @@ public:
 #endif
                 CheckModes(frame);
                 CheckPreview(frame);
+                CheckBlockedColorEdit(frame);
                 CheckColorEdit(frame, 8, {"RGBA", "pre 0x12a5ef中", 6, {18, 165, 239}, "pre 0xcdabef中", 6, 12, 12});
                 CheckColorEdit(frame, 9,
                                {"RGBA", "pre 0x12a5ef\r\nnext", 6, {18, 165, 239}, "pre 0xcdabef\r\nnext", 6, 12, 12});

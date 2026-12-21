@@ -1,10 +1,12 @@
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "SciLexer.h"
 #include "ScintillaStructures.h"
 #include "app/native_launch.h"
 #include "document/document_file.h"
 #include "app/desktop_launch.h"
 #include "syntax/syntax_detection.h"
+#include "text/ascii_case.h"
 #include "settings/environment_expansion.h"
 #include "settings/settings_store.h"
 #include "diagnostics/trace.h"
@@ -13,7 +15,9 @@
 #include <wx/msgdlg.h>
 #include <wx/menu.h>
 #include <wx/translation.h>
+#include <wx/uri.h>
 #include <string>
+#include <string_view>
 #include <utility>
 #ifdef __WXMSW__
 #include <windows.h>
@@ -25,41 +29,102 @@
 
 namespace {
 using Scintilla::Message;
+bool MarkdownLinkTail(EditorControl& editor, std::string_view tail, intptr_t start) {
+    // A title must be separated from the destination by spaces or tabs.
+    if (tail.starts_with(')')) return true;
+    const auto title = tail.find_first_not_of(" \t");
+    if (title == std::string_view::npos || title == 0) return false;
+    const auto quote = tail[title];
+    if (quote == ')') return true;
+    if (quote != '"' && quote != '\'' && quote != '(') return false;
+    const auto closing = quote == '(' ? ')' : quote;
+    size_t depth = 1;
+    for (auto i = title + 1; i < tail.size(); ++i) {
+        if (tail[i] == '\\' && !editor.IsNativeTrailByte(start + static_cast<intptr_t>(i))) {
+            ++i;
+        } else if (quote == '(' && tail[i] == '(') {
+            ++depth;
+        } else if (tail[i] == closing && --depth == 0) {
+            const auto end = tail.find_first_not_of(" \t", i + 1);
+            return end != std::string_view::npos && tail[end] == ')';
+        }
+    }
+    return false;
+}
 std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intptr_t caret, intptr_t start,
-                                                     intptr_t end) {
+                                                     intptr_t end, std::optional<intptr_t> selectionEnd = {}) {
     // Resolve the enclosing link before ordinary comma and semicolon boundaries.
     Scintilla::TextToFindFull link{{caret, start}, "](", 0, {0, 0}};
-    if (caret <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0) return {};
+    do {
+        if (link.chrg.cpMin <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0)
+            return {};
+        link.chrg.cpMin = link.chrgText.cpMin;
+    } while (editor.IsNativeTrailByte(link.chrgText.cpMin));
     const auto opening = link.chrgText.cpMax;
-    const auto close = editor.Send(Message::BraceMatch, opening - 1, opening);
-    if (close < caret || close > end) return {};
-    const auto skipSpace = [&](intptr_t position) {
-        while (position < close) {
-            const auto ch = editor.Send(Message::GetCharAt, position);
-            if (ch != ' ' && ch != '\t') break;
-            ++position;
-        }
-        return position;
+    if (opening >= end) return {};
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, opening, end - opening));
+    if (!bytes) return {};
+    const std::string_view line(bytes, static_cast<size_t>(end - opening));
+    auto first = line.find_first_not_of(" \t");
+    if (first == std::string_view::npos) return {};
+    const bool bracketed = line[first] == '<';
+    if (bracketed) ++first;
+    const auto isDelimiter = [bracketed](char ch) {
+        return bracketed ? ch == '<' || ch == '>' : ch == '(' || ch == ')';
     };
-    const auto destination = skipSpace(opening);
-    if (caret < destination || destination == close) return {};
-    if (editor.Send(Message::GetCharAt, destination) == '<') {
-        // Angle brackets allow spaces and punctuation inside a single filename.
-        Scintilla::TextToFindFull bracket{{destination + 1, close}, ">", 0, {0, 0}};
-        const auto right = editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&bracket));
-        if (right < caret || caret == destination) return {};
-        return editor.RangeUtf8(destination + 1, right);
+    bool escapedDelimiter = false;
+    size_t depth = 0;
+    auto last = first;
+    for (; last < line.size(); ++last) {
+        const auto ch = line[last];
+        if (ch == '\\' && last + 1 < line.size() && !editor.IsNativeTrailByte(opening + static_cast<intptr_t>(last))) {
+            const auto next = line[last + 1];
+            if (isDelimiter(next)) {
+                escapedDelimiter = true;
+                ++last;
+            } else if (next == '\\') {
+                ++last;
+            }
+            continue;
+        }
+        if (bracketed) {
+            // Spaces and parentheses are literal inside angle brackets.
+            if (ch == '>' || ch == '<') break;
+            continue;
+        }
+        if (ch == ' ' || ch == '\t' || (ch == ')' && !depth)) break;
+        if (ch == '(') ++depth;
+        if (ch == ')') --depth;
     }
-    // A space or tab separates the optional title from an unquoted destination.
-    Scintilla::TextToFindFull space{{destination, close}, "[ \t]", 0, {0, 0}};
-    constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
-    const auto separator = editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&space));
-    if (separator < 0) return editor.RangeUtf8(destination, close);
-    if (caret > separator) return {};
-    const auto title = skipSpace(separator);
-    const auto ch = editor.Send(Message::GetCharAt, title);
-    if (title != close && ch != '"' && ch != '\'' && ch != '(') return {};
-    return editor.RangeUtf8(destination, separator);
+    if (depth) return {};
+    if (bracketed && (last == line.size() || line[last] != '>')) {
+        // A Windows directory can end with a backslash just before the closing bracket.
+        last = line.find('>', first);
+        if (last == std::string_view::npos) return {};
+    }
+    const auto offset = static_cast<size_t>(caret - opening);
+    if (offset < first || offset > last) return {};
+    if (selectionEnd && (offset != first || *selectionEnd != opening + static_cast<intptr_t>(last))) return {};
+    const auto tail = last + (bracketed ? 1 : 0);
+    if (!MarkdownLinkTail(editor, line.substr(tail), opening + static_cast<intptr_t>(tail))) return {};
+    auto target = editor.RangeUtf8(opening + static_cast<intptr_t>(first), opening + static_cast<intptr_t>(last));
+    // Decode only syntax used for balancing. Keep Windows path separators
+    // and doubled backslashes intact, including an initial UNC prefix.
+    if (escapedDelimiter) {
+        size_t out = 0;
+        for (size_t i = 0; i < target.size(); ++i) {
+            if (target[i] == '\\' && i + 1 < target.size()) {
+                const auto next = target[i + 1];
+                if (isDelimiter(next))
+                    ++i;
+                else if (next == '\\')
+                    target[out++] = target[i++];
+            }
+            target[out++] = target[i];
+        }
+        target.resize(out);
+    }
+    return target;
 }
 std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end, intptr_t lineEnd) {
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
@@ -97,7 +162,43 @@ bool IsLocationComma(EditorControl& editor, intptr_t comma) {
         ++close;
     return close > comma + 1 && editor.Send(Message::GetCharAt, close) == ')';
 }
-std::string CaretTarget(EditorControl& editor) {
+constexpr auto attributeFlags =
+    static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Cxx11RegEx);
+bool HasMarkupAttributes(EditorControl& editor) {
+    const auto lexer = editor.Send(Message::GetLexer);
+    return lexer == SCLEX_HTML || lexer == SCLEX_PHPSCRIPT;
+}
+bool IsMarkupAttribute(EditorControl& editor, const Scintilla::CharacterRangeFull& match) {
+    const auto styled = editor.Send(Message::GetEndStyled);
+    if (match.cpMin >= styled) editor.Send(Message::Colourise, styled, match.cpMax);
+    const auto style = editor.Send(Message::GetStyleIndexAt, match.cpMin);
+    return style == SCE_H_ATTRIBUTE || style == SCE_H_ATTRIBUTEUNKNOWN;
+}
+std::optional<std::string> InlineDestination(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end,
+                                             std::optional<intptr_t> selectionEnd = {}) {
+    if (HasMarkupAttributes(editor)) {
+        // A quoted local href can contain ordinary token delimiters.
+        Scintilla::TextToFindFull find{{start, end}, R"((?<!\S)href\s*=\s*(?:'#[^']*'|"#[^"]*"))", 0, {0, 0}};
+        while (editor.Send(Message::FindTextFull, attributeFlags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+            const auto& match = find.chrgText;
+            if (match.cpMin >= caret) break;
+            find.chrg.cpMin = match.cpMax;
+            if (match.cpMax <= caret || !IsMarkupAttribute(editor, match)) continue;
+            const auto text = editor.RangeUtf8(match.cpMin, match.cpMax - 1);
+            const auto hash = text.find('#');
+            if (hash == std::string::npos) break;
+            const auto first = match.cpMin + static_cast<intptr_t>(hash);
+            if (caret < first || (selectionEnd && (caret != first || *selectionEnd != match.cpMax - 1))) break;
+            return text.substr(hash);
+        }
+    }
+    return InlineMarkdownDestination(editor, caret, start, end, selectionEnd);
+}
+struct TargetText {
+    std::string text;
+    bool inlineLink = false;
+};
+TargetText CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
     const auto line = editor.Send(Message::LineFromPosition, caret);
     auto start = editor.Send(Message::PositionFromLine, line);
@@ -105,17 +206,22 @@ std::string CaretTarget(EditorControl& editor) {
     auto end = lineEnd;
     if (start == end) return {};
     const auto style = editor.Send(Message::GetStyleIndexAt, caret);
-    if (editor.Send(Message::StyleGetHotSpot, style)) {
-        start = caret;
-        while (start > 0 && editor.Send(Message::GetStyleIndexAt, start - 1) == style)
-            --start;
-        end = caret;
-        const auto length = editor.Send(Message::GetLength);
-        while (end < length && editor.Send(Message::GetStyleIndexAt, end) == style)
-            ++end;
-        return editor.RangeUtf8(start, end);
+    const bool hotspot = editor.Send(Message::StyleGetHotSpot, style);
+    // Markdown styling also marks inline destinations as hotspots. Resolve
+    // their syntax before falling back to the styled span.
+    if (!hotspot || editor.Send(Message::GetLexer) == SCLEX_MARKDOWN) {
+        if (auto target = InlineDestination(editor, caret, start, end)) return {std::move(*target), true};
     }
-    if (auto target = InlineMarkdownDestination(editor, caret, start, end)) return std::move(*target);
+    if (hotspot) {
+        // Adjacent lines can share the hotspot style, including the newline.
+        auto first = std::min(caret, lineEnd);
+        end = first;
+        while (first > start && editor.Send(Message::GetStyleIndexAt, first - 1) == style)
+            --first;
+        while (end < lineEnd && editor.Send(Message::GetStyleIndexAt, end) == style)
+            ++end;
+        return {editor.RangeUtf8(first, end)};
+    }
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{{caret, end}, "[\\s'`\"<>|*,;]", 0, {0, 0}};
     const auto findDelimiter = [&](intptr_t limit) {
@@ -138,31 +244,47 @@ std::string CaretTarget(EditorControl& editor) {
                   : editor.Send(Message::PositionBefore, position);
     }
     if (findDelimiter(start)) start = editor.Send(Message::PositionAfter, find.chrgText.cpMin);
-    return MarkdownTarget(editor, caret, start, end, lineEnd);
+    return {MarkdownTarget(editor, caret, start, end, lineEnd)};
 }
-std::string SelectedTarget(EditorControl& editor) {
+TargetText SelectedTarget(EditorControl& editor) {
     // Adapted from Notepad4 89b8b36 EditGetStringAroundCaret/EditOpenSelection.
     // See licenses/Notepad4.txt.
     if (editor.Send(Message::GetSelectionEmpty)) return CaretTarget(editor);
-    auto text = editor.SelectionUtf8();
-    if (const auto end = text.find_first_of("\r\n\t\0", 0, 4); end != std::string::npos) text.resize(end);
-    return text;
-}
-bool FindAnchor(EditorControl& editor, const wxString& target) {
-    if (target.size() <= 1 || target[0] != '#') return false;
-    std::string escaped;
-    for (const auto ch : target.Mid(1).utf8_string()) {
-        if (std::string_view(".\\+*?[^]$(){}|-").find(ch) != std::string_view::npos) escaped += '\\';
-        escaped += ch;
+    // Apply link syntax only when the entire destination is the explicit selection.
+    if (editor.Send(Message::GetSelections) == 1 &&
+        editor.Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream)) {
+        const auto first = editor.Send(Message::GetSelectionStart);
+        const auto last = editor.Send(Message::GetSelectionEnd);
+        const auto line = editor.Send(Message::LineFromPosition, first);
+        const auto end = editor.Send(Message::GetLineEndPosition, line);
+        if (last < end) {
+            const auto start = editor.Send(Message::PositionFromLine, line);
+            if (auto target = InlineDestination(editor, first, start, end, last)) return {std::move(*target), true};
+        }
     }
+    auto text = editor.SelectionUtf8();
+    if (const auto end = text.find_first_of("\r\n\t"); end != std::string::npos) text.resize(end);
+    return {std::move(text)};
+}
+bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
+    const auto value = fragment.utf8_string();
+    const bool markup = HasMarkupAttributes(editor);
     for (const char* attribute : {"name", "id"}) {
-        // Attribute names are case-insensitive; the entire fragment value is case-sensitive.
-        const std::string pattern =
-            std::string("(?<!\\S)(?i:") + attribute + ")\\s*=\\s*(['\"]?)" + escaped + "\\1(?=\\s|/?>|$)";
+        // Match the attribute syntax only. Identical byte sequences can spell
+        // different values in native spans and in the surrounding UTF-8 text.
+        const auto pattern =
+            std::string(R"((?<!\S))") + attribute + R"(\s*=\s*(?:'[^'\r\n]+'|"[^"\r\n]+"|[^\s'"<>]+?)(?=\s|/?>|$))";
         Scintilla::TextToFindFull find{{0, editor.Send(Message::GetLength)}, pattern.c_str(), 0, {0, 0}};
-        constexpr auto flags =
-            Scintilla::FindOption::RegExp | Scintilla::FindOption::Cxx11RegEx | Scintilla::FindOption::MatchCase;
-        if (editor.Send(Message::FindTextFull, static_cast<uintptr_t>(flags), reinterpret_cast<intptr_t>(&find)) >= 0) {
+        while (editor.Send(Message::FindTextFull, attributeFlags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+            find.chrg.cpMin = find.chrgText.cpMax;
+            const auto text = editor.RangeUtf8(find.chrgText.cpMin, find.chrgText.cpMax);
+            const auto start = text.find_first_not_of(" \t\r\n\f\v", text.find('=') + 1);
+            if (start == std::string::npos) continue;
+            auto candidate = std::string_view(text).substr(start);
+            if (candidate.front() == '\'' || candidate.front() == '"')
+                candidate = candidate.substr(1, candidate.size() - 2);
+            if (candidate != value) continue;
+            if (markup && !IsMarkupAttribute(editor, find.chrgText)) continue;
             editor.Send(Message::EnsureVisible, editor.Send(Message::LineFromPosition, find.chrgText.cpMin));
             editor.JumpToPosition(find.chrgText.cpMax);
             editor.Send(Message::SetSel, find.chrgText.cpMin, find.chrgText.cpMax);
@@ -171,19 +293,36 @@ bool FindAnchor(EditorControl& editor, const wxString& target) {
     }
     return false;
 }
-wxString TrimTarget(wxString text) {
-    constexpr std::string_view trim = " \t\r\n'`\"<>|:*,;";
-    const auto isTrim = [trim](wxUniChar ch) {
-        return ch.GetValue() < 128 && trim.find(static_cast<char>(ch.GetValue())) != std::string_view::npos;
-    };
-    while (!text.empty() && isTrim(text.Last()))
-        text.RemoveLast();
-    while (!text.empty() && isTrim(text[0]))
-        text.Remove(0, 1);
+wxString DecodeLinkText(const wxString& text) {
+    // wxURI::Unescape reads the decoded buffer as a C string. A decoded
+    // NUL would silently turn a filename or fragment into a shorter one.
+    if (!text.Contains('%') || text.Contains("%00")) return {};
+    const auto decoded = wxURI::Unescape(text);
+    if (decoded == text || decoded.find_first_of("\r\n") != wxString::npos) return {};
+    return decoded;
+}
+bool FindAnchor(EditorControl& editor, const wxString& target) {
+    if (target.size() <= 1 || target[0] != '#') return false;
+    const auto fragment = target.Mid(1);
+    if (FindAnchorAttribute(editor, fragment)) return true;
+    const auto decoded = DecodeLinkText(fragment);
+    return !decoded.empty() && FindAnchorAttribute(editor, decoded);
+}
+wxString TrimTarget(const wxString& text, const wxString& delimiters) {
+    const auto start = text.find_first_not_of(delimiters);
+    if (start == wxString::npos) return {};
+    return text.Mid(start, text.find_last_not_of(delimiters) - start + 1);
+}
+wxString UnquoteTarget(const wxString& text) {
+    if (text.size() < 2) return text;
+    const auto first = text[0];
+    if ((first == '<' && text.Last() == '>') ||
+        ((first == '\'' || first == '"' || first == '`') && text.Last() == first))
+        return text.Mid(1, text.size() - 2);
     return text;
 }
 std::optional<wxString> ExistingPath(const wxString& target, const wxString& document) {
-    if (target.StartsWith("//")) return {};
+    if (target.empty() || target.StartsWith("//")) return {};
     const auto existing = [](const wxString& candidate) -> std::optional<wxString> {
 #ifdef __WXMSW__
         // Original EditOpenSelectionCheckFile checks the raw name first.
@@ -271,12 +410,16 @@ struct ResolvedPath {
     Location location;
 };
 ResolvedPath ResolvePath(const wxString& target, const wxString& document) {
-    auto path = ExistingPath(target, document);
+    if (auto path = ExistingPath(target, document)) return {std::move(path), {}};
     auto location = FileLocation(target);
-    if (!path && location.present)
-        path = ExistingPath(location.file, document);
-    else
-        location.present = false;
+    if (!location.present) return {};
+    auto path = ExistingPath(location.file, document);
+    if (!path) {
+        // Diagnostic output can quote just the filename, leaving :line:column
+        // or (line,column) outside. Literal quotes in a filename still win.
+        const auto unquoted = UnquoteTarget(location.file);
+        if (unquoted != location.file && unquoted != ".") path = ExistingPath(unquoted, document);
+    }
     return {std::move(path), std::move(location)};
 }
 bool IsBareWebAddress(const wxString& target) {
@@ -285,6 +428,13 @@ bool IsBareWebAddress(const wxString& target) {
     if (authority.Contains('@')) return false;
     const auto port = authority.AfterFirst(':');
     return !authority.Contains(':') || (!port.empty() && port.IsNumber());
+}
+std::optional<wxString> EncodedMarkdownPath(const wxString& target, const wxString& document) {
+    // Only decode local paths, leaving URI handlers to interpret their own escapes.
+    if (target.StartsWith("//") || IsBareWebAddress(target) || target.find_first_of(":#?") != wxString::npos) return {};
+    const auto decoded = DecodeLinkText(target);
+    if (decoded.empty() || decoded == "." || decoded.StartsWith("\\\\") || decoded.Contains(':')) return {};
+    return ExistingPath(decoded, document);
 }
 wxString TrimSchemePrefix(wxString target) {
     // A scheme inside the path or query belongs to the outer address.
@@ -371,28 +521,43 @@ void EditorFrame::AppendOpenTargetCommands(wxMenu* menu) {
     }
 }
 bool EditorFrame::OpenSelection(bool containingFolder) {
-    auto target = wxString::FromUTF8(SelectedTarget(*editor_));
-    const auto trimmed = TrimTarget(target);
-    if (trimmed.empty() || trimmed == ".") return true;
-    // Prefer a literal file or fragment before stripping punctuation that
-    // could turn it into a different target. Keep location suffixes intact.
-    auto resolved = ResolvePath(target, document_.Path());
-    if (!resolved.path && trimmed != target) {
-        if (FindAnchor(*editor_, target)) return true;
-        target = trimmed;
+    const auto source = SelectedTarget(*editor_);
+    // Neither native paths nor the anchor search pattern can carry an embedded NUL.
+    if (source.text.contains('\0')) return true;
+    const auto selected = wxString::FromUTF8(source.text);
+    const auto spaced = TrimTarget(selected, " \t\r\n");
+    if (spaced.empty() || spaced == ".") return true;
+    // Check literal names and fragments inside a matching pair of delimiters
+    // before treating punctuation in the name as surrounding prose.
+    wxString target;
+    ResolvedPath resolved;
+    for (const auto& candidate : {selected, spaced, UnquoteTarget(spaced), TrimTarget(spaced, " \t\r\n'`\"<>|:*,;")}) {
+        if (candidate.empty() || candidate == ".") return true;
+        if (candidate == target) continue;
+        target = candidate;
         resolved = ResolvePath(target, document_.Path());
-    }
-    if (!resolved.path && target.EndsWith(".")) {
+        if (resolved.path) break;
         if (FindAnchor(*editor_, target)) return true;
+        // The inline link parser already removed the delimiters and title.
+        // Punctuation still inside the destination belongs to the link.
+        if (source.inlineLink) {
+            if (auto path = EncodedMarkdownPath(target, document_.Path())) {
+                resolved = {std::move(path), {}};
+            } else if (resolved.location.present) {
+                // Decode only the filename. Escaped punctuation cannot introduce a location.
+                resolved.path = EncodedMarkdownPath(resolved.location.file, document_.Path());
+            }
+            break;
+        }
+    }
+    if (!resolved.path && !source.inlineLink && target.EndsWith(".")) {
         target.RemoveLast();
         resolved = ResolvePath(target, document_.Path());
+        if (!resolved.path && FindAnchor(*editor_, target)) return true;
     }
     if (!resolved.path) {
         // A local fragment can contain URI punctuation, including ':' and '@'.
-        if (target.StartsWith("#")) {
-            FindAnchor(*editor_, target);
-            return true;
-        }
+        if (target.StartsWith("#")) return true;
         const auto normalized = TrimSchemePrefix(target);
         if (normalized != target) {
             // A location colon cannot introduce a scheme after discarding
@@ -406,14 +571,12 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
     const auto& location = resolved.location;
     if (containingFolder) {
         if (path) return ShowContainingFolder(*path);
-        // The original can still navigate a local anchor, but never hands
-        // an unresolved folder request to a browser or mail handler.
-        FindAnchor(*editor_, target);
+        // Never hand an unresolved folder request to a browser or mail handler.
         return true;
     }
     if (path && !wxDirExists(*path)) {
         const wxFileName name(*path);
-        const auto extension = name.GetExt().Lower();
+        const auto extension = LowerAscii(name.GetExt());
         SyntaxDetectionOptions detection;
         detection.extensions = Preferences().schemeExtensions;
         detection.favoriteSchemes = Preferences().favoriteSchemes;
@@ -435,7 +598,6 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
         wxString error;
         return LaunchDesktopTarget(*this, external, path ? wxFileName(*path).GetPath() : wxGetCwd(), error);
     }
-    FindAnchor(*editor_, target);
     return true;
 }
 bool EditorFrame::OpenContainingFolder() {

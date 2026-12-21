@@ -278,6 +278,23 @@ void CheckDocumentStatus(EditorFrame* frame) {
                 status->GetStatusText(2) == "Ch 4 / 3" && status->GetStatusText(3) == "Sel 0 / 0" &&
                 status->GetStatusText(4) == "SelLn 0" && status->GetStatusText(5) == "Fnd 0",
             "original line, column, scalar, selection and match fields follow tabs and Unicode");
+    editor->Send(SetTabWidth, 8);
+    NativePaint::Complete(editor);
+    const auto wide = status->GetStatusText(StatusField::Column);
+    editor->Send(SetTabWidth, 4);
+    NativePaint::Complete(editor);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    NativePaint::Complete(editor);
+    const auto lf = status->GetStatusText(StatusField::Eol);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Cr));
+    NativePaint::Complete(editor);
+    const auto cr = status->GetStatusText(StatusField::Eol);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    NativePaint::Complete(editor);
+    Require(wide == "Col 11 / 10" && status->GetStatusText(StatusField::Column) == "Col 7 / 6",
+            "changing the tab width updates the column without moving the caret");
+    Require(lf == "LF" && cr == "CR" && status->GetStatusText(StatusField::Eol) == "CR+LF",
+            "the EOL field follows mode changes without a document edit");
     editor->Send(SetSel, 0, 13);
     NativePaint::Complete(editor);
     Require(status->GetStatusText(3) == "Sel 8 / 13" && status->GetStatusText(4) == "SelLn 2",
@@ -645,11 +662,22 @@ void CheckMultipleSelectionStatus(const EditorFrame* frame) {
     Require(status->GetStatusText(3) == "Sel 1 / 6", "multiple selection combines selected bytes and CRLF "
                                                      "separator with original main-range scalar count");
     editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(" / "));
+    NativePaint::Complete(editor);
+    Require(status->GetStatusText(StatusField::Selection) == "Sel 1 / 7",
+            "changing only the copy separator refreshes the selected byte count");
     editor->Send(SetSelectionNCaret, 1, 13);
     NativePaint::Complete(editor);
     Require(status->GetStatusText(3) == "Sel 2 / 11",
             "multiple selection byte count follows the configured copy separator");
     editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(""));
+    NativePaint::Complete(editor);
+    Require(status->GetStatusText(StatusField::Selection) == "Sel 2 / 10",
+            "clearing the copy separator restores the document EOL byte count");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    NativePaint::Complete(editor);
+    Require(status->GetStatusText(StatusField::Selection) == "Sel 2 / 9",
+            "changing only the document EOL updates the default selection separator length");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
 }
 
 #ifdef __WXMSW__

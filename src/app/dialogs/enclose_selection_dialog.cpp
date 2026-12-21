@@ -10,6 +10,7 @@
 #include <wx/textctrl.h>
 
 void ShowEncloseSelectionDialog(wxWindow* parent, EditorControl& editor, wxString& before, wxString& after) {
+    const auto targetIsCurrent = editor.CaptureEditTargetCheck();
     // Original Edit.cpp::EditEncloseSelectionDlgProc and IDD_ENCLOSESELECTION.
     wxDialog dialog(parent, wxID_ANY, _("Enclose Selection"), wxDefaultPosition, wxDefaultSize,
                     wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
@@ -23,10 +24,10 @@ void ShowEncloseSelectionDialog(wxWindow* parent, EditorControl& editor, wxStrin
     dialog.CentreOnParent();
     dialog.Bind(
         wxEVT_BUTTON,
-        [prefix, suffix, &before, &after, &editor, &dialog](wxCommandEvent&) {
+        [prefix, suffix, &before, &after, &editor, &dialog, &targetIsCurrent](wxCommandEvent&) {
             before = ReadWinEditInput(*prefix);
             after = ReadWinEditInput(*suffix);
-            if (!editor.EncloseSelection(before, after)) ShowRectangularSelectionWarning(&dialog);
+            if (targetIsCurrent() && !editor.EncloseSelection(before, after)) ShowRectangularSelectionWarning(&dialog);
             dialog.EndModal(wxID_OK);
         },
         wxID_OK);

@@ -209,7 +209,9 @@ void SetField(wxStatusBar& status, int field, const wxString& text) {
 void EditorFrame::UpdateCaretStatus() {
     using enum Scintilla::Message;
     auto& status = *GetStatusBar();
-    const auto caret = editor_->Send(GetCurrentPos);
+    // The two counts must meet at a character boundary, even for a byte-based selection.
+    const auto position = editor_->Send(GetCurrentPos);
+    const auto caret = position < editor_->Send(GetLength) ? editor_->Send(PositionBefore, position + 1) : position;
     const auto line = editor_->Send(LineFromPosition, caret);
     const auto start = editor_->Send(PositionFromLine, line);
     Scintilla::TextToFindFull count{{start, caret}, nullptr, 0, {0, 0}};
@@ -263,7 +265,9 @@ void EditorFrame::UpdateCaretStatus() {
 void EditorFrame::UpdatePositionStatus(std::optional<EditorStateChange> change) {
     using enum Scintilla::Message;
     auto& status = *GetStatusBar();
-    if (!change || change == EditorStateChange::Selection || change == EditorStateChange::Text) UpdateCaretStatus();
+    if (!change || change == EditorStateChange::Selection || change == EditorStateChange::Text ||
+        change == EditorStateChange::LineSettings)
+        UpdateCaretStatus();
     if (!change || change == EditorStateChange::Matches) {
         const auto& marking = editor_->Occurrences();
         const auto count = Number(static_cast<intptr_t>(marking.MatchCount()));
@@ -274,8 +278,9 @@ void EditorFrame::UpdatePositionStatus(std::optional<EditorStateChange> change) 
         // TRANSLATORS: IDS_STATUSITEM_FORMAT syntax-name suffix for a manually selected scheme, including its space.
         const auto suffix = document_.LanguageOverride() ? _(" (override)") : wxString{};
         SetField(status, StatusField::Scheme, LanguageName(document_.EffectiveLanguage()) + suffix);
-        SetField(status, StatusField::Eol, EolLabel(static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode))));
     }
+    if (!change || change == EditorStateChange::LineSettings)
+        SetField(status, StatusField::Eol, EolLabel(static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode))));
     if (!change || change == EditorStateChange::Zoom)
         SetField(status, StatusField::Zoom, wxString::Format("%lld%%", static_cast<long long>(editor_->Send(GetZoom))));
     if (!change || change == EditorStateChange::Text)

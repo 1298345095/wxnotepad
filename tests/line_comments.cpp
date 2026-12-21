@@ -100,6 +100,27 @@ void ProtectedMarkers(EditorControl* editor) {
     editor->ToggleLineComments("//", true);
     Require(TestEditor::Text(editor) == "// word" && !editor->Send(CanUndo), "a locked prefix stays intact");
     Range(editor, 6, 3);
+    TestEditor::ResetStream(editor, "  word", 5, 2);
+    style.Protect(1);
+    style.Protect(2);
+    editor->ToggleLineComments("//", true);
+    Require(TestEditor::Text(editor) == "  word" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "a comment prefix cannot split protected indentation and text");
+    Range(editor, 5, 2);
+    for (const std::string row : {"  two", "    // two", " "}) {
+        const std::string before = "  one\n" + row + "\n  three";
+        TestEditor::ResetStream(editor, before.c_str(), before.size(), 0);
+        const auto position = row == " " ? 7 : 8;
+        style.Protect(position - 1);
+        style.Protect(position);
+        editor->ToggleLineComments("//", true);
+        const auto after = "  // one\n" + row + "\n  // three";
+        Require(TestEditor::Text(editor) == after, "skip a locked marker position but still comment editable lines");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo both editable prefixes together");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "redo skips the protected row");
+    }
 }
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;

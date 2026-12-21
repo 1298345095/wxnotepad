@@ -3,6 +3,7 @@
 #include "editor/go_to_location.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/target_edit.h"
 #include <algorithm>
 #include <iterator>
 #include <limits>
@@ -222,7 +223,8 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
 
 bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
     if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return true;
-    const bool inserting = edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
+    const bool inserting =
+        edit == StreamEdit::Insert || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
     const bool mainOnly = FiltersStreamRanges(edit) && !(inserting && sel.Empty());
@@ -231,11 +233,19 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;
         auto range = sel.Range(i);
+        // ReplaceSel and Paste Once can clear secondary selections, but
+        // never insert at a secondary caret.
+        if (edit == StreamEdit::InsertMain && i != sel.Main() && range.Empty()) continue;
         if (deleting && range.Empty()) {
             // Resolve carets on the same character before the first edit
             // exposes its neighbor. Backspace uses the far edge, overtype the near one.
             const auto pos = range.caret.Position();
             const auto fixed = CharacterBoundary(pos, edit == StreamEdit::Backspace ? 1 : -1);
+            // At a line ending InsertCharacter inserts without calling
+            // DeleteCharacterAt, so its protection check does not run.
+            if (edit == StreamEdit::Overtype && vs.ProtectionActive() && pdoc->IsPositionInLineEnd(fixed) &&
+                IsProtectedEdit(window_, fixed, fixed))
+                return false;
             if (fixed == pos) continue;
             if (vs.ProtectionActive() && window_.IsNativeTrailByte(pos) &&
                 RangeContainsProtected(window_.NativeCharacterBoundary(pos, -1),
@@ -244,9 +254,21 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             range = core::SelectionRange(fixed);
             adjusted.removeDuplicates = true;
         } else {
-            if (!range.Length() && !(inserting && range.Empty())) continue;
+            if (!range.Length()) {
+                // A purely virtual selection collapses before any document
+                // notification can record its other endpoint for Undo.
+                if (!range.Empty()) adjusted.hasVirtualSelection = true;
+                if (!inserting && edit != StreamEdit::Overtype) continue;
+            }
             // Mappings preserve a selection of an individual CR or LF.
             AlignCharacterRange(range, edit != StreamEdit::MapText);
+            // Carets and virtual selections have no protected bytes. Check
+            // the actual insertion point, after aligning split characters.
+            if (vs.ProtectionActive() && !range.Length() &&
+                (i == sel.Main() || (edit != StreamEdit::InsertMain && !FiltersStreamRanges(edit)))) {
+                const auto pos = range.caret.Position();
+                if (IsProtectedEdit(window_, pos, pos)) return false;
+            }
         }
         if (range == sel.Range(i)) continue;
         // Check the newly included byte before changing any selection.

@@ -6,6 +6,7 @@
 #include <wx/translation.h>
 #include "search/search_limits.h"
 #include "editor/editor_control.h"
+#include "editor/platform/clipboard.h"
 #include "search/find_text.h"
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -15,11 +16,25 @@
 #include <wx/textctrl.h>
 #include <wx/msgdlg.h>
 #include <wx/utils.h>
-#include <wx/clipbrd.h>
-#include <wx/dataobj.h>
 #include <wx/hyperlink.h>
 #include <array>
 #include <utility>
+
+namespace {
+#ifdef __WXMSW__
+// wxTextCtrl normalizes CR and CRLF to LF even in single-line controls.
+// Read the native text for both submission and ChangeValue's equality check.
+class SearchTextCtrl final : public wxTextCtrl {
+public:
+    using wxTextCtrl::wxTextCtrl;
+
+private:
+    wxString DoGetValue() const override { return wxTextEntry::DoGetValue(); }
+};
+#else
+using SearchTextCtrl = wxTextCtrl;
+#endif
+} // namespace
 
 FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, SearchSession& search,
                                      std::function<void(const FindResult&)> reportFind,
@@ -40,7 +55,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     const int gap = FromDIP(DialogLayout::GapDip);
     auto fields = std::make_unique<wxBoxSizer>(wxVERTICAL);
     fields->Add(new wxStaticText(this, wxID_ANY, _("Find &what:")), 0, wxBOTTOM, gap);
-    query_ = new wxTextCtrl(this, wxID_ANY, request.query, wxDefaultPosition, FromDIP(wxSize(320, -1)), textStyle);
+    query_ = new SearchTextCtrl(this, wxID_ANY, request.query, wxDefaultPosition, FromDIP(wxSize(320, -1)), textStyle);
     query_->SetMaxLength(0);
     query_->SetMinSize(wxSize(FromDIP(320), query_->GetCharHeight() + FromDIP(12)));
     query_->SetName("Find query");
@@ -60,7 +75,6 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     wordStart_->SetValue(request.options.wordStart);
     regularExpression_ = new wxCheckBox(this, wxID_ANY, _("Regular &expression"));
     regularExpression_->SetName("Regular expression");
-    regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
     // TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
     boostRegex_ = new wxCheckBox(this, wxID_ANY, _("Use Boost Regex"));
     boostRegex_->SetName("Use Boost Regex");
@@ -71,15 +85,14 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     dotAll_->SetValue(request.options.dotAll);
     transformBackslashes_ = new wxCheckBox(this, wxID_ANY, _("Transform &backslashes"));
     transformBackslashes_->SetName("Transform backslashes");
-    transformBackslashes_->SetValue(request.options.transformBackslashes);
     wildcardSearch_ = new wxCheckBox(this, wxID_ANY, _("&Wildcard search"));
     wildcardSearch_->SetName("Wildcard search");
-    wildcardSearch_->SetValue(request.options.wildcardSearch);
+    RestoreSearchMode();
     wildcardSearch_->SetToolTip(_("* matches zero or more characters; ? matches exactly one character."));
     replacementLabel_ = new wxStaticText(this, wxID_ANY, _("Replace &with:"));
     fields->Add(replacementLabel_, 0, wxBOTTOM, gap);
     replacement_ =
-        new wxTextCtrl(this, wxID_ANY, request.replacement, wxDefaultPosition, FromDIP(wxSize(320, -1)), textStyle);
+        new SearchTextCtrl(this, wxID_ANY, request.replacement, wxDefaultPosition, FromDIP(wxSize(320, -1)), textStyle);
     replacement_->SetMaxLength(0);
     replacement_->SetMinSize(wxSize(FromDIP(320), replacement_->GetCharHeight() + FromDIP(12)));
     replacement_->SetName("Replacement text");
@@ -374,11 +387,9 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
         matchCase_->SetValue(request.options.matchCase);
         wholeWord_->SetValue(request.options.wholeWord);
         wordStart_->SetValue(request.options.wordStart);
-        regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
+        RestoreSearchMode();
         boostRegex_->SetValue(request.preferBoostRegex);
         dotAll_->SetValue(request.options.dotAll);
-        transformBackslashes_->SetValue(seededTransform_.value_or(request.options.transformBackslashes));
-        wildcardSearch_->SetValue(request.options.wildcardSearch);
         wrapAround_->SetValue(request.wrapAround);
         bookmarkMatchedLines_->SetValue(request.bookmarkMatchedLines);
     }
@@ -409,19 +420,28 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
     focus->SelectAll();
 }
 
+void FindReplaceDialog::RestoreSearchMode() {
+    // Old startup searches could save incompatible flags. Keep the original
+    // dialog's wildcard priority and let an active regex handle its own escapes.
+    const auto& options = search_.Request().options;
+    const bool regex = options.regularExpression && !options.wildcardSearch;
+    wildcardSearch_->SetValue(options.wildcardSearch);
+    regularExpression_->SetValue(regex);
+    transformBackslashes_->SetValue(!regex && seededTransform_.value_or(options.transformBackslashes));
+}
+
 bool FindReplaceDialog::SeedQuery(bool firstTime) {
     // Pinned Edit.cpp::CopySelectionAsFindText and Helpers.cpp::AddBackslashW.
     wxString text;
     if (selectionOptions_ & SelectOption_CopySelectionAsFindText)
         text = search_.SelectionAsFindText(SearchLimits::SelectionBytes).value_or(wxString{});
     const bool selected = !text.empty();
-    if (!selected && firstTime && (selectionOptions_ & SelectOption_CopyPasteBufferAsFindText) &&
-        wxTheClipboard->Open()) {
-        wxTextDataObject data;
-        if (wxTheClipboard->IsSupported(wxDF_UNICODETEXT) && wxTheClipboard->GetData(data)) {
+    if (!selected && firstTime && (selectionOptions_ & SelectOption_CopyPasteBufferAsFindText)) {
+        // Keep real empty rectangle rows but omit GTK's extra shape marker.
+        if (const auto data = EditorClipboard::ReadPlainText(editor_)) {
             // Original EditGetClipboardTextW normalizes clipboard line endings
             // to the document's insertion mode before AddBackslashW.
-            text = data.GetText();
+            text = wxString::FromUTF8(*data);
             text.Replace("\r\n", "\n");
             text.Replace("\r", "\n");
             const auto mode = static_cast<Scintilla::EndOfLine>(editor_.Send(Scintilla::Message::GetEOLMode));
@@ -430,10 +450,9 @@ bool FindReplaceDialog::SeedQuery(bool firstTime) {
             else if (mode == Scintilla::EndOfLine::Cr)
                 text.Replace("\n", "\r");
         }
-        wxTheClipboard->Close();
     }
     if (firstTime && !text.empty()) {
-        const bool regex = search_.Request().options.regularExpression;
+        const bool regex = regularExpression_->GetValue();
         const auto escaped = EscapeFindText(text, {.regexPattern = regex});
         // Seeding a draft must not reinterpret the previous F3/F4 request on Cancel.
         seededTransform_ = escaped.controls && !regex;

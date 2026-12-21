@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include <array>
 #include "native_key_helpers.h"
@@ -404,7 +405,7 @@ void NativeEolAndRecall(EditorFrame* frame) {
                         "accepted multiline values and enabled Skip Empty Lines are recalled");
                 first = false;
             }
-            Field(dialog, "Prefix text to lines")->SetValue(wxString::FromUTF8("中\n"));
+            Field(dialog, "Prefix text to lines")->SetValue(wxString::FromUTF8("中\r\n"));
             Field(dialog, "Append text to lines")->SetValue(wxString::FromUTF8("\n文"));
             NativeSearch::Toggle(Skip(dialog), false);
             NativeSearch::Click(dialog, wxID_OK);
@@ -466,6 +467,28 @@ public:
 };
 void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const auto pos : {3, 5, 6}) {
+            TestEditor::ResetStream(editor, "aa\nbb\ncc", 8, 0);
+            style.Protect(pos - 1);
+            style.Protect(pos);
+            editor->ModifyLines("[", "]");
+            Require(TestEditor::Text(editor) == "aa\nbb\ncc" && !editor->Send(Message::CanUndo) &&
+                        !editor->Send(Message::GetModify),
+                    "a protected insertion on a later row prevents partial Modify Lines edits");
+            TestEditor::RequireSelection(editor, 8, 0, "blocked Modify Lines retains reversed selection");
+            const bool prefixBlocked = pos != 5;
+            editor->ModifyLines(prefixBlocked ? "" : "[", prefixBlocked ? "]" : "");
+            Require(TestEditor::Text(editor) == (prefixBlocked ? "aa]\nbb]\ncc]" : "[aa\n[bb\n[cc"),
+                    "a protected unused field does not block the opposite side");
+        }
+        TestEditor::ResetStream(editor, "aa\n\ncc", 0, 6);
+        style.Protect(2);
+        style.Protect(3);
+        editor->ModifyLines("[", "]", true);
+        Require(TestEditor::Text(editor) == "[aa]\n\n[cc]", "skipped empty lines need no editable insertion point");
+    }
     TestEditor::RequireThinRectangleUnchanged(
         editor, [&] { Require(!editor->ModifyLines("[", "]"), "Modify Lines rejects a thin rectangle"); },
         "line prefixes and suffixes preserve thin rectangular carets");
@@ -506,6 +529,15 @@ void Protection(EditorFrame* frame) {
                 !editor->Send(Message::GetModify),
             "core read-only protection rejects insertion and preserves save point");
     TestEditor::RequireSelection(editor, 0, 5, "read-only command retains original whole-line selection repair");
+    editor->Send(Message::SetSel, 1, 4);
+    Visit(frame, [editor](wxDialog* dialog) {
+        editor->Send(Message::SetReadOnly, 0);
+        NativeSearch::Click(dialog, wxID_OK);
+    });
+    Require(TestEditor::Text(editor) == "ab\ncd" && !editor->Send(Message::CanUndo) &&
+                !editor->Send(Message::GetModify),
+            "Modify Lines opened read-only cannot edit a newly writable document");
+    TestEditor::RequireSelection(editor, 1, 4, "a change of access mode cancels whole-line selection repair");
     TestEditor::ResetStream(editor, "\n\n", 0, 2);
     editor->ModifyLines("[", "]", true);
     Require(TestEditor::Text(editor) == "\n\n" && !editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify),

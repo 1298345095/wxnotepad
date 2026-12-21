@@ -89,7 +89,7 @@ MissingFileResult ConfirmCreateMissingFile(wxWindow* parent, const wxString& pat
     {
         const wxLogNull quiet;
         wxFile file;
-        created = file.Create(path, false) && file.Close();
+        created = file.Create(path, false, wxS_IRUSR | wxS_IWUSR) && file.Close();
     }
     if (created) return Created;
     // TRANSLATORS: New wxnotepad file-creation failure in the original IDS_ASK_CREATE workflow.

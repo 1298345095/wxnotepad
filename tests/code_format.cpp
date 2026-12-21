@@ -79,6 +79,14 @@ void Check(EditorControl* editor, State state) {
             if (state.caret > static_cast<intptr_t>(space)) --state.caret;
         }
     }
+    // Original Pretty inserts a text node before {foo} and a newline
+    // after it. Keep the captured bytes intact on disk.
+    if (expected.starts_with("<div a = 'x y'> {") && expected.ends_with("</div>")) {
+        const auto oldEnd = static_cast<intptr_t>(expected.size());
+        expected = "<div a = 'x y'>{foo}</div>";
+        if (state.anchor == oldEnd) state.anchor = static_cast<intptr_t>(expected.size());
+        if (state.caret == oldEnd) state.caret = static_cast<intptr_t>(expected.size());
+    }
     const auto actual = TestEditor::Text(editor);
     if (actual != expected) std::println(stderr, "Formatter bytes: expected [{}], actual [{}]", expected, actual);
     Require(actual == expected, "formatter matches expected bytes");
@@ -150,6 +158,61 @@ void CssEscapedCharacters(EditorFrame* frame) {
         }
     }
     Require(correct, "CSS escaped characters remain part of the selector");
+}
+void CssDescendantTypes(EditorFrame* frame) {
+    Choose(frame, SyntaxLanguage::Css);
+    for (const std::string selector :
+         {":is([open] a:hover)", ":is(* a:hover)", ":is(:not(.gone) a:hover)", ":not([hidden] span)", ":has([open] a)",
+          ":is([open] *)", ":is([open] :hover)", "[open] \\61", "* \\61", ":not(.gone) \\61", "[hidden] |a",
+          "section |a", "* |a", ":is([open] |a)", "[open] svg|a", ":is([open] svg|a)", "section |*"}) {
+        auto spaced = selector;
+        spaced.insert(selector.find(' '), 2, ' ');
+        CheckCssSpacing(frame, "@media print { " + spaced + " { color : red; } }",
+                        [&](const std::string& text) { return text.contains(selector) || text.contains(spaced); });
+    }
+    for (const std::string selector : {"svg|a", "[lang|=en]", "col||td"}) {
+        CheckCssSpacing(frame, selector + " { color : red; }", [&](const std::string& text) {
+            return text.starts_with(selector) || (selector == "col||td" && text.starts_with("col || td"));
+        });
+    }
+}
+void CssNestedSelectors(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::Css);
+    bool correct = true;
+    for (const std::string selector :
+         {"a::before", "button::after", "a ::before", "a:not(button:hover)", "div:is(a:focus)", "a:has(span:hover)",
+          ":where(a:hover)", "a:\\68 over", "a :is(b :focus)", "a:hover::before", ":is(a:not(b:hover):focus)"}) {
+        const std::string prefix = "@media print {    ";
+        const auto input = prefix + selector + " { color : red; } }";
+        for (const bool pretty : {false, true}) {
+            for (const auto end :
+                 {size_t{0}, prefix.size() + selector.find(':') + 1, prefix.size() + selector.size()}) {
+                TestEditor::ResetStream(editor, input.c_str(), end, 0);
+                NativeSearch::Command(frame, Command(frame, pretty));
+                const auto actual = TestEditor::Text(editor);
+                if (!actual.contains(selector)) {
+                    std::println(stderr, "Nested CSS {} {} changed <{}> to <{}>", pretty, end, selector, actual);
+                    correct = false;
+                }
+                if (actual != input) editor->Send(Undo);
+                Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "undo restores the CSS selector");
+            }
+        }
+    }
+    Require(correct, "nested CSS pseudo selectors keep their colons");
+    CheckCssSpacing(frame, "@media print { a:is(b   :focus) { color:red; } }", [](const std::string& text) {
+        return text.contains("a:is(b :focus)") || text.contains("a:is(b   :focus)");
+    });
+    for (const auto function : {"selector", "SELECTOR"}) {
+        const auto input = std::string("@supports ") + function + "(a:hover) { a { color:red; } }";
+        CheckCssSpacing(frame, input, [](const std::string& text) { return text.contains("(a:hover)"); });
+    }
+    TestEditor::ResetStream(editor, "@media (orientation:landscape) and (width:40em) { a { color:red; } }");
+    NativeSearch::Command(frame, Command(frame, true));
+    const auto media = TestEditor::Text(editor);
+    Require(media.contains("orientation: landscape") && media.contains("width: 40em"),
+            "media conditions retain property spacing");
 }
 void PrettyAfterLineComment(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -305,6 +368,117 @@ void ScriptHeader(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == header && !editor->Send(CanUndo), "a header alone has nothing to compress");
 }
 
+void UnicodeCommentTemplates(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    for (const char* separator : {"\xe2\x80\xa8", "\xe2\x80\xa9"}) {
+        const std::string prefix = "x   =  1;// note";
+        const auto suffix = std::string(separator) + "const t=`one\n    two   words`;";
+        const auto script = prefix + suffix;
+        for (const bool pretty : {false, true}) {
+            for (const auto start : {size_t{0}, prefix.size() - 2, script.find("    two")}) {
+                TestEditor::ResetStream(editor, script.c_str(), start, start ? script.size() : 0);
+                NativeSearch::Command(frame, Command(frame, pretty));
+                const auto actual = TestEditor::Text(editor);
+                Require(actual.ends_with(suffix), "Unicode comment terminators preserve raw multiline template text");
+                if (!start) Require(actual != script, "the code preceding the line comment is still formatted");
+                if (actual == script) {
+                    Require(!editor->Send(CanUndo), "skipping an ambiguous range leaves history untouched");
+                    continue;
+                }
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == script && !editor->Send(CanUndo), "undo restores the template");
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == actual, "redo preserves template spacing");
+            }
+            for (const auto& before :
+                 {std::string("/*") + separator + "*/\n", std::string("const s='") + separator + "';\n"}) {
+                const auto input = before + "x    =     1;";
+                TestEditor::ResetStream(editor, input.c_str(), before.size(), input.size());
+                NativeSearch::Command(frame, Command(frame, pretty));
+                const auto actual = TestEditor::Text(editor);
+                Require(actual.starts_with(before) && actual != input,
+                        "a separator in a block comment or string permits formatting the next selection");
+            }
+        }
+    }
+}
+
+void PrettyUnarySigns(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    for (const auto* expression : {"+ +y", "- -y", "+ ++y", "- --y", "+ +1", "- -1"}) {
+        const std::string source = std::string("const x=") + expression + ";";
+        for (const bool selected : {false, true}) {
+            TestEditor::ResetStream(editor, source.c_str(), selected ? source.size() - 1 : 0, 0);
+            NativeSearch::Command(frame, Command(frame, true));
+            const auto actual = TestEditor::Text(editor);
+            Require(actual.contains(expression) && actual != source, "Pretty keeps unary signs separate");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == source && !editor->Send(CanUndo), "Undo restores unary signs");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == actual, "Redo keeps unary signs separate");
+        }
+    }
+}
+void PrettyPartialTemplates(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    bool correct = true;
+    for (const std::string suffix : {"tail", "${y}", "\\n", "", "  text"}) {
+        const std::string source = "const result=tag`head${x+1}" + suffix + "`;";
+        const auto dollar = source.find('$');
+        const auto afterBrace = source.find('}') + 1;
+        for (const auto start : {dollar, dollar + 1, dollar + 2}) {
+            for (const auto end : {afterBrace, source.size()}) {
+                TestEditor::ResetStream(editor, source.c_str(), end, start);
+                NativeSearch::Command(frame, Command(frame, true));
+                const auto actual = TestEditor::Text(editor);
+                if (!actual.contains("tag`head${x + 1}" + suffix + "`")) {
+                    std::println(stderr, "Pretty {}..{} changed <{}> to <{}>", start, end, source, actual);
+                    correct = false;
+                }
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == source && !editor->Send(CanUndo), "undo restores the template");
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == actual, "redo keeps the literal suffix");
+            }
+        }
+    }
+    Require(correct, "partial Pretty preserves the literal following an interpolation");
+}
+void PrettyJsxChildren(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::Jsx);
+    bool correct = true;
+    for (const std::string body : {"{name}", "Hi {name} world", "({name})", "{a}{name}!", "<br/>{name} end",
+                                   "{name}<b>!</b>", " {name}  ", "{name}!"}) {
+        const auto markup = "<p>" + body + "</p>";
+        const auto input = "const view=" + markup + ";";
+        const auto open = input.find("{name}");
+        const auto close = open + std::string_view("{name}").size();
+        for (const auto& [start, end] : {std::pair{size_t{0}, size_t{0}}, std::pair{open, input.size()},
+                                         std::pair{size_t{0}, close}, std::pair{open, close}}) {
+            TestEditor::ResetStream(editor, input.c_str(), end, start, Scintilla::EndOfLine::Lf);
+            NativeSearch::Command(frame, Command(frame, true));
+            const auto actual = TestEditor::Text(editor);
+            if (!actual.contains(markup)) {
+                std::println(stderr, "JSX Pretty {}..{} changed <{}> to <{}>", start, end, markup, actual);
+                correct = false;
+            }
+            if (actual == input) continue;
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "undo restores JSX children");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == actual, "redo preserves JSX child spacing");
+        }
+    }
+    Require(correct, "Pretty preserves JSX text next to child expressions");
+    TestEditor::ResetStream(editor, "const view=<p>{n+1} items <b>{n+2}</b></p>;");
+    NativeSearch::Command(frame, Command(frame, true));
+    Require(TestEditor::Text(editor).contains("<p>{n + 1} items <b>{n + 2}</b></p>"),
+            "Pretty still formats JavaScript expressions inside nested JSX");
+}
 void TemplateContinuations(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
@@ -337,10 +511,20 @@ void PartialComments(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
     for (const auto& [language, marked, expected] : {
+             std::tuple{SyntaxLanguage::JavaScript, "[x   = 1;/* keep\n]run(); */", "x=1;/* keep\nrun(); */"},
+             std::tuple{SyntaxLanguage::Json, "[{ \"x\": 1 }/* keep\r\n]true */", "{\"x\":1}/* keep\r\ntrue */"},
+             std::tuple{SyntaxLanguage::Css, "[a { color: red; }/* keep\r].b {} */", "a{color:red;}/* keep\r.b {} */"},
              std::tuple{SyntaxLanguage::JavaScript, "/* no[te */const  x = 1;]", "/* note */const x=1;"},
              std::tuple{SyntaxLanguage::JavaScript, "[const  x = 1;/* no]te */", "const x=1;/* note */"},
              std::tuple{SyntaxLanguage::JavaScript, "/* a *[/let  x = 1;/]* b */", "/* a */let x=1;/* b */"},
              std::tuple{SyntaxLanguage::JavaScript, "/* a */[/* b */let  x = 1;]", "/* a */let x=1;"},
+             std::tuple{SyntaxLanguage::JavaScript, "/[*/ note */let  x = 1;]", "/*/ note */let x=1;"},
+             std::tuple{SyntaxLanguage::JavaScript, "/*[/ note */let  x = 1;]", "/*/ note */let x=1;"},
+             std::tuple{SyntaxLanguage::JavaScript, "/* a /[/* b */let  x = 1;]", "/* a //* b */let x=1;"},
+             std::tuple{SyntaxLanguage::JavaScript, "[let  x = 1;/*/ no]te */", "let x=1;/*/ note */"},
+             std::tuple{SyntaxLanguage::JavaScript, "[let  x = 1;/*/]/* b */", "let x=1;/*//* b */"},
+             std::tuple{SyntaxLanguage::Css, "/*[/ note */a { color: red; }]", "/*/ note */a{color:red;}"},
+             std::tuple{SyntaxLanguage::Json, "[{ \"x\": 1 }/*/ no]te */", "{\"x\":1}/*/ note */"},
              std::tuple{SyntaxLanguage::JavaScript, "/* a *[ gap ]/ disabled(); */", "/* a * gap / disabled(); */"},
              std::tuple{SyntaxLanguage::Css, "/* a *[ gap ]/ .hidden {} */", "/* a * gap / .hidden {} */"},
              std::tuple{SyntaxLanguage::Json, "/* a *[ gap ]/ false */ true", "/* a * gap / false */ true"},
@@ -377,6 +561,8 @@ void PartialComments(EditorFrame* frame) {
         const auto end = input.find(']');
         input.erase(end, 1);
         TestEditor::ResetStream(editor, input.c_str(), end, start);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
         NativeSearch::Command(frame, Command(frame, false));
         const auto actual = TestEditor::Text(editor);
         if (actual != expected) {
@@ -386,8 +572,65 @@ void PartialComments(EditorFrame* frame) {
         if (input == expected) Require(!editor->Send(CanUndo), "unchanged comments create no undo step");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "Undo restores partial comments");
+        if (input != expected) {
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == expected, "Redo keeps partial comment delimiters");
+        }
     }
     Require(correct, "compression retains delimiters and line endings of partially selected comments");
+}
+
+void LongPartialComments(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    std::string prefix = "/*";
+    for (int line = 0; line < 4096; ++line)
+        prefix += "a long block comment\n";
+    for (const auto& [left, right, retained] : {
+             std::tuple{"continued", " still */", " still */"},
+             std::tuple{"*/", "/* drop */", ""},
+             std::tuple{"*//", "*/ note */", "*/ note */"},
+             std::tuple{"*//*", "/ note */", "/ note */"},
+             std::tuple{"*", "/", "/"},
+             std::tuple{"*//**/", "/* drop */", ""},
+         }) {
+        const auto before = prefix + left;
+        const auto input = before + right + "let  x = 1;";
+        const auto expected = before + retained + "let x=1;";
+        TestEditor::ResetStream(editor, input.c_str(), input.size(), before.size());
+        editor->Send(Colourise, 0, input.size());
+        editor->FormatCode(CodeFormatting::Compress, SyntaxFor(SyntaxLanguage::JavaScript));
+        Require(TestEditor::Text(editor) == expected, "partial compression honors long adjacent comment boundaries");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "undo restores long partial comments");
+    }
+}
+void EmptyMainRange(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    constexpr auto input = "let  x = 1; // keep\nif(x){x++;}";
+    bool intact = true;
+    for (const bool pretty : {false, true}) {
+        TestEditor::ResetStream(editor, input, 0, 0);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Undo);
+        editor->Send(SetSel, 6, 5);
+        editor->Send(AddSelection, 0, 0);
+        Require(editor->Send(GetMainSelection) == 1 && !editor->Send(GetSelectionEmpty) && editor->Send(CanRedo),
+                "a secondary range and a pending edit accompany the empty main caret");
+        NativeSearch::Command(frame, Command(frame, pretty));
+        if (TestEditor::Text(editor) != input || editor->Send(GetModify) || editor->Send(CanUndo) ||
+            !editor->Send(CanRedo) || editor->Send(GetSelections) != 2 || editor->Send(GetMainSelection) != 1 ||
+            editor->Send(GetSelectionNAnchor, 0) != 6 || editor->Send(GetSelectionNCaret, 0) != 5) {
+            std::println(stderr, "Empty main range, pretty={}: [{}]", pretty, TestEditor::Text(editor));
+            intact = false;
+            continue;
+        }
+        TestEditor::RequireSelection(editor, 0, 0, "the empty main caret stays in place");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == std::string(input) + "!", "the original edit remains redoable");
+    }
+    Require(intact, "a secondary selection must not trigger whole-document formatting");
 }
 
 void CapturedCommands(EditorFrame* frame) {
@@ -442,7 +685,15 @@ void CapturedCommands(EditorFrame* frame) {
         // The command must style unseen bytes itself; do not paint this input first.
         editor->Send(ClearDocumentStyle);
         editor->Send(StartStyling, 0);
-        const auto after = ReadState(row), undo = ReadState(row), redo = ReadState(row);
+        auto after = ReadState(row), undo = ReadState(row), redo = ReadState(row);
+        // The original expands an empty main range to the entire document
+        // despite the secondary selection. Preserve both ranges and the input.
+        if (mode == "empty-main") {
+            const State untouched{bytes, anchor, caret, false, false, false, 2, 0, 0};
+            after = untouched;
+            undo = untouched;
+            redo = untouched;
+        }
         try {
             NativeSearch::Command(frame, Command(frame, pretty));
             Check(editor, after);
@@ -583,11 +834,19 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "private compositor presents the owned application");
+                EmptyMainRange(frame);
                 PartialCharacters(frame);
                 ProtectedFormatting(frame);
                 ScriptHeader(frame);
+                UnicodeCommentTemplates(frame);
+                PrettyUnarySigns(frame);
+                PrettyPartialTemplates(frame);
+                PrettyJsxChildren(frame);
                 TemplateContinuations(frame);
                 PartialComments(frame);
+                LongPartialComments(frame);
+                CssNestedSelectors(frame);
+                CssDescendantTypes(frame);
                 PrettyAfterLineComment(frame);
                 CssSlashBeforeLineComment(frame);
                 CssEscapedCharacters(frame);

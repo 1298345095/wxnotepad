@@ -301,6 +301,7 @@ void TypingAndHistory(EditorFrame* frame, const FindControls& find) {
     Require(NativeSearch::Text(editor) == "one one\nX", "disabled additional-selection typing edits only main");
     editor->Send(Message::Undo);
     Require(NativeSearch::Text(editor) == "one one\none", "main-only typing retains its normal Undo behavior");
+    Selections(editor, {{0, 3}, {4, 7}, {8, 11}}, 2);
     editor->Send(Message::SetAdditionalSelectionTyping, 1);
     NativeSearch::Command(frame, wxID_FIND);
     std::puts("PASS: unchanged multiselection preference, actual native typing and Undo/Redo selections");

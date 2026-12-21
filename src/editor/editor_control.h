@@ -25,7 +25,7 @@
 #include <string_view>
 
 wxDECLARE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
-enum class EditorStateChange : uint8_t { Selection, Text, SavePoint, Zoom, Matches, Font };
+enum class EditorStateChange : uint8_t { Selection, Text, SavePoint, Zoom, Matches, Font, LineSettings };
 enum class SelectionFormat { Text, Binary };
 enum class SyntaxLanguage : uint8_t;
 struct SyntaxDefinition;
@@ -70,6 +70,9 @@ public:
                                          Scintilla::CharacterRangeFull range, Scintilla::Rectangle area);
     void SetColorCallTipMode(ColorCallTipMode mode);
     uint64_t DocumentRevision() const { return documentRevision_; }
+    // Recheck the document, access mode and all selections after a modal event loop.
+    // The returned predicate is valid only during this control's lifetime.
+    [[nodiscard]] std::function<bool()> CaptureEditTargetCheck() const;
     void QueueStateChange(EditorStateChange change);
     uint64_t SelectionRevision() const;
     uint64_t SelectionByteCount() const;

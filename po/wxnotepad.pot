@@ -246,6 +246,11 @@ msgstr ""
 msgid "&Column sort (rectangular selection)."
 msgstr ""
 
+#. TRANSLATORS: Go To Line column field for an empty document, with no byte positions.
+#: src/app/dialogs/go_to_line_dialog.cpp
+msgid "&Column:"
+msgstr ""
+
 #. TRANSLATORS: IDD_RUN command input label; the field accepts a program and its arguments.
 #. TRANSLATORS: IDD_RUN command input accessible name, matching its visible label.
 #: src/app/run_command.cpp

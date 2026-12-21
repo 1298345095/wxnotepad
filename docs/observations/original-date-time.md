@@ -41,7 +41,14 @@ fields. `original_date_time_literals` checks independent literal expectations
 for UTC-8 date rollover, the epoch, all four units and Unicode templates.
 The same executable's `--chinese` fixture checks literal Chinese host-locale
 default dates, time suffixes and month/weekday names when run with a private
-`zh_CN.UTF-8` locale. Its ordinary CTest case fixes `LC_ALL=C.UTF-8` on Linux.
+`zh_CN.UTF-8` locale. Private UTF-8 locales also exercise `--norwegian` (nb_NO),
+`--italian` (it_IT), `--croatian` (hr_HR), `--czech` (cs_CZ) and `--iso-date`
+(en_DK and en_SE). These check the clock prefix, date punctuation, spacing
+and removal of the ISO time separator and offset. The `--persian` fixture
+(fa_IR and az_IR) checks that the long date retains its closing direction
+marker. The `--tibetan` fixture (bo_CN and dz_BT) checks that both date forms
+omit the label preceding the seconds. The ordinary CTest case fixes
+`LC_ALL=C.UTF-8` on Linux.
 
 `original_date_time_insertion` drives all nine native menu entries and the two
 native shortcuts, checking independently sampled clock intervals. It also checks

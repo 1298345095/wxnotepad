@@ -263,9 +263,10 @@ void EditorFrame::AppendEncodingCommands(wxMenu* file) {
         wxEVT_MENU,
         [this](wxCommandEvent&) {
             const auto& preferences = Preferences();
-            if (const auto choice =
-                    ChooseCurrentEncoding(this, document_.CurrentEncoding(), false, preferences.windowLayoutRTL))
-                SelectEncoding(*choice);
+            const auto path = document_.Path();
+            const auto choice =
+                ChooseCurrentEncoding(this, document_.CurrentEncoding(), false, preferences.windowLayoutRTL);
+            if (choice && path == document_.Path()) SelectEncoding(*choice);
         },
         more);
     const int defaults = wxWindow::NewControlId();

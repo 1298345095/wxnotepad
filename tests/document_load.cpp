@@ -13,6 +13,9 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#ifndef __WXMSW__
+#include <sys/stat.h>
+#endif
 
 namespace {
 using Scintilla::Message;
@@ -64,6 +67,39 @@ struct State {
 };
 
 #ifndef __WXMSW__
+void PrivateDocumentCopies(EditorControl& editor) {
+    TestFiles::TemporaryRoot root;
+    const auto source = root.Path() / "private.txt";
+    const auto copy = root.Path() / "copy.txt";
+    const auto shared = root.Path() / "shared.txt";
+    DocumentSession document(editor);
+    OpenFixture(document, source, "private");
+    TestFiles::WriteBytes(shared, "replace");
+    Require(::chmod(source.c_str(), 0600) == 0 && ::chmod(shared.c_str(), 0640) == 0, "set known document modes");
+    const auto mask = ::umask(0);
+    wxON_BLOCK_EXIT1(umask, mask);
+    Require(document.SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
+                document.SaveCopy(TestFiles::Filename(shared)).status == SaveStatus::Saved,
+            "save a new copy and overwrite an existing copy");
+    const auto mode = [](const std::filesystem::path& path) {
+        struct stat info{};
+        Require(::stat(path.c_str(), &info) == 0, "read document permissions");
+        return info.st_mode & 0777;
+    };
+    Require(mode(shared) == 0640, "Save Copy retains an existing destination's access permissions");
+    Require(mode(copy) == 0600, "a new copy keeps private document contents accessible only to the owner");
+    for (const bool automatic : {false, true}) {
+        const auto backup = DocumentBackups::Write(TestFiles::Filename(source), "draft", automatic, Scintilla::CpUtf8,
+                                                   Scintilla::EndOfLine::Lf);
+        Require(backup.has_value(), "create a backup of the private document");
+        Require(mode(TestFiles::Utf8Path(backup->path.utf8_string())) == 0600,
+                "new manual and automatic backups are accessible only to the owner");
+    }
+    const auto saved = root.Path() / "saved.txt";
+    Require(document.SaveAs(TestFiles::Filename(saved)).status == SaveStatus::Saved && mode(saved) == 0600,
+            "ordinary Save As uses the same owner-only permissions");
+}
+
 void ParentAfterLink(EditorControl& editor) {
     TestFiles::TemporaryRoot root;
     const auto directory = root.Path() / "real";
@@ -231,6 +267,41 @@ void RelativeSaveDestinations(EditorControl& editor) {
     if (!retained || !saveAs || !copy)
         std::fprintf(stderr, "relative targets: save=%d saveAs=%d copy=%d\n", retained, saveAs, copy);
     Require(retained && saveAs && copy, "a working directory change must not redirect a save");
+}
+
+void CopySourceEncoding(EditorControl& editor) {
+    const TestFiles::TemporaryRoot root;
+    const auto source = root.Path() / "source.txt";
+    const auto copy = root.Path() / "copy.txt";
+    const auto path = TestFiles::Filename(source);
+    const EncodingChoice utf7(FileEncoding::Utf7);
+    DocumentSession document(editor);
+    OpenFixture(document, source, "中文");
+    Append(editor, "!");
+    Require(document.SelectEncoding(utf7), "select a seven-bit Save format");
+    const State before(document, editor);
+#ifndef __WXMSW__
+    std::filesystem::create_hard_link(source, copy);
+#endif
+    Require(document.SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
+                document.DiskSourceEncoding() == EncodingChoice(FileEncoding::Utf8) &&
+                TestFiles::Bytes(source) == "中文" && State(document, editor) == before,
+            "a separate copy leaves the relaunch source and live document unchanged");
+    Require(document.SaveCopy(path).status == SaveStatus::Saved && State(document, editor) == before &&
+                TestFiles::Bytes(source) == TestFiles::Bytes(copy),
+            "copy over the source writes the selected format without changing the save point");
+    const auto disk = document.DiskSourceEncoding();
+    Require(disk && document.Load(DocumentLoad::Open{path, *disk}).status == OpenStatus::Opened &&
+                Text(editor) == "中文!" && *disk == utf7,
+            "a relaunch after copying over the source must decode the bytes just written");
+#ifndef __WXMSW__
+    const auto link = root.Path() / "alias.txt";
+    std::filesystem::create_symlink(source, link);
+    const EncodingChoice utf8(FileEncoding::Utf8);
+    Require(document.SelectEncoding(utf8) && document.SaveCopy(TestFiles::Filename(link)).status == SaveStatus::Saved &&
+                document.DiskSourceEncoding() == utf8 && TestFiles::Bytes(source) == "中文!",
+            "copying through a symbolic link also changes the source format");
+#endif
 }
 
 void PathlessIntents(EditorControl& editor) {
@@ -501,10 +572,12 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
     }
 #ifndef __WXMSW__
     ParentAfterLink(editor);
+    PrivateDocumentCopies(editor);
 #endif
     LargeFileTransfers(editor);
     DocumentBufferFailures(editor);
     RelativeSaveDestinations(editor);
+    CopySourceEncoding(editor);
     PathlessIntents(editor);
     SourceIdentity(editor);
     DecisionOrder(editor);

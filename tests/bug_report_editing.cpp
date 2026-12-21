@@ -111,6 +111,9 @@ void RtfText(EditorControl& editor) {
     const auto partial = RichText(editor);
     Require(partial.contains(R"(e\u-3?\par)") && !partial.contains(R"(\u-10179?)"),
             "RTF does not decode a character using bytes beyond the selected range");
+    TestEditor::ResetStream(&editor, "before\nselected\nafter", 15, 7);
+    editor.Send(AddSelection, 0, 0);
+    Require(RichText(editor) == partial, "an empty main caret beside selected text must not export the entire file");
     TestEditor::ResetStream(&editor, "before\n\nafter", 7, 7);
     editor.SelectLines();
     Require(RichText(editor) == partial, "an empty line selection leaves the previous RTF clipboard intact");
@@ -243,11 +246,16 @@ void RtfCharsets(EditorControl& editor) {
     constexpr unsigned shiftJis = 932;
     const auto rtf = RichText(editor, shiftJis);
 #ifdef __WXMSW__
-    wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_RICH2);
-    PasteRtf(rich);
-    auto actual = rich.GetValue().utf8_string();
-    if (actual.ends_with('\n')) actual.pop_back();
-    Require(actual == "A表B", "native paste uses the character set of each run of the same font");
+    const auto pastedText = [&] {
+        wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                        wxTE_MULTILINE | wxTE_RICH2);
+        PasteRtf(rich);
+        auto actual = rich.GetValue().utf8_string();
+        if (actual.ends_with('\n')) actual.pop_back();
+        return actual;
+    };
+    Require(rtf.contains(R"(\'95\'5c)") && pastedText() == "A表B",
+            "a matching character set retains the native Shift-JIS pair and pastes its text");
 #endif
     Require(rtf.contains(R"(\fcharset204 Consolas;)") && rtf.contains(R"(\fcharset128 Consolas;)"),
             "RTF represents both character sets of a shared font family");
@@ -260,6 +268,19 @@ void RtfCharsets(EditorControl& editor) {
         Require(RichText(editor, shiftJis) == rtf,
                 "a style change on a continuation byte preserves the first byte's font and the complete character");
     }
+#ifdef __WXMSW__
+    constexpr unsigned westernAnsi = 1252;
+    constexpr unsigned gb18030 = 54936;
+    for (const auto& [page, text] :
+         {std::pair{shiftJis, "A表B"}, std::pair{westernAnsi, "AéB"}, std::pair{gb18030, "A😀B"}}) {
+        TestEditor::ResetStream(&editor, text);
+        editor.Send(SelectAll);
+        editor.Send(StartStyling, 0);
+        editor.Send(SetStyling, editor.Send(GetLength), 0);
+        Require(RichText(editor, page).contains(R"(\fcharset204 Consolas;)") && pastedText() == text,
+                "a font's Russian character set cannot reinterpret the document's native bytes");
+    }
+#endif
 }
 void RtfTabs(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "x\tY\tZ", 0, 5);
@@ -270,6 +291,26 @@ void RtfTabs(EditorControl& editor) {
             "successive expanded tabs advance to the correct four-column stops");
     Require(TestEditor::Text(&editor) == "x\tY\tZ" && !editor.Send(GetModify) && !editor.Send(CanUndo),
             "RTF export retains document text and history");
+    struct Fixture {
+        const char* prefix;
+        const char* expected;
+    };
+    for (const auto& [prefix, expected] :
+         {Fixture{"ab", "A B   C"}, Fixture{"line\r\nxy", "A B   C"}, Fixture{"\tx", "A  B   C"},
+          Fixture{"中", "A  B   C"}, Fixture{"😀", "A  B   C"}}) {
+        const auto text = std::string(prefix) + "A\tB\tC\nD\tE";
+        const auto start = static_cast<intptr_t>(std::string_view(prefix).size());
+        const auto end = static_cast<intptr_t>(text.size());
+        TestEditor::ResetStream(&editor, text.c_str(), end, start);
+        editor.Send(SetTabWidth, 4);
+        editor.Send(SetUseTabs, 0);
+        const auto rtf = RichText(editor);
+        Require(rtf.contains(expected) && rtf.contains("D   E"),
+                "partial RTF starts at the document column and resets tab stops after a newline");
+        TestEditor::RequireSelection(&editor, end, start, "RTF tab expansion preserves the reverse selection");
+    }
+    TestEditor::ResetStream(&editor, "x😀\tZ", 2, 7);
+    Require(RichText(editor).contains(R"(\u-3?  Z)"), "a clipped leading character advances only one column");
 }
 void RtfBackground(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "a\nbb\nc", 0, 6);

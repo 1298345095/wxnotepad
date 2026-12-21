@@ -84,6 +84,34 @@ void CheckMonitorLifetime(wxFrame& owner) {
     std::puts("PASS: repeated native watch refresh, pending Stop, restart and pending destruction");
 }
 
+void CheckUnsignedIntervals(wxFrame& owner) {
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "interval.txt";
+    const auto name = TestFiles::Filename(path);
+    const FileWatchingOptions quick{FileWatchingMode::AutoReload, TimerIntervalMs, TimerIntervalMs,
+                                    FileWatchingOption_LogFile};
+    for (const auto member : {&FileWatchingOptions::checkInterval, &FileWatchingOptions::autoReloadDelay}) {
+        for (const int value : {-1, -2}) {
+            TestFiles::WriteBytes(path, "original");
+            int decisions = 0;
+            FileChangeMonitor monitor(owner, [&] {
+                ++decisions;
+                return FileChangeMonitor::Decision::Continue;
+            });
+            auto options = quick;
+            options.*member = value;
+            monitor.Refresh(name, options);
+            TestFiles::WriteBytes(path, "changed");
+            ObserveTimers();
+            Require(decisions == 0, member == &FileWatchingOptions::checkInterval
+                                        ? "a negative INI check interval must not start rapid polling"
+                                        : "a negative INI reload timeout must not trigger an immediate reload");
+            monitor.Reconfigure(name, quick);
+            Wait([&] { return decisions == 1; });
+        }
+    }
+}
+
 void CheckTransientChanges(wxFrame& owner) {
     TestFiles::TemporaryRoot root;
     const auto path = root.Path() / "temporary.txt";
@@ -116,6 +144,34 @@ void CheckTransientChanges(wxFrame& owner) {
     Require(decisions == 0, "a failed version query must retain the previous identity");
     TestFiles::WriteBytes(path, "a real change after the transient events");
     Wait([&] { return decisions == 1; });
+}
+
+void CheckModalDecision(wxFrame& owner) {
+    owner.Show();
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "modal.txt";
+    for (const auto mode : {FileWatchingMode::ShowMessage, FileWatchingMode::AutoReload}) {
+        TestFiles::WriteBytes(path, "original");
+        int decisions = 0;
+        FileChangeMonitor monitor(owner, [&] {
+            ++decisions;
+            return FileChangeMonitor::Decision::Continue;
+        });
+        monitor.Refresh(TestFiles::Filename(path),
+                        {mode, TimerIntervalMs, TimerIntervalMs, FileWatchingOption_LogFile});
+        wxDialog dialog(&owner, wxID_ANY, "Editing");
+        wxTimer closeDialog;
+        closeDialog.Bind(wxEVT_TIMER, [&](wxTimerEvent&) { dialog.EndModal(wxID_CANCEL); });
+        dialog.CallAfter([&] {
+            TestFiles::WriteBytes(path, "changed during modal editing");
+            closeDialog.StartOnce(QuietObservationMs);
+        });
+        dialog.ShowModal();
+        Require(decisions == 0, "file changes must not interrupt a modal dialog");
+        Wait([&] { return decisions == 1; });
+        ObserveTimers();
+        Require(decisions == 1, "the deferred file change is handled once after the dialog closes");
+    }
 }
 
 void CheckSaveBaseline(wxFrame& owner) {
@@ -171,7 +227,9 @@ public:
                 CheckMonitorLifetime(*owner);
                 CheckDecisionBaseline(*owner);
                 CheckSaveBaseline(*owner);
+                CheckUnsignedIntervals(*owner);
                 CheckTransientChanges(*owner);
+                CheckModalDecision(*owner);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

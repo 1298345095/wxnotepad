@@ -15,7 +15,9 @@ rules of Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`
 ANSI code page for the font table when editing Unicode. On Linux the RTF ANSI
 header uses Windows-1252, and non-ASCII document text is emitted using RTF
 Unicode escapes. On Windows a document in native ANSI mode retains its native
-byte representation; explicitly opened Windows-1252 files retain the original
+byte representation. When a font specifies a conflicting character set, the
+exporter writes non-ASCII characters as Unicode escapes so RichEdit preserves
+the text. Explicitly opened Windows-1252 files retain the original
 Unicode editor representation.
 
 Windows publishes the registered `Rich Text Format` format with a trailing NUL.

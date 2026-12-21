@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "app/file_favorites.h"
 #include "app/dialogs/recent_files_dialog.h"
 #include "editor/editor_control.h"
 #include "file_helpers.h"
@@ -8,6 +9,7 @@
 #include "editor_test_helpers.h"
 #include <wx/wx.h>
 #include <wx/menu.h>
+#include <wx/modalhook.h>
 #include <wx/checkbox.h>
 #include <wx/textctrl.h>
 #include <wx/timer.h>
@@ -93,14 +95,19 @@ public:
         Start(20);
     }
     bool emptied = false;
+    EditorFrame* editBeforeOpen = nullptr;
     void Notify() override {
         for (auto* window : wxTopLevelWindows) {
             auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || dialog->GetTitle() != "Recent Files" || !dialog->IsShown()) continue;
-            auto* list = wxDynamicCast(dialog->FindWindowByName("Recent files", dialog), wxListCtrl);
+            if (!dialog || !dialog->IsShown()) continue;
+            const bool favorites = dialog->GetTitle() == "Favorites";
+            if (!favorites && dialog->GetTitle() != "Recent Files") continue;
+            const auto* name = favorites ? "File favorites" : "Recent files";
+            auto* list = wxDynamicCast(dialog->FindWindowByName(name, dialog), wxListCtrl);
             if (!list) return;
             if (!selected_) {
                 selected_ = true;
+                if (editBeforeOpen) TestEditor::Append(editBeforeOpen, " late");
                 list->SetItemState(index_, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
                                    wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
                 wxListEvent activate(wxEVT_LIST_ITEM_ACTIVATED, list->GetId());
@@ -182,6 +189,45 @@ void CheckLongRecentPath(EditorFrame* frame, const std::filesystem::path& direct
             "the chooser opens the complete path without offering to remove a truncated entry");
 }
 
+void CheckReorderedHistory(EditorFrame* frame, const std::filesystem::path& directory) {
+    const auto file = directory / "shown.txt";
+    const auto other = directory / "later.txt";
+    TestFiles::WriteBytes(file, "shown");
+    TestFiles::WriteBytes(other, "later");
+    OriginalSettings options;
+    options.recentFiles = {TestFiles::Filename(file), TestFiles::Filename(other)};
+    RecentFilesDialog open(frame, options, [] {}, [](size_t) {});
+    std::swap(options.recentFiles[0], options.recentFiles[1]);
+    SelectHistory choose(0);
+    const auto selected = open.Choose();
+    choose.Stop();
+
+    class ReorderOnRemove final : public wxModalDialogHook {
+    public:
+        explicit ReorderOnRemove(OriginalSettings& options) : options_(options) { Register(); }
+        int Enter(wxDialog* dialog) override {
+            if (dialog->GetTitle() != "Remove recent file?") return wxID_NONE;
+            std::swap(options_.recentFiles[0], options_.recentFiles[1]);
+            return wxID_YES;
+        }
+
+    private:
+        OriginalSettings& options_;
+    } reorder(options);
+    options.recentFiles = {TestFiles::Filename(directory / "missing.txt"), TestFiles::Filename(other)};
+    RecentFilesDialog remove(
+        frame, options, [] {},
+        [&](size_t index) {
+            options.recentFiles.erase(options.recentFiles.begin() + index);
+            wxTheApp->CallAfter([&] { remove.EndModal(wxID_CANCEL); });
+        });
+    SelectHistory missing(0);
+    remove.Choose();
+    missing.Stop();
+    Require(options.recentFiles == std::vector<wxString>{TestFiles::Filename(other)},
+            "removal follows the confirmed missing path when history changes during the question");
+    Require(selected == TestFiles::Filename(file), "activation follows the displayed file after history changes");
+}
 class HistorySnapshot final : public wxTimer {
 public:
     HistorySnapshot() { Start(20); }
@@ -201,6 +247,53 @@ public:
         }
     }
 };
+class NameFavorite final : public wxModalDialogHook {
+public:
+    NameFavorite(EditorFrame* frame, wxString next) : frame_(frame), next_(std::move(next)) { Register(); }
+    int Enter(wxDialog* dialog) override {
+        if (dialog->GetTitle() != "Add to Favorites") return wxID_NONE;
+        if (auto* name = wxDynamicCast(dialog->FindWindowByName("Favorite name", dialog), wxTextCtrl)) {
+            name->SetValue("chosen");
+            if (!next_.empty())
+                switched = frame_->Open(next_).status == OpenStatus::Opened;
+            else
+                TestEditor::Append(frame_, " late");
+        } else {
+            ++responses;
+        }
+        return wxID_OK;
+    }
+    bool switched = false;
+    int responses = 0;
+
+private:
+    EditorFrame* frame_;
+    wxString next_;
+};
+void CheckAddFavorite(EditorFrame* frame, const std::filesystem::path& favorites, const wxString& next) {
+    auto entry = favorites / "chosen";
+#ifdef __WXMSW__
+    entry += ".lnk";
+#endif
+    const auto add = [&] {
+        wxKeyEvent key(wxEVT_CHAR_HOOK);
+        key.m_keyCode = 'K';
+        key.SetAltDown(true);
+        frame->GetEventHandler()->ProcessEvent(key);
+    };
+    {
+        NameFavorite prompt(frame, next);
+        add();
+        Require(prompt.switched && frame->DocumentPath() == next, "change the document while naming a favorite");
+        Require(!std::filesystem::exists(entry) && prompt.responses == 0,
+                "a pending favorite name cannot be applied to a different document");
+    }
+    NameFavorite prompt(frame, {});
+    add();
+    Require(prompt.responses == 1 && frame->DocumentIsModified() &&
+                FileFavorites::Resolve(TestFiles::Filename(entry)) == next,
+            "editing the same file while naming a favorite keeps its path valid");
+}
 class RecentFilesApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -262,6 +355,7 @@ private:
             std::puts("recent-files: file actions");
             std::filesystem::create_directory(directory);
             CheckLongRecentPath(frame, directory);
+            CheckReorderedHistory(frame, directory);
             const auto first = directory / "first.txt";
             std::ofstream(first) << "first";
             const int recent = frame->GetMenuBar()->FindMenuItem("File", "Recent (History)...");
@@ -393,6 +487,26 @@ private:
                         TestEditor::Text(frame->Editor()) == "first pending" &&
                         frame->DocumentPath() == TestFiles::Filename(first),
                     "cancelled save decision retains document and prevents history chooser");
+            frame->Editor()->Send(Scintilla::Message::Undo);
+            const auto favorites = directory / "favorites";
+            std::filesystem::create_directory(favorites);
+            TestFiles::WriteBytes(favorites / "favorite.txt", "favorite");
+            settings.values.favoritesDirectory = TestFiles::Filename(favorites);
+            for (const bool favorite : {false, true}) {
+                SelectHistory chooser(favorite ? 0 : 1);
+                chooser.editBeforeOpen = frame;
+                wxKeyEvent key(wxEVT_CHAR_HOOK);
+                key.m_keyCode = favorite ? 'I' : 'H';
+                key.SetAltDown(true);
+                frame->GetEventHandler()->ProcessEvent(key);
+                chooser.Stop();
+                Require(frame->DocumentPath() == TestFiles::Filename(first) &&
+                            TestEditor::Text(frame) == "first late" && frame->DocumentIsModified() &&
+                            frame->Editor()->Send(Scintilla::Message::CanUndo),
+                        "history and favorites must not replace edits made while choosing a file");
+                frame->Editor()->Send(Scintilla::Message::Undo);
+            }
+            CheckAddFavorite(frame, favorites, TestFiles::Filename(second));
             std::puts("PASS: Recent command tracks available file history");
             result_ = 0;
         } catch (const std::exception& error) {

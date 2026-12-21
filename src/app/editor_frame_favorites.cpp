@@ -34,11 +34,12 @@ void EditorFrame::ManageFileFavorites() {
 }
 
 void EditorFrame::AddFileFavorite() {
-    if (document_.Path().empty()) return;
-    const auto name = NameFileFavorite(this, FileFavorites::DefaultName(document_.Path()));
-    if (!name) return;
+    const auto path = document_.Path();
+    if (path.empty()) return;
+    const auto name = NameFileFavorite(this, FileFavorites::DefaultName(path));
+    if (!name || path != document_.Path()) return;
     const auto directory = FileFavorites::Directory(Preferences().favoritesDirectory);
-    const auto error = FileFavorites::Add(directory, *name, document_.Path());
+    const auto error = FileFavorites::Add(directory, *name, path);
     if (!error.empty())
         wxMessageBox(error, _("Add to Favorites"), wxOK | wxICON_ERROR, this);
     else
@@ -47,9 +48,10 @@ void EditorFrame::AddFileFavorite() {
 
 void EditorFrame::OpenFileFavorites() {
     if (!ConfirmDiscardChanges(_("Save changes to %s before opening favorites?"))) return;
+    const auto target = document_.CapturePromptTarget();
     auto& preferences = Preferences();
     auto selected = ChooseFileFavorite(this, preferences.favoritesDirectory, preferences.windowLayoutRTL);
-    if (!selected) return;
+    if (!selected || target != document_.CapturePromptTarget()) return;
     // Approved defect fix: original Cancel exits; keep this window/document.
     if (!wxFileExists(*selected) && !wxDirExists(*selected) &&
         ConfirmCreateMissingFile(this, *selected) != MissingFileResult::Created)
@@ -60,7 +62,7 @@ void EditorFrame::OpenFileFavorites() {
         dialog.SetDirectory(*selected);
         selected = dialog.Choose();
     }
-    if (!selected) return;
+    if (!selected || target != document_.CapturePromptTarget()) return;
     const auto result = LoadFile(DocumentLoad::Open{selected});
     if (result.status == OpenStatus::Failed)
         wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);

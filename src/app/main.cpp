@@ -1,4 +1,5 @@
 #include "app/startup_options.h"
+#include "text/ascii_case.h"
 #ifdef __WXMSW__
 #include "app/windows_system_integration.h"
 #endif
@@ -37,15 +38,16 @@ namespace {
 std::optional<SyntaxLanguage> StartupScheme(const wxString& name, const SyntaxExtensions& extensions) {
     // Original Style_SetLexerFromName: extension first, then a scheme-name
     // prefix of at least three characters. An unmatched name keeps detection.
+    const auto lowerName = LowerAscii(name);
     for (const auto& definition : SyntaxCatalog()) {
         if (definition.language != SyntaxSettingsLanguage(definition.language)) continue;
         for (const auto& extension : SyntaxExtensionList(definition.language, extensions)) {
-            if (extension.CmpNoCase(name) == 0) return definition.language;
+            if (LowerAscii(extension).CmpNoCase(lowerName) == 0) return definition.language;
         }
     }
     if (name.length() >= 3) {
         for (const auto& definition : SyntaxCatalog()) {
-            if (wxString::FromUTF8(SyntaxSettingsSection(definition.language)).Lower().StartsWith(name.Lower()))
+            if (LowerAscii(wxString::FromUTF8(SyntaxSettingsSection(definition.language))).StartsWith(lowerName))
                 return SyntaxSettingsLanguage(definition.language);
         }
     }

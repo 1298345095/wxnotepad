@@ -61,6 +61,23 @@ void InitialCommand(EditorFrame* frame) {
         Require(run && !run->IsEnabled(), "empty first argument disables Run");
         input->SetValue("   \"\"   ignored");
         Require(!run->IsEnabled(), "an empty quoted program disables Run even with remaining text");
+#ifndef __WXMSW__
+        input->SetValue("\\\n  program");
+        Require(run->IsEnabled(), "a leading line continuation does not create an empty program name");
+        input->SetValue("\\\n  \"\" program");
+        Require(!run->IsEnabled(), "an explicitly empty program after a continuation still disables Run");
+        auto* feedback = wxWindow::FindWindowByName("Run command feedback", dialog);
+        for (const auto* broken : {"'unfinished", "unfinished\\", "program \"unfinished"}) {
+            input->SetValue(broken);
+            Require(run->IsEnabled(), "an incomplete executable or argument can request parse feedback");
+            NativeSearch::Click(dialog, wxID_OK);
+            Require(dialog->IsModal() && input->IsEditable() && input->GetValue() == broken && feedback &&
+                        !feedback->GetLabel().empty(),
+                    "an invalid command stays editable with parse feedback");
+            input->SetValue("program");
+            Require(feedback->GetLabel().empty(), "editing a failed command clears stale feedback");
+        }
+#endif
         input->SetValue("program \"\"");
         Require(run->IsEnabled(), "a parsed executable enables Run");
         NativeSearch::Click(dialog, wxID_CANCEL);
@@ -85,7 +102,9 @@ void LaunchArguments(EditorFrame* frame) {
     child.SetFullName("run_command_child");
     const wxString arguments =
         wxString::FromUTF8(" 'two words' \"\" \"${WXNOTEPAD_RUN_VALUE}\" '中文' tail '$WXNOTEPAD_RUN_VALUE' "
-                           "\\$WXNOTEPAD_RUN_VALUE $WXNOTEPAD_RUN_VALUE ; | > '*.txt' '$(not-run)'");
+                           "\\$WXNOTEPAD_RUN_VALUE $WXNOTEPAD_RUN_VALUE ; | > '*.txt' '$(not-run)' "
+                           "left \\\n  mid\\\ndle \"\" \\\n right \"\\\n\" end "
+                           "one\r\ntwo\rthree \\\r\n  con\\\r\ntinued \"in\\\r\nside\" 'literal\rreturn'");
 #endif
     if (!frame->DocumentPath().empty()) {
         const auto copiedFolder = directory / TestFiles::Utf8Path("program folder 中文");
@@ -136,6 +155,8 @@ void LaunchArguments(EditorFrame* frame) {
     auto expected = expectedDirectory.utf8_string() + "\ntwo words\n\nexpanded 中文 value\n中文\ntail\n";
 #ifndef __WXMSW__
     expected += "$WXNOTEPAD_RUN_VALUE\n$WXNOTEPAD_RUN_VALUE\nexpanded 中文 value\n;\n|\n>\n*.txt\n$(not-run)\n";
+    expected += "left\nmiddle\n\nright\n\nend\n";
+    expected += "one\ntwo\nthree\ncontinued\ninside\nliteral\rreturn\n";
 #endif
     if (observed != expected)
         std::println(stderr, "Observed child bytes: <{}> expected <{}>", observed.c_str(), expected.c_str());
@@ -200,11 +221,12 @@ void BrowseProgram(EditorFrame* frame) {
     wxFileName child(wxStandardPaths::Get().GetExecutablePath());
 #ifdef __WXMSW__
     child.SetFullName("run_command_child.exe");
-    const wxString arguments = " \"%WXNOTEPAD_RUN_VALUE%\" \"\" tail";
-    const wxString expectedArguments = wxString::FromUTF8(" \"expanded 中文 value\" \"\" tail");
+    const wxString arguments = " \t\"%WXNOTEPAD_RUN_VALUE%\" \"\" tail\t";
+    const wxString expectedArguments = wxString::FromUTF8(" \t\"expanded 中文 value\" \"\" tail\t");
 #else
     child.SetFullName("run_command_child");
-    const wxString arguments = " \"${WXNOTEPAD_RUN_VALUE}\" \"\" tail";
+    // A form feed starts a literal argument in the native parser.
+    const wxString arguments = " \ffile \"${WXNOTEPAD_RUN_VALUE}\" \"\" tail";
     const wxString expectedArguments = arguments;
 #endif
     DialogDriver driver([&child, &arguments, &expectedArguments](wxDialog* dialog) {
@@ -307,6 +329,8 @@ void NamedAndFailure(EditorFrame* frame) {
                 Require(dialog->IsModal() && input->IsEditable(), "failed ordinary launch keeps editable modal dialog");
                 auto* feedback = wxWindow::FindWindowByName("Run command feedback", dialog);
                 Require(feedback && !feedback->GetLabel().empty(), "failed launch gives feedback");
+                input->SetValue(expected);
+                Require(feedback->GetLabel().empty(), "correcting the program clears the previous launch error");
                 NativeSearch::Click(dialog, wxID_CANCEL);
             } catch (...) {
                 dialog->EndModal(wxID_CANCEL);

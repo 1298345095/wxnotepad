@@ -44,7 +44,7 @@ void Cases(EditorFrame* frame) {
         intptr_t newAnchor;
         intptr_t newCaret;
     };
-    const std::array<Case, 22> cases = {{
+    const std::array<Case, 33> cases = {{
         {"/*中文*/", 3, 3, "中文", 3, 3},
         {"/*中文*/", 4, 6, "中文", 0, 6},
         {"/*中文*/", 6, 4, "中文", 6, 0},
@@ -66,6 +66,17 @@ void Cases(EditorFrame* frame) {
         {"// /*alpha*/\nnext", 7, 7, "// alpha\nnext", 5, 5},
         {"/** @param x */", 6, 6, "* @param x ", 4, 4},
         {"/*a*//**b*/", 2, 9, "/*/*a*//**b*/*/", 4, 11},
+        {"/*a*//*b*/", 0, 0, "a/*b*/", 0, 0},
+        {"/*a*//*b*/", 1, 1, "a/*b*/", 0, 0},
+        {"/*a*//*b*/", 3, 3, "a/*b*/", 1, 1},
+        {"/*a*//*b*/", 4, 4, "a/*b*/", 1, 1},
+        {"/*a*//*b*/", 5, 5, "/*a*/b", 5, 5},
+        {"/*a*//*b*/", 6, 6, "/*a*/b", 5, 5},
+        {"/*a*//*b*/", 9, 9, "/*a*/b", 6, 6},
+        {"/*a*//*b*/", 4, 5, "a/*b*/", 1, 1},
+        {"/*a*//*b*/", 5, 4, "a/*b*/", 1, 1},
+        {"/*a*//*b*/", 5, 6, "/*a*/b", 5, 5},
+        {"/*a*//*b*/", 6, 5, "/*a*/b", 5, 5},
         {"//alpha", 3, 3, "//a/**/lpha", 5, 5},
     }};
     for (const char* language : {"C/C++", "JSON"}) {
@@ -88,8 +99,61 @@ void Cases(EditorFrame* frame) {
                                          "Redo restores block-comment selection");
         }
     }
+    Choose(frame, "Web Source Code");
+    for (const auto caret : {6, 7, 8, 9, 10, 11}) {
+        using enum Scintilla::Message;
+        TestEditor::ResetStream(editor, "<!--a--><!--b-->", caret, caret);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame);
+        Text(editor, caret < 8 ? "a<!--b-->" : "<!--a-->b", "the HTML marker under the caret owns the edit");
+        editor->Send(Undo);
+        Text(editor, "<!--a--><!--b-->", "Undo restores both adjacent HTML comments");
+        TestEditor::RequireSelection(editor, caret, caret, "Undo restores the caret inside the HTML delimiter");
+    }
     std::puts("PASS: empty/reversed/UTF-8 selections, partial/outside ranges, caret/EOF, line/doc styles, innermost "
               "and crossing delimiters, grouped Undo/Redo");
+}
+void PendingStyles(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    Choose(frame, "C/C++");
+    std::string body;
+    for (int i = 0; i < 2048; ++i)
+        body += "some text in a comment\n";
+    const auto longComment = "/*" + body + "*/";
+    const auto middle = static_cast<intptr_t>(body.size() / 2);
+    TestEditor::ResetStream(editor, longComment.c_str(), middle, middle);
+    editor->Send(ClearDocumentStyle);
+    editor->Send(StartStyling, 0);
+    editor->ToggleBlockComments("/*", "*/", SyntaxFor(SyntaxLanguage::Cpp).commentStyleLast);
+    Text(editor, body.c_str(), "scan both ways through a long unpainted block comment");
+    editor->Send(Undo);
+    Text(editor, longComment.c_str(), "one Undo restores both distant markers");
+    TestEditor::RequireSelection(editor, middle, middle, "Undo returns to the middle of the comment");
+    bool removed = true;
+    for (const auto* scheme : {"C/C++", "JSON", "Web Source Code"}) {
+        Choose(frame, scheme);
+        const bool html = std::string_view(scheme) == "Web Source Code";
+        const auto before = html ? "<!--a\nbody\nb--> tail" : "/*a\nbody\nb*/ tail";
+        const auto caret = html ? 7 : 5;
+        for (const bool partial : {false, true}) {
+            TestEditor::ResetStream(editor, before, caret, caret);
+            editor->Send(ClearDocumentStyle);
+            editor->Send(StartStyling, 0);
+            if (partial) editor->Send(Colourise, 0, editor->Send(PositionFromLine, 2));
+            Require(editor->Send(GetEndStyled) < editor->Send(GetLength), "closing line is pending");
+            NativeSearch::ActivateCommand(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Toggle Block Comment"));
+            if (TestEditor::Text(editor) != "a\nbody\nb tail") {
+                std::println(stderr, "{} pending block comment (partial={}): [{}]", scheme, partial,
+                             TestEditor::Text(editor));
+                removed = false;
+            }
+            editor->Send(Undo);
+            Text(editor, before, "Undo restores the unpainted comment");
+            TestEditor::RequireSelection(editor, caret, caret, "Undo restores the caret in the unpainted comment");
+        }
+    }
+    Require(removed, "uncomment through a pending closing delimiter before paint");
 }
 void PausedStyles(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -103,6 +167,11 @@ void PausedStyles(EditorFrame* frame) {
     Require(editor->ToggleBlockComments(syntax.blockCommentOpen, syntax.blockCommentClose, syntax.commentStyleLast),
             "public block-comment operation accepts retained styles");
     Text(editor, "alpha", "paused lexer still removes delimiters when current styles classify comment");
+    TestEditor::ResetStream(editor, "--alpha--", 7, 7);
+    editor->Send(StartStyling, 0);
+    editor->Send(SetStyling, 9, 1);
+    editor->ToggleBlockComments("--", "--", 1);
+    Text(editor, "alpha", "an identical closing delimiter under the caret is not another opening delimiter");
     TestEditor::ResetStream(editor, "/*alpha*/", 4, 4);
     editor->Send(ClearDocumentStyle);
     Require(editor->Send(GetStyleIndexAt, 4) == 0, "paused unstyled fixture has default style");
@@ -125,7 +194,22 @@ public:
 void ProtectedDelimiters(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::ProtectedStyle style(editor);
+    TestEditor::ResetStream(editor, "alpha\nbeta", 4, 2);
+    style.Protect(4);
+    style.Protect(5);
+    editor->ToggleBlockComments("/*", "*/", 0, false, true);
+    Require(TestEditor::Text(editor) == "alpha\nbeta" && !editor->Send(CanUndo) &&
+                editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream),
+            "a protected line end blocks the fallback without switching to line selection");
+    TestEditor::RequireSelection(editor, 4, 2, "blocked line comment fallback preserves the original stream");
     for (const bool whole : {false, true}) {
+        TestEditor::ResetStream(editor, "abcdef", 1, 4);
+        style.Protect(3);
+        style.Protect(4);
+        editor->ToggleBlockComments("/*", "*/", 0, whole);
+        Require(TestEditor::Text(editor) == "abcdef" && !editor->Send(CanUndo),
+                "protected closing position also blocks insertion of the opening delimiter");
+        TestEditor::RequireSelection(editor, 1, 4, "blocked comment preserves the original selection");
         const std::string input = whole ? "  /*\r\nabc\n*/\r\n" : "/*abc*/";
         const auto start = static_cast<intptr_t>(input.find("abc"));
         for (const auto position : {size_t{0}, input.size() - 1}) {
@@ -206,6 +290,8 @@ void Protection(EditorFrame* frame) {
     editor->Send(SetSelectionMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Rectangle)));
     editor->Send(SetRectangularSelectionAnchor, 0);
     editor->Send(SetRectangularSelectionCaret, 7);
+    Require(!editor->ToggleBlockComments("/*", "*/", 0, false, true),
+            "line comment fallback cannot collapse a multi-row rectangle to its main row");
     RectangleFeedback feedback;
     Toggle(frame);
     Require(feedback.count == 1, "rectangle insertion reports original unsupported enclosure");
@@ -382,6 +468,7 @@ public:
                 TestEditor::RequireSelection(editor, 2, 2, "uncomment uses core selection adjustment");
                 Keys(frame);
                 Cases(frame);
+                PendingStyles(frame);
                 PausedStyles(frame);
                 ProtectedDelimiters(editor);
                 Protection(frame);

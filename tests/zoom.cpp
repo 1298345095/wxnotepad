@@ -51,8 +51,9 @@ void Menu(EditorFrame* frame, const char* label) {
     Require(frame->GetEventHandler()->ProcessEvent(event), "zoom menu command is handled");
 }
 void Wheel(EditorControl* editor, int rotation, bool control = false, bool shift = false,
-           wxMouseWheelAxis axis = wxMOUSE_WHEEL_VERTICAL, int lines = 3) {
+           wxMouseWheelAxis axis = wxMOUSE_WHEEL_VERTICAL, int lines = 3, wxPoint position = {1, 1}) {
     wxMouseEvent event(wxEVT_MOUSEWHEEL);
+    event.SetPosition(position);
     event.m_wheelRotation = rotation;
     event.m_wheelDelta = 120;
     event.m_linesPerAction = lines;
@@ -264,6 +265,18 @@ void CheckZoom(EditorFrame* frame) {
     editor->Send(SetFirstVisibleLine, 30);
     Wheel(editor, -120);
     Require(editor->Send(GetFirstVisibleLine) == 33, "plain wheel retains vertical scrolling");
+    const wxPoint outside(-10, 1);
+    editor->Send(SetMouseWheelCaptures, 0);
+    Wheel(editor, -120, false, false, wxMOUSE_WHEEL_VERTICAL, 3, outside);
+    Wheel(editor, 120, true, false, wxMOUSE_WHEEL_VERTICAL, 3, outside);
+    Wheel(editor, 120, false, false, wxMOUSE_WHEEL_HORIZONTAL, 3, outside);
+    Require(editor->Send(GetFirstVisibleLine) == 33 && editor->Send(GetZoom) == 110 && !editor->Send(GetXOffset),
+            "disabling wheel capture leaves scrolling and zoom outside the editor alone");
+    Wheel(editor, -120);
+    Require(editor->Send(GetFirstVisibleLine) == 36, "an uncaptured wheel still scrolls over the editor");
+    editor->Send(SetMouseWheelCaptures, 1);
+    Wheel(editor, 120, false, false, wxMOUSE_WHEEL_VERTICAL, 3, outside);
+    Require(editor->Send(GetFirstVisibleLine) == 33, "wheel capture accepts events outside the editor again");
     std::puts("PASS: original wheel precedence, accumulation, disabled wheel and plain scrolling");
     Wheel(editor, 60, false, true);
     Wheel(editor, 60, true);

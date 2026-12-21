@@ -156,6 +156,7 @@ EditorControl::EditorControl(wxWindow* parent, int selectionOptions)
     BindCoreEvent(wxEVT_TIMER, [this](wxTimerEvent&) { core_->TickWiden(); }, widenTimer_.GetId());
     BindCoreEvent(wxEVT_TIMER, [this](wxTimerEvent&) { core_->TickDwell(); }, dwellTimer_.GetId());
     BindCoreEvent(wxEVT_LEFT_DOWN, [this](wxMouseEvent& event) { core_->Mouse(event); });
+    BindCoreEvent(wxEVT_LEFT_DCLICK, [this](wxMouseEvent& event) { core_->Mouse(event); });
     BindCoreEvent(wxEVT_LEFT_UP, [this](wxMouseEvent& event) { core_->Mouse(event); });
     const auto rightDown = [this](wxMouseEvent& event) {
         core_->Mouse(event);
@@ -242,8 +243,12 @@ void EditorControl::SetColorCallTipMode(ColorCallTipMode mode) {
 
 void EditorControl::SetLineSelectionMode(LineSelectionMode mode) {
     lineSelectionMode_ = mode;
-    if (mode == LineSelectionMode::None)
-        Send(Message::SetSelectionMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Stream)));
+    if (mode == LineSelectionMode::None) {
+        // SetSelectionMode toggles extending movement, even when already
+        // in stream mode. Turning off line selection must always end it.
+        Send(Message::ChangeSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+        Send(Message::SetMoveExtendsSelection, 0);
+    }
 }
 
 void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
@@ -399,8 +404,7 @@ void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column
     const auto start = pdoc->LineStart(first);
     const auto end = pdoc->LineStart(last + 1);
     // The exclusive end already includes the last EOL. Line mode would expand it into the next row.
-    const bool expandedRows = sel.selType == core::Selection::SelTypes::lines;
-    if (expandedRows)
+    if (sel.selType == core::Selection::SelTypes::lines)
         window_.Send(Message::SetSel, end, start);
     else
         SetSelection(start, end);
@@ -409,8 +413,7 @@ void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column
 
     const CommandUndoGroup group(*this, std::move(initial));
     // Restore only after publication has confirmed the target is still current.
-    if (status == CutStatus::Ready && !RunSelectionEdit(std::move(original), [&] { ClearCutSelection(expandedRows); }))
-        return;
+    if (status == CutStatus::Ready && !RunSelectionEdit(std::move(original), [&] { ClearCutSelection(true); })) return;
     SetLastXChosen();
     if (!column) return;
     auto line = window_.Send(Message::LineFromPosition, window_.Send(Message::GetCurrentPos));
@@ -726,6 +729,10 @@ std::string EditorControl::NativeBytesAfter(intptr_t position, std::optional<uns
 
 intptr_t EditorControl::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {
     return core_->ReplaceTargetWithNativeBytes(text, std::move(ranges));
+}
+
+std::function<bool()> EditorControl::CaptureEditTargetCheck() const {
+    return [this, target = core_->CaptureEditTarget()] { return core_->IsCurrent(target); };
 }
 
 uint64_t EditorControl::SelectionRevision() const {

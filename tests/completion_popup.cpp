@@ -53,6 +53,181 @@ void CheckInitialPopup(EditorControl* editor) {
     Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "al",
             "native Escape cancels without changing document");
 }
+void CheckCompletionRange(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool partial : {false, true}) {
+        TestEditor::ResetStream(editor, "xx al!", 5, 5);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        editor->Send(SetTargetRange, partial ? 4 : 3, 5);
+        editor->Send(ReplaceTarget, partial ? 1 : 2, reinterpret_cast<intptr_t>(partial ? "x" : "ok"));
+        editor->Send(SetSel, 5, 5);
+        const auto expected = partial ? "xx ax!" : "xx ok!";
+        Require(TestEditor::Text(editor) == expected && editor->Send(AutoCActive),
+                "a same-length replacement can leave the popup open at the original caret");
+        editor->Send(AutoCComplete);
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == expected,
+                "completion must not replace a prefix edited outside the popup");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "xx al!" && !editor->Send(CanUndo),
+                "only the external replacement is in the undo history");
+    }
+    TestEditor::ResetStream(editor, "xx al!a", 5, 5);
+    editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+    editor->Send(SetTargetRange, 6, 7);
+    editor->Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("b"));
+    editor->Send(AutoCComplete);
+    Require(TestEditor::Text(editor) == "xx alpha!b", "an edit after the prefix leaves its completion usable");
+    for (const std::string unit : {"中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "al";
+        const auto end = static_cast<intptr_t>(before.size());
+        const auto check = [&](intptr_t start, intptr_t caret) {
+            TestEditor::ResetStream(editor, before.c_str(), start, start);
+            editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("alpha alpine"));
+            editor->Send(SetSel, caret, caret);
+            Require(editor->Send(AutoCActive) && editor->Send(GetCurrentPos) == caret,
+                    "move the caret while a completion choice is pending");
+            editor->Send(AutoCComplete);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(AutoCActive) &&
+                        editor->Send(GetCurrentPos) == caret && editor->Send(GetAnchor) == caret,
+                    "dismiss a completion whose replacement range is reversed or splits a character");
+        };
+        check(end - 2, 0);
+        check(2, end);
+        check(1, 2);
+        check(2, 2);
+        TestEditor::ResetStream(editor, before.c_str(), end, end);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        editor->Send(AutoCComplete);
+        Require(TestEditor::Text(editor) == "a" + unit + "alpha", "accept completion after a complete character");
+    }
+}
+void CheckStalePrefixInput(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.Send(AutoCSetSeparator, ' ');
+    editor.Send(AutoCSetIgnoreCase, 1);
+    editor.Send(AutoCSetCancelAtStart, 0);
+    enum class Change { None, Move, Rewrite };
+    bool intact = true;
+    for (const bool backspace : {false, true}) {
+        for (const auto change : {Change::None, Change::Move, Change::Rewrite}) {
+            const char* input = backspace ? "alPh!" : "alP!";
+            const int caret = backspace ? 4 : 3;
+            const int initial = change == Change::Move ? 2 : caret;
+            TestEditor::ResetStream(&editor, input, initial, initial);
+            editor.Send(AutoCShow, initial, reinterpret_cast<intptr_t>("alpha alpine"));
+            if (change == Change::Rewrite) {
+                editor.Send(SetTargetRange, 0, 1);
+                editor.Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("A"));
+            }
+            editor.Send(SetSel, caret, caret);
+            Require(editor.Send(AutoCActive), "the old completion is still pending before the next keystroke");
+            if (backspace) {
+                editor.Send(DeleteBack);
+            } else {
+                wxKeyEvent event(wxEVT_CHAR);
+                event.m_keyCode = event.m_uniChar = 'h';
+                event.SetEventObject(&editor);
+                editor.GetEventHandler()->ProcessEvent(event);
+            }
+            const auto expected =
+                change == Change::Rewrite ? (backspace ? "AlP!" : "AlPh!") : (backspace ? "alP!" : "alPh!");
+            Require(TestEditor::Text(&editor) == expected, "the pending list allows the next ordinary edit");
+            if (editor.Send(AutoCActive)) editor.Send(AutoCComplete);
+            if (TestEditor::Text(&editor) != (change == Change::None ? "alpha!" : expected) ||
+                editor.Send(AutoCActive)) {
+                std::println(stderr, "completion after backspace={} change={}: [{}]", backspace,
+                             static_cast<int>(change), TestEditor::Text(&editor));
+                intact = false;
+            }
+        }
+    }
+    Require(intact, "typing and Backspace cannot revive an invalid completion prefix");
+}
+void CheckExactPopupSelection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool column : {false, true}) {
+        TestEditor::ResetStream(editor, "al!\nal!", 2, 2);
+        if (column) {
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+            editor->Send(SetRectangularSelectionAnchor, 2);
+            editor->Send(SetRectangularSelectionCaret, 6);
+        } else {
+            editor->Send(SetSel, 3, 1);
+            editor->Send(AddSelection, 6, 6);
+        }
+        const auto mode = editor->Send(GetSelectionMode);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 6, "two completion ranges");
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("al alpha"));
+        Require(editor->Send(AutoCActive) && editor->Send(AutoCGetCurrent) == 0, "an exact popup match");
+        editor->Send(AutoCComplete);
+        Require(!editor->Send(AutoCActive) && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                    TestEditor::Text(editor) == "al!\nal!",
+                "an exact popup match leaves text unchanged");
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionMode) == mode &&
+                    editor->Send(GetSelectionNAnchor, 0) == (column ? 2 : 3) &&
+                    editor->Send(GetSelectionNCaret, 0) == (column ? 2 : 1) && editor->Send(GetCurrentPos) == 6,
+                "accepting an exact popup match preserves secondary selections and columns");
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
+void CheckLiteralCandidates(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto separator = editor->Send(AutoCGetSeparator);
+    const auto typeSeparator = editor->Send(AutoCGetTypeSeparator);
+    editor->Send(AutoCSetSeparator, '\n');
+    editor->Send(AutoCSetTypeSeparator, '?');
+    const auto choose = editor->Send(AutoCGetChooseSingle);
+    const auto ignoreCase = editor->Send(AutoCGetIgnoreCase);
+    editor->Send(AutoCSetChooseSingle, 1);
+    editor->Send(AutoCSetIgnoreCase, 1);
+    bool matched = true;
+    for (const auto* item : {"", "?2", "ready??2"}) {
+        TestEditor::ResetStream(editor, "re!", 2, 2);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(item));
+        const bool insert = std::string_view(item).starts_with("ready");
+        if (TestEditor::Text(editor) != (insert ? "ready?!" : "re!") || editor->Send(AutoCActive) ||
+            bool(editor->Send(CanUndo)) != insert || editor->Send(GetCurrentPos) != (insert ? 6 : 2)) {
+            std::println(stderr, "single candidate=[{}] inserted=[{}]", item, TestEditor::Text(editor));
+            matched = false;
+        }
+        if (editor->Send(CanUndo)) editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "re!" && !editor->Send(CanUndo) &&
+                    editor->Send(AutoCGetTypeSeparator) == '?',
+                "direct completion keeps the type separator and the original prefix after Undo");
+    }
+    editor->Send(AutoCSetChooseSingle, choose);
+    editor->Send(AutoCSetIgnoreCase, ignoreCase);
+    for (const char* choices : {"\nready", "?2\nready"}) {
+        TestEditor::ResetStream(editor, "re!", 2, 2);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(choices));
+        Require(editor->Send(AutoCActive) && editor->Send(AutoCGetCurrent) == 1, "select the matching label");
+        editor->Send(LineUp);
+        Require(editor->Send(AutoCGetCurrent) == 0, "move to a choice with no label");
+        editor->Send(AutoCComplete);
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "re!" && !editor->Send(CanUndo) &&
+                    editor->Send(GetCurrentPos) == 2,
+                "selecting an empty popup item must not delete the typed prefix");
+    }
+    for (const auto* label : {R"(C:\tools\)", R"(\\server\share)", R"(\\server\共享\)", "ready?"}) {
+        TestEditor::ResetStream(editor, "");
+        const auto choices = std::string(label) + (std::string_view(label) == "ready?" ? "?2\nz" : "\nz");
+        editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>(choices.c_str()));
+        editor->Send(AutoCComplete);
+        if (TestEditor::Text(editor) != label || editor->Send(AutoCActive)) {
+            std::println(stderr, "candidate=[{}] inserted=[{}]", label, TestEditor::Text(editor));
+            matched = false;
+        }
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor).empty() && !editor->Send(CanUndo), "single Undo removes the literal item");
+    }
+    editor->Send(AutoCSetSeparator, separator);
+    editor->Send(AutoCSetTypeSeparator, typeSeparator);
+    wxYield();
+    Require(matched, "the popup preserves literal backslashes and strips only the last type suffix");
+}
 void CheckPopupWorkArea(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -172,6 +347,10 @@ void CheckPopup(EditorFrame* frame) {
     Require(focusReady, "editor owns native focus after presentation settles");
 #endif
     CheckInitialPopup(editor);
+    CheckCompletionRange(editor);
+    CheckStalePrefixInput(frame);
+    CheckExactPopupSelection(editor);
+    CheckLiteralCandidates(editor);
     CheckPopupWorkArea(frame);
     CheckPopupWheelAndFocus(frame);
     std::print("PASS: native completion popup placement, nonfocusable list, cancellation; DPI={:d}x{:d}",

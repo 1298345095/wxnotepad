@@ -12,6 +12,7 @@
 #include <wx/timer.h>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <stdexcept>
 #include <utility>
 #ifdef __WXMSW__
@@ -44,6 +45,7 @@ public:
     int initialSelection = 0;
     bool always = true;
     bool defaultNo = false;
+    std::function<void()> beforeChoice;
     wxString expectedCounts = "CR+LF: 1 line.\nLF: 1 line.\nCR: 1 line.";
     std::string error;
     void Notify() override {
@@ -68,6 +70,7 @@ public:
                         "warning must select the original default button");
                 mode->SetSelection(selection);
                 show->SetValue(always);
+                if (beforeChoice) beforeChoice();
                 auto* button = dialog->FindWindow(response);
                 Require(button, "warning must expose Yes and No buttons");
                 wxCommandEvent event(wxEVT_BUTTON, response);
@@ -231,6 +234,37 @@ void WarningChoices(const std::filesystem::path& directory, SettingsStore& setti
         std::println("PASS: warning choices {:d}, No/Yes, checkbox, Undo/Redo and independent saved bytes", selected);
     }
 }
+void ChangedDuringWarning(const std::filesystem::path& directory, SettingsStore& settings) {
+    using enum Scintilla::Message;
+    settings.values.defaultEOLMode = 0;
+    settings.values.warnLineEndings = true;
+    auto* frame = new EditorFrame(&settings);
+    frame->ShowWithoutActivating();
+    auto* editor = frame->Editor();
+    const auto input = directory / "changed.txt";
+    const std::string mixed = "one\r\ntwo\nthree\rlast";
+    Write(input, mixed);
+    WarningDriver warning;
+    warning.selection = 1;
+    warning.response = wxID_OK;
+    warning.beforeChoice = [editor] {
+        constexpr std::string_view extra = "\r\nlate";
+        editor->Send(AppendText, extra.size(), reinterpret_cast<intptr_t>(extra.data()));
+    };
+    warning.Start(20);
+    Require(frame->Open(Filename(input), FileEncoding::Utf8).status == OpenStatus::Opened,
+            "a change during the warning keeps the loaded document open");
+    warning.Check();
+    Require(Text(editor) == mixed + "\r\nlate" && editor->Send(GetModify) && Bytes(input) == mixed &&
+                editor->Send(GetEOLMode) == std::to_underlying(EndOfLine::CrLf),
+            "a stale warning must not convert newly edited lines or change their insertion mode");
+    editor->Send(Undo);
+    Require(Text(editor) == mixed && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "only the edit made during the warning is undoable");
+    frame->Destroy();
+    wxYield();
+}
+
 void UnknownFileDefaults(const std::filesystem::path& directory, SettingsStore& settings) {
     settings.values.defaultEOLMode = 0;
     settings.values.warnLineEndings = true;
@@ -294,6 +328,7 @@ public:
                 SettingsStore settings;
                 CountAndDefault(directory, settings);
                 WarningChoices(directory, settings);
+                ChangedDuringWarning(directory, settings);
                 UnknownFileDefaults(directory, settings);
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

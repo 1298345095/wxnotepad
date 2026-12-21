@@ -2,6 +2,7 @@
 #include "app/editor_frame.h"
 #include <array>
 #include "editor_test_helpers.h"
+#include "protected_style.h"
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
 #include "encoded_file_helpers.h"
@@ -135,6 +136,7 @@ public:
                 auto* input = wxDynamicCast(wxWindow::FindWindowByName("Boundary", dialog), wxTextCtrl);
                 observed = input && input->GetValue() == expected_;
                 if (input) input->SetValue(chosen_);
+                if (beforeAction) beforeAction();
                 ApplyAction(dialog, input);
             } catch (const std::exception& error) {
                 failure = error.what();
@@ -151,6 +153,7 @@ public:
     }
     bool observed = false;
     std::string failure;
+    std::function<void()> beforeAction;
 
 private:
     void TraverseControls(wxDialog* dialog, wxTextCtrl* input) {
@@ -328,6 +331,16 @@ void DialogCases(EditorFrame* frame) {
     Dialog(frame, "12", wxString::FromUTF8("٢"), Accept);
     Dialog(frame, "2", wxString::FromUTF8("²"), Accept);
     Dialog(frame, "2", wxString::FromUTF8("𝟞"), Accept);
+    TestEditor::ResetStream(editor, "a  b\nc  d", 1, 4);
+    editor->Send(Message::AddSelection, 9, 6);
+    editor->Send(Message::SetMainSelection, 0);
+    WrapDriver driver("6", "6");
+    driver.beforeAction = [editor] { editor->Send(Message::SetSelectionNAnchor, 1, 5); };
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Column Wrap..."));
+    Require(driver.observed && driver.failure.empty() && TestEditor::Text(editor) == "a  b\nc  d" &&
+                !editor->Send(Message::CanUndo) && !editor->Send(Message::GetModify) &&
+                editor->Send(Message::GetSelections) == 2 && editor->Send(Message::GetSelectionNAnchor, 1) == 5,
+            "Column Wrap preserves a changed secondary selection and does not reflow the main selection");
     std::puts("PASS: native OK/Return/Cancel/Esc/Tab, invalid refocus, unsigned conversion, bounds and recall");
 }
 void ProtectedSelections(EditorFrame* frame) {
@@ -415,6 +428,18 @@ void SplitCases(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "one two \r\nthree",
             "split expands partial target to measured logical line using CRLF");
     TestEditor::RequireSelection(editor, 5, 1, "break beyond partial selection leaves reversed endpoints");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const auto& [anchor, caret] : {std::pair{5, 1}, std::pair{10, 13}}) {
+            TestEditor::ResetStream(editor, "one two three", anchor, caret);
+            style.Protect(7);
+            style.Protect(8);
+            Split(frame);
+            Require(TestEditor::Text(editor) == "one two three" && !editor->Send(CanUndo),
+                    "Split Lines cannot insert inside protected text beyond the selected portion of a row");
+            TestEditor::RequireSelection(editor, anchor, caret, "a blocked split keeps the partial selection");
+        }
+    }
     TestEditor::ResetStream(editor, "one two three\none two three", 0, 14, Scintilla::EndOfLine::Cr);
     Split(frame);
     Require(TestEditor::Text(editor) == "one two \rthree\none two \rthree",
@@ -438,6 +463,24 @@ void SplitCases(EditorFrame* frame) {
     TestEditor::ResetStream(editor, "one two three", 1, 1);
     editor->SplitLines();
     Require(TestEditor::Text(editor) == "one two \nthree", "direct empty-target core split processes caret line");
+    TestEditor::ResetStream(editor, "one two three\nsecond", 1, 1);
+    editor->Send(AddSelection, 20, 14);
+    editor->Send(SetMainSelection, 0);
+    NativeKeys::Shortcut(frame, 'I', true);
+    Require(TestEditor::Text(editor) == "one two three\nsecond" && !editor->Send(CanUndo) &&
+                editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 1) == 20,
+            "Ctrl+I cannot split the unselected caret line when only a secondary range contains text");
+    wxCommandEvent split(wxEVT_MENU, frame->GetMenuBar()->FindMenuItem("Edit", "Split Lines"));
+    frame->GetEventHandler()->ProcessEvent(split);
+    Require(TestEditor::Text(editor) == "one two three\nsecond" && !editor->Send(CanUndo),
+            "direct Split Lines command checks the current main range");
+    for (int main : {0, 1}) {
+        editor->Send(SetMainSelection, main);
+        frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        for (const auto* name : {"Split Lines", "Column Wrap...", "Join Lines", "Join Paragraphs"})
+            Require(frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Edit", name)) == (main == 1),
+                    "reflow menus follow the nonempty main range");
+    }
     TestEditor::ResetStream(editor, "one two three", 0, 13);
     NativeKeys::Shortcut(frame, 'I', true);
     Require(TestEditor::Text(editor) == "one two \nthree", "native Ctrl+I reaches Split Lines");

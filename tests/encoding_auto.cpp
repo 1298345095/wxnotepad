@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/platform/native_encoding.h"
 #include "file_helpers.h"
+#include "turkish_ctype.h"
 #include <wx/wx.h>
 #include <array>
 #include <cstdio>
@@ -17,6 +18,15 @@
 namespace {
 void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
+}
+void CheckAsciiEncodingNames() {
+    const TurkishCtype locale;
+    Require(MatchSourceEncoding("SHIFT-JIS").encoding == FileEncoding::Windows932 &&
+                MatchSourceEncoding("ISO-2022-JP").encoding == FileEncoding::Iso2022Jp,
+            "source aliases use ASCII case rules regardless of locale");
+    Require(DetectEncoding("sample.txt", "# coding: WINDOWS-1252\nplain", std::nullopt, {}).encoding ==
+                FileEncoding::Windows1252,
+            "uppercase encoding declarations retain their ASCII meaning");
 }
 void CheckQuickReloadWithUtf8SystemAnsi() {
     constexpr NativeSourceCodePages utf8System{65001, 1252, 437};
@@ -113,6 +123,25 @@ std::string Text(EditorControl& editor) {
     editor.Send(Scintilla::Message::GetText, text.size(), reinterpret_cast<intptr_t>(text.data()));
     text.pop_back();
     return text;
+}
+void CheckNativeUtf8Signature(EditorControl& editor, const std::filesystem::path& directory) {
+    const auto path = directory / "native-signature.txt";
+    const std::string bytes = "\x{ef}\x{bb}\x{bf}text";
+    TestFiles::WriteBytes(path, bytes);
+    for (const bool ansi : {true, false}) {
+        const EncodingChoice native(FileEncoding::Utf8, false, ansi, !ansi);
+        DocumentSession document(editor);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), native}).status == OpenStatus::Opened &&
+                    document.CurrentEncoding() == native && Text(editor) == bytes,
+                "native ANSI and OEM UTF-8 treat a leading signature as document bytes");
+        Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened &&
+                    document.CurrentEncoding() == native && Text(editor) == bytes &&
+                    document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == bytes,
+                "current-format large reload and save retain the native UTF-8 prefix and identity");
+        Require(document.Load(DocumentLoad::ReloadAsUtf8{}).status == OpenStatus::Opened &&
+                    document.CurrentEncoding() == EncodingChoice(FileEncoding::Utf8, true) && Text(editor) == "text",
+                "explicit UTF-8 still consumes the signature after native reload");
+    }
 }
 #ifdef __WXMSW__
 void CheckAnsiBufferPage(EditorControl& editor, const std::filesystem::path& directory) {
@@ -526,7 +555,9 @@ public:
             try {
                 std::filesystem::create_directory(directory);
                 CheckAutomaticDetection(editor, directory);
+                CheckAsciiEncodingNames();
                 CheckQuickReloadWithUtf8SystemAnsi();
+                CheckNativeUtf8Signature(*editor, directory);
 #ifdef __WXMSW__
                 CheckNativeBlockBoundaries();
                 CheckAnsiBufferPage(*editor, directory);

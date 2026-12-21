@@ -19,6 +19,12 @@ a block comment would join an unselected `*` and `/` into a closing
 delimiter, Compress leaves the text and Undo history unchanged. When a
 selection ends inside a JavaScript comment, Compress keeps a preceding
 division operator separate from the comment's opening slash.
+For partial block comments, Compress consumes each opening delimiter
+before looking for its closing delimiter. In `/*/ note */` the first star
+belongs to the opener. The comment ends only after `note`. Adjacent
+comments can share a lexer style and still have independent boundaries.
+When the selection stops at the start of an unpainted line, Compress
+styles that line too so a continuing block comment keeps its opener.
 
 Pretty uses the original brace stack and style-sensitive spacing, indentation,
 comment-line and statement rules. In the original `Bridge.cpp`, punctuation
@@ -29,6 +35,24 @@ tab width/use-tabs settings. It performs no syntax validation. Compress replaces
 only when the output is shorter; Pretty replaces only when the byte lengths
 differ. Thus equal-length Pretty output is intentionally discarded, even when
 the candidate bytes would differ.
+
+Both commands keep a unary sign separate from a prefix update in JavaScript
+expressions such as `+ ++y` and `- --y`. When a Pretty selection starts
+inside a template interpolation, the closing brace can have no matching
+opener in the selected text. Pretty keeps the following literal on the
+same line if it was there originally, including adjacent interpolations.
+
+Pretty keeps JSX child expressions inline. In the original JSX capture,
+Pretty adds a space before `{foo}` and a line break before the closing
+tag. The replay accounts for the corrected child text and selection
+positions without changing the capture. JavaScript inside the braces
+still receives normal operator spacing.
+
+The JavaScript lexer can miss a template opener after U+2028 or U+2029
+in a line comment. Both commands preserve the separator and everything
+after it verbatim, even across physical lines. A selection starting after
+such a separator is left unchanged because later styles may still be
+wrong. Separators in strings and block comments do not trigger this rule.
 
 Both commands complete styling through the main selection's range end before
 reading styles. Matching selection endpoints select the whole-document path;
@@ -65,6 +89,13 @@ Pretty preserves the difference between `&[hidden]` and `& [hidden]`,
 even when the selection ends immediately after `&`. To distinguish a nested
 pseudo-class from a declaration, both commands check the next rule boundary
 across line breaks and ignore punctuation in comments and strings.
+Inside selector functions such as `:is()` and `:not()`, both commands
+keep a descendant space before a pseudo-class and keep the colon
+attached to its name. Media conditions still use property spacing.
+Type selectors also retain descendant spaces before escaped names,
+before a type with a pseudo-class inside a selector function, and
+before a leading namespace separator. For example, `section |a`
+must stay distinct from `section|a`.
 Both commands preserve escaped spaces and punctuation in CSS selectors,
 including when a selection starts just before or after the escaped byte.
 After a hexadecimal escape, the first space terminates the escape.

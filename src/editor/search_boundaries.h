@@ -91,6 +91,10 @@ public:
                         match.cpMax += std::ssize(trailing_);
                         return match;
                     }
+                } else if (editor_.Send(Scintilla::Message::GetStatus) != std::to_underlying(Scintilla::Status::Ok)) {
+                    // FindTextFull also returns -1 on failure. Leave its status
+                    // intact so the caller stops before editing a later match.
+                    return missing;
                 }
             }
             if (!forward && !at) break;

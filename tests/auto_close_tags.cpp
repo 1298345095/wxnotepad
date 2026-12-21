@@ -3,6 +3,7 @@
 #include "syntax/syntax_scheme.h"
 #include "document/document_session.h"
 #include "file_helpers.h"
+#include "turkish_ctype.h"
 #include <wx/timer.h>
 #include <wx/wx.h>
 #include <initializer_list>
@@ -11,6 +12,8 @@
 #include <cstdio>
 #include <print>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
 namespace {
 void Character(EditorFrame* frame, int ch, bool native) {
@@ -72,6 +75,148 @@ void EncodedFile(EditorFrame* frame, size_t index) {
     if (document.Save().status != SaveStatus::Saved || TestFiles::Bytes(path) != TestFiles::Unhex(item.saved))
         throw std::runtime_error("tag closure saves exact original encoded bytes");
 }
+void CheckNonTagContexts(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        SyntaxLanguage language;
+        const char* prefix;
+    };
+    using enum SyntaxLanguage;
+    bool correct = true;
+    for (const auto& fixture : {Fixture{InnoSetup, "#include <common.iss"},
+                                Fixture{InnoSetup, " \t#include <defs"},
+                                Fixture{Verilog, "`include <header.vh"},
+                                Fixture{Verilog, "\t`include <defs"},
+                                Fixture{Php, "<script>a<b"},
+                                Fixture{Php, "<script> a <Widget"},
+                                Fixture{Html, "<x-组件"},
+                                Fixture{Xml, "<ns:元素 id='a'"},
+                                Fixture{Php, "<cafÉ"},
+                                Fixture{Html, "<user@domain"},
+                                Fixture{Xml, "<item/child"},
+                                Fixture{Php, "<item$kind id='a'"},
+                                Fixture{Html, "<x-{{name}}"},
+                                Fixture{Html, "<div title='>'>text"},
+                                Fixture{Xml, "<div title='>'/"},
+                                Fixture{Html, "<!-- <div"},
+                                Fixture{Xml, "<!--\n<node"},
+                                Fixture{Php, "<!-- <span"},
+                                Fixture{Xml, "<![CDATA[<example"},
+                                Fixture{Xml, "<root><![CDATA[\n<x:node"},
+                                Fixture{Html, "<script>// <example"},
+                                Fixture{Html, "<style>/* <example"},
+                                Fixture{Php, "<?php /* <example"},
+                                Fixture{Php, "<script>/* <example"}}) {
+        ApplySyntaxLanguage(*editor, fixture.language);
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(fixture.prefix));
+        editor->Send(GotoPos, editor->Send(GetLength));
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        Character(frame, '>', false);
+        if (NativeSearch::Text(editor) != std::string(fixture.prefix) + '>') {
+            std::println(stderr, "Unexpected closing tag: {}", NativeSearch::Text(editor));
+            correct = false;
+            continue;
+        }
+        editor->Send(Undo);
+        if (NativeSearch::Text(editor) != fixture.prefix || editor->Send(CanUndo) || editor->Send(GetModify))
+            throw std::runtime_error("one Undo restores the input before the literal greater-than");
+    }
+    if (!correct) throw std::runtime_error("only a complete supported tag name may generate an end tag");
+}
+void CheckQuotedAttributes(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml, SyntaxLanguage::Php}) {
+        ApplySyntaxLanguage(*editor, language);
+        for (const std::string& prefix : {std::string("<div title=\""), std::string("<div title='a "),
+                                          std::string("<div title=\"a '"), std::string("<div title='a\nb")}) {
+            for (const auto* suffix : {"", " data", "b\">", "b'>"}) {
+                const auto before = prefix + suffix;
+                const auto position = prefix.size();
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>(before.c_str()));
+                editor->Send(GotoPos, position);
+                editor->Send(EmptyUndoBuffer);
+                editor->Send(SetSavePoint);
+                Character(frame, '>', false);
+                if (NativeSearch::Text(editor) != prefix + '>' + suffix ||
+                    editor->Send(GetCurrentPos) != static_cast<intptr_t>(position + 1))
+                    throw std::runtime_error("typing > inside a quoted attribute must not insert a closing tag");
+                editor->Send(Undo);
+                if (NativeSearch::Text(editor) != before || editor->Send(GetModify) || editor->Send(CanUndo))
+                    throw std::runtime_error("one Undo restores the original attribute");
+            }
+        }
+        for (const std::string& prefix : {
+                 std::string("<div\tid='a'"),
+                 std::string("<div\nid='a'"),
+                 std::string("<div title=\"\""),
+                 std::string("<div title='x'"),
+                 std::string("<div v-if=\"x<limit\""),
+                 std::string("<div title='a<b<c'"),
+                 std::string("<div title=\"<br\""),
+                 std::string("<div title='中文'"),
+                 std::string("<div v-if=\"x>limit\""),
+                 std::string("<div title='a>b>c'"),
+                 std::string("<div title=\"<br>\" id='a'"),
+                 std::string("<div title='a\n>b'"),
+                 std::string("<!-- <example> --><div title='x'"),
+                 std::string("<![CDATA[<example>]]><div title='x'"),
+             }) {
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix.c_str()));
+            editor->Send(GotoPos, editor->Send(GetLength));
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            Character(frame, '>', false);
+            if (NativeSearch::Text(editor) != prefix + "></div>" ||
+                editor->Send(GetCurrentPos) != std::ssize(prefix) + 1) {
+                std::println(stderr, "Wrong tag after attribute: {}", NativeSearch::Text(editor));
+                throw std::runtime_error("a completed attribute allows closure of the outer tag only");
+            }
+            editor->Send(Undo);
+            if (NativeSearch::Text(editor) != prefix + '>')
+                throw std::runtime_error("the first Undo removes only the generated closing tag");
+            editor->Send(Undo);
+            if (NativeSearch::Text(editor) != prefix || editor->Send(GetModify) || editor->Send(CanUndo))
+                throw std::runtime_error("the second Undo restores the tag and its quoted attributes");
+        }
+        // Only the quoted '<' is inside the original 511-byte scan window.
+        const auto prefix = "<div title=\"<" + std::string(508, 'a') + "\"";
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix.c_str()));
+        editor->Send(GotoPos, editor->Send(GetLength));
+        Character(frame, '>', false);
+        if (NativeSearch::Text(editor) != prefix + '>')
+            throw std::runtime_error("a quoted less-than at the look-back limit cannot start a tag");
+    }
+}
+void CheckHtmlVoidTags(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Html);
+    const TurkishCtype locale;
+    for (const auto* prefix : {"<IMG", "<Input", "<LINK"}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix));
+        editor->Send(GotoPos, editor->Send(GetLength));
+        editor->Send(Colourise, 0, -1);
+        Character(frame, '>', false);
+        if (NativeSearch::Text(editor) != std::string(prefix) + '>')
+            throw std::runtime_error("HTML void tags use ASCII case rules regardless of locale");
+    }
+}
+void CheckHistory(EditorControl* editor, const AutoCloseTagsReference::State& after,
+                  std::initializer_list<AutoCloseTagsReference::State> undo,
+                  std::initializer_list<AutoCloseTagsReference::State> redo) {
+    State(editor, after);
+    for (const auto& state : undo) {
+        editor->Send(Scintilla::Message::Undo);
+        State(editor, state);
+    }
+    for (const auto& state : redo) {
+        editor->Send(Scintilla::Message::Redo);
+        State(editor, state);
+    }
+}
 void OriginalCase(EditorFrame* frame, size_t index) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -91,20 +236,25 @@ void OriginalCase(EditorFrame* frame, size_t index) {
     editor->Send(Colourise, 0, -1);
     editor->Send(SetReadOnly, item.readOnly);
     Character(frame, item.character, std::string_view(item.before) == "<div" && !item.readOnly);
-    State(editor, item.after);
-    for (const auto& state : item.undo) {
-        editor->Send(Undo);
-        State(editor, state);
-    }
-    for (const auto& state : item.redo) {
-        editor->Send(Redo);
-        State(editor, state);
+    std::string saved = item.saved;
+    // The pinned editor mistook the quoted '>' for the end of the tag.
+    // Preserve the original capture and verify both edits in markup modes.
+    if (item.undo.size() == 1 && (item.language == SyntaxLanguage::Html || item.language == SyntaxLanguage::Xml) &&
+        std::string_view(item.before) == R"(<div data="a>b")") {
+        saved = R"(<div data="a>b"></div>)";
+        const auto caret = item.after.caret;
+        const auto end = std::ssize(saved);
+        auto typed = item.after;
+        typed.canRedo = true;
+        CheckHistory(editor, {saved.c_str(), caret, caret, true, true, false, {{caret, caret}}},
+                     {typed, *item.undo.begin()}, {typed, {saved.c_str(), end, end, true, true, false, {{end, end}}}});
+    } else {
+        CheckHistory(editor, item.after, item.undo, item.redo);
     }
     DocumentSession document(*editor);
     const auto path = TestFiles::TemporaryDirectory("auto-close-tags.txt");
-    if (document.SaveCopy(TestFiles::Filename(path)).status != SaveStatus::Saved ||
-        TestFiles::Bytes(path) != item.saved)
-        throw std::runtime_error("saved bytes reproduce independently captured original file");
+    if (document.SaveCopy(TestFiles::Filename(path)).status != SaveStatus::Saved || TestFiles::Bytes(path) != saved)
+        throw std::runtime_error("saved bytes must match the completed document");
 }
 class AutoCloseTagsApp final : public wxApp {
 public:
@@ -134,6 +284,11 @@ public:
 private:
     void Step() {
         try {
+            if (next_ == 0) {
+                CheckNonTagContexts(frame_);
+                CheckQuotedAttributes(frame_);
+                CheckHtmlVoidTags(frame_);
+            }
             if (next_ < AutoCloseTagsReference::cases.size()) {
                 OriginalCase(frame_, next_++);
                 if (next_ == AutoCloseTagsReference::cases.size())

@@ -812,6 +812,40 @@ void ConcurrentHistoryCleanup(const std::filesystem::path& directory) {
     Require(restored.values.recentFiles == std::vector<wxString>{added} &&
                 restored.values.recentFind == std::vector<wxString>{"fresh"},
             "locally promoted entries survive without restoring the rest of the old list");
+
+    const auto shared = TestFiles::Filename(directory / "reopened-files.ini");
+    const auto untouched = TestFiles::Filename(directory / "untouched.txt");
+    const auto fresh = TestFiles::Filename(directory / "fresh.txt");
+    SettingsStore owner(shared);
+    owner.values.saveRecentFiles = true;
+    owner.AddRecentFile(untouched);
+    owner.AddRecentFile(added);
+    owner.AddRecentFile(original);
+    Require(owner.Save(false), "seed files for repeated promotions");
+    SettingsStore reopened(shared);
+    owner.ClearRecentFiles({});
+    reopened.AddRecentFile(added);
+    reopened.AddRecentFile(original);
+    reopened.AddRecentFile(fresh);
+    Require(reopened.Save(false) &&
+                SettingsStore(shared).values.recentFiles == std::vector<wxString>{fresh, original, added},
+            "reopened files survive a peer clear even when their relative order is unchanged");
+
+    owner.ClearRecentFiles({});
+    reopened.AddRecentFile(fresh);
+    reopened.AddRecentFile(fresh);
+    Require(reopened.Save(true) && SettingsStore(shared).values.recentFiles.empty(),
+            "F7 leaves a repeated use of the first file pending");
+    {
+        const DenyIniAccess denied(shared);
+        Require(!reopened.Save(false), "a failed automatic save keeps the repeated use pending");
+    }
+    Require(reopened.Save(false) && SettingsStore(shared).values.recentFiles == std::vector<wxString>{fresh},
+            "retry saves only the reopened first file");
+    {
+        const DenyIniAccess denied(shared);
+        Require(reopened.Save(false), "a completed promotion does not reopen the INI");
+    }
 }
 
 void ConcurrentSearchFlags(const std::filesystem::path& directory) {
@@ -852,6 +886,21 @@ void ConcurrentSearchFlags(const std::filesystem::path& directory) {
     insert.values.recentReplace = {"latest", "nonempty", "earlier"};
     Require(insert.Save(false) && SettingsStore(path).values.findReplaceFlag == (boostRegex | unrelated),
             "a new nonempty replacement cancels a peer's stale empty flag even if the local flag was unchanged");
+
+    SettingsStore repeatedFind(path);
+    SettingsStore other(path);
+    other.values.findReplaceFlag = emptyReplacement | unrelated;
+    Require(other.Save(false), "a peer switches back to a literal and an empty replacement");
+    Require(repeatedFind.Save(false, {.find = 1}) &&
+                SettingsStore(path).values.findReplaceFlag == (boostRegex | emptyReplacement | unrelated),
+            "repeating a find restores its mode without replacing the peer's empty replacement");
+    SettingsStore repeatedEmpty(path);
+    Require(insert.Save(false, {.replace = 1}) &&
+                SettingsStore(path).values.findReplaceFlag == (boostRegex | unrelated),
+            "repeating a replacement cancels a peer's empty replacement");
+    Require(repeatedEmpty.Save(false, {.emptyReplacement = true}) &&
+                SettingsStore(path).values.findReplaceFlag == (boostRegex | emptyReplacement | unrelated),
+            "submitting an empty replacement again does not require a new history entry");
 }
 
 void ConcurrentFullHistory(const std::filesystem::path& directory) {
@@ -861,6 +910,7 @@ void ConcurrentFullHistory(const std::filesystem::path& directory) {
     const auto add = [&](SettingsStore& settings, const wxString& name) {
         settings.AddRecentFile(TestFiles::Filename(directory / (name.ToStdString() + ".txt")));
         for (auto list : {&settings.values.recentFind, &settings.values.recentReplace}) {
+            std::erase(*list, name);
             list->insert(list->begin(), name);
             if (list->size() > SearchLimits::HistoryEntries) list->pop_back();
         }
@@ -880,6 +930,94 @@ void ConcurrentFullHistory(const std::filesystem::path& directory) {
     Require(merged.values.recentFind == first.values.recentFind &&
                 merged.values.recentReplace == first.values.recentReplace,
             "full search histories evict the oldest shared items before either window's new text");
+
+    SettingsStore promotion(path);
+    SettingsStore writer(path);
+    add(writer, "new");
+    add(promotion, "old20");
+    Require(writer.Save(false) && promotion.Save(false), "promote an older item after a peer fills the list");
+    SettingsStore next(path);
+    add(next, "next");
+    Require(next.Save(false), "save the next addition after concurrent promotion");
+    add(writer, "old20");
+    add(writer, "next");
+    const SettingsStore restarted(path);
+    Require(restarted.values.recentFiles == writer.values.recentFiles,
+            "a stale promotion must not push a peer's new file into the next eviction slot");
+    Require(restarted.values.recentFind == writer.values.recentFind &&
+                restarted.values.recentReplace == writer.values.recentReplace,
+            "a stale promotion must not evict a peer's new query or replacement on the next addition");
+}
+
+void ResizeFileHistory(const std::filesystem::path& directory) {
+    const auto file = directory / "resize-history.ini";
+    const auto path = TestFiles::Filename(file);
+    constexpr int originalCapacity = 40;
+    constexpr int reducedCapacity = 32;
+    std::string ini = "[Settings]\nSaveRecentFiles=" + std::to_string(originalCapacity * 2 + 1) + "\n[Recent Files]\n";
+    for (int index = 0; index < originalCapacity; ++index)
+        ini += std::to_string(index + 1) + "=item" + std::to_string(index) + ".txt\n";
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore shrink(path);
+    SettingsStore peer(path);
+    peer.AddRecentFile(TestFiles::Filename(directory / "peer.txt"));
+    Require(peer.Save(false), "a second window adds a file before the reduction");
+    auto expected = peer.values.recentFiles;
+    Require(expected.size() == originalCapacity, "load the full file history before reducing capacity");
+    expected.resize(reducedCapacity);
+    shrink.values.maxRecentFiles = reducedCapacity;
+    Require(shrink.Save(false) && SettingsStore(path).values.recentFiles == expected,
+            "reducing capacity keeps the most recent files");
+    SettingsStore grow(path);
+    grow.values.maxRecentFiles = originalCapacity;
+    Require(grow.Save(false) && SettingsStore(path).values.recentFiles == expected,
+            "increasing capacity cannot bring back files evicted by the previous reduction");
+
+    SettingsStore empty(path);
+    empty.ClearRecentFiles({});
+    SettingsStore writer(path);
+    for (int index = 0; index < originalCapacity; ++index)
+        writer.AddRecentFile(TestFiles::Filename(directory / ("new" + std::to_string(index) + ".txt")));
+    Require(writer.Save(false), "a peer fills the list while the local window has no files");
+    expected = writer.values.recentFiles;
+    expected.resize(reducedCapacity);
+    empty.values.maxRecentFiles = reducedCapacity;
+    Require(empty.Save(false) && empty.values.recentFiles.empty(), "reduce capacity without refilling the local list");
+    SettingsStore expand(path);
+    expand.values.maxRecentFiles = originalCapacity;
+    Require(expand.Save(false) && SettingsStore(path).values.recentFiles == expected,
+            "an empty window must also persist the eviction of the oldest peer entries");
+
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore explicitShrink(path);
+    explicitShrink.values.maxRecentFiles = reducedCapacity;
+    IniDocument stored(path);
+    Require(explicitShrink.Save(true) && explicitShrink.Save(true) && stored.Load() &&
+                stored.ReadHistory("Recent Files", originalCapacity).size() == originalCapacity,
+            "Save Settings Now updates only the capacity and leaves file history for exit");
+    Require(explicitShrink.Save(false) && stored.Load() &&
+                stored.ReadHistory("Recent Files", originalCapacity).size() == reducedCapacity,
+            "exit still evicts old files after an explicit capacity save");
+    SettingsStore regrow(path);
+    regrow.values.maxRecentFiles = originalCapacity;
+    Require(regrow.Save(false) && SettingsStore(path).values.recentFiles.size() == reducedCapacity,
+            "growing the limit after F7 and exit cannot restore evicted paths");
+
+    regrow.ClearRecentFiles({});
+    TestFiles::WriteBytes(file, ini);
+    regrow.values.maxRecentFiles = reducedCapacity;
+    Require(regrow.Save(true), "save a smaller limit after a peer fills the empty history");
+    {
+        const DenyIniAccess denied(path);
+        Require(!regrow.Save(false), "an inaccessible history leaves the trim pending");
+    }
+    Require(regrow.Save(false) && regrow.values.recentFiles.empty() && stored.Load() &&
+                stored.ReadHistory("Recent Files", originalCapacity).size() == reducedCapacity,
+            "retry trims the peer's stored list without populating this window");
+    {
+        const DenyIniAccess denied(path);
+        Require(regrow.Save(false), "a completed trim no longer needs to reopen the INI");
+    }
 }
 
 void ConcurrentHistoryOptions(const std::filesystem::path& directory) {
@@ -1233,6 +1371,26 @@ void ClearedWindowHistory(const std::filesystem::path& directory) {
             "clearing window history leaves unrelated preference changes pending");
 }
 
+void ManyWindowPositions(const std::filesystem::path& directory) {
+    const auto file = directory / "many-positions.ini";
+    const auto path = TestFiles::Filename(file);
+    constexpr int Count = 1200;
+    std::string ini;
+    for (int i = 0; i < Count; ++i)
+        ini += "[Window Position " + std::to_string(800 + i) + "x600]\nWindowSizeX=640\n";
+    ini += "RunDlgSizeX=420\n[Window Position Backup]\nKeep=custom\n";
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore settings(path);
+    Require(settings.SuppressMessage("Notice"), "update settings before reading the original Run width");
+    Require(settings.OriginalRunCommandWidth(2560, 1440) == 420, "find the last imported Run width after a write");
+    Require(settings.ClearWindowPositionHistory(), "clear a large set of window positions");
+    IniDocument stored(path);
+    Require(stored.Load() && stored.SectionNames().size() == 2 &&
+                stored.FindValue("Keep", "Window Position Backup") == "custom" &&
+                stored.FindValue("Notice", "Suppressed Messages") == "1",
+            "clearing many position records keeps unrelated sections");
+}
+
 void LoadOnlyPreference(const std::filesystem::path& directory) {
     const auto file = directory / "load-only.ini";
     const auto path = TestFiles::Filename(file);
@@ -1285,6 +1443,7 @@ public:
             ConcurrentHistoryCleanup(file.parent_path());
             ConcurrentSearchFlags(file.parent_path());
             ConcurrentFullHistory(file.parent_path());
+            ResizeFileHistory(file.parent_path());
             ConcurrentHistoryOptions(file.parent_path());
             ConcurrentEditingPreferences(file.parent_path());
             ConcurrentCompletionPreferences(file.parent_path());
@@ -1293,6 +1452,7 @@ public:
             ViewNormalization(file.parent_path());
             PreferenceGroups(file.parent_path());
             ClearedWindowHistory(file.parent_path());
+            ManyWindowPositions(file.parent_path());
             LoadOnlyPreference(file.parent_path());
             std::puts("PASS: unchanged settings skip INI reads and writes; real changes and explicit saves remain");
             return 0;

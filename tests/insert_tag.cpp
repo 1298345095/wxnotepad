@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
+#include "turkish_ctype.h"
 #include <print>
 #include "encoded_file_helpers.h"
 #include <wx/textctrl.h>
@@ -121,9 +122,10 @@ void FieldKey(wxTextCtrl* input, int key, bool shift = false) {
     modified[VK_CONTROL] = modified[VK_MENU] = 0;
     Require(SetKeyboardState(modified), "set owned native field key modifiers");
     const auto handle = static_cast<HWND>(input->GetHandle());
-    SendMessageW(handle, WM_KEYDOWN, VK_RETURN, 0);
-    if (shift) SendMessageW(handle, WM_CHAR, VK_RETURN, 0);
-    SendMessageW(handle, WM_KEYUP, VK_RETURN, 0);
+    const LPARAM extended = key == WXK_NUMPAD_ENTER ? (LPARAM{KF_EXTENDED} << 16) : 0;
+    SendMessageW(handle, WM_KEYDOWN, VK_RETURN, extended);
+    if (shift) SendMessageW(handle, WM_CHAR, VK_RETURN, extended);
+    SendMessageW(handle, WM_KEYUP, VK_RETURN, extended);
     SetKeyboardState(previous);
 #else
     wxString focusFile;
@@ -136,7 +138,8 @@ void FieldKey(wxTextCtrl* input, int key, bool shift = false) {
     };
     {
         wxFFile request(focusFile, "wb");
-        request.Write(wxString("key:") + (shift ? "shift+" : "") + (key == WXK_TAB ? "Tab" : "Return"));
+        const auto name = key == WXK_TAB ? "Tab" : key == WXK_NUMPAD_ENTER ? "KP_Enter" : "Return";
+        request.Write(wxString("key:") + (shift ? "shift+" : "") + name);
     }
     TestClock::StopWatch wait;
     while (!completed() && wait.Time() < 3000) {
@@ -172,6 +175,25 @@ void Keyboard(EditorFrame* frame, int id) {
         },
         true);
     Require(TestEditor::Text(editor) == "<tag>\r\nx</tag>", "native Alt+X and Enter enclose with original CRLF bytes");
+    TestEditor::ResetStream(editor, "x", 0, 1, Scintilla::EndOfLine::Lf);
+    Dialog(frame, id, [](wxDialog* dialog) {
+        auto* closing = Field(dialog, "Closing tag");
+        closing->SetInsertionPointEnd();
+        FieldKey(closing, WXK_NUMPAD_ENTER, true);
+        Require(dialog->IsShown() && closing->GetValue() == "</tag>\n", "Shift+keypad Enter inserts a line break");
+        FieldKey(Field(dialog, "Opening tag"), WXK_NUMPAD_ENTER);
+        Require(!dialog->IsShown(), "keypad Enter accepts the opening tag");
+    });
+    Require(TestEditor::Text(editor) == "<tag>x</tag>\n", "keypad Enter applies the tag fields once");
+    TestEditor::ResetStream(editor, "x", 0, 1);
+    Dialog(frame, id, [editor](wxDialog* dialog) {
+        TestEditor::ResetStream(editor, "y", 0, 1);
+        FieldKey(Field(dialog, "Opening tag"), WXK_RETURN);
+    });
+    Require(TestEditor::Text(editor) == "y" && !editor->Send(Scintilla::Message::CanUndo) &&
+                !editor->Send(Scintilla::Message::GetModify),
+            "Enter cannot insert tags into replacement text at the same offsets");
+    TestEditor::RequireSelection(editor, 0, 1, "tag insertion preserves the replacement selection");
     bool opened = false;
     TagDriver driver([&](wxDialog* dialog) {
         opened = true;
@@ -184,17 +206,70 @@ void Keyboard(EditorFrame* frame, int id) {
     }
     std::puts("PASS: native Alt+X, exact modifiers and original Enter/Shift+Enter");
 }
+void MarkupTags(EditorFrame* frame, int id) {
+    for (const char* language : {"XML Document", "SVG Document", "Web Source Code", "PHP Script"}) {
+        const bool xml = std::string_view(language) == "XML Document" || std::string_view(language) == "SVG Document";
+        TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
+        TestEditor::ResetStream(frame->Editor(), "x", 0, 1);
+        Dialog(frame, id, [xml](wxDialog* dialog) {
+            auto* opening = Field(dialog, "Opening tag");
+            auto* closing = Field(dialog, "Closing tag");
+            Edit(opening, "<img/>");
+            Require(closing->IsEmpty(), "self-closing tags need no end tag");
+            Edit(opening, "<img>");
+            Require(closing->GetValue() == (xml ? "</img>" : ""), "only HTML uses void tag rules");
+            for (const auto* tag : {"<x-组件>", "<ns:元素 id='a'>", "<café>", "<user@domain>", "<item/child>",
+                                    "<item$kind id='a'>", "<x-{{name}}>"}) {
+                Edit(opening, wxString::FromUTF8(tag));
+                Require(closing->IsEmpty(), "a partial ASCII name cannot supply a matching closing tag");
+            }
+            Edit(opening, wxString::FromUTF8("<item title='中文'>"));
+            Require(closing->GetValue() == "</item>", "Unicode attributes do not affect the tag name");
+            for (const auto* tag : {"<item <child>", "<item id='x'\n</item>", "<item title=\"a<b\" <child>"}) {
+                Edit(opening, tag);
+                Require(closing->IsEmpty(), "a later tag cannot supply the missing end of the opening tag");
+            }
+            Edit(opening, "<item test='a<b'><child>");
+            Require(closing->GetValue() == "</item>", "a quoted less-than does not interrupt a complete opening tag");
+            for (const auto* tag :
+                 {R"(<item value="a>b"/>)", "<item value='a>b'/>", "<item value='a>b", R"(<item value="a>b")"}) {
+                Edit(opening, tag);
+                Require(closing->IsEmpty(), "a quoted greater-than cannot complete a tag");
+            }
+            Edit(opening, R"(<item a="'" b='a/>b'>)");
+            Require(closing->GetValue() == "</item>", "a quoted slash and greater-than cannot self-close a tag");
+            NativeSearch::Click(dialog, wxID_OK);
+        });
+        Require(TestEditor::Text(frame->Editor()) == R"(<item a="'" b='a/>b'>x</item>)",
+                "markup tag insertion encloses the selection");
+    }
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+}
 void Regeneration(EditorFrame* frame, int id) {
     auto* editor = frame->Editor();
     TestEditor::ResetStream(editor, "x", 0, 1);
     Dialog(frame, id, [](wxDialog* dialog) {
         auto* opening = Field(dialog, "Opening tag");
         auto* closing = Field(dialog, "Closing tag");
+        {
+            const TurkishCtype locale;
+            for (const auto* tag : {"<IMG>", "<Input type='text'>", "<LINK>"}) {
+                Edit(opening, tag);
+                Require(closing->IsEmpty(), "the tag dialog recognizes ASCII void elements in every locale");
+            }
+        }
         Edit(opening, "<DiV class='main'>");
         Require(closing->GetValue() == "</DiV>", "native opening edit regenerates closing and preserves tag case");
         NativeSearch::Click(dialog, wxID_OK);
     });
     Require(TestEditor::Text(editor) == "<DiV class='main'>x</DiV>", "native OK encloses the original selection");
+    TestEditor::ResetStream(editor, "x", 0, 1, Scintilla::EndOfLine::Lf);
+    Dialog(frame, id, [](wxDialog* dialog) {
+        Edit(Field(dialog, "Opening tag"), "<div>\r\n");
+        Edit(Field(dialog, "Closing tag"), "\r\n</div>");
+        NativeSearch::Click(dialog, wxID_OK);
+    });
+    Require(TestEditor::Text(editor) == "<div>\nx\n</div>", "pasted CRLF tag fields insert one document EOL each");
 }
 std::string Escaped(std::string_view value) {
     std::string result;
@@ -469,6 +544,7 @@ public:
                     tags[index++] = entry->GetSubMenu()->FindItem("HTML/XML Tag...");
                 }
                 std::puts("PASS: original native tag entry points");
+                MarkupTags(frame, tags[0]);
                 for (int id : tags)
                     Regeneration(frame, id);
                 Keyboard(frame, tags[0]);

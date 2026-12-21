@@ -8,6 +8,7 @@
 #include <memory>
 #include <print>
 #include <string>
+#include <utility>
 
 namespace {
 void Require(bool value, const char* message) {
@@ -111,6 +112,99 @@ void ContextComments(EditorFrame* frame) {
                 "context comment is one undo restoring original source and save point");
     }
 }
+void CommentsBeforePaint(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    using enum SyntaxLanguage;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        SyntaxLanguage language;
+        const char* before;
+        const char* after;
+        bool block = false;
+    };
+    bool matched = true;
+    for (const auto& item :
+         {Fixture{Html, "<script>\nrun();", "<script>\n// run();"}, Fixture{Html, "<style>\np{}", "<style>\n/*p{}*/"},
+          Fixture{Php, "<?php\nrun();", "<?php\n/*run();*/", true},
+          Fixture{InnoSetup, "[Code]\nvalue", "[Code]\n// value"},
+          Fixture{Vim, "vim9script\nvar x = 1", "vim9script\n# var x = 1"}}) {
+        TestSyntax::SelectScheme(frame, LanguageName(item.language), NativeSearch::Command);
+        TestEditor::ResetStream(editor, item.before);
+        editor->Send(SetSel, editor->Send(PositionFromLine, 1), editor->Send(GetLength));
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        Toggle(frame, item.block);
+        if (TestEditor::Text(editor) != item.after) {
+            std::println(stderr, "comment before paint expected [{}] got [{}]", item.after, TestEditor::Text(editor));
+            matched = false;
+        }
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == item.before && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "one Undo restores the unpainted source");
+    }
+    Require(matched, "comment markers use the language at the selection before the next paint");
+}
+void CommentsAtDocumentEnd(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        SyntaxLanguage language;
+        const char* before;
+        const char* line;
+        const char* block;
+    };
+    using enum SyntaxLanguage;
+    constexpr Fixture fixtures[] = {
+        {Php, "<?php\nrun();", "<?php\n// run();", "<?php\nrun();/**/"},
+        {Php, "<?php\nrun();\n", "<?php\nrun();\n//", "<?php\nrun();\n/**/"},
+        {Php, "<?php\n?>\nfooter", "<?php\n?>\n<!--footer-->", "<?php\n?>\nfooter<!---->"},
+        {Html, "<script>\nrun();", "<script>\n// run();", "<script>\nrun();/**/"},
+        {Html, "<style>\np{}", "<style>\n/*p{}*/", "<style>\np{}/**/"},
+        {Html, "<script></script>\ntext", "<script></script>\n<!--text-->", "<script></script>\ntext<!---->"},
+    };
+    for (const auto& fixture : fixtures) {
+        TestSyntax::SelectScheme(frame, LanguageName(fixture.language), NativeSearch::Command);
+        for (const bool block : {false, true}) {
+            TestEditor::ResetStream(editor, fixture.before, 0, 0);
+            editor->Send(Colourise, 0, -1);
+            const auto end = editor->Send(GetLength);
+            editor->Send(GotoPos, end);
+            Toggle(frame, block);
+            Text(editor, block ? fixture.block : fixture.line, "comments at EOF use the final character's language");
+            editor->Send(Undo);
+            Text(editor, fixture.before, "Undo restores the last line");
+            TestEditor::RequireSelection(editor, end, end, "Undo restores the caret at EOF");
+        }
+    }
+}
+
+void LineCommentFallback(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, LanguageName(SyntaxLanguage::Html), NativeSearch::Command);
+    for (const auto& [anchor, caret] : {std::pair{0, 7}, std::pair{7, 2}}) {
+        const char* original = "alpha\r\nbeta\r\nnext";
+        TestEditor::ResetStream(editor, original, anchor, caret);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, false);
+        Text(editor, "<!--alpha-->\r\nbeta\r\nnext", "line comments exclude an unselected following HTML line");
+        TestEditor::RequireSelection(editor, anchor < caret ? 4 : 9, anchor < caret ? 9 : 4,
+                                     "the enclosed line retains the stream direction");
+        editor->Send(Undo);
+        Text(editor, original, "one undo restores the HTML source");
+        TestEditor::RequireSelection(editor, anchor, caret, "undo restores the original stream endpoints");
+        editor->Send(Redo);
+        Text(editor, "<!--alpha-->\r\nbeta\r\nnext", "redo leaves the following line outside the comment");
+    }
+    TestEditor::ResetStream(editor, "alpha\n\nnext", 0, 6);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+    Toggle(frame, false);
+    Text(editor, "<!--alpha\n-->\nnext", "an explicitly selected empty line belongs inside the HTML comment");
+    TestEditor::ResetStream(editor, "alpha\nbeta", 6, 6);
+    Toggle(frame, false);
+    Text(editor, "alpha\n<!--beta-->", "a caret at the start of the next line comments that line");
+}
+
 void MarkerLikeText(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -206,15 +300,29 @@ void NewlineBoundaries(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == fixture.text && !editor->Send(CanUndo) && !editor->Send(GetModify),
                 "partial-line newline insertion remains one undo");
     }
-    TestEditor::ResetStream(editor, "a\r#cs\n\n#ce\nb", 6, 6, Scintilla::EndOfLine::Lf);
+    for (const auto input : {"a\r#cs\n\n#ce\nb", "a\r#cs\n#ce\n\nb"}) {
+        TestEditor::ResetStream(editor, input, 6, 6, Scintilla::EndOfLine::Lf);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, true);
+        Text(editor, "a\r\n\nb", "uncomment preserves an empty row inside or after the block");
+        TestEditor::RequireSelection(editor, 3, 3, "whole-line uncomment keeps the caret outside CRLF");
+        editor->Send(Undo);
+        Text(editor, input, "one Undo restores the original delimiters and separators");
+        TestEditor::RequireSelection(editor, 6, 6, "Undo restores caret between the markers");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret outside CRLF");
+    }
+    constexpr auto mixed = "a\r#cs\n\nx\r#ce\r\n\nb";
+    TestEditor::ResetStream(editor, mixed, 8, 7, Scintilla::EndOfLine::Lf);
     editor->Send(Colourise, 0, -1);
     Toggle(frame, true);
-    Text(editor, "a\r\nb", "removing whole delimiters joins surrounding CR and LF");
-    TestEditor::RequireSelection(editor, 3, 3, "whole-line uncomment keeps the caret outside CRLF");
+    Text(editor, "a\r\n\nx\r\n\nb", "neither delimiter consumes a neighboring blank row");
+    TestEditor::RequireSelection(editor, 5, 4, "the reversed selection follows the uncommented text");
     editor->Send(Undo);
-    TestEditor::RequireSelection(editor, 6, 6, "Undo restores caret between the markers");
+    Text(editor, mixed, "Undo restores LF and CRLF delimiter endings together");
     editor->Send(Redo);
-    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret outside CRLF");
+    Text(editor, "a\r\n\nx\r\n\nb", "Redo preserves both blank rows");
+    TestEditor::RequireSelection(editor, 5, 4, "Redo keeps the reversed selection on the body");
     TestEditor::ResetStream(editor, "  #cs\nalpha\n #ce\nnext", 6, 11, Scintilla::EndOfLine::Lf);
     editor->Send(Colourise, 0, -1);
     Toggle(frame, true);
@@ -264,6 +372,9 @@ public:
             try {
                 NewlineComments(frame);
                 ContextComments(frame);
+                CommentsBeforePaint(frame);
+                CommentsAtDocumentEnd(frame);
+                LineCommentFallback(frame);
                 WholeLineBlocks(frame);
                 NewlineBoundaries(frame);
                 MarkerLikeText(frame);

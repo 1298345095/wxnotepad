@@ -12,10 +12,12 @@
 #include <wx/checkbox.h>
 #include <wx/dialog.h>
 #include <wx/modalhook.h>
+#include <wx/scopeguard.h>
 #include <wx/textctrl.h>
 #include <filesystem>
 #include <fstream>
 #include <cstdio>
+#include <clocale>
 #include <exception>
 #include <print>
 #include <functional>
@@ -106,6 +108,31 @@ void UnchangedIntervals(EditorFrame& frame) {
         }
     }
     Require(preserved, "changing a checkbox accepts and preserves an untouched backup period");
+}
+
+void RegionalIntervals(EditorFrame& frame) {
+    const std::string previous = std::setlocale(LC_NUMERIC, nullptr);
+    wxON_BLOCK_EXIT2(std::setlocale, LC_NUMERIC, previous.c_str());
+#ifdef __WXMSW__
+    std::setlocale(LC_NUMERIC, "Turkish_Turkey.1254");
+#else
+    std::setlocale(LC_NUMERIC, "tr_TR.UTF-8");
+#endif
+    const auto check = [&](const char* input) {
+        AutoSaveOptions options{AutoSaveOption::Periodic, AutoSaveOption::DefaultPeriodMilliseconds};
+        DialogDriver driver([&](wxDialog* dialog) {
+            Require(Period(dialog)->GetValue() == "5.0", "backup interval displays a decimal point");
+            Period(dialog)->SetValue(input);
+            Click(dialog->FindWindow(wxID_OK));
+            if (dialog->GetReturnCode() != wxID_OK) dialog->EndModal(wxID_CANCEL);
+        });
+        const bool accepted = ShowAutoSaveSettingsDialog(&frame, options);
+        if (driver.failure) std::rethrow_exception(driver.failure);
+        Require(accepted && options.periodMilliseconds == 125,
+                "editing fractional seconds must not disable backups in a comma-decimal locale");
+    };
+    check("0.125");
+    if (std::localeconv()->decimal_point[0] == ',') check("0,125");
 }
 
 void InitialSettings(EditorFrame& frame, SettingsStore& store, const fs::path& ini) {
@@ -626,6 +653,7 @@ public:
         CallAfter([this, frame, ini] {
             try {
                 UnchangedIntervals(*frame);
+                RegionalIntervals(*frame);
                 InitialSettings(*frame, *store_, ini);
                 RealPeriodicTimer(*frame, ini.parent_path());
                 Rotation(*frame, ini.parent_path());

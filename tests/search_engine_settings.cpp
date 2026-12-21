@@ -59,11 +59,17 @@ public:
                 const bool fresh = mode == "fresh";
                 const bool posix = mode == "restored-posix";
                 const bool boost = mode == "submit-boost" || mode == "restored-boost";
+                const bool wildcardConflict = mode == "wildcard-conflict";
+                const bool transformConflict = mode == "transform-conflict";
                 auto* editor = frame->Editor();
-                editor->Send(SetText, 0, reinterpret_cast<intptr_t>(fresh ? "b" : "a\nb"));
+                const char* text = wildcardConflict    ? "a\tb a\\tb a\tb"
+                                   : transformConflict ? "a \ba"
+                                   : fresh             ? "b"
+                                                       : "a\nb";
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text));
                 editor->Send(EmptyUndoBuffer);
                 editor->Send(SetSavePoint);
-                editor->Send(SetSel, 0, 0);
+                editor->Send(SetSel, 0, wildcardConflict ? 3 : 0);
                 NativeSearch::Command(frame, wxID_FIND);
                 auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);
                 auto* wordStart =
@@ -74,10 +80,22 @@ public:
                 auto* regex = wxDynamicCast(wxWindow::FindWindowByName("Regular expression", frame), wxCheckBox);
                 Require(query && wordStart && dotAll && useBoost && regex,
                         "real settings restore all native engine option controls");
-                Require(wordStart->GetValue() == !fresh && dotAll->GetValue() == (!fresh && !posix) &&
-                            useBoost->GetValue() == (fresh || boost || mode == "submit-posix"),
-                        "original flag bits and separate preferred engine restore from the actual INI");
-                ApplySearchAction(frame, query, useBoost, regex, mode);
+                if (wildcardConflict || transformConflict) {
+                    auto* wildcard = wxDynamicCast(wxWindow::FindWindowByName("Wildcard search", frame), wxCheckBox);
+                    auto* transform =
+                        wxDynamicCast(wxWindow::FindWindowByName("Transform backslashes", frame), wxCheckBox);
+                    NativeSearch::Click(query->GetParent(), wxID_FORWARD);
+                    NativeSearch::Selection(editor, wildcardConflict ? 9 : 0, wildcardConflict ? 12 : 1,
+                                            "the visible search mode governs selection escaping and word boundaries");
+                    Require(wildcard && transform && wildcard->GetValue() == wildcardConflict &&
+                                transform->GetValue() == wildcardConflict && regex->GetValue() == transformConflict,
+                            "conflicting imported flags respect the dialog's mutually exclusive options");
+                } else {
+                    Require(wordStart->GetValue() == !fresh && dotAll->GetValue() == (!fresh && !posix) &&
+                                useBoost->GetValue() == (fresh || boost || mode == "submit-posix"),
+                            "original flag bits and separate preferred engine restore from the actual INI");
+                    ApplySearchAction(frame, query, useBoost, regex, mode);
+                }
                 result_ = 0;
                 frame->Close();
             } catch (const std::exception& error) {

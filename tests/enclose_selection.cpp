@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
@@ -201,6 +202,24 @@ void CustomDialog(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "cat" && !editor->Send(CanUndo) && editor->Send(CanRedo),
             "both-empty OK closes and preserves pending redo");
     Dialog(frame, "", "", "", "", wxID_CANCEL);
+    Dialog(frame, "", "", "a\r\n", "\r\nb", wxID_OK);
+    Require(TestEditor::Text(editor) == "a\rcat\rb", "pasted CRLF fields insert one document CR each");
+    editor->Send(Undo);
+    Dialog(frame, "a\n", "\nb", "", "", wxID_OK);
+    {
+        DialogDriver driver([editor](wxDialog* dialog) {
+            auto* prefix = wxDynamicCast(wxWindow::FindWindowByName("Insert before selection", dialog), wxTextCtrl);
+            if (prefix) prefix->SetValue("[");
+            editor->Send(SetSel, 3, 1);
+            NativeSearch::Click(dialog, wxID_OK);
+        });
+        Menu(frame, "With...");
+    }
+    Require(TestEditor::Text(editor) == "cat" && !editor->Send(CanUndo) && editor->Send(CanRedo) &&
+                !editor->Send(GetModify),
+            "enclosing a stale selection preserves text, save point and pending redo");
+    TestEditor::RequireSelection(editor, 3, 1, "enclosure leaves the new selection intact");
+    Dialog(frame, "[", "", "", "", wxID_OK);
 }
 void DialogKeys(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -346,6 +365,26 @@ public:
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const auto pos : {1, 4}) {
+            TestEditor::ResetStream(editor, "abcdef", 4, 1);
+            style.Protect(pos - 1);
+            style.Protect(pos);
+            editor->EncloseSelection("(", ")");
+            Require(TestEditor::Text(editor) == "abcdef" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                    "either protected insertion point blocks both enclosure delimiters");
+            Range(editor, 4, 1);
+        }
+        TestEditor::ResetStream(editor, "abcdef", 4, 1);
+        style.Protect(1);
+        style.Protect(2);
+        style.Protect(3);
+        editor->EncloseSelection("(", ")");
+        Require(TestEditor::Text(editor) == "a(bcd)ef", "enclosure may surround a protected span");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "abcdef" && !editor->Send(CanUndo), "undo both delimiters together");
+    }
     TestEditor::RequireThinRectangleUnchanged(
         editor, [&] { Require(!editor->EncloseSelection("(", ")"), "enclosure rejects a thin rectangle"); },
         "enclosure preserves thin rectangular carets");

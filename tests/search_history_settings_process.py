@@ -33,6 +33,13 @@ def exercise(source, binary_folder, config, environment):
         assert "Unrelated=keep" in saved and "untouched.txt" in saved, saved
         return saved
 
+    config.write_text(seed.replace('"stored"', r'"a\nb"'), encoding="utf-16")
+    run("multiline-save", 18)
+    run("multiline-recall", 18)
+    config.write_text(seed.replace('"stored"', '"target"'), encoding="utf-16")
+    saved = run("resubmit", 18)
+    assert '01="target"' in saved and '01="replacement"' in saved and '"older"' not in saved, saved
+    assert "FindReplaceFlag=512" in saved, saved
     config.write_text(seed, encoding="utf-16")
     run("inspect", 18)
     run("draft", 18, explicit=True)

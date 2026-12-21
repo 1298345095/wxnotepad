@@ -20,13 +20,17 @@
 #include <expected>
 #include <new>
 #include <stdexcept>
-#ifdef __WXMSW__
-#include <windows.h>
-#endif
 
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
+constexpr int UnreachableSavePoint = -1;
+
+// A BOM is the entire contents of an otherwise empty file. UTF-16LE and
+// UTF-16BE have the same BOM length but different bytes.
+bool SameEmptyFileBytes(const std::optional<EncodingChoice>& saved, EncodingChoice choice) {
+    return saved && ((!saved->bom && !choice.bom) || *saved == choice);
+}
 
 // Keep allocation handling before publication or document replacement.
 // User callbacks and changes to the live session stay outside this boundary.
@@ -220,9 +224,10 @@ ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decodin
             wxString::Format(_("The selected encoding (code page %u) is not migrated. The document was not changed."),
                              *detected.unsupportedCodePage));
     loaded.encoding = *detected.encoding;
-    loaded.bom = detected.bom;
     loaded.systemDefault = sourceEncoding ? sourceEncoding->systemDefault : detected.systemDefault;
     loaded.systemOem = sourceEncoding ? sourceEncoding->systemOem : detected.systemOem;
+    // ANSI and OEM treat EF BB BF as content even when their code page is UTF-8.
+    loaded.bom = detected.bom && !loaded.systemDefault && !loaded.systemOem;
     const auto error = DecodeLoadedDocument(
         loaded, options, currentNativeCodePage.has_value() ? currentNativeCodePage : detected.nativeAnsiCodePage,
         detected.utf8Validated);
@@ -279,10 +284,11 @@ struct ReloadView {
     intptr_t anchor;
     intptr_t line;
     intptr_t column;
-    intptr_t visibleTop;
     intptr_t documentTop;
+    intptr_t subLine;
     intptr_t xOffset;
     intptr_t scrollWidth;
+    bool wrapped;
 };
 
 ReloadView CaptureReloadView(EditorControl& editor) {
@@ -292,8 +298,14 @@ ReloadView CaptureReloadView(EditorControl& editor) {
     const auto line = editor.Send(LineFromPosition, caret);
     const auto column = editor.Send(GetColumn, caret, line);
     const auto visibleTop = editor.Send(GetFirstVisibleLine);
-    const auto documentTop = editor.Send(DocLineFromVisible, visibleTop);
-    return {caret, anchor, line, column, visibleTop, documentTop, editor.Send(GetXOffset), editor.Send(GetScrollWidth)};
+    // Immediately after wrapping is disabled the core can still report old
+    // row heights until paint. Unfolded plain rows already use document lines.
+    const bool wrapped = editor.Send(GetWrapMode) != 0;
+    const bool mapped = wrapped || !editor.Send(GetAllLinesVisible);
+    const auto documentTop = mapped ? editor.Send(DocLineFromVisible, visibleTop) : visibleTop;
+    const auto subLine = mapped ? visibleTop - editor.Send(VisibleFromDocLine, documentTop) : 0;
+    const auto width = editor.Send(GetScrollWidth);
+    return {caret, anchor, line, column, documentTop, subLine, editor.Send(GetXOffset), width, wrapped};
 }
 
 void RestoreReloadView(EditorControl& editor, const ReloadView& view, bool largeModeReload) {
@@ -314,9 +326,14 @@ void RestoreReloadView(EditorControl& editor, const ReloadView& view, bool large
                                                                      : editor.Send(FindColumn, view.line, view.column);
         editor.JumpToPosition(position);
     } else {
-        editor.Send(EnsureVisible, view.documentTop);
-        editor.Send(LineScroll, 0, view.visibleTop - editor.Send(GetFirstVisibleLine));
-        editor.Send(SetXOffset, view.xOffset);
+        // Reload can expand folds and reflow earlier lines. Restore the row
+        // within the saved document line, clipped to the new layout.
+        const auto top = std::min(view.documentTop, editor.Send(GetLineCount) - 1);
+        editor.Send(EnsureVisible, top);
+        editor.Send(ScrollVertical, top, view.subLine);
+        // A changed truncate-lines directive resets the horizontal origin just like toggling Word Wrap.
+        const bool wrapped = editor.Send(GetWrapMode) != 0;
+        editor.Send(SetXOffset, wrapped == view.wrapped ? view.xOffset : 0);
     }
 }
 } // namespace
@@ -465,9 +482,13 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
     if (!error.empty()) return {SaveStatus::Failed, error};
     // Original EditSaveFile/FileSave leave the live identity, scheme and save
     // point alone for Save Copy; optional cleanup above remains in its history.
-    if (!copy) CommitSaveState(destination, fileType);
+    const auto saved = transaction.CommittedVersion();
+    if (!copy)
+        CommitSaveState(destination, fileType);
+    else if (diskSourceEncoding_ != encoding && DocumentFiles::CopyReplacedSource(path_, destination, saved))
+        diskSourceEncoding_ = encoding;
     DiscardBackups();
-    return {SaveStatus::Saved, {}, std::move(destination), transaction.CommittedVersion()};
+    return {SaveStatus::Saved, {}, std::move(destination), saved};
 }
 
 void DocumentSession::CommitSaveState(const wxString& destination, std::optional<SaveFileType> fileType) {
@@ -527,19 +548,13 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     if (!plan.source) return {OpenStatus::Cancelled, {}};
     // Notepad4 FileLoad compares the supplied spelling before canonicalizing the
     // load path. Do not turn distinct spellings or file-system aliases into reloads.
-#ifdef __WXMSW__
-    const bool samePath =
-        !path_.empty() && CompareStringOrdinal(plan.source->wc_str(), -1, path_.wc_str(), -1, TRUE) == CSTR_EQUAL;
-#else
-    const bool samePath = !path_.empty() && *plan.source == path_;
-#endif
+    const bool samePath = !path_.empty() && DocumentFiles::ComparePathNames(*plan.source, path_) == 0;
     const auto view = CaptureReloadView(editor_);
     const auto* open = std::get_if<DocumentLoad::Open>(&intent);
-    const bool keepReadOnly =
-        samePath && (!open || open->preserveReadOnly) && editor_.Send(Scintilla::Message::GetReadOnly);
+    const bool explicitSamePath = samePath && (!open || open->origin == DocumentLoad::PathOrigin::Explicit);
     // FileLoad sets Current before reading; a failed same-path load keeps it
     // pending even if F10 is subsequently released before opening another file.
-    pendingReadOnly_ |= keepReadOnly;
+    pendingReadOnly_ |= explicitSamePath && editor_.Send(Scintilla::Message::GetReadOnly);
     const wxFileName loadPath(DocumentFiles::AbsoluteDocumentPath(*plan.source));
     wxLogNull quiet;
     const auto sourceGuard = ProtectLoadSource(loadPath.GetFullPath());
@@ -576,6 +591,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
                           std::move(loaded.raw), plan.largeFileMode, std::move(loaded.variables));
     if (result.status != OpenStatus::Opened) return result;
     result.sourceVersion = version;
+    result.explicitSamePath = explicitSamePath;
     originalEncoding_ = CurrentEncoding();
     diskSourceEncoding_ = EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem);
     // FileLoad applies the loaded file's indentation before restoring its view
@@ -656,6 +672,10 @@ OpenResult DocumentSession::New() {
     return result;
 }
 
+DocumentSession::PromptTarget DocumentSession::CapturePromptTarget() const {
+    return {editor_.DocumentRevision(), path_, CurrentEncoding()};
+}
+
 bool DocumentSession::IsModified() const {
     return editor_.Send(Scintilla::Message::GetModify) || originalEncoding_ != CurrentEncoding();
 }
@@ -687,10 +707,7 @@ bool DocumentSession::ConvertToLargeFileMode() {
     // User-approved #313 defect correction: original conversion loses unsaved
     // edits on New/Close by marking them clean. Keep an unreachable savepoint
     // after resetting history; current/source encoding identities stay intact.
-    if (textModified) {
-        constexpr int UnreachableSavePoint = -1;
-        editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
-    }
+    if (textModified) editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
     history->Restore(editor_);
     ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     // The wx ClearAll adapter resets width tracking. Original conversion keeps
@@ -726,6 +743,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     if (choice == CurrentEncoding()) return false;
     const bool crossesAnsi = changesAnsi();
     const auto length = editor_.Send(GetLength);
+    const bool cleared = !length && !path_.empty() && editor_.Send(GetModify);
     // Pinned EditConvertText preserves history when source and destination
     // use the same buffer code page. Explicit formats always edit in UTF-8.
     const auto source = currentEncoding_.systemDefault ? currentEncoding_.encoding : FileEncoding::Utf8;
@@ -764,14 +782,15 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
         editor_.Send(MarkerDeleteAll, static_cast<uintptr_t>(-1));
         editor_.Send(EmptyUndoBuffer);
         editor_.Send(SetUndoCollection, 1);
+        // EmptyUndoBuffer resets the save point too. An erased file still
+        // needs saving even if the user switches back to its original format.
+        if (cleared) editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
         if (!length && path_.empty()) editor_.Send(SetSavePoint);
         history->Restore(editor_);
         if (restoreLexer) ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     }
-    // Notepad4 89b8b36 Notepad4.cpp IDM_ENCODING_SELECT: an empty
-    // Untitled document adopts the format; a named one compares BOM presence.
-    // The original core continues to own text, selection and Undo/Redo.
-    if (editor_.Send(GetLength) == 0 && (path_.empty() || choice.bom == (originalEncoding_ && originalEncoding_->bom)))
+    // Undoing a deletion still needs the saved encoding.
+    if (!length && !cleared && (path_.empty() || SameEmptyFileBytes(originalEncoding_, choice)))
         originalEncoding_ = choice;
     if (length && crossesAnsi) originalEncoding_.reset();
     SetCurrentEncoding(choice);
@@ -833,7 +852,7 @@ void DocumentSession::ApplyEmptySchemeDefaults(bool overrideEncoding) {
         encoding = EncodingChoice(encoding->encoding);
     if (encoding && *encoding != CurrentEncoding()) {
         SetCurrentEncoding(*encoding);
-        originalEncoding_ = CurrentEncoding();
+        if (path_.empty() || SameEmptyFileBytes(originalEncoding_, *encoding)) originalEncoding_ = *encoding;
     }
 }
 

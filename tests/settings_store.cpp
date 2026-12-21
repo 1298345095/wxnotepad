@@ -2,6 +2,7 @@
 #include "settings/settings_store.h"
 #include "settings/recent_files.h"
 #include "file_helpers.h"
+#include "turkish_ctype.h"
 #include <wx/wx.h>
 #include <wx/ffile.h>
 #include <array>
@@ -292,6 +293,45 @@ void CheckIniLineEndings(const wxString& path) {
             "indexed settings preserve the blank line and normalize mixed separators to CRLF");
 }
 
+void CheckHistoryFields(const wxString& path) {
+    WriteSettings(path, "[Recent Find]\n01.multiline = \"a\\nb\"\n02 = \"a\\nb\"\n"
+                        "[Recent Replace]\n01.multiline\t= \" c\\r\\nd \"\n");
+    IniDocument document(path);
+    Require(document.Load(), "load search history with padded keys");
+    Require(document.ReadHistory("Recent Find", 2) == std::vector<wxString>{"a\nb", "a\\nb"} &&
+                document.ReadHistory("Recent Replace", 1) == std::vector<wxString>{" c\r\nd "},
+            "spaces around the equals sign preserve multiline markers and quoted whitespace");
+    Require(document.ReadHistory("Recent Find", 0).empty(), "a zero history limit reads no entries");
+}
+
+void CheckAsciiIniNames(const wxString& path) {
+    WriteSettings(path, "[SETTINGS]\nTabWidth=7\n[SETTINGS2]\nTIMESTAMP=custom\n"
+                        "[RECENT FIND]\n01=before\n[WINDOW POSITION 800X600]\nLeft=4\n");
+    const TurkishCtype locale;
+    IniDocument document(path);
+    Require(document.Load() && document.ReadInt("TabWidth", 0) == 7 && !document.FindValue("tabwidth", "Settings") &&
+                document.FindValue("TimeStamp", "Settings2", IniDocument::KeyCase::Insensitive) == "custom",
+            "INI section names and insensitive keys follow ASCII case rules while exact keys stay exact");
+    document.IndexValues();
+    Require(document.ReadInt("TabWidth", 0) == 7 &&
+                document.ReadHistory("Recent Find", 1) == std::vector<wxString>{"before"},
+            "indexed INI lookups and history reads recognize uppercase sections");
+    Require(document.Update([&] {
+        document.WriteInt("TabWidth", 6, 4);
+        const std::array<IniDocument::Field, 1> fields{{{"Settings", "IndentWidth", "3"}}};
+        document.WriteFields(fields);
+        document.ReplaceHistorySection("Recent Find", {"after"});
+    }),
+            "write uppercase INI sections");
+    Require(document.SectionNames().size() == 4 && document.ReadInt("TabWidth", 0, "SETTINGS") == 6 &&
+                document.ReadInt("IndentWidth", 0, "SETTINGS") == 3 &&
+                document.ReadHistory("RECENT FIND", 2) == std::vector<wxString>{"after"},
+            "individual, bulk and history updates reuse the original INI sections");
+    SettingsStore settings(path);
+    Require(settings.ClearWindowPositionHistory() && !ReadSettings(path).Contains("WINDOW POSITION"),
+            "clearing window history removes uppercase resolution sections");
+}
+
 void CheckIndexedValues(const wxString& path) {
     WriteSettings(path,
                   "[Styles]\nToken= first \n[styles]\nToken=duplicate\ntoken=lower\nEmpty=\n[broken\nOther=ignored\n");
@@ -485,6 +525,43 @@ void CheckLiteralPaths() {
 }
 #endif
 
+void CheckDirectoryVariables(const wxString& path) {
+    const auto root = TestFiles::TemporaryDirectory();
+    const auto literal = root / "tools-$WXNOTEPAD_INNER-%WXNOTEPAD_INNER%";
+    std::filesystem::create_directory(literal);
+    const auto directory = TestFiles::Filename(literal);
+    Require(wxSetEnv("WXNOTEPAD_OUTER", directory) && wxSetEnv("WXNOTEPAD_INNER", "expanded"),
+            "prepare a directory variable with literal variable names");
+    WriteSettings(path,
+                  "[Settings]\nOpenWithDir=%WXNOTEPAD_OUTER%\nFavorites=%WXNOTEPAD_OUTER%/sub-$WXNOTEPAD_INNER\n");
+    const SettingsStore settings(path);
+    const auto child =
+        RecentFiles::ExpandPath(TestFiles::Filename(root / "$WXNOTEPAD_INNER"), RecentFiles::PathKind::Directory);
+#ifndef __WXMSW__
+    wxString oldConfig;
+    const bool hadConfig = wxGetEnv("XDG_CONFIG_HOME", &oldConfig);
+    TestFiles::WriteBytes(root / "user-dirs.dirs", "XDG_DOCUMENTS_DIR=\"" + directory.utf8_string() + "\"\n");
+    Require(wxSetEnv("XDG_CONFIG_HOME", TestFiles::Filename(root)), "select an isolated Documents directory");
+    const auto document = RecentFiles::ExpandPath("%CSIDL:MYDOCUMENTS%/$WXNOTEPAD_INNER/report.txt");
+    const auto favorites =
+        RecentFiles::ExpandPath("%CSIDL:MYDOCUMENTS%/sub-$WXNOTEPAD_INNER", RecentFiles::PathKind::Directory);
+    if (hadConfig)
+        wxSetEnv("XDG_CONFIG_HOME", oldConfig);
+    else
+        wxUnsetEnv("XDG_CONFIG_HOME");
+    Require(document == TestFiles::Filename(literal / "$WXNOTEPAD_INNER" / "report.txt"),
+            "a portable recent file keeps the native Documents path and the literal suffix");
+    Require(favorites == TestFiles::Filename(literal / "sub-expanded"),
+            "expand the configured suffix without expanding variables inside the native Documents path");
+#endif
+    wxUnsetEnv("WXNOTEPAD_OUTER");
+    wxUnsetEnv("WXNOTEPAD_INNER");
+    Require(settings.values.openWithDirectory == directory &&
+                settings.values.favoritesDirectory == TestFiles::Filename(literal / "sub-expanded"),
+            "expand variables in the configured directory only once, including mixed percent and dollar syntax");
+    Require(child == TestFiles::Filename(root / "expanded"), "a native separator before a variable stays in the path");
+}
+
 void CheckBulkFields(const wxString& path) {
     const auto referencePath = TestFiles::Filename(TestFiles::TemporaryDirectory("sequential-fields.ini"));
     const wxString original = "; preamble\n [STYLES] \n ; keep\nComment=old\ncomment=lower-case\n"
@@ -513,6 +590,21 @@ void CheckBulkFields(const wxString& path) {
             "bulk write invalidates the old index");
     Require(ReadSettings(path) == ReadSettings(referencePath),
             "bulk and sequential writes preserve identical section order, duplicate handling and unknown lines");
+}
+
+void CheckRepeatedKeys(const wxString& path) {
+    constexpr int Count = 16000;
+    wxString original = "[Settings]\nKeep=before\n";
+    for (int i = 0; i < Count; ++i)
+        original += "Repeated=old\n";
+    original += "repeated=lower\n[SETTINGS]\nRepeated=duplicate\nKeep=after\n[Other]\nRepeated=other\n";
+    WriteSettings(path, original);
+    IniDocument document(path);
+    Require(document.Update([&] { document.WriteString("Repeated", "new", {}); }), "replace many duplicate keys");
+    const auto saved = ReadSettings(path);
+    Require(saved.EndsWith("[Settings]\r\nRepeated=new\r\nKeep=before\r\nrepeated=lower\r\n"
+                           "[SETTINGS]\r\nKeep=after\r\n[Other]\r\nRepeated=other\r\n"),
+            "one new key replaces all matching keys without moving unrelated lines");
 }
 
 void CheckSharedStyleDestination() {
@@ -670,12 +762,16 @@ public:
             CheckWindowCoordinates(path);
             CheckCompletionPunctuation(path);
             CheckIniLineEndings(path);
+            CheckHistoryFields(path);
+            CheckAsciiIniNames(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
             CheckHistoryCapacity(path);
             CheckHistorySections(path);
             CheckLiteralPaths();
+            CheckDirectoryVariables(path);
             CheckBulkFields(path);
+            CheckRepeatedKeys(path);
             CheckSharedStyleDestination();
             CheckStyleBounds();
             CheckStyleFileIsolation(path);

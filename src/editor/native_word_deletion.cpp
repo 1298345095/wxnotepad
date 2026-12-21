@@ -134,6 +134,33 @@ intptr_t EditorControl::Core::NativeWordPosition(intptr_t position, bool left, b
     return SnapToCharacterBoundary(window_, end, left ? BoundaryDirection::Backward : BoundaryDirection::Forward);
 }
 
+void EditorControl::Core::RepairNativeMouseWord(core::Point point, bool initial) {
+    if (selectionUnit != TextUnit::word || !HaveMouseCapture() || !window_.UsesNativeCharacterBoundaries()) return;
+    // Editor::WordSelection classifies the backing UTF-8 bytes. A retained
+    // trail byte can look like punctuation, so repair both ends of the word.
+    if (initial) {
+        auto hit = CharacterBoundary(PositionFromLocation(point, false, true), -1);
+        if (pdoc->IsLineEndPosition(hit)) {
+            if (hit == pdoc->LineStartPosition(hit)) return;
+            hit = CharacterBoundary(hit - 1, -1);
+        }
+        wordSelectAnchorStartPos = NativeWordPosition(CharacterBoundary(hit + 1, 1), true, false);
+        wordSelectAnchorEndPos = NativeWordPosition(hit, false, false);
+        WordSelection(wordSelectInitialCaretPos);
+        return;
+    }
+    // Match the core's directional rule: use the character on the inside
+    // of the moving edge and never extend through an empty line.
+    const auto hit = PositionFromLocation(point);
+    if (hit < wordSelectAnchorStartPos && !pdoc->IsLineEndPosition(hit)) {
+        const auto start = NativeWordPosition(CharacterBoundary(hit + 1, 1), true, false);
+        if (start != sel.MainCaret()) TrimAndSetSelection(start, wordSelectAnchorEndPos);
+    } else if (hit > wordSelectAnchorEndPos && hit > pdoc->LineStartPosition(hit)) {
+        const auto end = NativeWordPosition(CharacterBoundary(hit - 1, -1), false, false);
+        if (end != sel.MainCaret()) TrimAndSetSelection(end, wordSelectAnchorStartPos);
+    }
+}
+
 bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
     using enum Scintilla::Message;
     const bool left = message == WordLeft || message == WordLeftExtend || message == WordLeftEnd ||

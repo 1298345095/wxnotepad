@@ -179,6 +179,33 @@ void CancelledAndFirstSave(EditorFrame* frame, const std::filesystem::path& dire
             "New must be clean, isolate Undo and default to CRLF");
     std::puts("PASS: cancelled Save prevents switching; successful first Save then New resets the document");
 }
+void EditAfterFirstSave(EditorFrame* frame, const std::filesystem::path& directory) {
+    const auto saved = directory / "before-new.txt";
+    Append(frame, "saved");
+    bool edited = false;
+    wxEvtHandler observer;
+    observer.Bind(
+        wxEVT_UPDATE_UI,
+        [&](wxUpdateUIEvent& event) {
+            event.Skip();
+            if (!edited && frame->DocumentPath() == Filename(saved) && !frame->DocumentIsModified()) {
+                edited = true;
+                Append(frame, " late");
+            }
+        },
+        wxID_SAVE);
+    frame->PushEventHandler(&observer);
+    FileCommandDriver save(FileDialogProfile::Open, wxID_YES, Filename(saved), TraceFileCommand);
+    const bool replaced = frame->NewDocument();
+    save.Stop();
+    frame->PopEventHandler(false);
+    Require(edited && Bytes(saved) == "saved", "edit during the first Save UI update after writing to disk");
+    Require(!replaced && frame->DocumentPath() == Filename(saved) && frame->DocumentIsModified() &&
+                Text(frame) == "saved late",
+            "New must retain changes made after the confirmed Save");
+    frame->Editor()->Send(Scintilla::Message::Undo);
+    Require(Text(frame) == "saved" && !frame->DocumentIsModified(), "Undo returns to the first Save point");
+}
 void NamedSaveAndDiscard(EditorFrame* frame, const std::filesystem::path& directory) {
     const auto path = directory / "source.txt";
     const auto savedPath = directory / "saved.txt";
@@ -360,6 +387,7 @@ public:
                 DelayedOpenAs(frame, directory);
 #endif
                 CancelledAndFirstSave(frame, directory);
+                EditAfterFirstSave(frame, directory);
                 NamedSaveAndDiscard(frame, directory);
                 NativePickerAndSamePath(frame, directory);
                 CloseSaveRoundTrips(directory, settings_.get());

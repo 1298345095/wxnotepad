@@ -9,12 +9,12 @@
 #include "document/encoding/euc_jp_codec.h"
 #include "document/encoding/mac_cjk_codec.h"
 #include "document/encoding/utf16_codec.h"
+#include "editor/ascii_character.h"
 #include <wx/filename.h>
 #include <wx/intl.h>
 #include <wx/strconv.h>
 #include <algorithm>
 #include <bit>
-#include <cctype>
 #include <climits>
 #include <cstdint>
 #include <cstdlib>
@@ -168,7 +168,7 @@ int CodePageIndex(unsigned page) {
 int MatchEncoding(std::string_view name) {
     std::string normalized = ",";
     for (const unsigned char ch : name) {
-        if (ch != '-' && ch != '_') normalized += static_cast<char>(std::tolower(ch));
+        if (ch != '-' && ch != '_') normalized += static_cast<char>(Ascii::Lower(ch));
     }
     normalized += ',';
     for (size_t index = 0; index < std::size(catalog); ++index) {

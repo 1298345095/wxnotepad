@@ -81,7 +81,7 @@ BackupCreation CreateBackup(const wxString& path, std::string_view bytes, std::s
     }
 #else
     wxFile file;
-    if (!file.Create(path, false))
+    if (!file.Create(path, false, wxS_IRUSR | wxS_IWUSR))
         return {std::nullopt, file.GetLastError() == ENAMETOOLONG ? OpenFailure::NameTooLong : OpenFailure::Other};
 #endif
     const auto write = [&](std::string_view part) {
@@ -125,8 +125,14 @@ BackupCreation CreateBackup(const wxString& path, std::string_view bytes, std::s
 } // namespace
 
 namespace DocumentBackups {
-wxString Directory() {
-    return DefaultBackupDirectory();
+wxString EnsureDirectory() {
+    const auto directory = DefaultBackupDirectory();
+    // Backup names can reveal document names even when the files are private.
+    constexpr int permissions = wxS_IRUSR | wxS_IWUSR | wxS_IXUSR;
+    if (!wxDirExists(directory) && !wxFileName::Mkdir(directory, permissions, wxPATH_MKDIR_FULL) &&
+        !wxDirExists(directory))
+        return {};
+    return directory;
 }
 
 std::optional<CreatedBackup> Write(const wxString& source, std::string_view bytes, bool automatic,
@@ -139,8 +145,8 @@ std::optional<CreatedBackup> Write(const wxString& source, std::string_view byte
         if (result.failure == OpenFailure::None) return result.backup;
     }
 
-    const auto directory = Directory();
-    wxFileName::Mkdir(directory, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
+    const auto directory = EnsureDirectory();
+    if (directory.empty()) return {};
     const auto backup = wxFileName(directory, wxFileName(sibling).GetFullName()).GetFullPath();
     if (untitled) return CreateBackup(backup, bytes).backup;
     auto header = NativeBytesFromRanges(("AutoSave for " + source).utf8_string(), 0, {}, bufferCodePage);

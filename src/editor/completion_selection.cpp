@@ -1,8 +1,10 @@
 // Original Notepad4 89b8b36 Notepad4.cpp SCN_AUTOCSELECTION and
 // ScintillaWin.cpp HandleLaTeXTabCompletion; licenses/Notepad4.txt.
+#include "editor/character_boundary.h"
 #include "editor/editor_control.h"
 #include "editor/latex_input.h"
 #include "editor/platform/core_headers.h"
+#include "editor/target_edit.h"
 #include <LaTeXInput.h>
 #include <array>
 #include <utility>
@@ -11,7 +13,7 @@ using Scintilla::Message;
 bool CompleteLatex(EditorControl& editor) {
     using enum Scintilla::Message;
     if (editor.Send(AutoCActive) || editor.Send(GetSelections) > 1 || !editor.Send(GetSelectionEmpty) ||
-        editor.Send(GetReadOnly))
+        editor.Send(GetReadOnly) || editor.Send(GetSelectionNCaretVirtualSpace, 0))
         return false;
     const auto caret = editor.Send(GetCurrentPos);
     if (caret <= MinLaTeXInputSequenceLength) return false;
@@ -32,6 +34,8 @@ bool CompleteLatex(EditorControl& editor) {
     const auto length = buffer.data() + buffer.size() - 1 - ptr;
     const uint32_t character = GetLaTeXInputUnicodeCharacter(ptr, length);
     if (!character) return false;
+    // Consume a recognized command's Tab even when replacement is blocked.
+    if (IsProtectedEdit(editor, position, caret)) return true;
     // The lookup can return a surrogate pair or two separate BMP characters.
     const std::array<wchar_t, 2> utf16{static_cast<wchar_t>(character & 0xffff), static_cast<wchar_t>(character >> 16)};
     const std::wstring_view characters(utf16.data(), utf16[1] != 0 ? 2 : 1);
@@ -62,15 +66,24 @@ CompletionText PrepareCompletionText(EditorControl& editor, const char* text, in
     auto ch = editor.Send(Message::GetCharAt, position);
     while (ch == ' ' || ch == '\t')
         ch = editor.Send(Message::GetCharAt, ++position);
-    result.offset = braces + 1;
     const char brace = result.text[braces];
     if (brace == ch) {
         result.text.resize(braces);
-        result.offset += position - caret;
+        // Keep the document's spacing when reusing a keyword's opening brace.
+        if (position > caret) {
+            while (result.text.ends_with(' ') || result.text.ends_with('\t'))
+                result.text.pop_back();
+        }
+        result.offset = static_cast<intptr_t>(result.text.size()) + (position - caret) + 1;
         return result;
     }
+    result.offset = braces + 1;
     const int closing = brace == '(' ? ')' : brace + 2;
     if (ch == closing) {
+        // A pending paint can leave an opening brace in a comment or string
+        // indistinguishable from code during the backward match.
+        const auto styled = editor.Send(Message::GetEndStyled);
+        if (position >= styled) editor.Send(Message::Colourise, styled, position + 1);
         if (editor.Send(Message::BraceMatch, position, editor.Send(Message::PositionBefore, caret)) < 0)
             result.text.resize(braces + 1);
     } else {
@@ -79,6 +92,32 @@ CompletionText PrepareCompletionText(EditorControl& editor, const char* text, in
     return result;
 }
 } // namespace
+
+bool InsertSingleCompletion(EditorControl& editor, const char* candidate, std::string_view prefix) {
+    using enum Scintilla::Message;
+    const auto caret = editor.Send(GetCurrentPos);
+    const auto prepared = PrepareCompletionText(editor, candidate, caret);
+    if (prepared.text.size() >= prefix.size()) candidate = prepared.text.c_str();
+    if (prefix == candidate) {
+        editor.Send(AutoCCancel);
+        return false;
+    }
+    // A sole choice skips the popup callback. Once the opening brace has
+    // its actual style, look past the inserted pair for an existing close.
+    const bool checkPair = prepared.closeBrace && prepared.offset + 1 == static_cast<intptr_t>(prepared.text.size()) &&
+                           editor.Send(GetSelections) == 1 && caret < editor.Send(GetLength);
+    const TargetEditGroup group(editor, checkPair);
+    const auto revision = editor.DocumentRevision();
+    editor.Send(AutoCShow, prefix.size(), reinterpret_cast<intptr_t>(candidate));
+    if (checkPair && editor.DocumentRevision() != revision && !editor.Send(AutoCActive)) {
+        const auto end = caret - static_cast<intptr_t>(prefix.size()) + prepared.offset + 1;
+        if (editor.Send(GetCurrentPos) == end && editor.Send(GetCharAt, end - 1) == prepared.text.back() &&
+            editor.IsOpenBraceMatched(end - 2, end))
+            DeleteTextRange(editor, end - 1, end);
+    }
+    return true;
+}
+
 void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& settings,
                           const Scintilla::NotificationData& notification) {
     using Scintilla::CompletionMethods;
@@ -93,13 +132,39 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
         return;
     }
     const auto caret = editor.Send(Message::GetCurrentPos);
+    // A popup keeps its original prefix start even if the caret moves.
+    // A word cannot cross rows. ReplaceSel would otherwise delete everything
+    // up to the new caret, reversing or widening invalid byte ranges as well.
+    if (!notification.text || !*notification.text || notification.position < 0 || notification.position > caret ||
+        (editor.Send(Message::AutoCActive) && caret != editor.CompletionState().prefixEnd) ||
+        editor.Send(Message::LineFromPosition, notification.position) !=
+            editor.Send(Message::LineFromPosition, caret) ||
+        SnapToCharacterBoundary(editor, notification.position, BoundaryDirection::Backward) != notification.position ||
+        SnapToCharacterBoundary(editor, caret, BoundaryDirection::Forward) != caret ||
+        IsProtectedEdit(editor, notification.position, caret)) {
+        editor.Send(Message::AutoCCancel);
+        return;
+    }
     const auto completion = PrepareCompletionText(editor, notification.text, caret);
     const auto newPosition = notification.position + completion.offset;
+    const bool convertLatex = method == CompletionMethods::Tab && settings.latexInputMethod;
+    // Replacing identical bytes loses Redo and adds a spurious Undo before LaTeX conversion.
+    const auto length = static_cast<intptr_t>(completion.text.size());
+    if (caret - notification.position == length && editor.RangeUtf8(notification.position, caret) == completion.text) {
+        // SetSel drops secondary ranges and columns even at the current
+        // caret. Only move when reusing an existing delimiter requires it.
+        if (newPosition != caret) editor.Send(Message::SetSel, newPosition, newPosition);
+        editor.Send(Message::AutoCCancel);
+        if (convertLatex) CompleteLatex(editor);
+        return;
+    }
     const auto anchor = editor.Send(Message::GetAnchor);
     const auto revision = editor.DocumentRevision();
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
     editor.Send(Message::SetStatus, ok);
-    editor.Send(Message::BeginUndoAction);
+    // One Tab can both finish a command and convert it to a symbol.
+    // Keep the conversion in the same undo action as the prefix edit.
+    const TargetEditGroup group(editor);
     editor.Send(Message::SetSel, notification.position, caret);
     if (editor.Send(Message::GetStatus) == ok)
         editor.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(completion.text.c_str()));
@@ -115,7 +180,6 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
         if (completion.closeBrace && editor.IsOpenBraceMatched(newPosition - 1, newPosition + 1))
             editor.Send(Message::Clear);
     }
-    editor.Send(Message::EndUndoAction);
     editor.Send(Message::AutoCCancel);
-    if (!rejected && method == CompletionMethods::Tab && settings.latexInputMethod) CompleteLatex(editor);
+    if (!rejected && convertLatex) CompleteLatex(editor);
 }

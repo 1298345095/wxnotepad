@@ -299,6 +299,11 @@ msgstr "欄（留空或 1 - %lld）(&C)："
 msgid "&Column sort (rectangular selection)."
 msgstr "按欄排序（矩形選取範圍）(&C)。"
 
+#. TRANSLATORS: Go To Line column field for an empty document, with no byte positions.
+#: src/app/dialogs/go_to_line_dialog.cpp
+msgid "&Column:"
+msgstr "欄(&C)："
+
 #. TRANSLATORS: IDD_RUN command input label; the field accepts a program and its arguments.
 #. TRANSLATORS: IDD_RUN command input accessible name, matching its visible label.
 #: src/app/run_command.cpp

@@ -185,6 +185,7 @@ struct RtfStyle {
     std::array<std::string, 7> controls;
     unsigned background;
     bool eolFilled;
+    bool escapeNative = false;
 };
 
 unsigned ColorIndex(std::vector<unsigned>& colors, unsigned value, size_t first) {
@@ -197,6 +198,12 @@ std::vector<RtfStyle> AppendTables(std::string& output, const std::vector<Style>
     // RichEdit can use the system ANSI page for a default font even when
     // the RTF header names a different page. Bind that font to the text.
     const bool specifyPage = codePage != RtfAnsiCodePage();
+#ifdef __WXMSW__
+    auto pageCharset = Scintilla::CharacterSet::Default;
+    CHARSETINFO info{};
+    if (::TranslateCharsetInfo(reinterpret_cast<DWORD*>(static_cast<uintptr_t>(codePage)), &info, TCI_SRCCODEPAGE))
+        pageCharset = static_cast<Scintilla::CharacterSet>(info.ciCharset);
+#endif
     struct Font {
         wxString name;
         Scintilla::CharacterSet charset;
@@ -233,6 +240,9 @@ std::vector<RtfStyle> AppendTables(std::string& output, const std::vector<Style>
               style.strike ? R"(\strike)" : R"(\strike0)"},
              background,
              style.eolFilled});
+#ifdef __WXMSW__
+        records.back().escapeNative = charset != Default && charset != pageCharset;
+#endif
     }
     output += R"(}{\colortbl;)";
     for (const auto color : colors) {
@@ -310,7 +320,7 @@ private:
     unsigned highlight_ = 0;
     const RtfStyle* previous_ = nullptr;
 };
-std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
+std::string SerializeRtf(EditorControl& editor, const StyledRange& range, intptr_t start) {
     const std::string_view packed = range.packed;
     const auto length = range.length;
     const bool unicode = range.codePage == Scintilla::CpUtf8;
@@ -323,10 +333,10 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
         return rtf[indices[static_cast<unsigned char>(packed[offset])]];
     };
     const auto text = packed.substr(length + 1, length);
-    const auto paragraphAt = [&](size_t start) -> const RtfStyle* {
+    const auto paragraphAt = [&](size_t lineStart) -> const RtfStyle* {
         // Only a separator in the exported bytes can fill a paragraph.
         // PositionFromLine also returns EOF for a missing next line.
-        auto eol = text.find_first_of("\r\n", start);
+        auto eol = text.find_first_of("\r\n", lineStart);
         if (eol == text.npos) return nullptr;
         if (text[eol] == '\r' && eol + 1 < length && text[eol + 1] == '\n') ++eol;
         return &styleAt(eol);
@@ -336,8 +346,17 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
     const bool useTabs = editor.Send(GetUseTabs);
     const auto tabWidth = static_cast<size_t>(editor.Send(GetTabWidth));
     size_t column = 0;
+    if (!useTabs && start > 0) {
+        // Only an expanded tab on the first exported line depends on the omitted prefix.
+        const auto first = text.find_first_of("\t\r\n");
+        if (first != text.npos && text[first] == '\t') {
+            if (range.clippedStart) start = SnapToCharacterBoundary(editor, start, BoundaryDirection::Backward);
+            column = static_cast<size_t>(editor.Send(GetColumn, start, -1));
+        }
+    }
     for (size_t offset = 0; offset < length; ++offset) {
-        paragraphs.Apply(output, styleAt(offset));
+        const auto& style = styleAt(offset);
+        paragraphs.Apply(output, style);
         const auto character = text[offset];
         ++column;
         if (offset < range.clippedStart || offset >= length - range.clippedEnd) {
@@ -365,7 +384,10 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
                 // Otherwise a dangling lead can consume the next RTF control.
                 AppendUnicode(output, Scintilla::Internal::unicodeReplacementChar);
             } else {
-                if (width == 2)
+                // RichEdit decodes raw bytes using the font charset ahead of the document code page.
+                if (style.escapeNative)
+                    AppendUnicode(output, NativeDefaultEncodingCharacter(bytes, codePage));
+                else if (width == 2)
                     AppendAnsiPair(output, bytes);
                 else
                     output += bytes.substr(0, width);
@@ -393,7 +415,8 @@ void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCod
     auto start = Send(GetSelectionStart);
     auto end = Send(GetSelectionEnd);
     if (start == end) {
-        if (IsWholeLineSelection(*this)) return;
+        // A secondary selection must never make an empty main range export the whole file.
+        if (IsWholeLineSelection(*this) || !Send(GetSelectionEmpty)) return;
         start = 0;
         end = Send(GetLength);
     }
@@ -411,5 +434,5 @@ void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCod
     if (nativeCodePage && range.codePage == Scintilla::CpUtf8 && *nativeCodePage != Scintilla::CpUtf8)
         ConvertAnsi(range, start, *nativeCodePage, *RawNativeBytes());
 #endif
-    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range));
+    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range, start));
 }

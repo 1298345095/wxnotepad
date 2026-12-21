@@ -1,10 +1,30 @@
 #include "app/window_request.h"
+#include "app/startup_options.h"
+#include "turkish_ctype.h"
+#include <wx/cmdargs.h>
+#include <array>
 #include <cstdio>
+#include <string_view>
 #include <type_traits>
 
 namespace {
 static_assert(!std::is_assignable_v<WindowRequest::SourceEncoding&, FileEncoding>);
 static_assert(!std::is_assignable_v<WindowRequest::SourceEncoding&, QuickReloadEncoding>);
+
+bool StartupFlags() {
+    const TurkishCtype locale;
+    for (const auto* flag : {L"-UTF8SIG", L"--UTF-8-SIGNATURE", L"-UNICODE"}) {
+        std::array args = {L"wxnotepad", flag, L"-I", L"-s", L"INI", L"FILE.INI"};
+        wxCmdLineArgsArray argv;
+        argv.Init(static_cast<int>(args.size()), args.data());
+        const auto options = ParseStartupOptions(static_cast<int>(args.size()), argv, false);
+        const auto format = std::wstring_view(flag) == L"-UNICODE" ? FileEncoding::Utf16Le : FileEncoding::Utf8;
+        if (!options.valid || !options.startInTray || options.request.currentEncoding != EncodingChoice(format, true) ||
+            options.schemeName != "INI" || options.request.startup != "FILE.INI")
+            return false;
+    }
+    return true;
+}
 
 bool ExplicitSource() {
     WindowRequest request;
@@ -107,6 +127,10 @@ bool FilelessSearch() {
 } // namespace
 
 int main() {
+    if (!StartupFlags()) {
+        std::fputs("Startup flags must use ASCII case rules without changing operands\n", stderr);
+        return 1;
+    }
     if (!ExplicitSource()) {
         std::fputs("Explicit source encoding differs from the existing window protocol\n", stderr);
         return 1;

@@ -263,7 +263,7 @@ void Validate(EditorFrame& frame, OriginalSettings& preferences) {
         [&frame, editor, &before, &after, &skip] { ShowModifyLinesDialog(&frame, *editor, before, after, skip); },
         [](wxDialog& dialog) { InputGrowth(dialog, "Prefix text to lines", "Append text to lines", 1, 1); });
     hook.Check(
-        Policy::Both, [&frame, editor] { ShowInsertTagDialog(&frame, *editor); },
+        Policy::Both, [&frame, editor] { ShowInsertTagDialog(&frame, *editor, SyntaxLanguage::PlainText); },
         [](wxDialog& dialog) { InputGrowth(dialog, "Opening tag", "Closing tag", 3, 1); });
     int historyChanges = 0;
     hook.Check(Policy::Both, [&frame, &preferences, &historyChanges] {

@@ -4,6 +4,7 @@
 #include "status_helpers.h"
 #include <print>
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <array>
 #include "native_fold_helpers.h"
 #include "native_key_helpers.h"
@@ -73,6 +74,31 @@ void ReadOnlyConversions(EditorFrame* frame) {
                     NativeSearch::Text(editor) == source && editor->Send(GetEOLMode) == std::to_underlying(mode),
                 "protected CR/LF conversion changes only the preferred insertion mode");
         editor->Send(SetReadOnly, 0);
+    }
+}
+
+void ProtectedEndings(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ProtectedStyle style(editor);
+    for (const auto& [source, locked, mode, expected] : std::array{
+             std::tuple{"A\r\nB\r\nC\rD", 1, "LF", "A\r\nB\nC\nD"},
+             std::tuple{"A\r\nB\r\nC\nD", 2, "CR", "A\r\nB\rC\rD"},
+             std::tuple{"A\nB\rC\nD", 3, "CRLF", "A\r\nB\rC\r\nD"},
+             std::tuple{"A\r\rB\rC", 1, "LF", "A\r\rB\nC"},
+             std::tuple{"A\n\nB\nC", 2, "CR", "A\n\nB\rC"},
+         }) {
+        Load(editor, source);
+        style.Protect(locked);
+        const auto lines = editor->Send(GetLineCount);
+        Convert(frame, mode);
+        Require(NativeSearch::Text(editor) == expected && editor->Send(GetLineCount) == lines,
+                "conversion skips protected separators without merging adjacent empty rows");
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == source && !editor->Send(CanUndo),
+                "one Undo restores all converted editable separators");
+        editor->Send(Redo);
+        Require(NativeSearch::Text(editor) == expected, "Redo preserves protected separators");
     }
 }
 
@@ -447,6 +473,7 @@ public:
                     std::println("PASS: native {} conversion, insertion mode and status", mode.label);
                 }
                 ReadOnlyConversions(frame);
+                ProtectedEndings(frame);
                 History(frame);
                 ColumnConversions(frame);
                 ShortRows(frame);

@@ -3,6 +3,7 @@
 #include <wx/dialog.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
+#include <wx/textbuf.h>
 #include <wx/textctrl.h>
 
 wxTextCtrl* AddWinEditInput(wxDialog& dialog, wxSizer& contents, const wxString& label, const wxString& name,
@@ -20,9 +21,7 @@ wxTextCtrl* AddWinEditInput(wxDialog& dialog, wxSizer& contents, const wxString&
 }
 
 wxString ReadWinEditInput(const wxTextCtrl& input) {
-    // wx multiline controls expose LF on every platform. Reconstruct the
-    // WinEdit separators consumed by the original editing operations.
-    auto text = input.GetValue();
-    text.Replace("\n", "\r\n");
-    return text;
+    // GTK can retain pasted CRLF alongside typed LF. Convert each line
+    // break once before the editor applies the document's EOL mode.
+    return wxTextBuffer::Translate(input.GetValue(), wxTextFileType_Dos);
 }

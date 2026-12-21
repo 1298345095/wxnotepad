@@ -242,6 +242,25 @@ void Transitions(SettingsStore& settings) {
     frame->Destroy();
     std::puts("PASS: independent ASCII gate, clean empty scheme rules, BOM/history and next-Open tag preference");
 }
+void EmptyEncodingHandoff(SettingsStore& settings) {
+    settings.values.encoding = {};
+    const TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "empty.txt";
+    TestFiles::WriteBytes(path, "");
+    for (const auto& [source, format] :
+         {std::pair{FileEncoding::Utf8, FileEncoding::Utf7}, std::pair{FileEncoding::Utf7, FileEncoding::Utf16Be}}) {
+        auto* frame = new EditorFrame(&settings);
+        frame->Show();
+        const auto result = frame->OpenRestartDocument(TestFiles::Filename(path), EncodingChoice(format),
+                                                       SyntaxLanguage::Bash, false, 0, 0, {EncodingChoice(source)});
+        Require(result.status == OpenStatus::Opened && frame->DocumentLanguageOverride() == SyntaxLanguage::Bash &&
+                    frame->Editor()->Send(Scintilla::Message::GetEOLMode) ==
+                        std::to_underlying(Scintilla::EndOfLine::Lf) &&
+                    frame->DocumentEncoding() == format && !frame->DocumentHasBom() && !frame->DocumentIsModified(),
+                "restoring a shell scheme on an empty file must retain the seven-bit handoff Save format");
+        frame->Destroy();
+    }
+}
 void NativeDefaultPromotion(SettingsStore& settings) {
     const auto native = NativeEncodingChoice();
     if (!native) return; // Unsupported native pages retain their explicit refusal path.
@@ -288,6 +307,7 @@ public:
                     Run(settings_);
                     NativeDefaultPromotion(settings_);
                     Transitions(settings_);
+                    EmptyEncodingHandoff(settings_);
                 }
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

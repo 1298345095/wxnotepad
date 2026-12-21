@@ -10,7 +10,8 @@ struct State {
     bool injected = false;
     std::size_t targetSize = 0;
     std::size_t skipMatches = 0;
-    std::size_t* observedSize = nullptr;
+    volatile std::size_t* observedSize = nullptr;
+    void (*action)() noexcept = nullptr;
 };
 
 State& CurrentState() noexcept {
@@ -29,8 +30,8 @@ public:
     std::size_t LargestSize() const noexcept { return largestSize_; }
 
 private:
-    std::size_t largestSize_ = 0;
-    std::size_t* previous_;
+    volatile std::size_t largestSize_ = 0;
+    volatile std::size_t* previous_;
 };
 } // namespace
 
@@ -39,6 +40,8 @@ std::size_t ByteVectorAllocationSize(std::size_t size) {
     // The allocator can request alignment storage beyond the vector's payload.
     ScopedAllocationObservation observation;
     const std::vector<std::byte> buffer(size);
+    // Keep the backing allocation observable in optimized builds.
+    [[maybe_unused]] const auto* volatile storage = buffer.data();
     return observation.LargestSize();
 }
 
@@ -46,6 +49,7 @@ ScopedFailure::ScopedFailure(std::size_t size, std::size_t skipMatches) noexcept
     auto& state = CurrentState();
     state.targetSize = size;
     state.skipMatches = skipMatches;
+    state.action = nullptr;
     state.injected = false;
     state.armed = true;
 }
@@ -56,6 +60,10 @@ ScopedFailure::~ScopedFailure() {
 
 bool ScopedFailure::Injected() const noexcept {
     return CurrentState().injected;
+}
+
+void ScopedFailure::InsteadOfThrowing(void (*action)() noexcept) noexcept {
+    CurrentState().action = action;
 }
 } // namespace CompletionAllocationFault
 
@@ -68,7 +76,8 @@ void* operator new(std::size_t size) {
         } else {
             state.armed = false; // Cleanup and diagnostics must be able to allocate.
             state.injected = true;
-            throw std::bad_alloc();
+            if (!state.action) throw std::bad_alloc();
+            state.action();
         }
     }
     for (;;) {

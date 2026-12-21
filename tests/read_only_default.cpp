@@ -6,6 +6,7 @@
 #include "file_command_driver.h"
 #include "app/localization.h"
 #include "app/window_request.h"
+#include <wx/modalhook.h>
 #include <print>
 
 namespace {
@@ -57,6 +58,18 @@ void SettingsLifecycle(EditorFrame* frame, bool expected, bool explicitSave) {
         NativeSearch::Command(frame, save);
     }
 }
+class EditDuringCreate final : public wxModalDialogHook {
+public:
+    explicit EditDuringCreate(EditorFrame* frame) : frame_(frame) { Register(); }
+    int Enter(wxDialog* dialog) override {
+        if (dialog->GetTitle() != "Create file?") return wxID_NONE;
+        TestEditor::Append(frame_, "late edit");
+        return wxID_YES;
+    }
+
+private:
+    EditorFrame* frame_;
+};
 void FailedIncomingRequest(EditorFrame* frame, const std::filesystem::path& directory,
                            const std::filesystem::path& source, std::string& expectedText) {
     auto* editor = frame->Editor();
@@ -70,6 +83,21 @@ void FailedIncomingRequest(EditorFrame* frame, const std::filesystem::path& dire
     }
     Require(frame->DocumentPath() == TestFiles::Filename(source) && TestEditor::Text(editor) == expectedText,
             "failed incoming request preserves the current document");
+    const auto missing = directory / "create-during-request.txt";
+    request.startup = TestFiles::Filename(missing);
+    request.ordinaryFile = true;
+    {
+        EditDuringCreate prompt(frame);
+        const auto status = frame->ReceiveWindowRequest(request);
+        Require(std::filesystem::exists(missing), "the confirmed create request creates its file");
+        Require(status == Cancelled && frame->DocumentPath() == TestFiles::Filename(source) &&
+                    TestEditor::Text(editor) == expectedText + "late edit" && frame->DocumentIsModified() &&
+                    editor->Send(CanUndo) && !editor->Send(GetReadOnly),
+                "a forwarded open must preserve edits made while confirming file creation");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == expectedText && !frame->DocumentIsModified(),
+                "undo returns the original document to its save point");
+    }
     const auto other = directory / "after-failed-request.txt";
     TestFiles::WriteBytes(other, "second\n");
     Require(frame->Open(TestFiles::Filename(other)).status == Opened,

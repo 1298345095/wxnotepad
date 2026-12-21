@@ -282,6 +282,8 @@ def missing_files(executable, root):
                     app.close()
                 if choice == "yes":
                     assert target.read_bytes() == b""
+                    if sys.platform != "win32":
+                        assert target.stat().st_mode & 0o077 == 0, "new documents must not grant group or other access"
                 else:
                     assert not target.exists()
             finally:

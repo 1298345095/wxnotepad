@@ -120,6 +120,8 @@ bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage) 
     const auto& bytes = selection.text.bytes;
     if (bytes.empty()) return true;
     if (editor.Send(SelectionIsRectangle)) return false;
+    const auto end = selection.end;
+    if (IsProtectedEdit(editor, end, end)) return true;
     std::string output("[");
     for (const unsigned char byte : bytes) {
         output += "0123456789ABCDEF"[byte >> 4];
@@ -127,7 +129,6 @@ bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage) 
         output += ' ';
     }
     output.back() = ']';
-    const auto end = selection.end;
     const auto revision = editor.DocumentRevision();
     editor.Send(InsertText, end, reinterpret_cast<intptr_t>(output.c_str()));
     // Read-only Show Hex retains the original clamped selection movement.

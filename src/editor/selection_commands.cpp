@@ -103,7 +103,7 @@ void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::str
     using enum Scintilla::Message;
     // ReplaceTarget bypasses selection protection. Check the actual
     // span, which may extend to the line start or a character boundary.
-    if (core_->RangeContainsProtected(start, end)) return;
+    if (IsProtectedEdit(*this, start, end)) return;
     const bool backwards = Send(GetAnchor) > Send(GetCurrentPos);
     // ReplaceTarget normally records Redo at start. If that byte would be
     // inside a new character, record the corrected selection with the replacement.
@@ -129,8 +129,14 @@ void EditorControl::SelectWord() {
     using enum Scintilla::Message;
     const auto position = Send(GetCurrentPos);
     if (Send(GetSelectionEmpty)) {
-        auto start = Send(WordStartPosition, position, true);
-        auto end = Send(WordEndPosition, position, true);
+        // Each scan reads the character on its own side of the caret.
+        // At a byte offset inside a character, include it in both scans.
+        const auto left = SnapToCharacterBoundary(*this, position, BoundaryDirection::Backward);
+        const auto right = SnapToCharacterBoundary(*this, position, BoundaryDirection::Forward);
+        auto start = Send(WordStartPosition, right, true);
+        auto end = Send(WordEndPosition, left, true);
+        // Neither word scan consumes punctuation or a line break.
+        if (start > end) std::swap(start, end);
         if (start == end) {
             start = Send(WordEndPosition, position, false);
             end = Send(WordEndPosition, start, true);

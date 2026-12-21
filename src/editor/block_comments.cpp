@@ -11,7 +11,13 @@
 namespace {
 bool EncloseBlockComment(EditorControl& editor, const char* open, const char* close, bool newLine, bool alternative) {
     using Scintilla::Message;
-    if (IsRectangularSelection(editor)) return false;
+    const auto selectionMode = static_cast<Scintilla::SelectionMode>(editor.Send(Message::GetSelectionMode));
+    // The original line-comment fallback accepts a single rectangular row.
+    // Multiple rows and thin carets cannot be represented by one enclosure.
+    if (IsRectangularSelection(selectionMode) &&
+        (!alternative || newLine || selectionMode == Scintilla::SelectionMode::Thin ||
+         editor.Send(Message::GetSelections) != 1))
+        return false;
     if (newLine) {
         // EditAutoC.cpp::EditEncloseSelectionNewLine: the delimiter lines
         // always end with the document EOL; a partial source line also
@@ -41,10 +47,15 @@ bool EncloseBlockComment(EditorControl& editor, const char* open, const char* cl
         return true;
     }
     if (alternative) {
-        // Toggle Line Comment falls back to a full-line enclosure only
-        // after an attempted removal of an existing styled block.
-        editor.Send(Message::SetSelectionMode,
-                    static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Lines)));
+        // Match Toggle Line Comment's scope without changing the selection
+        // that Undo records or expanding it if either delimiter is blocked.
+        const auto end = editor.Send(Message::GetSelectionEnd);
+        const auto first = editor.Send(Message::LineFromPosition, editor.Send(Message::GetSelectionStart));
+        auto last = editor.Send(Message::LineFromPosition, end);
+        if (last > first && IsExclusiveLineStart(editor, end, last)) --last;
+        EncloseTextRange(editor, editor.Send(Message::PositionFromLine, first),
+                         editor.Send(Message::GetLineEndPosition, last), open, close);
+        return true;
     }
     return editor.EncloseSelection(wxString::FromUTF8(open), wxString::FromUTF8(close));
 }
@@ -97,38 +108,65 @@ bool IsBlockCommentStyle(intptr_t style, intptr_t lexer, int commentStyleLast) {
 }
 } // namespace
 
+std::pair<intptr_t, intptr_t> EditorControl::Core::BlockCommentRange(intptr_t position, int commentStyleLast) {
+    using Scintilla::Message;
+    const auto lexer = window_.Send(Message::GetLexer);
+    const auto length = pdoc->LengthNoExcept();
+    const bool canStyle =
+        lexer != SCLEX_CONTAINER && !Scintilla::FlagSet(pdoc->Options(), Scintilla::DocumentOption::StylesNone);
+    auto styled = canStyle ? pdoc->GetEndStyled() : length;
+    const auto commentAt = [&](intptr_t offset) {
+        // Finish the caret line first. In long comments, avoid dispatching
+        // a separate colourisation request for every subsequent line.
+        if (offset >= styled) {
+            constexpr intptr_t styleChunkBytes = 4096;
+            const auto count = offset == position ? 1 : std::min(styleChunkBytes, length - offset);
+            window_.Send(Message::Colourise, styled, offset + count);
+            styled = pdoc->GetEndStyled();
+            if (styled <= offset) styled = length;
+        }
+        return IsBlockCommentStyle(pdoc->StyleIndexAt(offset), lexer, commentStyleLast);
+    };
+    auto end = position;
+    while (end < length && commentAt(end))
+        ++end;
+    auto start = position;
+    if (end != position) {
+        while (start > 0 && commentAt(start - 1))
+            --start;
+    }
+    return {start, end};
+}
+
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 bool EditorControl::ToggleBlockComments(const char* open, const char* close, int commentStyleLast, bool newLine,
                                         bool alternative) {
     using Scintilla::Message;
     // Adapted from Notepad4 89b8b36 EditAutoC.cpp::EditUncommentBlock and
-    // EditToggleCommentBlock. Use the current styles, including line/doc styles;
-    // the original command does not force pending highlighting to run.
+    // EditToggleCommentBlock. Include line and documentation comment styles.
     const auto enclose = [this, open, close, newLine, alternative] {
         return EncloseBlockComment(*this, open, close, newLine, alternative);
     };
-    const auto lexer = Send(Message::GetLexer);
-    const auto commentAt = [this, commentStyleLast, lexer](intptr_t position) {
-        return IsBlockCommentStyle(Send(Message::GetStyleIndexAt, position), lexer, commentStyleLast);
-    };
     const auto selectionStart = Send(Message::GetSelectionStart);
-    if (!commentAt(selectionStart)) return enclose();
     const auto selectionEnd = Send(Message::GetSelectionEnd);
-    auto end = selectionStart;
-    do {
-        ++end;
-    } while (commentAt(end));
-    if (end < selectionEnd) return enclose();
-    auto start = selectionStart;
-    do {
-        --start;
-    } while (commentAt(start));
-    Scintilla::TextToFindFull closing{
-        {selectionStart, end}, close, static_cast<Scintilla::Position>(std::strlen(close)), {0, 0}};
+    auto [start, end] = core_->BlockCommentRange(selectionStart, commentStyleLast);
+    if (start == end || end < selectionEnd) return enclose();
+    // Adjacent comments can share one uninterrupted style run. Include a
+    // delimiter overlapping the selection or under the caret. Identical
+    // markers (SGML) still need separate forward and backward searches.
+    const auto openLength = static_cast<Scintilla::Position>(std::strlen(open));
+    const auto closeLength = static_cast<Scintilla::Position>(std::strlen(close));
+    auto closeFrom = selectionStart;
+    auto openFrom = selectionEnd;
+    if (!newLine && std::strcmp(open, close) != 0) {
+        const auto lastSelected = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
+        closeFrom = std::max(start, selectionStart - closeLength + 1);
+        openFrom = std::min(end, lastSelected + openLength);
+    }
+    Scintilla::TextToFindFull closing{{closeFrom, end}, close, closeLength, {0, 0}};
     end = FindDelimiter(*this, closing, newLine);
     if (end < 0) return enclose();
-    Scintilla::TextToFindFull opening{
-        {selectionEnd, start + 1}, open, static_cast<Scintilla::Position>(std::strlen(open)), {0, 0}};
+    Scintilla::TextToFindFull opening{{openFrom, start}, open, openLength, {0, 0}};
     start = FindDelimiter(*this, opening, newLine);
     if (start >= 0 && opening.chrgText.cpMax <= end) {
         if (newLine) {
@@ -148,6 +186,7 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
         const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
         const TargetEditGroup group(*this);
         const auto lines = Send(Message::GetLineCount);
+        if (newLine) closing.chrgText.cpMax = LineDeletionEnd(*this, end, closing.chrgText.cpMax);
         if (!DeleteTextRange(*this, end, closing.chrgText.cpMax)) return true;
         // The first deletion records the original selection for Undo. Apply
         // only pre-existing splits here, before repairing newly joined pairs.
@@ -161,6 +200,8 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
                 Send(reversed ? Message::SetSelectionNAnchor : Message::SetSelectionNCaret, main, alignedEnd - removed);
             }
         }
+        // Adjacent markers can expose a blank LF row only after the closing marker is gone.
+        if (newLine) opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
         DeleteTextRange(*this, start, opening.chrgText.cpMax);
         RepairJoinedCharacters(*this, lines);
         return true;

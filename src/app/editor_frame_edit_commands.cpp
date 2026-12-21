@@ -125,7 +125,11 @@ std::unique_ptr<wxMenu> EditorFrame::CreateEditMenu() {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->CopyAsRtf(document_.NativeBufferCodePage()); }, copyRtf);
     Bind(
         wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
+        [this](wxUpdateUIEvent& event) {
+            using enum Scintilla::Message;
+            event.Enable(!editor_->Send(GetSelectionEmpty) &&
+                         editor_->Send(GetSelectionStart) != editor_->Send(GetSelectionEnd));
+        },
         copyRtf);
     AppendCopyWindowPosition(clipboard.get());
     edit->AppendSubMenu(clipboard.get(), _("Cop&y to Clipboard"));
@@ -295,7 +299,8 @@ void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
     enclosure->Append(customEnclosure, _("&With...\tAlt+Q"));
     const int encloseTag = wxWindow::NewControlId();
     enclosure->Append(encloseTag, _("&HTML/XML Tag...\tAlt+X"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowInsertTagDialog(this, *editor_); }, encloseTag);
+    Bind(
+        wxEVT_MENU, [this](wxCommandEvent&) { ShowInsertTagDialog(this, *editor_, document_.Language()); }, encloseTag);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, encloseTag);
     enclosure->AppendSeparator();
     Bind(
@@ -473,7 +478,8 @@ void EditorFrame::AppendLineCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (ShowSortLinesDialog(this, sortOptions_, IsRectangularSelection(*editor_)))
+            const auto targetIsCurrent = editor_->CaptureEditTargetCheck();
+            if (ShowSortLinesDialog(this, sortOptions_, IsRectangularSelection(*editor_)) && targetIsCurrent())
                 editor_->SortLines(sortOptions_);
             editor_->SetFocus();
         },
@@ -499,7 +505,8 @@ void EditorFrame::AppendLineCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (ShowAlignLinesDialog(this, alignmentMode_)) {
+            const auto targetIsCurrent = editor_->CaptureEditTargetCheck();
+            if (ShowAlignLinesDialog(this, alignmentMode_) && targetIsCurrent()) {
                 const auto result = editor_->AlignLines(alignmentMode_);
                 if (result == AlignmentResult::RectangularSelection)
                     ShowRectangularSelectionWarning(this);
@@ -549,30 +556,48 @@ void EditorFrame::AppendLineWrappingCommands(wxMenu* edit) {
     edit->Append(joinLines, _("&Join Lines\tCtrl+J"));
     edit->Append(splitLines, _("&Split Lines\tCtrl+I"));
     edit->Append(columnWrap, _("Column &Wrap..."));
+    // Column Wrap and Join Paragraphs warn for a selected rectangle even
+    // when its main row is empty.
+    const auto canReflow = [this] {
+        return IsRectangularSelection(*editor_) ? !editor_->Send(Scintilla::Message::GetSelectionEmpty)
+                                                : HasMainSelectionText(*editor_);
+    };
     Bind(
         wxEVT_MENU,
-        [this](wxCommandEvent&) {
+        [this, canReflow](wxCommandEvent&) {
+            if (!canReflow()) return;
             const int boundary = static_cast<int>(editor_->Send(Scintilla::Message::GetEdgeColumn));
-            if (ShowColumnWrapDialog(this, wrapColumn_, boundary) && !editor_->WrapToColumn(wrapColumn_))
+            const auto targetIsCurrent = editor_->CaptureEditTargetCheck();
+            if (ShowColumnWrapDialog(this, wrapColumn_, boundary) && targetIsCurrent() &&
+                !editor_->WrapToColumn(wrapColumn_))
                 ShowRectangularSelectionWarning(this);
             editor_->SetFocus();
         },
         columnWrap);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->SplitLines(); }, splitLines);
-    const int joinParagraphs = wxWindow::NewControlId();
-    edit->Append(joinParagraphs, _("Join &Paragraphs\tCtrl+Shift+J"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->JoinLines(); }, joinLines);
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (!editor_->JoinParagraphs()) ShowRectangularSelectionWarning(this);
+            if (HasMainSelectionText(*editor_)) editor_->SplitLines();
+        },
+        splitLines);
+    const int joinParagraphs = wxWindow::NewControlId();
+    edit->Append(joinParagraphs, _("Join &Paragraphs\tCtrl+Shift+J"));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            if (HasMainSelectionText(*editor_)) editor_->JoinLines();
+        },
+        joinLines);
+    Bind(
+        wxEVT_MENU,
+        [this, canReflow](wxCommandEvent&) {
+            if (canReflow() && !editor_->JoinParagraphs()) ShowRectangularSelectionWarning(this);
         },
         joinParagraphs);
-    for (const int id : {splitLines, columnWrap, joinLines, joinParagraphs})
-        Bind(
-            wxEVT_UPDATE_UI,
-            [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
-            id);
+    for (const int id : {splitLines, joinLines})
+        Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(HasMainSelectionText(*editor_)); }, id);
+    for (const int id : {columnWrap, joinParagraphs})
+        Bind(wxEVT_UPDATE_UI, [canReflow](wxUpdateUIEvent& event) { event.Enable(canReflow()); }, id);
 }
 
 void EditorFrame::AppendSearchCommands(wxMenu* edit) {
@@ -786,7 +811,7 @@ void EditorFrame::AppendDateTimeCommands(wxMenu* edit) {
     insert->AppendSeparator();
     const int insertTag = wxWindow::NewControlId();
     insert->Append(insertTag, _("&HTML/XML Tag...\tAlt+X"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowInsertTagDialog(this, *editor_); }, insertTag);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowInsertTagDialog(this, *editor_, document_.Language()); }, insertTag);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, insertTag);
     const int guid = wxWindow::NewControlId();
     insert->Append(guid, _("New &GUID"));

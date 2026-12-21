@@ -3,6 +3,7 @@
 #include "file_helpers.h"
 #include "native_completion_helpers.h"
 #include "native_transform_helpers.h"
+#include "protected_style.h"
 #include "syntax_menu_helpers.h"
 #include "settings/settings_store.h"
 #include <array>
@@ -134,7 +135,89 @@ void CheckWithoutPopup(EditorFrame* frame) {
                 "one Undo restores the pasted sequence");
         TestEditor::RequireSelection(editor, caret, caret, "Undo restores the pasted sequence caret");
     }
+    const auto options = editor->Send(Message::GetVirtualSpaceOptions);
+    editor->Send(Message::SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    Reset(editor, "\\alpha", 6);
+    constexpr intptr_t gap = 3;
+    editor->Send(Message::SetSelectionNAnchorVirtualSpace, 0, gap);
+    editor->Send(Message::SetSelectionNCaretVirtualSpace, 0, gap);
+    Tab(frame);
+    Require(TestEditor::Text(editor) == "\\alpha   \t", "Tab in virtual space leaves the earlier command intact");
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "\\alpha" && !editor->Send(Message::CanUndo) &&
+                editor->Send(Message::GetSelectionNAnchorVirtualSpace, 0) == gap &&
+                editor->Send(Message::GetSelectionNCaretVirtualSpace, 0) == gap,
+            "one Undo restores the command and its virtual caret");
+    editor->Send(Message::SetVirtualSpaceOptions, options);
     editor->SetCompletionSettings(saved);
+}
+
+void CheckExactCompletion(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto saved = editor->GetCompletionSettings();
+    auto settings = saved;
+    settings.fillUpMask |= CompletionFillUp::Tab;
+    editor->SetCompletionSettings(settings);
+    Reset(editor, "\\alpha", 6);
+    editor->Send(AutoCShow, 5, reinterpret_cast<intptr_t>("alpha"));
+    Require(editor->Send(AutoCActive), "show the exact LaTeX command before Tab");
+    ::Tab(frame);
+    Require(TestEditor::Text(editor) == "α" && !editor->Send(AutoCActive),
+            "accepting an exact candidate with Tab still converts LaTeX");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "\\alpha" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "one Undo restores the original command and save point");
+    Reset(editor, "\\al!", 3);
+    editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+    Require(editor->Send(AutoCActive), "show a longer LaTeX command before Tab");
+    ::Tab(frame);
+    Require(TestEditor::Text(editor) == "α!" && !editor->Send(AutoCActive) && !editor->Send(GetUndoSequence),
+            "one Tab completes and converts a partial LaTeX command");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "\\al!" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "one Undo restores the typed prefix before both completion and conversion");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "α!" && !editor->Send(CanRedo), "one Redo repeats the whole LaTeX completion");
+    editor->SetCompletionSettings(saved);
+}
+
+void CheckProtectedCompletion(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ProtectedStyle style(editor);
+    bool intact = true;
+    for (const bool popup : {false, true}) {
+        for (const auto pos : {0, 2, 5}) {
+            Reset(editor, "\\alpha!", 6);
+            style.Protect(pos);
+            if (popup) {
+                editor->Send(AutoCShow, 5, reinterpret_cast<intptr_t>("alpha"));
+                Require(editor->Send(AutoCActive), "show a LaTeX candidate before pressing Tab");
+            }
+            ::Tab(frame);
+            if (TestEditor::Text(editor) != "\\alpha!" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(AutoCActive) || editor->Send(GetCurrentPos) != 6 || editor->Send(GetAnchor) != 6) {
+                std::println(stderr, "Protected LaTeX byte {} popup={} yielded <{}>", pos, popup,
+                             TestEditor::Text(editor));
+                intact = false;
+            }
+        }
+    }
+    Reset(editor, "ab", 1);
+    style.Protect(0);
+    style.Protect(1);
+    editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("alpha"));
+    Require(editor->Send(AutoCActive), "show a candidate without a typed prefix");
+    Enter(frame);
+    Require(TestEditor::Text(editor) == "ab" && !editor->Send(CanUndo) && !editor->Send(AutoCActive),
+            "accepting a candidate cannot insert text inside a protected span");
+    TestEditor::RequireSelection(editor, 1, 1, "blocked completion keeps its caret");
+    Require(intact, "Tab consumes a protected LaTeX command without replacing it or inserting a tab");
+    Reset(editor, "\\alpha!", 6);
+    style.Protect(6);
+    ::Tab(frame);
+    Require(TestEditor::Text(editor) == "α!", "a protected suffix outside the command still allows completion");
 }
 
 void CheckNativeBackslash(EditorFrame* frame) {
@@ -272,6 +355,8 @@ public:
                 Toggle(frame, id, true);
                 Check(frame, true);
                 CheckWithoutPopup(frame);
+                CheckExactCompletion(frame);
+                CheckProtectedCompletion(frame);
                 CheckNativeBackslash(frame);
                 Require(TestFiles::Bytes(config) == OriginalSettings,
                         "opening Settings and toggling input do not write configuration");

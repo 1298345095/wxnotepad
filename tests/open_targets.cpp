@@ -8,6 +8,7 @@
 #include "encoded_file_helpers.h"
 #include "native_transform_helpers.h"
 #include "native_key_helpers.h"
+#include "turkish_ctype.h"
 #include "file_helpers.h"
 #include "open_target_windows.h"
 #include "open_target_manager.h"
@@ -71,6 +72,11 @@ std::string PublishedTargetBytes(const std::filesystem::path& marker) {
 }
 void FavoriteTargets(const std::filesystem::path& folder) {
     const auto name = TestFiles::Filename(folder);
+    const auto subfolder = folder / "archives.LNK";
+    std::filesystem::create_directory(subfolder);
+    const auto entry = TestFiles::Filename(subfolder);
+    Require(FileFavorites::Resolve(entry) == entry, "a directory with a shortcut suffix is still a directory");
+    Require(FileFavorites::DisplayName(entry) == "archives.LNK", "a favorite directory keeps its complete name");
 #ifdef __WXMSW__
     const auto literal = folder / "favorite-%WXNOTEPAD_FAVORITE_TOKEN%.txt";
     TestFiles::WriteBytes(literal, "selected");
@@ -80,6 +86,8 @@ void FavoriteTargets(const std::filesystem::path& folder) {
     Require(FileFavorites::Add(name, "literal", document).empty(), "create a favorite for a literal filename");
     Require(wxSetEnv("WXNOTEPAD_FAVORITE_TOKEN", "expanded"), "set a matching environment variable");
     const auto restored = FileFavorites::Resolve(TestFiles::Filename(folder / "literal.lnk"));
+    Require(FileFavorites::DisplayName(TestFiles::Filename(folder / "literal.lnk")) == "literal",
+            "a Windows shortcut hides its own suffix");
     Require(restored == document, "a favorite must still open the selected file after an environment change");
     Require(FileFavorites::Add(name, "second", document).empty(), "create a favorite with an active variable");
     Require(FileFavorites::Resolve(TestFiles::Filename(folder / "second.lnk")) == document,
@@ -91,6 +99,27 @@ void FavoriteTargets(const std::filesystem::path& folder) {
     wxUnsetEnv("WXNOTEPAD_FAVORITE_TOKEN");
 #else
     const auto document = TestFiles::Filename(folder / "parent.txt");
+    const auto file = folder / R"(native\name.txt)";
+    TestFiles::WriteBytes(file, "literal backslash");
+    const auto favorites = folder / "native-favorites";
+    std::filesystem::create_directory(favorites);
+    const auto directory = TestFiles::Filename(favorites);
+    const auto label = FileFavorites::DefaultName(TestFiles::Filename(file));
+    const auto added = FileFavorites::Add(directory, label, TestFiles::Filename(file));
+    const auto missing = favorites / "deleted.txt";
+    const auto loop = FileFavorites::Add(directory, "deleted.txt", TestFiles::Filename(missing));
+    Require(added.empty() &&
+                FileFavorites::Resolve(TestFiles::Filename(favorites / file.filename())) == TestFiles::Filename(file),
+            "a legal POSIX filename works as its default favorite name");
+    Require(!loop.empty() && !std::filesystem::is_symlink(missing), "a favorite cannot point at itself");
+    const auto alias = folder / "favorites-alias";
+    std::filesystem::create_directory_symlink(favorites, alias);
+    Require(!FileFavorites::Add(TestFiles::Filename(alias), "deleted.txt", TestFiles::Filename(missing)).empty() &&
+                !std::filesystem::is_symlink(missing),
+            "a directory alias cannot conceal a favorite pointing at itself");
+    Require(FileFavorites::Add(directory, "other", TestFiles::Filename(missing)).empty() &&
+                FileFavorites::Resolve(TestFiles::Filename(favorites / "other")) == TestFiles::Filename(missing),
+            "a different favorite can still point at a missing file");
     Require(FileFavorites::Add(name, "label.lnk", document).empty(), "add a POSIX favorite with a shortcut suffix");
     const auto restored = FileFavorites::Resolve(TestFiles::Filename(folder / "label.lnk"));
     TestFiles::WriteBytes(folder / "imported.lnk", "Windows shortcut data");
@@ -147,6 +176,11 @@ void FileTarget(EditorFrame* frame) {
         editor->Send(Message::EndUndoAction);
         editor->Send(Message::Undo);
         editor->Send(Message::SetSel, anchor, caret);
+        if (editor->Send(Message::GetLexer) == SCLEX_MARKDOWN) {
+            editor->Send(Message::Colourise, 0, -1);
+            Require(editor->Send(Message::StyleGetHotSpot, editor->Send(Message::GetStyleIndexAt, caret)),
+                    "the file destination is a highlighted Markdown link");
+        }
         if (hotspot) {
             editor->Send(Message::StyleSetHotSpot, 0, true);
         }
@@ -174,6 +208,7 @@ void FileTarget(EditorFrame* frame) {
     };
     run("target.txt:2:4", 0, 14, "target.txt", 9);
     run("target.txt(2,4)", 0, 15, "target.txt", 9);
+    run("\"target.txt\"(2,4)", 0, 17, "target.txt", 9);
     run("target.txt:2", 0, 12, "target.txt", 6);
     run("log42:2", 0, 7, "log42", 6);
     run("target.txt(2)", 0, 13, "target.txt", 6);
@@ -196,6 +231,14 @@ void FileTarget(EditorFrame* frame) {
     run("[alt](target.txt)", 6, 6, "target.txt", 0);
     std::ofstream(folder / "selected target.txt", std::ios::binary) << contents;
     run("[alt](<selected target.txt> 'title')", 18, 18, "selected target.txt", 0);
+    run("[alt](selected%20target.txt)", 10, 10, "selected target.txt", 0);
+    run("[alt](selected%20target.txt(2,4))", 10, 10, "selected target.txt", 9);
+    run("[alt](selected%20target.txt:2:6)", 10, 10, "selected target.txt", 13);
+    run("[alt](./%E7%9B%AE%E6%A0%87%20file.txt:2)", 15, 15, "目标 file.txt", 6);
+    run("[alt](./%E7%9B%AE%E6%A0%87%20file.txt)", 15, 15, "目标 file.txt", 0);
+    std::ofstream(folder / "selected%20target.txt", std::ios::binary) << contents;
+    run("[alt](selected%20target.txt)", 10, 10, "selected%20target.txt", 0);
+    run("[alt](selected%20target.txt:2:4)", 10, 10, "selected%20target.txt", 9);
     run("[alt](./target.txt \"Read more\")", 9, 9, "target.txt", 0);
     run("[a](log42)[b](target.txt(2,4))", 18, 18, "target.txt", 9);
     for (const std::string filename : {",log42", "log42;"}) {
@@ -203,6 +246,11 @@ void FileTarget(EditorFrame* frame) {
         run(wxString::FromUTF8(filename), 0, filename.size(), filename, 0);
         run(wxString::FromUTF8(filename + ":2"), 0, filename.size() + 2, filename, 6);
     }
+    run("\"log42;\"", 0, 8, "log42;", 0);
+    run("  ',log42:2'  ", 0, 14, ",log42", 6);
+    std::ofstream(folder / ";", std::ios::binary) << contents;
+    run(";", 0, 1, ";", 0);
+    run("',log42':2:4", 0, 12, ",log42", 9);
     FavoriteTargets(folder);
 #ifndef __WXMSW__
     std::ofstream(folder / "note", std::ios::binary) << contents;
@@ -222,10 +270,16 @@ void FileTarget(EditorFrame* frame) {
     run(expanded, 0, expanded.size(), "through-link.txt", 0);
 #endif
     run("target.cpp", 0, 10, "target.cpp", 0);
+    {
+        const TurkishCtype locale;
+        TestFiles::WriteBytes(folder / "target.FCGI", contents);
+        run("target.FCGI", 0, 11, "target.FCGI", 0);
+    }
     run("name)", 0, 5, "name)", 0);
     const auto quoted = "  '" + TestFiles::Filename(folder / NativePath(wxString::FromUTF8("目标 file.txt"))) + "'  ";
     run(quoted, 0, static_cast<intptr_t>(quoted.utf8_string().size()), "目标 file.txt", 0);
     run(wxString::FromUTF8("目标 file.txt"), 3, 3, "目标 file.txt", 0, true);
+    run("log42\ntarget.txt\nlo", 8, 8, "target.txt", 0, true);
     wxSetEnv("WXNOTEPAD_OPEN_DIR", TestFiles::Filename(folder));
 #ifdef __WXMSW__
     const wxString variable = "%WXNOTEPAD_OPEN_DIR%/target.txt";
@@ -243,6 +297,15 @@ void FileTarget(EditorFrame* frame) {
     run(input, 5, 5, expected, 0, false, {{1, 3}});
     run(input, 9, 0, expected, 0, false, {{1, 3}});
 #endif
+    editor->Send(Message::SetSavePoint);
+    const auto source = folder / "documents" / "links.md";
+    TestFiles::WriteBytes(source, "source\n");
+    TestFiles::WriteBytes(folder / "documents" / "other file.txt", contents);
+    Require(frame->Open(TestFiles::Filename(source)).status == OpenStatus::Opened &&
+                editor->Send(Message::GetLexer) == SCLEX_MARKDOWN,
+            "open a Markdown source next to its linked file");
+    run("[go](other%20file.txt:2:4)", 8, 8, "other file.txt", 9);
+    run("[go](other%20file.txt)", 21, 5, "other file.txt", 0);
     editor->Send(Message::SetSavePoint);
     Require(frame->Open(TestFiles::Filename(folder / "documents" / "parent.txt")).status == OpenStatus::Opened,
             "relative-target source opens in its own directory");
@@ -284,6 +347,61 @@ void Anchor(EditorFrame* frame) {
     const auto attribute = static_cast<intptr_t>(similar.find("ID=target"));
     TestEditor::RequireSelection(editor, attribute, attribute + 9,
                                  "anchor navigation selects the exact attribute and ID");
+    for (const auto& [fragment, id] :
+         {std::pair{"%E4%B8%AD%e6%96%87", "中文"}, std::pair{"one%20two", "one two"},
+          std::pair{"part%2Btwo%2E", "part+two."}, std::pair{"one%2520two", "one%20two"}}) {
+        const auto link = std::string("[go](#") + fragment + ")\n<a id='wrong'>\n<i id='" + id + "'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        editor->Send(Message::GotoPos, link.find('%'));
+        Require(frame->OpenSelection(true), "handle a percent-encoded local fragment");
+        TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                     "local fragments decode percent-encoded UTF-8 and punctuation once");
+    }
+    struct AnchorCase {
+        const char* fragment;
+        const char* unrelated;
+        const char* attribute;
+    };
+    for (const auto& item : {AnchorCase{"part%20two", "name=part two", "id='part two'"},
+                             AnchorCase{"%27part%27", "name='part'", R"(id="'part'")"},
+                             AnchorCase{"%22part%22", R"(name="part")", R"(id='"part"')"},
+                             AnchorCase{"part%3Etwo", "name=part>two", "id='part>two'"}}) {
+        const auto link =
+            std::string("[go](#") + item.fragment + ")\n<a " + item.unrelated + ">\n<i " + item.attribute + ">";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        editor->Send(Message::GotoPos, link.find('%'));
+        Require(frame->OpenSelection(true), "open a local fragment containing attribute delimiters");
+        TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                     "a decoded fragment must match one complete attribute value");
+    }
+    const std::string literal = "#part%20two\n<a name='part two'>\n<i id='part%20two'>";
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(literal.c_str()));
+    editor->Send(Message::SetSel, 0, literal.find('\n'));
+    Require(frame->OpenSelection(true), "resolve a literal percent sign in an ID");
+    TestEditor::RequireSelection(editor, literal.find("id="), literal.size() - 1, "literal IDs precede decoding");
+    for (const std::string fragment : {"#part%00suffix", "#part%ff", "#part%"}) {
+        const auto link = fragment + "\n<i id='part'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        editor->Send(Message::SetSel, 0, fragment.size());
+        Require(frame->OpenSelection(true), "ignore malformed local fragments");
+        TestEditor::RequireSelection(editor, 0, fragment.size(), "a malformed escape cannot match a truncated ID");
+    }
+    const auto embedded = std::string("[go](#part") + '\0' + "suffix)\n<i id='part'>";
+    editor->Send(Message::ClearAll);
+    editor->Send(Message::AddText, embedded.size(), reinterpret_cast<intptr_t>(embedded.data()));
+    for (const auto caret : {embedded.find("part"), embedded.find("suffix")}) {
+        editor->Send(Message::GotoPos, caret);
+        Require(frame->OpenSelection(true), "ignore an embedded NUL in a Markdown target");
+        TestEditor::RequireSelection(editor, caret, caret, "an embedded NUL cannot shorten a destination");
+    }
+    const auto end = embedded.find(')');
+    editor->Send(Message::SetSel, end, embedded.find('#'));
+    Require(frame->OpenSelection(true), "ignore an embedded NUL in a selected link");
+    TestEditor::RequireSelection(editor, end, embedded.find('#'), "retain the selected malformed destination");
+    editor->Send(Message::SetSel, embedded.find('#'), embedded.find("suffix") + 1);
+    Require(frame->OpenSelection(true), "ignore a selected text fragment containing a NUL");
+    TestEditor::RequireSelection(editor, embedded.find('#'), embedded.find("suffix") + 1,
+                                 "plain selected text cannot resolve a truncated anchor");
     for (const std::string name : {"part:two", "part@two", "part:", "part;", "part."}) {
         const auto fragment = "#" + name + "\n<i id='" + name + "'>";
         editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(fragment.c_str()));
@@ -295,13 +413,42 @@ void Anchor(EditorFrame* frame) {
                                          "URI punctuation is part of the local anchor");
         }
     }
+    for (const std::string link : {"  '#part;'  ", "<#part;>", " #part; "}) {
+        const auto source = link + "\n<i id='part'>\n<i id='part;'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
+        editor->Send(Message::SetSel, 0, static_cast<intptr_t>(link.size()));
+        NativeSearch::Command(frame, open);
+        TestEditor::RequireSelection(editor, static_cast<intptr_t>(source.rfind("id=")),
+                                     static_cast<intptr_t>(source.size() - 1),
+                                     "outer delimiters preserve punctuation inside a local fragment");
+    }
     const std::string markdown = "[one](#first)[two](#part(2))\n<i id='part(2)'>";
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(markdown.c_str()));
     editor->Send(Message::GotoPos, markdown.find("part"));
     NativeSearch::Command(frame, open);
     TestEditor::RequireSelection(editor, markdown.find("id="), markdown.size() - 1,
                                  "a Markdown fragment resolves locally with balanced parentheses");
+    for (const auto& [destination, id] :
+         {std::pair{R"(#part\)two)", "part)two"}, std::pair{R"(#part\(two)", "part(two"},
+          std::pair{R"(#part\(two\))", "part(two)"}, std::pair{R"(#part(two\)more))", "part(two)more)"}}) {
+        const auto link = std::string("[go](") + destination + " 'title')\n<i id='" + id + "'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        for (const auto pos : {link.find("part"), link.find("two")}) {
+            editor->Send(Message::GotoPos, pos);
+            Require(frame->OpenSelection(true), "handle a local Markdown fragment");
+            TestEditor::RequireSelection(editor, link.find("id="), link.size() - 1,
+                                         "escaped parentheses are literal parts of the Markdown destination");
+        }
+    }
     const std::string titled = "[go](#part;two 'section')\n<i id='part;two'>";
+    for (const std::string suffix : {";", ".", ","}) {
+        const auto link = "[go](#part" + suffix + ")\n<i id='part'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        const auto caret = link.find("part");
+        editor->Send(Message::GotoPos, caret);
+        Require(frame->OpenSelection(true), "handle an unmatched Markdown fragment locally");
+        TestEditor::RequireSelection(editor, caret, caret, "unmatched fragments cannot fall back to shorter IDs");
+    }
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(titled.c_str()));
     for (const auto caret : {titled.find("part"), titled.find("two")}) {
         editor->Send(Message::GotoPos, caret);
@@ -318,6 +465,32 @@ void Anchor(EditorFrame* frame) {
                                      "angle brackets and surrounding whitespace delimit the Markdown destination");
     }
     editor->Send(Message::SetSavePoint);
+    const auto path = Directory() / "anchors.md";
+    const std::string highlighted = "[see](#part;)\n<i id='part'>";
+    TestFiles::WriteBytes(path, highlighted);
+    Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
+                editor->Send(Message::GetLexer) == SCLEX_MARKDOWN,
+            "open a Markdown source with its actual link styling");
+    editor->Send(Message::Colourise, 0, -1);
+    const auto offset = highlighted.find("part");
+    editor->Send(Message::GotoPos, offset);
+    const auto style = editor->Send(Message::GetStyleIndexAt, offset);
+    Require(editor->Send(Message::StyleGetHotSpot, style), "the Markdown destination is a native hotspot");
+    Require(frame->OpenSelection(true), "handle a styled Markdown fragment locally");
+    TestEditor::RequireSelection(editor, offset, offset, "a styled Markdown link cannot select a shorter anchor");
+    const auto first = highlighted.find('#');
+    const auto last = highlighted.find(')');
+    for (const bool reversed : {false, true}) {
+        const auto anchor = reversed ? last : first;
+        const auto caret = reversed ? first : last;
+        editor->Send(Message::SetSel, anchor, caret);
+        Require(frame->OpenSelection(true), "handle an explicitly selected Markdown fragment locally");
+        TestEditor::RequireSelection(editor, anchor, caret, "the selected destination keeps its trailing semicolon");
+    }
+    editor->Send(Message::SetSel, first, last - 1);
+    Require(frame->OpenSelection(true), "a partial selection still requests only the selected anchor");
+    TestEditor::RequireSelection(editor, highlighted.find("id="), highlighted.size() - 1,
+                                 "a shorter explicit selection can resolve a different anchor");
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }
 void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::string& expected, intptr_t caret = -1) {
@@ -355,10 +528,14 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
     };
     const auto protocol = scheme.utf8_string();
     run(protocol + "://host:4321/path%20name", protocol + "://host:4321/path%20name");
+    run("[alt](" + protocol + "://host/selected%20target.txt)", protocol + "://host/selected%20target.txt", 12);
     run(protocol + "://host/path(one)", protocol + "://host/path(one)");
     run("[alt](" + protocol + "://host/path(one))", protocol + "://host/path(one)", 12);
     run("[alt](" + protocol + "://host/page\nunrelated)", protocol + "://host/page", 12);
     run("[alt](" + protocol + "://host/path;v=2 \"Read more\")", protocol + "://host/path;v=2", 12);
+    run("[alt](" + protocol + "://host/path; \"Read more\").", protocol + "://host/path;", 12);
+    run("[alt](<" + protocol + "://host/end.>)", protocol + "://host/end.", 12);
+    run("[alt](" + protocol + "://host/?q=one,two,)", protocol + "://host/?q=one,two,", 12);
     run("prefix(" + protocol + "://host/target", protocol + "://host/target");
     if (standardSchemes) {
         run("https://example.invalid:4321/path%20name", "https://example.invalid:4321/path%20name");

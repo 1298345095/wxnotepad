@@ -4,6 +4,8 @@
 #include "native_key_helpers.h"
 #include "native_scroll_helpers.h"
 #include <wx/wx.h>
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <print>
 #include <stdexcept>
@@ -48,8 +50,8 @@ void Mouse(EditorControl* editor, wxEventType type, int position) {
     editor->GetEventHandler()->ProcessEvent(event);
 }
 
-void Scroll(EditorControl* editor, int orientation, int position) {
-    wxScrollWinEvent event(wxEVT_SCROLLWIN_THUMBTRACK, position, orientation);
+void Scroll(EditorControl* editor, int orientation, int position, wxEventType type = wxEVT_SCROLLWIN_THUMBTRACK) {
+    wxScrollWinEvent event(type, position, orientation);
     event.SetEventObject(editor);
     editor->GetEventHandler()->ProcessEvent(event);
 }
@@ -192,12 +194,44 @@ void ScrollingAndCaret(EditorFrame* frame) {
             "native scrollbar events must move the core viewport on both axes");
     Require(editor->GetScrollPos(wxVERTICAL) == 30 && editor->GetScrollPos(wxHORIZONTAL) == 600,
             "native scrollbar positions must follow the core viewport");
+    const auto pageLines = std::max<intptr_t>(1, editor->Send(LinesOnScreen) - 1);
+    const int pagePixels = editor->GetScrollThumb(wxHORIZONTAL) * 2 / 3;
+    constexpr int arrowPixels = 20;
+    Scroll(editor, wxVERTICAL, 0, wxEVT_SCROLLWIN_PAGEDOWN);
+    const auto down = editor->Send(GetFirstVisibleLine);
+    Scroll(editor, wxVERTICAL, 0, wxEVT_SCROLLWIN_PAGEUP);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_PAGEDOWN);
+    const auto right = editor->Send(GetXOffset);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_PAGEUP);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_LINEUP);
+    const auto left = editor->Send(GetXOffset);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_LINEDOWN);
+    Require(down == 30 + pageLines && editor->Send(GetFirstVisibleLine) == 30,
+            "vertical paging retains one visible line and returns to the starting row");
+    Require(right == 600 + pagePixels && left == 600 - arrowPixels && editor->Send(GetXOffset) == 600,
+            "horizontal pages move two thirds of the text area and arrows move twenty pixels");
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_BOTTOM);
+    Require(editor->Send(GetXOffset) == editor->GetScrollRange(wxHORIZONTAL) - editor->GetScrollThumb(wxHORIZONTAL),
+            "the rightmost scroll position still uses the full text width");
+    Scroll(editor, wxHORIZONTAL, 600);
     const auto target = editor->Send(PositionFromLine, 32) + 100;
     Mouse(editor, wxEVT_LEFT_DOWN, static_cast<int>(target));
     Mouse(editor, wxEVT_LEFT_UP, static_cast<int>(target));
     Require(editor->Send(GetCurrentPos) == target, "mouse hit-testing must include both scroll offsets");
+    const auto oldWidth = editor->GetScrollThumb(wxHORIZONTAL);
+    Scroll(editor, wxHORIZONTAL, 0, wxEVT_SCROLLWIN_BOTTOM);
     frame->SetClientSize(600, 300);
-    wxYield();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    do {
+        wxYield();
+        wxMilliSleep(5);
+    } while (editor->GetScrollThumb(wxHORIZONTAL) <= oldWidth && std::chrono::steady_clock::now() < deadline);
+    const auto width = editor->GetScrollThumb(wxHORIZONTAL);
+    const auto maximum = editor->GetScrollRange(wxHORIZONTAL) - width;
+    Require(width > oldWidth && maximum > 0, "a wider viewport still needs horizontal scrolling");
+    Require(editor->Send(GetXOffset) == maximum && editor->GetScrollPos(wxHORIZONTAL) == maximum,
+            "widening the window keeps the text aligned with the rightmost scrollbar position");
+    Scroll(editor, wxHORIZONTAL, 600);
     Mouse(editor, wxEVT_LEFT_DOWN, static_cast<int>(target + 3));
     Mouse(editor, wxEVT_LEFT_UP, static_cast<int>(target + 3));
     Require(editor->Send(GetCurrentPos) == target + 3, "mouse hit-testing must remain consistent after resize");
@@ -213,6 +247,18 @@ void ScrollingAndCaret(EditorFrame* frame) {
     Key(editor, WXK_HOME, true);
     Require(editor->Send(GetFirstVisibleLine) == 0 && editor->Send(GetXOffset) == 0,
             "Ctrl+Home must reveal document start after scrolling");
+    editor->Send(SetFirstVisibleLine, 30);
+    editor->Send(SetVScrollBar, 0);
+    wxYield();
+    Require(!editor->Send(GetVScrollBar) && editor->GetScrollRange(wxVERTICAL) <= editor->GetScrollThumb(wxVERTICAL),
+            "disabling the vertical scrollbar also hides its native scroll range");
+    Require(editor->Send(GetFirstVisibleLine) == 30, "hiding the vertical scrollbar preserves the viewport");
+    editor->Send(SetFirstVisibleLine, 40);
+    editor->Send(SetVScrollBar, 1);
+    wxYield();
+    Require(editor->Send(GetVScrollBar) && editor->GetScrollRange(wxVERTICAL) > editor->GetScrollThumb(wxVERTICAL) &&
+                editor->Send(GetFirstVisibleLine) == 40 && editor->GetScrollPos(wxVERTICAL) == 40,
+            "restoring the vertical scrollbar picks up scrolling done while hidden");
     std::puts("PASS: horizontal/vertical scroll, resized mouse hit-testing and visible keyboard caret");
 }
 class SmokeApp final : public wxApp {

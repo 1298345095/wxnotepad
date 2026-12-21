@@ -370,7 +370,8 @@ private:
     bool ConfirmDiscardChanges(const wxString& action);
     void OnDropFiles(wxDropFilesEvent& event);
     OpenResult LoadFile(const DocumentLoad::Intent& intent, std::optional<bool> changeNotify = std::nullopt);
-    OpenResult Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding, bool preserveReadOnly);
+    OpenResult Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding,
+                    DocumentLoad::PathOrigin origin);
     bool CanDiscardUntitledWhitespace() const;
     EncodingLossChoice ConfirmEncodingLoss();
     bool ConvertLineEndings(Scintilla::EndOfLine mode);

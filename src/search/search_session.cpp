@@ -125,14 +125,6 @@ struct MatchRange {
     intptr_t end;
 };
 
-bool ProtectedMatch(EditorControl& editor, intptr_t start, intptr_t end) {
-    if (start != end) return editor.RangeContainsProtected(start, end);
-    // Scintilla's MovePositionOutsideChar allows the two edges of a
-    // protected span, but skips insertion points between protected bytes.
-    return start > 0 && editor.RangeContainsProtected(start - 1, start) &&
-           start < editor.Send(Scintilla::Message::GetLength) && editor.RangeContainsProtected(start, start + 1);
-}
-
 size_t CharacterClassEnd(std::string_view query, size_t start) {
     auto i = start + 1;
     if (i < query.size() && query[i] == '^') ++i;
@@ -140,7 +132,7 @@ size_t CharacterClassEnd(std::string_view query, size_t start) {
     for (; i < query.size(); ++i) {
         if (query[i] == ']') return i;
         if (query[i] == '\\') {
-            ++i;
+            if (++i < query.size() && query[i] == 'c') ++i;
         } else if (query[i] == '[' && i + 1 < query.size() && std::string_view(":.=").contains(query[i + 1])) {
             // POSIX character classes, collating elements and equivalence classes.
             const char delimiter = query[i + 1];
@@ -283,8 +275,19 @@ wxString SingleLineBoostPattern(const wxString& text) {
         const bool comment = modes.extended && token.front() == '#';
         const bool quoted = token.starts_with(R"(\Q)");
         const bool ignored = (modes.extended && token.size() == 1) || token.starts_with("(?#");
+        const bool controlEscapes = token.front() == '[' || token.starts_with(R"(\c)");
         bool escaped = false;
-        for (const char ch : token) {
+        for (size_t i = 0; i < token.size(); ++i) {
+            const char ch = token[i];
+            if (controlEscapes && escaped && ch == 'c' && i + 1 < token.size()) {
+                // Boost consumes one argument modulo 32, even inside a class.
+                // Keep LF and CR as \cJ and \cM instead of escaping the argument.
+                const char argument = token[++i];
+                result += 'c';
+                result += argument == '\n' ? 'J' : argument == '\r' ? 'M' : argument;
+                escaped = false;
+                continue;
+            }
             if (ch != '\r' && ch != '\n') {
                 result += ch;
             } else if (comment || ignored) {
@@ -564,6 +567,7 @@ std::optional<FindResult> SearchSession::FindSelection(SearchDirection direction
 void SearchSession::RestoreHistory(std::vector<wxString> find, std::vector<wxString> replace, bool lastReplaceEmpty) {
     recentFind_ = std::move(find);
     recentReplace_ = std::move(replace);
+    historyEdits_ = {};
     lastReplaceEmpty_ = lastReplaceEmpty;
 }
 
@@ -575,41 +579,45 @@ void SearchSession::Remember(bool replacement, bool seeded) {
     replacementPrepared_ = replacementPrepared_ || seeded || request_.options != SearchOptions{};
     if (replacement) {
         lastReplaceEmpty_ = request_.replacement.empty();
+        historyEdits_.emptyReplacement = lastReplaceEmpty_;
         replacementInitialized_ = true;
         replacementPrepared_ = replacementPrepared_ || !lastReplaceEmpty_;
     }
 
     // Original SaveFindReplaceText/MRUList::Add: submitted nonempty values,
     // fewer than 2048 UTF-16 code units, exact comparison, 32 entries.
-    const auto add = [this](std::vector<wxString>& history, const wxString& text, FindEscapeOptions options) {
+    const auto add = [this](std::vector<wxString>& history, size_t& promoted, const wxString& text,
+                            FindEscapeOptions options) {
         size_t length = 0;
         for (const auto ch : text)
             length += ch.GetValue() > 0xffff ? 2 : 1;
         if (text.empty() || length >= SearchLimits::HistoryTextUtf16Units) return;
-        // A quoted INI entry can keep single-line text verbatim. Escaping
-        // tabs changes literals, Boost \Q spans and whitespace in (?x) mode.
-        const bool boostSyntax =
-            options.regexPattern && request_.options.boostRegex && (text.Contains("\\Q") || text.Contains("(?"));
-        const bool verbatim = (!options.preserveEscapes || boostSyntax) &&
-                              text.find_first_of("\r\n") == wxString::npos && text.find(wxUniChar(0)) == wxString::npos;
+        // Literal searches never decode escapes. Keep real line endings
+        // distinct from typed \r and \n until the INI writer encodes them.
+        const bool boostSyntax = options.regexPattern && request_.options.boostRegex &&
+                                 (text.Contains("\\Q") || text.Contains("(?") || text.Contains("\\c"));
+        const bool verbatim = !options.preserveEscapes || (boostSyntax && text.find_first_of("\r\n") == wxString::npos);
         wxString entry;
-        if (verbatim)
+        if (verbatim && text.find(wxUniChar(0)) == wxString::npos)
             entry = text;
         else if (boostSyntax && text.find(wxUniChar(0)) == wxString::npos)
             entry = SingleLineBoostPattern(text);
         else
             entry = EscapeFindText(text, options).text;
+        const auto end = history.begin() + promoted;
+        const bool repeated = std::find(history.begin(), end, entry) != end;
         std::erase(history, entry);
         history.insert(history.begin(), std::move(entry));
         if (history.size() > SearchLimits::HistoryEntries) history.resize(SearchLimits::HistoryEntries);
+        if (!repeated) promoted = std::min(promoted + 1, history.size());
     };
     try {
         const bool escaped = request_.options.transformBackslashes || request_.options.regularExpression;
-        add(recentFind_, request_.query,
+        add(recentFind_, historyEdits_.find, request_.query,
             {.preserveEscapes = escaped, .regexPattern = request_.options.regularExpression});
         // Wildcards use literal query backslashes but the regex replacement formatter.
         if (replacement)
-            add(recentReplace_, request_.replacement,
+            add(recentReplace_, historyEdits_.replace, request_.replacement,
                 {.preserveEscapes = escaped || request_.options.wildcardSearch,
                  .replacementFormat = UsesRegex() && !request_.options.transformBackslashes});
     } catch (const std::bad_alloc&) {
@@ -621,6 +629,8 @@ void SearchSession::Remember(bool replacement, bool seeded) {
 
 void SearchSession::ClearHistory(bool replacement) {
     (replacement ? recentReplace_ : recentFind_).clear();
+    (replacement ? historyEdits_.replace : historyEdits_.find) = 0;
+    if (replacement) historyEdits_.emptyReplacement = false;
 }
 
 std::optional<size_t> SearchSession::MatchCount() {
@@ -752,7 +762,7 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     }
     bool changesBytes = false;
     auto after = end;
-    const bool skip = applyReplacement && ProtectedMatch(editor_, start, end);
+    const bool skip = applyReplacement && IsProtectedEdit(editor_, start, end);
     if (applyReplacement && !skip) {
         const auto revision = editor_.DocumentRevision();
         const auto replacement = ReplacementBytes();
@@ -802,6 +812,9 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     size_t count = 0;
     // A full-range replacement can collapse both endpoints before repair.
     const bool reversed = inSelection && editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos);
+    // A lone caret can accept a zero-width match. When only secondary ranges
+    // contain text, the main caret is outside the requested selection.
+    const bool secondaryOnly = inSelection && !HasMainSelectionText(editor_) && !editor_.Send(GetSelectionEmpty);
     const bool regex = UsesRegex();
     const bool regexStartOfLine = regex && query->starts_with('^');
     const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
@@ -839,10 +852,10 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             }
             const MatchRange match{.start = editor_.Send(GetTargetStart), .end = editor_.Send(GetTargetEnd)};
             // Keep document-end matching context and the live selection limit.
-            if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
+            if (secondaryOnly || (inSelection && match.end > editor_.Send(GetSelectionEnd))) break;
             // ReplaceTarget bypasses style protection. A skipped match may
             // overlap an editable one, even when the first ends at EOF.
-            if (ProtectedMatch(editor_, match.start, match.end)) {
+            if (IsProtectedEdit(editor_, match.start, match.end)) {
                 cursor.position = editor_.Send(PositionAfter, match.start);
                 pattern = *query;
                 suppressLineStart = false;

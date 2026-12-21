@@ -197,10 +197,12 @@ void ShowHex(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "AB[41 42]", "Show Hex appends original selected byte representation");
     TestEditor::RequireSelection(editor, 2, 9, "Show Hex selects only appended representation");
     Require(editor->Send(GetModify), "Show Hex marks document modified");
+    editor->Send(GotoPos, 0);
     NativeSearch::Command(frame, wxID_UNDO);
     Require(TestEditor::Text(editor) == "AB" && !editor->Send(GetModify), "one Undo restores bytes and save point");
     NativeSearch::Command(frame, wxID_REDO);
     Require(TestEditor::Text(editor) == "AB[41 42]", "one Redo restores appended representation");
+    TestEditor::RequireSelection(editor, 2, 9, "Redo selects the appended byte representation");
 }
 void Reset(EditorControl* editor, std::string_view text, intptr_t anchor, intptr_t caret) {
     TestEditor::ResetStream(editor, "");
@@ -221,6 +223,7 @@ void HexSamples(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == "x中y" && !editor->Send(CanUndo), "Undo restores the original character");
         editor->Send(Redo);
         Require(TestEditor::Text(editor) == "x中[E4 B8 AD]y", "Redo inserts after the final UTF-8 byte");
+        TestEditor::RequireSelection(editor, 4, 14, "Redo selects the complete UTF-8 byte annotation");
     }
     for (const auto& fixture : ShowHexFixtures) {
         Reset(editor, fixture.before, fixture.anchor, fixture.caret);
@@ -236,6 +239,8 @@ void HexSamples(EditorFrame* frame) {
         NativeSearch::Command(frame, wxID_REDO);
         Require(TestEditor::Text(editor) == fixture.after && editor->Send(GetModify),
                 "one native Redo restores captured output and modified state");
+        TestEditor::RequireSelection(editor, fixture.resultAnchor, fixture.resultCaret,
+                                     "Redo restores the same selection as the command");
     }
     TestEditor::ResetStream(editor, "AB CD", 0, 2, Scintilla::EndOfLine::CrLf);
     editor->Send(SetMultipleSelection, 1);
@@ -244,6 +249,12 @@ void HexSamples(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "AB CD[41 42 0D 0A 43 44]" && editor->Send(GetSelections) == 1,
             "multiple selections use original copied EOL separator and insert once at original end");
     TestEditor::RequireSelection(editor, 5, 24, "multiple selection result matches original range");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "AB CD" && editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+            "Undo restores both source ranges");
+    editor->Send(Redo);
+    Require(editor->Send(GetSelections) == 1, "Redo restores one annotation selection");
+    TestEditor::RequireSelection(editor, 5, 24, "Redo selects only the combined byte annotation");
     editor->Send(SetMultipleSelection, 0);
     TestEditor::ResetStream(editor, "A\nB", 0, 2);
     editor->Send(SetReadOnly, 1);

@@ -1,16 +1,17 @@
 #include "settings/settings_store.h"
 #include "editor/date_time.h"
 #include "document/document_file.h"
+#include "document/encoding/wx_conversion.h"
 #include "settings/document_options_io.h"
 #include "settings/indentation_io.h"
 #include "settings/ini_update.h"
 #include "settings/word_completion_io.h"
 #include "settings/style_profile_io.h"
 #include "text/utf16_prefix.h"
+#include "text/ascii_case.h"
 #include <utility>
 #include "settings/recent_files.h"
 #include <ScintillaTypes.h>
-#include <wx/ffile.h>
 #include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/log.h>
@@ -33,7 +34,7 @@ wxString WindowPositionSection(wxSize screen) {
 
 bool IsResolutionSection(const wxString& section) {
     wxString size;
-    if (!section.Lower().StartsWith("window position ", &size)) return false;
+    if (!LowerAscii(section).StartsWith("window position ", &size)) return false;
     const auto digits = [](const wxString& value) {
         return !value.empty() && value.find_first_not_of("0123456789") == wxString::npos;
     };
@@ -42,6 +43,19 @@ bool IsResolutionSection(const wxString& section) {
 
 int ReadFindReplaceWidth(const IniDocument& document, const wxString& section) {
     return std::max(0, document.ReadInt("FindReplaceDlgSizeX", 0, section));
+}
+
+std::optional<std::string> InitialConfiguration(const wxString& directory, bool existing) {
+    if (!existing) {
+        const wxString source = wxFileName(directory, "Notepad4.ini-default").GetFullPath();
+        if (!wxFileExists(source))
+            return EncodingConversion::FromWide(wxMBConvUTF16LE(),
+                                                L"\uFEFF[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n");
+        // Preserve the template's bytes without inheriting installation permissions.
+        auto bytes = IniDocument::ReadBytes(source);
+        if (!bytes || bytes->size() >= sizeof(char16_t)) return bytes;
+    }
+    return EncodingConversion::FromWide(wxMBConvUTF16LE(), L"\uFEFF[Notepad4]\r\n");
 }
 
 wxString ConfigurationPath() {
@@ -79,16 +93,12 @@ wxString ConfigurationPath() {
     const wxString path = wxFileName(directory, "Notepad4.ini").GetFullPath();
     const IniDirectoryUpdate update(path);
     if (!update) return path;
-    if (!wxFileExists(path)) {
-        const wxString source = wxFileName(executable.GetPath(), "Notepad4.ini-default").GetFullPath();
-        if (wxFileExists(source)) wxCopyFile(source, path, false);
-    }
-    if (!wxFileExists(path) || wxFileName(path).GetSize() < 2) {
-        const bool newConfiguration = !wxFileExists(path);
-        wxFFile output(path, "wb");
-        if (output.IsOpened()) {
-            const auto initial = newConfiguration ? "[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n" : "[Notepad4]\r\n";
-            output.Write(wxString(wxUniChar(0xFEFF)) + initial, wxMBConvUTF16LE());
+    // Keep FindIniFile's short-file rule, but publish the complete header
+    // without truncating a hard link or overwriting a concurrent edit.
+    if (const auto version = DocumentFiles::ReadVersion(path); version && version->size < sizeof(char16_t)) {
+        if (const auto bytes = InitialConfiguration(executable.GetPath(), version->exists)) {
+            using enum DocumentFiles::SaveDisposition;
+            DocumentFiles::SaveTransaction().Commit(path, *bytes, version->exists ? Replace : CreateNew, version);
         }
     }
     return path;
@@ -121,6 +131,7 @@ int SettingsStore::OriginalRunCommandWidth(int screenWidth, int screenHeight) co
     if (matching > 0) return matching;
     // Imported Windows monitor dimensions may not exist on the current desktop.
     // Reuse the first saved original width without creating a new monitor schema.
+    document_.IndexValues();
     for (const auto& name : document_.SectionNames()) {
         if (!IsResolutionSection(name)) continue;
         const int width = document_.ReadInt("RunDlgSizeX", 0, name);
@@ -382,13 +393,13 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
     return true;
 }
 
-bool SettingsStore::HasPendingChanges() const {
+bool SettingsStore::HasPendingChanges(SearchHistoryEdits edits) const {
     if (savePending_ || !savedValues_ || values.saveSettings != savedValues_->saveSettings) return true;
     if (!recentFiles_.removed.empty() || !recentFind_.removed.empty() || !recentReplace_.removed.empty()) return true;
-    if (values.saveFindReplace &&
-        (values.recentFind != savedValues_->recentFind || values.recentReplace != savedValues_->recentReplace))
+    if (values.saveFindReplace && (edits.Any() || values.recentFind != savedValues_->recentFind ||
+                                   values.recentReplace != savedValues_->recentReplace))
         return true;
-    if (values.saveRecentFiles && values.recentFiles != savedValues_->recentFiles) return true;
+    if (values.saveRecentFiles && (promotedFileCount_ || values.recentFiles != savedValues_->recentFiles)) return true;
     // Keep the existing save/error path when runtime preferences did change,
     // even if ordinary preference persistence is currently disabled.
     if (!values.saveSettings) return values != *savedValues_;
@@ -424,10 +435,10 @@ void SettingsStore::RememberSavedValues(bool explicitSave) {
     }
 }
 
-bool SettingsStore::Save(bool explicitSave) {
+bool SettingsStore::Save(bool explicitSave, SearchHistoryEdits edits) {
     // A clean automatic save needs no filesystem access. Explicit saves still
     // read/merge/create the file, and changed saves retain failure/retry handling.
-    if (!explicitSave && !HasPendingChanges()) return true;
+    if (!explicitSave && !HasPendingChanges(edits)) return true;
     savePending_ = true;
     const OriginalSettings defaults;
     IniDirectoryUpdate update(Path());
@@ -436,6 +447,7 @@ bool SettingsStore::Save(bool explicitSave) {
     // Merge the implemented fields into the current file, retaining other fields
     // and sections, including settings added by subsequent parity slices.
     bool writePreferences = false;
+    bool pendingFileTrim = false;
     std::optional<HistoryEntries> mergedFiles;
     const bool saved = document_.Update(update, [&] {
         // Retain a peer's exit policy unless the user changed it locally or explicitly saved.
@@ -447,7 +459,7 @@ bool SettingsStore::Save(bool explicitSave) {
         document_.WriteBool("SaveSettings", saveOnExit, defaults.saveSettings);
         HistoryOptions history(values);
         if (!explicitSave && existing && persistedPreferences_ && savedValues_)
-            history.MergeStored(document_, persistedPreferences_->history, values, *savedValues_);
+            history.MergeStored(document_, persistedPreferences_->history, values, *savedValues_, edits);
         if (writePreferences) {
             if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
             history.Write(document_, defaults);
@@ -456,9 +468,14 @@ bool SettingsStore::Save(bool explicitSave) {
         // SaveSettings. Save Settings Now writes flags but not MRU sections.
         if (!explicitSave) {
             const bool saveSearch = values.saveFindReplace && history.saveSearch;
-            MergeHistory(recentFind_, saveSearch);
-            MergeHistory(recentReplace_, saveSearch);
-            mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles);
+            MergeHistory(recentFind_, saveSearch, edits.find);
+            MergeHistory(recentReplace_, saveSearch, edits.replace);
+            mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles, promotedFileCount_);
+        } else if (history.saveFiles) {
+            // F7 leaves the MRU section untouched. Even after repeated explicit
+            // saves, exit must still apply a smaller limit to the stored list.
+            const size_t limit = RecentFiles::ClampCapacity(history.capacity);
+            pendingFileTrim = document_.ReadHistory(recentFiles_.name, limit + 1, true).size() > limit;
         }
         return true;
     });
@@ -473,12 +490,13 @@ bool SettingsStore::Save(bool explicitSave) {
     if (saved) {
         if (!explicitSave) {
             if (mergedFiles && values.saveRecentFiles) values.recentFiles = std::move(*mergedFiles);
+            if (values.saveRecentFiles) promotedFileCount_ = 0;
             ConfirmHistoryRemovals(recentFiles_);
             ConfirmHistoryRemovals(recentFind_);
             ConfirmHistoryRemovals(recentReplace_);
         }
         RememberSavedValues(explicitSave);
-        savePending_ = false;
+        savePending_ = pendingFileTrim;
     }
     return saved;
 }
@@ -608,9 +626,9 @@ bool SettingsStore::ClearWindowPositionHistory() {
     IniDirectoryUpdate update(Path());
     IniDocument latest(Path());
     if (!update.Load(latest) || latest.ReadBool("StickyWindowPosition", false, "Settings2")) return false;
-    for (const auto& section : latest.SectionNames())
-        if (IsResolutionSection(section) || section.CmpNoCase("wxnotepad Wayland Window") == 0)
-            latest.ReplaceHistorySection(section, {});
+    latest.RemoveSections([](const wxString& section) {
+        return IsResolutionSection(section) || LowerAscii(section) == "wxnotepad wayland window";
+    });
     // Run's port-specific DIP width is outside the shared original resolution records.
     latest.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
     if (!update.Commit(latest)) return false;

@@ -55,8 +55,38 @@ public:
                 Require(close->GetValue() == ((expected & 32) != 0),
                         "Replace close bit imports independently through actual frame/configuration lifecycle");
                 auto* replacement = wxDynamicCast(wxWindow::FindWindowByName("Replacement text", frame), wxTextCtrl);
-                if (action.StartsWith("clear-")) {
+                if (action.StartsWith("multiline-")) {
+                    constexpr auto needle = "a\nb";
+                    constexpr auto substitute = "c\\n\nd";
+                    editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("a\\nb a\nb"));
+                    editor->Send(Scintilla::Message::SetSel, 0, 0);
+                    if (action == "multiline-save") {
+                        query->SetValue(needle);
+                        replacement->SetValue(substitute);
+                    }
+                    Require(query->GetValue() == needle && replacement->GetValue() == substitute,
+                            "literal multiline fields retain real newlines and literal backslashes across restart");
+                    NativeSearch::Click(dialog, wxID_REPLACE_ALL);
+                    Require(editor->RangeUtf8(0, editor->Send(Scintilla::Message::GetLength)) == "a\\nb c\\n\nd",
+                            "recalled literal replacement changes only the actual multiline match");
+                    auto* history = wxDynamicCast(wxWindow::FindWindowByName("Find history", frame), wxChoice);
+                    Require(history && history->GetCount() == 3 && history->GetString(1) == "a\\nb",
+                            "multiline queries remain distinct from backslash-n in the history selector");
+                    editor->Send(Scintilla::Message::SetSavePoint);
+                } else if (action.StartsWith("clear-")) {
                     CheckClearHistory(*settings_, frame, dialog, query, replacement, action);
+                } else if (action == "resubmit") {
+                    SettingsStore peer(settings_->Path());
+                    peer.ClearSearchHistory(false);
+                    peer.ClearSearchHistory(true);
+                    constexpr int boostRegex = 0x20 | 0x80;
+                    constexpr int emptyReplacement = 32 << 10;
+                    constexpr int unrelated = 512;
+                    peer.values.findReplaceFlag = boostRegex | emptyReplacement | unrelated;
+                    Require(peer.Save(false), "a peer clears both histories and changes search options");
+                    query->SetValue("target");
+                    replacement->SetValue("replacement");
+                    NativeSearch::Click(dialog, wxID_FORWARD);
                 } else if (action.StartsWith("submit-")) {
                     const bool replace = action == "submit-replace";
                     NativeSearch::Click(dialog, wxID_CANCEL);

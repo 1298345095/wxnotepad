@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "settings/settings_store.h"
 #include "native_search_helpers.h"
+#include "native_selection_helpers.h"
 #include <wx/wx.h>
 #include <wx/filename.h>
 #include <cstdio>
@@ -59,7 +60,7 @@ void Check(EditorControl& editor, int option) {
     wxYield();
     const wxPoint point(static_cast<int>(editor.Send(PointXFromPosition, 0, 10)),
                         static_cast<int>(editor.Send(PointYFromPosition, 0, 10) + editor.Send(TextHeight, 0) / 2));
-    wxMilliSleep(550);
+    NativeSelection::WaitForSingleClick();
     for (auto type : {wxEVT_LEFT_DOWN, wxEVT_LEFT_UP}) {
         wxMouseEvent event(type);
         event.SetPosition(point);

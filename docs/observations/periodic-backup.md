@@ -3,7 +3,8 @@
 Settings → **AutoSave Settings** provides periodic enablement, seconds, manual
 backup deletion, Open Folder and OK/Cancel. Periodic backups default off; the
 original interval is five seconds. OK updates the live repeating timer. Cancel
-retains the previous options and timer. Seconds use the original float conversion
+retains the previous options and timer. The seconds field accepts both the
+displayed decimal point and the system decimal separator. Seconds use the original float conversion
 and truncation to milliseconds, including fractional milliseconds becoming zero.
 Zero disables scheduling. Defined negative conversions retain the original DWORD
 bits; native timer intervals use the original Win32 maximum of 2147483647 ms.
@@ -25,8 +26,9 @@ are skipped. Successful manual Save Backup also marks its revision backed up;
 failed backups leave that revision eligible for a later period.
 With automatic cleanup enabled, a missing managed copy, a changed file
 version, or a replacement directory or link makes the current revision
-eligible for retry. If a file replaces the backup's parent directory, the
-next tick retries in the fallback directory even without another edit.
+eligible for retry. If a file or a symbolic link loop replaces the backup's
+parent directory, the next tick retries in the fallback directory even
+without another edit.
 Rotation frees stale slots before removing an intact
 copy. Cleanup leaves replacement entries untouched.
 After periodic backup is disabled and re-enabled, the next timer tick backs up

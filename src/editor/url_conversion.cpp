@@ -50,7 +50,8 @@ bool StartsFileFragment(std::string_view path) {
 }
 bool NormalizeSeparators(std::string_view scheme) {
     return scheme == "http" || scheme == "https" || scheme == "ftp" || scheme == "file" || scheme == "news" ||
-           scheme == "snews" || scheme == "nntp" || scheme == "gopher" || scheme == "telnet";
+           scheme == "snews" || scheme == "nntp" || scheme == "gopher" || scheme == "telnet" || scheme == "search" ||
+           scheme == "search-ms";
 }
 struct UrlParts {
     std::string scheme;
@@ -67,7 +68,7 @@ UrlParts SplitUrl(std::string_view text) {
     const auto rest = text.substr(prefixLength);
     parts.path = rest;
     if (scheme == "mailto" || scheme == "about" || scheme == "javascript" || scheme == "vbscript" ||
-        scheme == "shell") {
+        scheme == "shell" || scheme == "knownfolder") {
         parts.opaque = true;
         return parts;
     }
@@ -126,14 +127,25 @@ std::string Escape(std::string_view text, bool component, bool slash = false, bo
     }
     return result;
 }
+bool HasFileDrivePrefix(std::string_view path) {
+    if (path.size() < 2) return false;
+    const auto first = WindowsUtf8::ReadScalar(path);
+    // UrlEscapeW checks the second UTF-16 unit. A pipe accepts any first
+    // unit, while a colon requires an ASCII or Latin-1 letter.
+    const auto ch = first.value;
+    if (ch > 0xffff || first.consumed == path.size()) return false;
+    const auto separator = path[first.consumed];
+    if (separator != ':') return separator == '|';
+    return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+           (ch >= U'À' && ch <= U'ÿ' && ch != U'×' && ch != U'÷');
+}
 std::string EncodeFilePath(std::string_view path) {
     const auto escapePath = [](std::string_view value) { return Escape(value, false, false, true); };
     // UrlEscapeW accepts drive letters both directly and after a slash
     // prefix. It also accepts UNC paths with extra leading separators.
     const auto slashes = std::min(path.find_first_not_of('/'), path.size());
     path.remove_prefix(slashes);
-    const bool drive = path.size() >= 2 && Ascii::Lower(path[0]) >= 'a' && Ascii::Lower(path[0]) <= 'z' &&
-                       (path[1] == ':' || path[1] == '|');
+    const bool drive = HasFileDrivePrefix(path);
     if (!slashes && !drive) return escapePath(path);
     constexpr size_t MaxDriveSlashes = 4;
     constexpr size_t MaxNetworkSlashes = 6;

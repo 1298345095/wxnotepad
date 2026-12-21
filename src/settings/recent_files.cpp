@@ -57,23 +57,21 @@ int RecentFiles::ClampCapacity(long long capacity) {
 }
 
 int RecentFiles::Compare(const wxString& left, const wxString& right) {
-#ifdef __WXMSW__
-    return CompareStringOrdinal(left.wc_str(), -1, right.wc_str(), -1, TRUE) - CSTR_EQUAL;
-#else
-    return left.Cmp(right);
-#endif
+    return DocumentFiles::ComparePathNames(left, right);
 }
 
-void RecentFiles::Add(std::vector<wxString>& history, const wxString& path, int capacity) {
-    if (path.empty()) return;
+std::optional<size_t> RecentFiles::Add(std::vector<wxString>& history, const wxString& path, int capacity) {
+    if (path.empty()) return std::nullopt;
     const auto existing =
         std::find_if(history.begin(), history.end(), [&](const auto& item) { return Equal(item, path); });
+    const auto index = static_cast<size_t>(existing - history.begin());
     // MRUList::Add retains an existing entry's spelling when moving it to front.
     if (existing != history.end())
         std::rotate(history.begin(), existing, existing + 1);
     else
         history.insert(history.begin(), path);
     if (history.size() > static_cast<size_t>(capacity)) history.resize(capacity);
+    return index;
 }
 
 void RecentFiles::ClearKeepingCurrent(std::vector<wxString>& history, const wxString& currentPath) {
@@ -101,21 +99,23 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
     if (path.StartsWith("file:///") && !path.Contains("%00")) return wxFileName::URLToFileName(path).GetFullPath();
 #endif
     constexpr auto documentsToken = "%CSIDL:MYDOCUMENTS%";
-    int flags = wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
-    if (path.StartsWith(documentsToken)) {
+    const int flags = wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
+    const bool inDocuments = path.StartsWith(documentsToken);
+    if (inDocuments) {
         path = path.Mid(wxString(documentsToken).length());
         if (path.StartsWith("\\") || path.StartsWith("/")) path = path.Mid(1);
-        path = wxFileName::DirName(DocumentsDirectory()).GetPathWithSep() + path;
     }
     if (kind == PathKind::Directory) {
-        path = ExpandWindowsEnvironment(path);
-        flags |= wxPATH_NORM_ENV_VARS;
-    } else if (path.StartsWith("%") || path.StartsWith("$")) {
+        path = ExpandDirectoryEnvironment(path);
+    } else if (!inDocuments && (path.StartsWith("%") || path.StartsWith("$"))) {
         // Portable file history substitutes only a leading directory. The
         // remaining path is literal even if the remembered file is missing.
         const auto separator = path.find_first_of(wxFileName::GetPathSeparators());
         if (separator != wxString::npos) path = wxExpandEnvVars(path.Left(separator)) + path.Mid(separator);
     }
+    // The system Documents path is already literal, even if it contains
+    // environment variable syntax. Only expand the configured suffix.
+    if (inDocuments) path = wxFileName::DirName(DocumentsDirectory()).GetPathWithSep() + path;
     wxFileName filename(path);
 #ifdef __WXMSW__
     filename.Normalize(flags | wxPATH_NORM_DOTS, ApplicationDirectory());

@@ -20,6 +20,8 @@ after Browse followed by Cancel. The original's untitled process current
 directory in that capture was its portable application directory; named
 launches explicitly use the current document's containing directory.
 
+If the current document path changes while Open With is on screen, wxnotepad
+cancels the launch so the program cannot receive a different file.
 wxnotepad retains the original Settings key and common configuration lifecycle.
 An absent directory uses the native Desktop directory, with home as the Linux
 fallback. Explicit relative paths resolve against the application. Windows

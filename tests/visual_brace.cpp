@@ -55,6 +55,38 @@ void Reference(EditorFrame* frame) {
     }
     std::puts("PASS: 72 captured original adjacency, UTF-8, selection, nested and lexer-style cases");
 }
+void OffscreenBrace(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
+    const auto idle = editor->Send(GetIdleStyling);
+    // Keep the tail pending while the first two paint events complete.
+    editor->Send(SetIdleStyling, std::to_underlying(Scintilla::IdleStyling::None));
+    std::string before = "  [\n";
+    for (int i = 0; i < 180; ++i)
+        before += "  1,\n";
+    std::string tail;
+    for (int i = 0; i < 8192; ++i)
+        tail += "int value;\n";
+    for (const auto* content : {"// ]\n", "\"[\"\n", "/* ] */\n"}) {
+        const auto prefix = before + content + "  ";
+        const auto text = prefix + "]\n" + tail;
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text.c_str()));
+        editor->Send(GotoPos, 2);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        Expect(editor, 2, prefix.size(), 34, 2);
+        Require(editor->Send(GetEndStyled) < editor->Send(GetLength) && !editor->Send(GetModify) &&
+                    !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 2,
+                "automatic matching leaves the remaining tail and caret alone");
+        editor->MatchBrace(false);
+        Require(editor->Send(GetCurrentPos) == static_cast<intptr_t>(prefix.size()),
+                "Ctrl+B agrees with the visual brace");
+    }
+    editor->Send(SetIdleStyling, idle);
+}
 std::function<wxColour(int, int)> PixelReader(EditorControl* editor) {
 #ifdef __WXGTK__
     const auto size = editor->GetClientSize();
@@ -303,6 +335,7 @@ public:
                 frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
                 Require(frame->GetMenuBar()->IsChecked(toggle), "native checked state follows enabled feedback");
                 std::puts("PASS: native checked menu and Ctrl+Shift+V clear and refresh stationary caret");
+                OffscreenBrace(frame);
                 Reference(frame);
                 BraceAppearance(frame, toggle);
                 Lifecycle(frame, toggle);
