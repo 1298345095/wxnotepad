@@ -276,6 +276,20 @@ void CheckLiteralCandidates(EditorControl* editor) {
     }
     editor->Send(AutoCSetChooseSingle, choose);
     editor->Send(AutoCSetIgnoreCase, ignoreCase);
+    const auto order = editor->Send(AutoCGetOrder);
+    for (const auto sorting : {Scintilla::Ordering::PerformSort, Scintilla::Ordering::Custom}) {
+        editor->Send(AutoCSetOrder, std::to_underlying(sorting));
+        TestEditor::ResetStream(editor, "a?", 2, 2);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("a?b?1\na!?2\nz?3"));
+        const int index = sorting == Scintilla::Ordering::Custom ? 0 : 1;
+        Require(editor->Send(AutoCActive) && editor->Send(AutoCGetCurrent) == index,
+                "completion lookup sorts by the entire displayed label before the final type marker");
+        editor->Send(AutoCComplete);
+        Require(TestEditor::Text(editor) == "a?b", "sorted completion retains an embedded type marker");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a?" && !editor->Send(CanUndo), "Undo restores the literal prefix");
+    }
+    editor->Send(AutoCSetOrder, order);
     for (const char* choices : {"\nready", "?2\nready"}) {
         TestEditor::ResetStream(editor, "re!", 2, 2);
         editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(choices));
@@ -303,6 +317,34 @@ void CheckLiteralCandidates(EditorControl* editor) {
     editor->Send(AutoCSetTypeSeparator, typeSeparator);
     wxYield();
     Require(matched, "the popup preserves literal backslashes and strips only the last type suffix");
+}
+void CheckCustomOrder(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using Behaviour = Scintilla::CaseInsensitiveBehaviour;
+    const auto order = editor->Send(AutoCGetOrder);
+    const auto separator = editor->Send(AutoCGetSeparator);
+    const auto ignore = editor->Send(AutoCGetIgnoreCase);
+    const auto preference = editor->Send(AutoCGetCaseInsensitiveBehaviour);
+    editor->Send(AutoCSetOrder, std::to_underlying(Scintilla::Ordering::Custom));
+    editor->Send(AutoCSetSeparator, '\n');
+    editor->Send(AutoCSetIgnoreCase, 1);
+    for (const auto behaviour : {Behaviour::IgnoreCase, Behaviour::RespectCase}) {
+        editor->Send(AutoCSetCaseInsensitiveBehaviour, std::to_underlying(behaviour));
+        for (const std::string_view prefix : {"al", "AL", "Al"}) {
+            TestEditor::ResetStream(editor, prefix.data(), 2, 2);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("Alps\naltar\nalpha"));
+            const bool preferExact = behaviour == Behaviour::RespectCase && prefix == "al";
+            Require(editor->Send(AutoCActive) && editor->Send(AutoCGetCurrent) == (preferExact ? 1 : 0),
+                    "custom completion order breaks ties after applying the case preference");
+            editor->Send(AutoCComplete);
+            Require(TestEditor::Text(editor) == (preferExact ? "altar" : "Alps"),
+                    "completion inserts the highest priority matching candidate");
+        }
+    }
+    editor->Send(AutoCSetOrder, order);
+    editor->Send(AutoCSetSeparator, separator);
+    editor->Send(AutoCSetIgnoreCase, ignore);
+    editor->Send(AutoCSetCaseInsensitiveBehaviour, preference);
 }
 void CheckPopupWorkArea(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -428,6 +470,7 @@ void CheckPopup(EditorFrame* frame) {
     CheckExactPopupSelection(editor);
     CheckVirtualCompletion(editor);
     CheckLiteralCandidates(editor);
+    CheckCustomOrder(editor);
     CheckPopupWorkArea(frame);
     CheckPopupWheelAndFocus(frame);
     std::print("PASS: native completion popup placement, nonfocusable list, cancellation; DPI={:d}x{:d}",

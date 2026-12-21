@@ -7,6 +7,7 @@
 #include "editor/stream_carets.h"
 #include <algorithm>
 #include <vector>
+#include <wx/scopeguard.h>
 
 namespace core = Scintilla::Internal;
 using Scintilla::CharacterClass;
@@ -218,19 +219,35 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     if (sel.IsRectangular() && additionalSelectionTyping && (message == DelLineLeft || message == DelLineRight))
         return false;
     const bool stream = sel.selType == core::Selection::SelTypes::stream;
-    if (message == Clear && (!stream || !sel.Empty())) return false;
+    if (message == Clear && (!stream || !DeletingAtCarets())) return false;
+    const bool filtered = !additionalSelectionTyping && sel.Count() > 1;
+    // Let DeleteWord select its single-caret command (including virtual
+    // Backspace and empty-line deletion) before filtering the other ranges.
+    if (filtered && stream && wordShortcut) return false;
     const auto erase = [&] {
-        // Changing the column corners is tentative until a writable row
-        // has actually changed. Keep all rows when protection blocks it.
+        // Discarding secondary ranges or column corners is tentative until
+        // a writable row changes. Record the original selection before filtering.
+        const bool tentative = filtered || sel.IsRectangular();
         RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); },
-                         sel.IsRectangular() ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess);
+                         tentative ? SelectionCommit::OnTextChange : SelectionCommit::OnSuccess);
         return true;
     };
+    if (filtered) return erase();
     // The core uses the raw caret as one end of every word or line
     // deletion. Resolve split characters before even the first edit,
     // including on secondary ranges retained in line mode.
     const auto split = [&](Sci::Position pos) { return CharacterBoundary(pos, -1) != pos; };
-    if (sel.Count() == 1 || (!additionalSelectionTyping && message != Clear)) {
+    const auto hasVirtualCaret = [&] {
+        for (size_t i = 0; i < sel.Count(); ++i)
+            if (sel.Range(i).caret.VirtualSpace()) return true;
+        return false;
+    };
+    // The core collapses forward selections and clears leftward virtual
+    // columns before checking protection. Plan those edits per range first.
+    if ((stream || sel.IsRectangular()) && message != Clear && vs.ProtectionActive() &&
+        (!sel.Empty() || hasVirtualCaret()))
+        return erase();
+    if (sel.Count() == 1) {
         const auto caret = sel.RangeMain().caret;
         // Dropping rectangle rows also requires dropping their corners.
         // Otherwise Redo reconstructs the original column around the edit.
@@ -242,14 +259,12 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
         if (message != Clear && message != DelWordRight && message != DelWordRightEnd) return false;
         return caret.Position() == pdoc->LengthNoExcept() || erase();
     }
+    // Even independent rows share a native byte history. Plan all of
+    // their spans before deleting the first character or line fragment.
+    if (HasStreamRanges() && !RawNativeBytes()->empty()) return erase();
     const auto hasSplitCaret = [&] {
         for (size_t i = 0; i < sel.Count(); ++i)
             if (split(sel.Range(i).caret.Position())) return true;
-        return false;
-    };
-    const auto hasVirtualCaret = [&] {
-        for (size_t i = 0; i < sel.Count(); ++i)
-            if (sel.Range(i).caret.VirtualSpace()) return true;
         return false;
     };
     // In line mode a secondary caret may overlap the main row's deletion.
@@ -278,13 +293,11 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
     std::vector<std::pair<Sci::Position, Sci::Position>> ranges;
     ranges.reserve(sel.Count());
     const CommandUndoGroup group(*this);
-    if (message != Clear) {
-        FilterSelections();
-        if (sel.IsRectangular() && !additionalSelectionTyping) {
-            // The original corners still span rows dropped by FilterSelections.
-            sel.selType = core::Selection::SelTypes::stream;
-            sel.SetMoveExtends(false);
-        }
+    FilterSelections();
+    if (sel.IsRectangular() && !additionalSelectionTyping) {
+        // The original corners still span rows dropped by FilterSelections.
+        sel.selType = core::Selection::SelTypes::stream;
+        sel.SetMoveExtends(false);
     }
     const auto page = static_cast<int>(window_.nativeBufferCodePage_.value_or(0));
     const bool native = window_.UsesNativeCharacterBoundaries();
@@ -301,22 +314,20 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
                                 toWordEnd ? WordScan::NextEnd : WordScan::NextStart);
         return toWordEnd ? pdoc->NextWordEnd(pos, 1) : pdoc->NextWordStart(pos, left ? -1 : 1);
     };
-    if (!left) {
+    const bool pad = !left && message != DelLineRight && (message != Clear || sel.Count() == 1);
+    if (pad) {
         std::vector<core::SelectionRange*> carets;
-        const bool pad = message != DelLineRight && (message != Clear || sel.Count() == 1);
         for (size_t i = 0; i < sel.Count(); ++i) {
             auto& range = sel.Range(i);
-            if (!range.caret.VirtualSpace() && range.Empty()) continue;
             const auto pos = range.caret.Position();
-            if (pad && range.caret.VirtualSpace() && pos != pdoc->LengthNoExcept()) {
-                if (vs.ProtectionActive() && RangeContainsProtected(pos, boundaryAt(pos))) continue;
-                // On an empty row Ctrl+Delete removes the row without padding it.
-                if (wordShortcut && pdoc->IsLineStartPosition(pos))
-                    range.ClearVirtualSpace();
-                else
-                    carets.push_back(&range);
-            }
+            if (!range.caret.VirtualSpace() || pos == pdoc->LengthNoExcept()) continue;
+            if (vs.ProtectionActive() && RangeContainsProtected(pos, boundaryAt(pos))) continue;
             range = core::SelectionRange(range.caret);
+            // On an empty row Ctrl+Delete removes the row without padding it.
+            if (wordShortcut && pdoc->IsLineStartPosition(pos))
+                range.ClearVirtualSpace();
+            else
+                carets.push_back(&range);
         }
         if (!carets.empty()) {
             // Rebuilding a blank prefix can move even a physical caret on
@@ -334,23 +345,28 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
     }
     // Resolve every boundary before a deletion can expose a different
     // word or join CR and LF, moving a later caret onto the preceding row.
+    std::vector<std::pair<size_t, Sci::Position>> virtualCarets;
     for (size_t i = 0; i < sel.Count(); ++i) {
-        auto caret = sel.Range(i).caret;
-        if (!left && caret.VirtualSpace()) continue;
-        if (left) {
-            if (wordShortcut && caret.VirtualSpace() && pdoc->IsLineStartPosition(caret.Position())) {
-                caret.SetVirtualSpace(caret.VirtualSpace() - 1);
-                sel.Range(i) = core::SelectionRange(caret);
-                continue;
-            }
-            sel.Range(i).ClearVirtualSpace();
+        auto& range = sel.Range(i);
+        const auto caret = range.caret;
+        if (caret.VirtualSpace() && (!left || (wordShortcut && pdoc->IsLineStartPosition(caret.Position())))) {
+            if (left) range.BackSpaceVirtual();
+            // Another deletion reaching this line end clears its virtual columns.
+            // Preserve the result of this caret's own command before merging duplicates.
+            if (range.Empty() && range.caret.VirtualSpace()) virtualCarets.emplace_back(i, range.caret.VirtualSpace());
+            continue;
         }
         const auto pos = CharacterBoundary(caret.Position(), left ? 1 : -1);
         // Multiple Delete never removes a line ending.
         if (message == Clear && sel.Count() > 1 && pdoc->IsPositionInLineEnd(pos)) continue;
         const auto boundary = boundaryAt(pos);
         const auto [from, to] = std::minmax(pos, boundary);
-        if (from < to && !RangeContainsProtected(from, to)) ranges.emplace_back(from, to);
+        if (RangeContainsProtected(from, to)) continue;
+        if (left)
+            range.ClearVirtualSpace();
+        else if (message != Clear)
+            range = core::SelectionRange(caret);
+        if (from < to) ranges.emplace_back(from, to);
     }
     std::ranges::sort(ranges);
     size_t count = 0;
@@ -360,10 +376,27 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
         else
             ranges[count++] = range;
     }
+    const bool prepare = count > 1 && !RawNativeBytes()->empty();
+    wxON_BLOCK_EXIT0([&] {
+        if (prepare) nativeBytes_.FinishRangeEdits();
+    });
+    if (prepare) {
+        nativeBytes_.ReserveRangeEdits(0);
+        // Overlapping words and adjacent characters create one Undo action
+        // per merged span. Deletion below starts with the rightmost span.
+        if (pdoc->IsCollectingUndo()) {
+            for (size_t i = 0; i < count; ++i)
+                nativeBytes_.ReserveRangeDeletion(ranges[i].first, ranges[i].second);
+        }
+    }
     const auto lines = pdoc->LinesTotal();
     while (count) {
         const auto [start, end] = ranges[--count];
         if (!pdoc->DeleteChars(start, end - start)) break;
+    }
+    for (const auto& [index, space] : virtualCarets) {
+        const auto pos = sel.Range(index).caret.Position();
+        if (pdoc->IsLineEndPosition(pos)) sel.Range(index) = core::SelectionRange(core::SelectionPosition(pos, space));
     }
     if (sel.IsRectangular()) SyncColumnRanges(sel.selType);
     RepairAfterDeletion(lines);

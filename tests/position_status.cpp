@@ -12,12 +12,16 @@
 #include "native_fold_helpers.h"
 #include "native_selection_helpers.h"
 #include <SciLexer.h>
+#include <ScintillaStructures.h>
+#include <wx/apptrait.h>
 #include <wx/statusbr.h>
 #include <wx/textctrl.h>
 #include <wx/dialog.h>
 #include <wx/ffile.h>
 #include <wx/filename.h>
+#include <wx/log.h>
 #include <cstdio>
+#include <initializer_list>
 #include <print>
 #include <stdexcept>
 #include <memory>
@@ -26,6 +30,10 @@ namespace {
 using Scintilla::Message;
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+void Pass(const char* message) {
+    std::puts(message);
+    std::fflush(stdout);
 }
 #ifdef __WXGTK__
 class PendingNativeActivity final {
@@ -81,6 +89,58 @@ void PartialSelectionCounts(EditorControl* editor, intptr_t start, intptr_t end)
         }
     }
 }
+void CheckCountBounds(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto length = editor->Send(GetLength);
+    Scintilla::TextToFindFull count{{-1, length + 5}, nullptr, 0, {7, 1}};
+    editor->Send(CountCharactersAndColumns, 0, reinterpret_cast<intptr_t>(&count));
+    Require(count.chrgText.cpMin == 12 && count.chrgText.cpMax == 8 && count.chrg.cpMin == -1 &&
+                count.chrg.cpMax == length + 5,
+            "clipped counts preserve the query and accumulate only existing characters and columns");
+    Require(editor->Send(CountCharacters, 0, length + 5) == 5 && editor->Send(CountCharacters, length, length + 5) == 0,
+            "a stale character range stops at the current end of the document");
+}
+
+void CheckRelativeOffsets(EditorControl* editor, std::initializer_list<intptr_t> characters,
+                          std::initializer_list<intptr_t> units) {
+    using enum Scintilla::Message;
+    const auto check = [&](auto positions, Scintilla::Message query, Scintilla::Message count) {
+        for (intptr_t from = 0; from < std::ssize(positions); ++from) {
+            const auto start = positions.begin()[from];
+            for (intptr_t to = 0; to < std::ssize(positions); ++to) {
+                const auto end = positions.begin()[to];
+                const auto actual = editor->Send(query, start, to - from);
+                if (actual != end)
+                    std::println(stderr, "relative query {} start={} change={} actual={} expected={}",
+                                 std::to_underlying(query), start, to - from, actual, end);
+                Require(actual == end, "relative offsets respect native and UTF-8 boundaries in both directions");
+                if (from <= to)
+                    Require(editor->Send(count, start, end) == to - from,
+                            "native counts agree with their relative positions");
+            }
+        }
+    };
+    check(characters, PositionRelative, CountCharacters);
+    check(units, PositionRelativeCodeUnits, CountCodeUnits);
+}
+
+void RelativePositions(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "a😀中\r\n🌲z");
+    CheckRelativeOffsets(editor, {0, 1, 5, 8, 9, 10, 14, 15}, {0, 1, 3, 5, 8, 9, 10, 12, 14, 15});
+    const bool clipped =
+        editor->Send(PositionRelativeCodeUnits, 5, -100) == 0 &&
+        editor->Send(PositionRelativeCodeUnits, 8, 100) == 15 && editor->Send(PositionRelativeCodeUnits, 5, -4) == 0 &&
+        editor->Send(PositionRelativeCodeUnits, 8, 8) == 15 && editor->Send(CountCodeUnits, 0, 100) == 9 &&
+        editor->Send(PositionRelative, 5, -100) == 0 && editor->Send(PositionRelative, 8, 100) == 15;
+    Require(clipped, "relative position queries clip requests at either document edge");
+    TestEditor::ResetStream(editor, "\tab中x");
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetTabWidth, 4);
+    CheckCountBounds(editor);
+    editor->Send(SetTabWidth, width);
+}
+
 void PartialCaretStatus(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -844,6 +904,8 @@ void Gb18030Columns(EditorControl* editor) {
         editor->ReplaceTargetWithNativeBytes(text, {{0, static_cast<intptr_t>(text.size())}});
         editor->Send(EmptyUndoBuffer);
     };
+    load(four + pair + "\x81\x30\x81\x30");
+    CheckRelativeOffsets(editor, {0, 4, 6, 10}, {0, 2, 4, 6, 10});
     load(four + pair);
     PartialSelectionCounts(editor, 0, 4);
     PartialSelectionCounts(editor, 4, 6);
@@ -883,6 +945,59 @@ void Gb18030Columns(EditorControl* editor) {
     }
 }
 
+void MixedByteEdges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    // A binary decode can put an incomplete UTF-8 sequence beside retained
+    // ANSI text. The bytes together look like UTF-8 for é.
+    bool valid = true;
+    for (const bool rawFirst : {false, true}) {
+        const NativeByteRanges ranges = rawFirst ? NativeByteRanges{{0, 1}} : NativeByteRanges{{1, 2}};
+        for (const auto command : {CharRight, CharLeft, Clear, DeleteBack}) {
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes("é", ranges);
+            const bool forward = command == CharRight || command == Clear;
+            editor->Send(SetSel, forward ? 0 : 2, forward ? 0 : 2);
+            editor->Send(EmptyUndoBuffer);
+            const auto after = editor->Send(PositionAfter, 0);
+            const auto before = editor->Send(PositionBefore, 2);
+            editor->Send(command);
+            const auto caret = editor->Send(GetCurrentPos);
+            const bool moved = command == CharRight || command == CharLeft;
+            const bool correct = moved ? caret == 1 && !editor->Send(CanUndo)
+                                       : TestEditor::Text(editor) == (forward ? "\xa9" : "\xc3") &&
+                                             *editor->RawNativeBytes() ==
+                                                 (forward == rawFirst ? NativeByteRanges{} : NativeByteRanges{{0, 1}});
+            if (!correct || after != 1 || before != 1) {
+                std::println(stderr, "mixed edge rawFirst={} command={} after={} before={} caret={} length={}",
+                             rawFirst, std::to_underlying(command), after, before, caret, editor->Send(GetLength));
+                valid = false;
+            }
+            if (!moved) {
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == "é" && *editor->RawNativeBytes() == ranges,
+                        "Undo restores both byte sources");
+            }
+        }
+    }
+    Require(valid, "movement and deletion stop between retained ANSI bytes and incomplete UTF-8");
+    for (intptr_t marked = 0; marked < 4; ++marked) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("😀", {{marked, marked + 1}});
+        CheckRelativeOffsets(editor, {0, 1, 2, 3, 4}, {0, 1, 2, 3, 4});
+        for (intptr_t pos = 0; pos <= 4; ++pos) {
+            Scintilla::CharacterRangeFull byteColumn{0, pos};
+            Require(editor->Send(FindColumnEx, std::to_underlying(Scintilla::ColumnType::Byte),
+                                 reinterpret_cast<intptr_t>(&byteColumn)) == pos,
+                    "byte columns retain boundaries where the source encoding changes");
+            Scintilla::TextToFindFull count{{0, pos}, nullptr, 0, {0, 0}};
+            editor->Send(CountCharactersAndColumns, 0, reinterpret_cast<intptr_t>(&count));
+            Require(count.chrgText.cpMin == pos && count.chrgText.cpMax == pos && editor->Send(GetColumn, pos) == pos &&
+                        editor->Send(FindColumn, 0, pos) == pos,
+                    "partial queries keep all bytes of a mixed-encoding sequence separate");
+        }
+    }
+}
+
 void NativeColumns(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -895,6 +1010,7 @@ void NativeColumns(EditorFrame* frame) {
     editor->Send(SetTabWidth, 4);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("\tab\x81]x", {{3, 5}});
+    CheckCountBounds(editor);
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
     const auto check = [&](const char* line, const char* column, intptr_t expected) {
@@ -939,6 +1055,7 @@ void NativeColumns(EditorFrame* frame) {
     NativeRectangleSteps(editor, 3, 5);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("\xe4\xb8\xadZ\r\n中", {{0, 6}});
+    CheckRelativeOffsets(editor, {0, 2, 4, 5, 6, 9}, {0, 2, 4, 5, 6, 9});
     Require(editor->Send(PositionAfter, 0) == 2 && editor->Send(PositionBefore, 4) == 2 &&
                 editor->Send(PositionAfter, 2) == 4 && editor->Send(PositionBefore, 2) == 0,
             "adjacent GBK pairs stay distinct when their first three bytes form valid UTF-8");
@@ -1022,8 +1139,10 @@ void NativeColumns(EditorFrame* frame) {
     Require(frame->OpenRestartDocument(TestFiles::Filename(path), western, {}, false, 0, 0).status ==
                 OpenStatus::Opened,
             "open single-byte column fixture");
+    MixedByteEdges(editor);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("é", {{0, 2}});
+    CheckRelativeOffsets(editor, {0, 1, 2}, {0, 1, 2});
     Require(editor->Send(PositionAfter, 0) == 1 && editor->Send(PositionBefore, 2) == 1,
             "CP1252 position queries count individual marked bytes");
     editor->Send(SetSel, 0, 0);
@@ -1106,11 +1225,18 @@ void Mouse(EditorControl* editor, intptr_t position, bool shift) {
 #endif
     wxYield();
 }
+// Let wxWidgets create and own the stderr target so native errors never hang in a modal wxLogGui dialog.
+class PositionStatusAppTraits final : public wxGUIAppTraits {
+public:
+    wxLog* CreateLogTarget() override { return std::make_unique<wxLogStderr>().release(); }
+};
 class PositionStatusApp final : public wxApp {
 public:
+    wxAppTraits* CreateTraits() override { return std::make_unique<PositionStatusAppTraits>().release(); }
     bool OnInit() override {
         settings_ = std::make_unique<SettingsStore>();
         settings_->values = OriginalSettings{};
+        settings_->values.fileWatching.mode = FileWatchingMode::None;
         settings_->values.selectOption = 11; // Status actions submit their own query rather than reading the clipboard.
         settings_->values.wordWrap = false;
         auto* frame = new EditorFrame(settings_.get());
@@ -1124,6 +1250,7 @@ public:
 #endif
                     Status(frame, "Ln 1, Col 1");
                 }
+                RelativePositions(editor);
                 PartialCaretStatus(frame);
                 editor->Send(Message::SetText, 0,
                              reinterpret_cast<intptr_t>("one\r\n\t\x{E4}\x{B8}\x{AD}\x{F0}\x{9F}\x{98}\x{80}"));
@@ -1137,7 +1264,7 @@ public:
                 TabDialog::File(frame, 4, 4, false);
                 Status(frame, "Ln 2, Col 5");
                 Require(StatusMetadata(frame).Contains("UTF-8"), "metadata must remain visible");
-                std::puts("PASS: live logical line and core column use tab stops and Unicode characters");
+                Pass("PASS: live logical line and core column use tab stops and Unicode characters");
                 const std::string selected = "\x{E4}\x{B8}\x{AD}\x{E6}\x{96}\x{87}\x{F0}\x{9F}\x{98}\x{80}"
                                              "e\x{CC}\x{81}\t\r\n";
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(selected.c_str()));
@@ -1152,8 +1279,7 @@ public:
                 Status(frame, "Ln 2, Col 1 | Sel 10");
                 editor->Send(Message::GotoPos, 0);
                 Status(frame, "Ln 1, Col 1");
-                std::puts(
-                    "PASS: selection counts Unicode scalars, CR and LF separately and refreshes changed contents");
+                Pass("PASS: selection counts Unicode scalars, CR and LF separately and refreshes changed contents");
                 editor->Send(Message::SetText, 0,
                              reinterpret_cast<intptr_t>("one\n\x{E4}\x{B8}\x{AD}\x{E6}\x{96}\x{87}"));
                 editor->Send(Message::GotoPos, 0);
@@ -1169,7 +1295,7 @@ public:
                             frame->GetStatusBar()->GetStatusText(StatusField::Feedback) == "Match found",
                         "Find must preserve document metadata alongside position and its result");
                 query->GetParent()->Hide();
-                std::puts("PASS: Find updates selection status while retaining encoding, language and search result");
+                Pass("PASS: Find updates selection status while retaining encoding, language and search result");
                 frame->SetSize(frame->FromDIP(wxSize(500, 400)));
                 const std::string longLine(500, 'x');
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(longLine.c_str()));
@@ -1195,7 +1321,7 @@ public:
                     Require(rectangle.width >= status->GetTextExtent(status->GetStatusText(field)).x,
                             "metadata and position fields must fit their native font after window resizing");
                 }
-                std::puts("PASS: resized status fields fit metadata and position at native font metrics");
+                Pass("PASS: resized status fields fit metadata and position at native font metrics");
                 auto* status = frame->GetStatusBar();
                 const auto originalFont = status->GetFont();
                 const int originalWidth = status->GetStatusWidth(StatusField::Line);
@@ -1219,7 +1345,7 @@ public:
                 Status(frame, "Ln 2, Col 2");
                 Mouse(editor, 9, true);
                 Status(frame, "Ln 2, Col 6 | Sel 4");
-                std::puts("PASS: native Right, Shift+Right, mouse and Shift+click update live status");
+                Pass("PASS: native Right, Shift+Right, mouse and Shift+click update live status");
                 std::exception_ptr dialogFailure;
                 wxTimer modalResponse;
                 modalResponse.Bind(wxEVT_TIMER, [frame, &dialogFailure, &modalResponse](wxTimerEvent&) {
@@ -1256,7 +1382,7 @@ public:
                 NativeSearch::Command(frame, wxID_REDO);
                 Status(frame, "Ln 3, Col 2");
                 NativeSearch::Command(frame, wxID_UNDO);
-                std::puts("PASS: Go To Line, edits and native Undo/Redo retain current position status");
+                Pass("PASS: Go To Line, edits and native Undo/Redo retain current position status");
                 editor->Send(Message::SetSel, 9, 5);
                 Status(frame, "Ln 2, Col 2 | Sel 4");
                 Require(frame->Open(std::nullopt).status == OpenStatus::Cancelled, "cancelled Open remains cancelled");
@@ -1282,7 +1408,7 @@ public:
                 Require(StatusMetadata(frame).Contains("UTF-8 (BOM)"), "Open retains encoding/BOM metadata");
                 Require(frame->NewDocument(), "clean New must succeed");
                 Status(frame, "Ln 1, Col 1");
-                std::puts("PASS: cancelled/failed operations preserve real status; successful Open/New reset it");
+                Pass("PASS: cancelled/failed operations preserve real status; successful Open/New reset it");
                 const std::string wrapped = std::string(500, 'x') + "\nlast";
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(wrapped.c_str()));
                 NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", "Word Wrap"));
@@ -1320,7 +1446,7 @@ public:
                         "observing status leaves the real redo action intact");
                 editor->Send(Message::Undo);
                 Require(!editor->Send(Message::GetModify), "observing status leaves the original save point intact");
-                std::puts("PASS: wrapped lines remain logical; collapsed-text status refresh is observational");
+                Pass("PASS: wrapped lines remain logical; collapsed-text status refresh is observational");
                 const std::string batch = std::string(100, 'p') + "\x{E4}\x{B8}\x{AD}\x{E4}\x{B8}\x{AD}";
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(batch.c_str()));
                 editor->Send(Message::SetSel, 100, 106);
@@ -1334,12 +1460,13 @@ public:
                 editor->Send(Message::ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
                 editor->Send(Message::SetSel, 100, 106);
                 Status(frame, "Ln 1, Col 105 | Sel 4");
-                std::puts(
-                    "PASS: batched edits moving a selection and returning its endpoints refresh selected contents");
+                Pass("PASS: batched edits moving a selection and returning its endpoints refresh selected contents");
                 NativeColumns(frame);
+                Pass("PASS: native column, movement, mouse and multi-selection checks");
                 editor->Send(Message::SetSavePoint);
                 SplitNativeCharacters(frame, FileEncoding::Gbk, "\x81]");
                 SplitNativeCharacters(frame, FileEncoding::Gb18030, "\x94\x39\xfc\x36");
+                Pass("PASS: measured native character splitting checks");
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
@@ -1353,7 +1480,14 @@ public:
         wxApp::OnRun();
         return result_;
     }
-    int OnExit() override { return result_; }
+    int OnExit() override {
+        // Drain any background-thread logs into wxLogStderr before wxAppBase::CleanUp
+        // destroys the active target and clears wxTheApp (which otherwise falls back to
+        // wxMessageOutputBest and a blocking Win32 MessageBox during DoCommonPostCleanup).
+        wxLog::FlushActive();
+        wxApp::OnExit();
+        return result_;
+    }
 
 private:
     std::unique_ptr<SettingsStore> settings_;

@@ -218,6 +218,8 @@ add_test(NAME display_repaint COMMAND display_smoke)
 set_tests_properties(display_repaint PROPERTIES TIMEOUT 30)
 if(WIN32)
     add_editor_test(ime_smoke windows_ime_geometry 30)
+    target_include_directories(ime_smoke PRIVATE src/editor/platform
+        "${NOTEPAD4_SOURCE}/scintilla/src" "${NOTEPAD4_SOURCE}/scintilla/lexlib")
     target_link_libraries(ime_smoke PRIVATE imm32)
     add_editor_test(ime_input windows_inline_ime_input 45)
     target_link_libraries(ime_input PRIVATE imm32 comctl32)

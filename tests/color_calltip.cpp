@@ -127,6 +127,44 @@ private:
     guint handler_ = 0;
 };
 
+bool PointerAtFramePoint(GdkDevice* pointer, GdkWindow* frameWindow, wxPoint target) {
+    int px = 0, py = 0;
+    auto* window = gdk_device_get_window_at_position(pointer, &px, &py);
+    double localX = px, localY = py;
+    while (window && window != frameWindow) {
+        gdk_window_coords_to_parent(window, localX, localY, &localX, &localY);
+        window = gdk_window_get_parent(window);
+    }
+    return window == frameWindow && localX == target.x && localY == target.y;
+}
+
+bool MovePrivatePointerX11(GdkDisplay* display, GdkWindow* frameWindow, GdkDevice* pointer, wxPoint target,
+                           std::chrono::steady_clock::time_point deadline) {
+    // Keep the real X11 cursor aligned with synthetic hovers and drain
+    // queued crossing events from recently closed modal color choosers.
+    const int scale = gdk_window_get_scale_factor(frameWindow);
+    XWarpPointer(gdk_x11_display_get_xdisplay(display), 0, GDK_WINDOW_XID(frameWindow), 0, 0, 0, 0, target.x * scale,
+                 target.y * scale);
+    const auto drain = [&] {
+        gdk_display_sync(display);
+        while (gtk_events_pending() && std::chrono::steady_clock::now() < deadline)
+            gtk_main_iteration_do(FALSE);
+        wxTheApp->ProcessPendingEvents();
+    };
+    const auto arrived = [&] {
+        drain();
+        if (!PointerAtFramePoint(pointer, frameWindow, target)) return false;
+        drain();
+        return PointerAtFramePoint(pointer, frameWindow, target);
+    };
+    bool reached = arrived();
+    while (!reached && std::chrono::steady_clock::now() < deadline) {
+        wxMilliSleep(10);
+        reached = arrived();
+    }
+    return reached;
+}
+
 void MovePrivatePointer(EditorFrame* frame, GtkWidget* target, wxPoint point) {
     auto* top = GTK_WIDGET(frame->GetHandle());
     int x = 0, y = 0;
@@ -135,12 +173,21 @@ void MovePrivatePointer(EditorFrame* frame, GtkWidget* target, wxPoint point) {
             "native pointer target belongs to the owned frame");
     Require(x >= 0 && y >= 0 && x < gtk_widget_get_allocated_width(top) && y < gtk_widget_get_allocated_height(top),
             "native pointer target stays inside the owned frame");
+    auto* display = gtk_widget_get_display(top);
     auto* frameWindow = gtk_widget_get_window(top);
-    auto* surface = gdk_wayland_window_get_wl_surface(frameWindow);
-    Require(surface, "native pointer requires the owned Wayland surface");
+    auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(display));
+    Require(frameWindow && pointer, "native pointer requires the owned frame window and pointer");
     wxString focusFile;
     Require(wxGetEnv("WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS", &focusFile), "native pointer uses the private driver");
     const auto deadline = std::chrono::steady_clock::now() + NativeKeys::FocusAcknowledgementTimeout;
+    const wxPoint framePoint{x, y};
+    if (GDK_IS_X11_DISPLAY(display)) {
+        Require(MovePrivatePointerX11(display, frameWindow, pointer, framePoint, deadline),
+                "native pointer reaches the requested owned client point");
+        return;
+    }
+    auto* surface = gdk_wayland_window_get_wl_surface(frameWindow);
+    Require(surface, "native pointer requires the owned Wayland surface");
     const auto expiry =
         g_get_monotonic_time() +
         std::chrono::duration_cast<std::chrono::microseconds>(NativeKeys::FocusAcknowledgementTimeout).count();
@@ -153,19 +200,11 @@ void MovePrivatePointer(EditorFrame* frame, GtkWidget* target, wxPoint point) {
                 "write the owned native pointer request");
     }
     Require(wxRenameFile(focusFile + ".pointer-pending", focusFile, true), "publish native pointer request once");
-    auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(top)));
     const auto arrived = [&] {
         wxString pending;
         wxFFile request(focusFile, "rb");
         if (!request.IsOpened() || !request.ReadAll(&pending) || !pending.empty()) return false;
-        int px = 0, py = 0;
-        auto* window = gdk_device_get_window_at_position(pointer, &px, &py);
-        double localX = px, localY = py;
-        while (window && window != frameWindow) {
-            gdk_window_coords_to_parent(window, localX, localY, &localX, &localY);
-            window = gdk_window_get_parent(window);
-        }
-        return window == frameWindow && localX == x && localY == y;
+        return PointerAtFramePoint(pointer, frameWindow, framePoint);
     };
     while (!arrived() && std::chrono::steady_clock::now() < deadline) {
         wxYield();
@@ -280,8 +319,7 @@ HoverObservation Hover(EditorControl* editor, intptr_t position) {
                                    editor->Send(Message::TextHeight, 0) / 2);
 #ifdef __WXGTK__
     auto* widget = editor->GetConnectWidget();
-    if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget)))
-        MovePrivatePointer(static_cast<EditorFrame*>(wxGetTopLevelParent(editor)), widget, {x, y});
+    MovePrivatePointer(static_cast<EditorFrame*>(wxGetTopLevelParent(editor)), widget, {x, y});
     auto* event = gdk_event_new(GDK_MOTION_NOTIFY);
     event->motion.window = static_cast<GdkWindow*>(g_object_ref(editor->GTKGetDrawingWindow()));
     event->motion.send_event = TRUE;

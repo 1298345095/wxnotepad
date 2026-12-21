@@ -470,8 +470,9 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
         editor->Send(AddSelection, other, other);
         NativeSearch::Command(frame, commands[left ? 2 : 3]);
         Require(TestEditor::Text(editor) == after, "a virtual caret cannot borrow the other row's deletion command");
-        Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == remainingSpace,
-                "Backspace on an empty row retreats by one virtual space");
+        Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == remainingSpace &&
+                    editor->Send(GetSelectionNAnchorVirtualSpace, 0) == remainingSpace,
+                "word deletion keeps the caret and anchor together in virtual space");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
                     editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
@@ -480,6 +481,50 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
         Require(TestEditor::Text(editor) == after, "Redo keeps text outside both deletion ranges");
     }
     editor->Send(SetVirtualSpaceOptions, spaces);
+}
+void SharedVirtualDeletion(EditorFrame* frame, int backWord) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto saved = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const auto command : {Clear, DelLineRight, DelWordRight, DelWordRightEnd, DelWordLeft}) {
+        const bool left = command == DelWordLeft;
+        const char* before = left ? "ab\r\n" : "abX";
+        const int end = left ? 4 : 3;
+        const int physical = left ? 4 : 2;
+        const int space = left ? 1 : 2;
+        for (const int index : {0, 1}) {
+            const int first = index ? physical : end;
+            const int second = index ? end : physical;
+            TestEditor::ResetStream(editor, before, first, first);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AddSelection, second, second);
+            editor->Send(SetSelectionNAnchorVirtualSpace, index, 2);
+            editor->Send(SetSelectionNCaretVirtualSpace, index, 2);
+            const auto matches = [&](const char* text, int pos, int other, int gap) {
+                return TestEditor::Text(editor) == text && editor->Send(GetSelections) == 2 &&
+                       editor->Send(GetSelectionEmpty) && editor->Send(GetMainSelection) == 1 &&
+                       editor->Send(GetSelectionNCaret, index) == pos &&
+                       editor->Send(GetSelectionNCaretVirtualSpace, index) == gap &&
+                       editor->Send(GetSelectionNAnchorVirtualSpace, index) == gap &&
+                       editor->Send(GetSelectionNCaret, 1 - index) == other &&
+                       !editor->Send(GetSelectionNCaretVirtualSpace, 1 - index);
+            };
+            Require(matches(before, end, physical, 2), "the two deletion carets are independent");
+            if (left)
+                NativeSearch::Command(frame, backWord);
+            else
+                editor->Send(command);
+            Require(matches("ab", 2, 2, space), "a physical deletion preserves the other caret's virtual columns");
+            editor->Send(Undo);
+            Require(matches(before, end, physical, 2) && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                    "Undo restores both original columns and the save point");
+            editor->Send(Redo);
+            Require(matches("ab", 2, 2, space), "Redo restores both carets at the new line end");
+        }
+    }
+    editor->Send(SetVirtualSpaceOptions, saved);
 }
 void SharedWordDeletionColumns(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -534,6 +579,52 @@ void SharedWordDeletionColumns(EditorControl* editor) {
     }
     editor->Send(SetUseTabs, tabs);
     editor->Send(SetTabWidth, width);
+}
+void ProtectedDeletionRanges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto spaces = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    bool correct = true;
+    for (const auto command : {DelLineLeft, DelWordLeft, DelLineRight, DelWordRight, DelWordRightEnd}) {
+        const bool left = command == DelLineLeft || command == DelWordLeft;
+        for (const bool multiple : {false, true}) {
+            constexpr auto original = "abcd\nxy";
+            const int anchor = left ? 4 : 0;
+            const int caret = left ? 4 : 1;
+            const int gap = left ? 2 : 0;
+            TestEditor::ResetStream(editor, original, anchor, caret);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, gap);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, gap);
+            if (multiple) editor->Send(AddSelection, left ? 7 : 5, left ? 7 : 5);
+            TestEditor::ProtectedStyle locked(editor);
+            locked.Protect(2);
+            const auto retained = [&] {
+                return editor->Send(GetSelections) == (multiple ? 2 : 1) &&
+                       editor->Send(GetSelectionNAnchor, 0) == anchor && editor->Send(GetSelectionNCaret, 0) == caret &&
+                       editor->Send(GetSelectionNAnchorVirtualSpace, 0) == gap &&
+                       editor->Send(GetSelectionNCaretVirtualSpace, 0) == gap;
+            };
+            Require(retained(), "protected range starts with a directed selection or a virtual caret");
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == (multiple ? "abcd\n" : original) && !!editor->Send(CanUndo) == multiple,
+                    "only the writable row can change");
+            if (!retained()) {
+                std::println(stderr, "blocked deletion {} multiple={} lost the protected range",
+                             std::to_underlying(command), multiple);
+                correct = false;
+            }
+            if (multiple) {
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == original && retained(), "Undo restores both original ranges");
+                editor->Send(Redo);
+                correct &= retained();
+            }
+        }
+    }
+    editor->Send(SetVirtualSpaceOptions, spaces);
+    Require(correct, "a blocked word or line deletion preserves its own anchor and virtual columns");
 }
 void VirtualForwardDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -1348,9 +1439,8 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         editor->Send(SetSavePoint);
         editor->Send(Clear);
         const auto check = [&] {
-            Require(TestEditor::Text(editor) == "a\x{81}b" &&
-                        *editor->RawNativeBytes() == NativeByteRanges{{1, 2}} && editor->Send(GetSelections) == 1 &&
-                        editor->Send(GetCurrentPos) == 2,
+            Require(TestEditor::Text(editor) == "a\x{81}b" && *editor->RawNativeBytes() == NativeByteRanges{{1, 2}} &&
+                        editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 2,
                     "deleting a separator and the pair to its right preserves the earlier isolated lead");
         };
         check();
@@ -1738,6 +1828,8 @@ private:
             Require(ready, "owned native frame is presented");
             const auto commands = MenuCommands(frame, language);
             WordDeletionAtCarets(frame, commands);
+            SharedVirtualDeletion(frame, commands[2]);
+            ProtectedDeletionRanges(frame->Editor());
             VirtualForwardDeletion(frame->Editor());
             InteriorCharacterCarets(frame->Editor());
             OvertypeOverlappingCharacter(frame->Editor());

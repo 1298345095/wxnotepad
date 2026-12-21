@@ -24,7 +24,15 @@
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
-constexpr int UnreachableSavePoint = -1;
+
+void MarkUnsavedAfterHistoryReset(EditorControl& editor) {
+    using enum Scintilla::Message;
+    // The saved version is unreachable and no retained action belongs to it.
+    // Without the detach point Scintilla treats future edits as already saved.
+    constexpr int UnreachableSavePoint = -1;
+    editor.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
+    editor.Send(SetUndoDetach, 0);
+}
 
 // A BOM is the entire contents of an otherwise empty file. UTF-16LE and
 // UTF-16BE have the same BOM length but different bytes.
@@ -398,8 +406,15 @@ SaveResult DocumentSession::SaveCopy(const std::optional<wxString>& destination,
     return SaveTo(*destination, decideLoss, std::nullopt, true);
 }
 
+bool DocumentSession::HasTentativeInput() const {
+    // Only inline previews put uncommitted bytes in the document. The
+    // tentative point is an action index, including zero for a fresh preview.
+    return editor_.Send(Scintilla::Message::GetUndoTentative) >= 0;
+}
+
 std::optional<DocumentBackups::CreatedBackup> DocumentSession::WriteBackup(bool automatic) {
     using enum Scintilla::Message;
+    if (HasTentativeInput()) return {};
     const auto length = static_cast<size_t>(editor_.Send(GetLength));
     if (!length || (automatic && !IsModified())) return {};
     // In Notepad4 an ANSI document is held in its native code page. Recover
@@ -420,6 +435,9 @@ std::optional<DocumentBackups::CreatedBackup> DocumentSession::WriteBackup(bool 
 SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecision& decideLoss,
                                    std::optional<SaveFileType> fileType, bool copy, SaveTimeMode timeMode,
                                    DocumentFiles::SaveDisposition disposition) {
+    // Cleanup and encoding must see the same committed text that will
+    // receive the save point. Leave a live composition untouched.
+    if (HasTentativeInput()) return {SaveStatus::Failed, _("Commit or cancel the current IME input before saving.")};
     // Capture the caller's directory before opening a modal confirmation.
     // Keep literal environment names and links in the document identity.
 #ifdef __WXMSW__
@@ -688,6 +706,8 @@ bool DocumentSession::IsLargeFileMode() const {
 bool DocumentSession::ConvertToLargeFileMode() {
     using enum Scintilla::Message;
     if (IsLargeFileMode()) return true;
+    // Installing a copy resets the undo history that owns the IME preview.
+    if (HasTentativeInput()) return false;
     const bool textModified = editor_.Send(GetModify) != 0;
     const auto length = editor_.Send(GetLength);
     const auto options = editor_.Send(GetDocumentOptions) | std::to_underlying(Scintilla::DocumentOption::TextLarge);
@@ -707,7 +727,7 @@ bool DocumentSession::ConvertToLargeFileMode() {
     // User-approved #313 defect correction: original conversion loses unsaved
     // edits on New/Close by marking them clean. Keep an unreachable savepoint
     // after resetting history; current/source encoding identities stay intact.
-    if (textModified) editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
+    if (textModified) MarkUnsavedAfterHistoryReset(editor_);
     history->Restore(editor_);
     ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     // The wx ClearAll adapter resets width tracking. Original conversion keeps
@@ -725,7 +745,7 @@ void DocumentSession::SetCurrentEncoding(EncodingChoice choice) {
 bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChangeDecision& decide) {
     using enum Scintilla::Message;
     // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
-    if (choice == CurrentEncoding()) return false;
+    if (choice == CurrentEncoding() || HasTentativeInput()) return false;
     // A legacy ANSI fallback and a native UTF-8 buffer both carry the
     // default flag, but changing between them also converts the buffer.
     const auto changesAnsi = [&] {
@@ -740,7 +760,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     }
     // Confirmation can run a modal event loop. Apply the choice to the live
     // document, including changes to its encoding, text or history while waiting.
-    if (choice == CurrentEncoding()) return false;
+    if (choice == CurrentEncoding() || HasTentativeInput()) return false;
     const bool crossesAnsi = changesAnsi();
     const auto length = editor_.Send(GetLength);
     const bool cleared = !length && !path_.empty() && editor_.Send(GetModify);
@@ -784,7 +804,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
         editor_.Send(SetUndoCollection, 1);
         // EmptyUndoBuffer resets the save point too. An erased file still
         // needs saving even if the user switches back to its original format.
-        if (cleared) editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
+        if (cleared) MarkUnsavedAfterHistoryReset(editor_);
         if (!length && path_.empty()) editor_.Send(SetSavePoint);
         history->Restore(editor_);
         if (restoreLexer) ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);

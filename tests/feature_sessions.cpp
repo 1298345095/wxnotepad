@@ -355,6 +355,7 @@ void EncodingAfterDeletion(EditorControl& editor) {
     const EncodingChoice utf8(FileEncoding::Utf8);
     Require(document.Load(DocumentLoad::Open{files.base, utf8}).status == OpenStatus::Opened,
             "load a nonempty saved UTF-8 document");
+    editor.ToggleChangeHistory();
     editor.Send(SelectAll);
     editor.Send(Clear);
     Require(document.SelectEncoding(EncodingChoice(FileEncoding::Utf16Le)) && editor.Send(CanUndo),
@@ -370,6 +371,15 @@ void EncodingAfterDeletion(EditorControl& editor) {
             "resetting history for native conversion keeps a pending deletion modified");
     Require(document.SelectEncoding(utf8) && document.IsModified() && editor.Send(GetModify),
             "returning to the saved encoding cannot acknowledge the deletion");
+    editor.Send(InsertText, 0, reinterpret_cast<intptr_t>("new"));
+    const auto modified = editor.Send(MarkerGet, 0);
+    editor.Send(Undo);
+    Require(modified && !editor.Send(MarkerGet, 0) && editor.Send(GetModify),
+            "undo after a cleared file changes encoding restores its empty unsaved state");
+    editor.Send(Redo);
+    Require(editor.Send(MarkerGet, 0) == modified, "redo after encoding conversion keeps new text unsaved");
+    editor.Send(Undo);
+    editor.ToggleChangeHistory();
     Require(document.Save().status == SaveStatus::Saved && !document.IsModified() &&
                 std::filesystem::file_size(NativePath(files.base)) == 0,
             "saving the deletion establishes a clean empty file");

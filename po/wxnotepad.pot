@@ -1894,6 +1894,10 @@ msgstr ""
 msgid "Comments"
 msgstr ""
 
+#: src/document/document_session.cpp
+msgid "Commit or cancel the current IME input before saving."
+msgstr ""
+
 #. TRANSLATORS: IME mode cannot change while its current composition is active.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Commit or cancel the current IME input before switching modes."
@@ -4834,19 +4838,10 @@ msgid "Save changes to %s before creating a new document?"
 msgstr ""
 
 #. TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-#: src/app/editor_frame.cpp src/app/new_window.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_favorites.cpp
+#: src/app/new_window.cpp
 #, c-format
 msgid "Save changes to %s before opening another file?"
-msgstr ""
-
-#: src/app/editor_frame_favorites.cpp
-#, c-format
-msgid "Save changes to %s before opening favorites?"
-msgstr ""
-
-#: src/app/editor_frame.cpp
-#, c-format
-msgid "Save changes to %s before opening recent files?"
 msgstr ""
 
 #: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp

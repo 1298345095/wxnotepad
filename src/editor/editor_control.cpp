@@ -220,6 +220,7 @@ EditorControl::EditorControl(wxWindow* parent, int selectionOptions)
 EditorControl::~EditorControl() {
     WXNOTE_TRACE("editor.destroy", "\ttarget=%p", static_cast<void*>(this));
 #ifdef __WXGTK__
+    if (commitHandler_) g_signal_handler_disconnect(m_imContext, commitHandler_);
     if (preeditStartHandler_) g_signal_handler_disconnect(m_imContext, preeditStartHandler_);
     if (preeditEndHandler_) g_signal_handler_disconnect(m_imContext, preeditEndHandler_);
 #endif
@@ -358,6 +359,7 @@ StartupClipboardResult EditorControl::CapturePasteBoardClipboard() {
 }
 
 void EditorControl::SwapClipboard(std::optional<unsigned> nativeCodePage) {
+    if (InputMethodComposing()) return;
     // Notepad4.cpp::IDM_EDIT_SWAP at 89b8b36; see licenses/Notepad4.txt.
     core_->RunNativeOperation([&] {
         if (Send(Message::GetSelectionEmpty)) {
@@ -394,6 +396,7 @@ void EditorControl::Cut() {
 }
 
 void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column) {
+    if (window_.InputMethodComposing()) return;
     const auto mode = window_.GetLineSelectionMode();
     auto original = sel;
     auto initial = CommandUndoGroup::Capture(*this);
@@ -949,12 +952,33 @@ std::optional<NativeTextCopy> EditorControl::ExpandRegexReplacement(const Native
 
 #ifdef __WXGTK__
 void EditorControl::GTKHandleRealized() {
+    // wxGTK's default commit handler splits every result into wxEVT_CHAR
+    // events. Supply the context before realization so wx keeps ownership,
+    // focus and cursor positioning, while the editor receives whole phrases.
+    if (!m_imContext) {
+        m_imContext = gtk_im_multicontext_new();
+        gtk_im_context_set_use_preedit(m_imContext, false);
+        commitHandler_ =
+            g_signal_connect(m_imContext, "commit", G_CALLBACK(+[](GtkIMContext*, const char* text, gpointer value) {
+                                 auto* editor = static_cast<EditorControl*>(value);
+                                 editor->RunNativeEvent([&] {
+                                     if (!text || !*text || !g_utf8_validate(text, -1, nullptr)) return;
+                                     // GTK also commits ordinary keystrokes through the context.
+                                     if (!editor->InputMethodComposing() && !*g_utf8_next_char(text))
+                                         editor->GTKDoInsertTextFromIM(text);
+                                     else
+                                         editor->core_->CommitImeText(text);
+                                 });
+                             }),
+                             this);
+    }
     wxControl::GTKHandleRealized();
-    // wxGTK creates its IM context on realization, after our constructor.
     if (m_imContext && !preeditStartHandler_) {
         preeditStartHandler_ =
             g_signal_connect(m_imContext, "preedit-start", G_CALLBACK(+[](GtkIMContext*, gpointer value) {
-                                 static_cast<EditorControl*>(value)->inputMethodComposing_ = true;
+                                 auto* editor = static_cast<EditorControl*>(value);
+                                 editor->inputMethodComposing_ = true;
+                                 editor->Send(Message::AutoCCancel);
                              }),
                              this);
         preeditEndHandler_ =
@@ -977,8 +1001,9 @@ bool EditorControl::InputMethodComposing() const noexcept {
 }
 
 void EditorControl::OnKeyDown(wxKeyEvent& event) {
-    if (event.GetKeyCode() == WXK_ESCAPE && InputMethodComposing()) {
-        // wxGTK filters IM keys after KEY_DOWN; let preedit/candidates own Escape.
+    if (InputMethodComposing()) {
+        // wxGTK offers the key to the input method after KEY_DOWN. Running
+        // editor commands here would edit the document underneath the candidates.
         event.Skip();
         return;
     }

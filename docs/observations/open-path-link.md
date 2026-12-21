@@ -5,12 +5,29 @@ The reference is Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`:
 `Style_CanOpenFile`, and `OpenContainingFolder`. Their notices remain in
 `licenses/Notepad4.txt`.
 
-A selection stops at its first CR, LF or tab. Without a selection, the original
-regular-expression delimiters and Markdown URL extraction apply. A hotspot
+The core update to `35f165be` follows the revised `EditGetStringAroundCaret`.
+A selection stops at its first CR, LF or tab. With an empty selection, a
+complete inline destination keeps its own syntax. For ordinary URLs the
+editor uses the link indicator before token delimiters, preserving internal
+commas and balanced parentheses and brackets while excluding surrounding
+punctuation. At the end of a line or immediately before a space or tab,
+the editor checks the preceding character on the same line for a link
+or hotspot. This keeps the whole address available after pasting it.
+The `www.` prefix is matched without regard to ASCII case. The original
+spelling is preserved when adding `http://`, even when the path or query
+contains another address.
+When the caret is inside an address embedded in a protocol-relative URL
+or a `mailto:` URI, use the enclosing target. Explicitly selecting the
+embedded address still opens just that selection.
+Incomplete Markdown destinations require `](` so a
+folder name such as `logs(test` stays intact. A hotspot
 keeps spaces within the styled text but stops at the current line boundaries.
 A comma between the two numbers in `(line,column)` stays inside the token
 when the caret is on either number. Scanning continues past the closing
 parenthesis to preserve literal names such as `log42(2,4).txt`.
+The left and right scans share the same character boundaries. A pipe
+or backtick inside a retained GBK character cannot split a filename,
+anchor or enclosing address.
 An inline Markdown destination can be a sibling file or a local fragment
 without a slash. A closing parenthesis on a later line cannot extend a URL.
 For single-line inline links, the destination retains commas and semicolons.
@@ -21,6 +38,8 @@ Surrounding spaces, tabs and a separate quoted or parenthesized link title are
 excluded from the target. Angle brackets keep a filename with spaces together
 as in `[label](<selected target.txt>)`. A backslash can escape angle
 brackets in a bracketed destination or parentheses in a bare destination.
+When a destination contains a literal `](`, the enclosing link still owns
+the full destination on both sides of that sequence.
 Other path separators and doubled backslashes are preserved.
 Outside these brackets, a filename with
 spaces needs an explicit selection or a hotspot. Existing
@@ -41,7 +60,8 @@ bytes in the document's code page. Literal fragments take precedence over percen
 decoding. Values with spaces or angle brackets require quotes, and a quote
 inside the value requires the opposite delimiter.
 After checking for an existing file, a leading `#` keeps the
-fragment local even when its value contains `:` or `@`. The isolated original
+fragment local even when its value contains `:`, `@` or an entire highlighted
+URL. This holds with the caret on the hash or inside the URL. The isolated original
 Windows probe confirms the selected and caret-local `#target` cases both
 select bytes 33–46 of the frozen fixture.
 

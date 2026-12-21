@@ -322,7 +322,7 @@ private:
                 expected.emplace_back(argv[index]);
             frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
             const int recent = frame->GetMenuBar()->FindMenuItem("File", "Recent (History)...");
-            Require(frame->GetMenuBar()->IsEnabled(recent) == !expected.empty(), "restart menu availability");
+            Require(frame->GetMenuBar()->IsEnabled(recent), "history settings stay accessible after restart");
             HistorySnapshot snapshot;
             std::puts("recent-files: restart chooser");
             frame->ShowRecentFiles();
@@ -333,8 +333,7 @@ private:
                 for (const auto& path : expected)
                     std::println(stderr, "expected history: {}", path.utf8_str().data());
             }
-            Require(snapshot.paths == expected && snapshot.visited == !expected.empty(),
-                    "restart chooser history order");
+            Require(snapshot.visited && snapshot.paths == expected, "restart chooser history order");
             result_ = 0;
         } catch (const std::exception& error) {
             DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
@@ -361,7 +360,11 @@ private:
             const int recent = frame->GetMenuBar()->FindMenuItem("File", "Recent (History)...");
             Require(recent != wxNOT_FOUND, "File menu must expose Recent (History)");
             frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-            Require(!frame->GetMenuBar()->IsEnabled(recent), "empty history must disable Recent");
+            Require(frame->GetMenuBar()->IsEnabled(recent), "empty history still offers history settings");
+            HistorySnapshot empty;
+            frame->ShowRecentFiles();
+            empty.Stop();
+            Require(empty.visited && empty.paths.empty(), "an empty history opens without a selected file");
             Require(frame->Open(TestFiles::Filename(first)).status == OpenStatus::Opened, "open first file");
             frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
             Require(frame->GetMenuBar()->IsEnabled(recent), "successful open must enable Recent");
@@ -447,16 +450,23 @@ private:
             Require(frame->Open(TestFiles::Filename(second)).status == OpenStatus::Opened,
                     "open second before chooser");
             TestEditor::Append(frame, " changed");
-            NativeDialogs::FileCommandDriver saveBeforeCancel(NativeDialogs::FileDialogProfile::Open, wxID_YES);
-            CancelHistory savedCancel;
-            std::puts("recent-files: save before chooser cancel");
+            NativeDialogs::FileCommandDriver beforeCancel(NativeDialogs::FileDialogProfile::Open, wxID_YES);
+            CancelHistory cancelDirty;
+            std::puts("recent-files: cancel chooser without saving");
             frame->ShowRecentFiles();
-            savedCancel.Stop();
-            saveBeforeCancel.Stop();
-            Require(savedCancel.visited && saveBeforeCancel.prompts == 1 &&
-                        TestFiles::Bytes(second) == "first changed" &&
-                        !frame->Editor()->Send(Scintilla::Message::GetModify),
-                    "save decision precedes chooser and remains effective after chooser Cancel");
+            cancelDirty.Stop();
+            beforeCancel.Stop();
+            Require(cancelDirty.visited && beforeCancel.prompts == 0 && TestFiles::Bytes(second) == "first" &&
+                        frame->DocumentIsModified() && TestEditor::Text(frame) == "first changed",
+                    "browsing history leaves pending edits and the saved file alone");
+            NativeDialogs::FileCommandDriver save(NativeDialogs::FileDialogProfile::Open, wxID_YES);
+            SelectHistory sameFile(0);
+            frame->ShowRecentFiles();
+            sameFile.Stop();
+            save.Stop();
+            Require(save.prompts == 1 && TestFiles::Bytes(second) == "first changed" &&
+                        TestEditor::Text(frame) == "first changed" && !frame->DocumentIsModified(),
+                    "opening the current entry reads the saved edits after a single save decision");
             TestEditor::Append(frame, " discarded");
             NativeDialogs::FileCommandDriver discardBeforeOpen(NativeDialogs::FileDialogProfile::Open, wxID_NO);
             SelectHistory chooseFirst(1);
@@ -478,15 +488,15 @@ private:
                     "Alt+H presents the same ordered native history chooser");
             TestEditor::Append(frame, " pending");
             NativeDialogs::FileCommandDriver cancelDecision(NativeDialogs::FileDialogProfile::Open, wxID_CANCEL);
-            HistorySnapshot notOpened;
+            SelectHistory chooseSecond(1);
             std::puts("recent-files: cancel save decision");
             frame->ShowRecentFiles();
             cancelDecision.Stop();
-            notOpened.Stop();
-            Require(cancelDecision.prompts == 1 && !notOpened.visited &&
+            chooseSecond.Stop();
+            Require(cancelDecision.prompts == 1 && frame->DocumentIsModified() &&
                         TestEditor::Text(frame->Editor()) == "first pending" &&
                         frame->DocumentPath() == TestFiles::Filename(first),
-                    "cancelled save decision retains document and prevents history chooser");
+                    "cancelling a selected entry keeps the pending edits");
             frame->Editor()->Send(Scintilla::Message::Undo);
             const auto favorites = directory / "favorites";
             std::filesystem::create_directory(favorites);

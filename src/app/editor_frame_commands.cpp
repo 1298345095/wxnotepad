@@ -211,7 +211,12 @@ void EditorFrame::AppendLargeFileModeCommand(wxMenu* menu, bool reload) {
     const int id = wxWindow::NewControlId();
     // TRANSLATORS: Original IDM_FILE_LARGE_FILE_MODE / IDM_FILE_LARGE_FILE_MODE_RELOAD.
     menu->Append(id, _("&Large File Mode"));
-    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.IsLargeFileMode()); }, id);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) {
+            event.Enable(!document_.IsLargeFileMode() && !document_.HasTentativeInput());
+        },
+        id);
     Bind(
         wxEVT_MENU,
         [this, reload](wxCommandEvent&) {
@@ -243,7 +248,13 @@ void EditorFrame::AppendEncodingCommands(wxMenu* file) {
         const int id = wxWindow::NewControlId();
         encoding->AppendCheckItem(id, "&ANSI");
         Bind(wxEVT_MENU, [this, choice = *native](wxCommandEvent&) { SelectEncoding(choice); }, id);
-        Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(document_.IsDefaultEncoding()); }, id);
+        Bind(
+            wxEVT_UPDATE_UI,
+            [this](wxUpdateUIEvent& event) {
+                event.Enable(!document_.HasTentativeInput());
+                event.Check(document_.IsDefaultEncoding());
+            },
+            id);
     }
     for (const auto& command : {Command{"UTF-&8", EncodingChoice(FileEncoding::Utf8)},
                                 Command{"UTF-8 B&OM", EncodingChoice(FileEncoding::Utf8, true)},
@@ -254,11 +265,15 @@ void EditorFrame::AppendEncodingCommands(wxMenu* file) {
         Bind(wxEVT_MENU, [this, command](wxCommandEvent&) { SelectEncoding(command.choice); }, id);
         Bind(
             wxEVT_UPDATE_UI,
-            [this, command](wxUpdateUIEvent& event) { event.Check(document_.CurrentEncoding() == command.choice); },
+            [this, command](wxUpdateUIEvent& event) {
+                event.Enable(!document_.HasTentativeInput());
+                event.Check(document_.CurrentEncoding() == command.choice);
+            },
             id);
     }
     const int more = std::to_underlying(AppCommand::ChooseEncoding);
     encoding->Append(more, _("&More...\tF9"));
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.HasTentativeInput()); }, more);
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
@@ -413,6 +428,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
     // TRANSLATORS: Saves a separate backup without changing the current file (IDM_FILE_SAVEBACKUP).
     file->Append(saveBackup, _("Save Back&up"));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { document_.SaveBackup(); }, saveBackup);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.HasTentativeInput()); }, saveBackup);
     file->Append(std::to_underlying(AppCommand::SaveCopy), _("Save Cop&y...\tCtrl+F6"));
     const int saveOriginalTime = wxWindow::NewControlId();
     file->Append(saveOriginalTime, _("Save with Original Time"));
@@ -519,12 +535,8 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
 }
 
 void EditorFrame::AppendRecentFilesCommand(wxMenu* file) {
-    recentFilesId_ = wxWindow::NewControlId();
-    file->Append(recentFilesId_, _("Recent (&History)...\tAlt+H"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowRecentFiles(); }, recentFilesId_);
-    Bind(
-        wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!Preferences().recentFiles.empty()); },
-        recentFilesId_);
+    const auto recent = file->Append(wxID_ANY, _("Recent (&History)...\tAlt+H"));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowRecentFiles(); }, recent->GetId());
 }
 
 void EditorFrame::AppendLineEndingCommands(wxMenu* edit) {

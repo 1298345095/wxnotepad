@@ -337,6 +337,84 @@ void CheckSplitCaretDeletion(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckFilteredStreamDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    constexpr auto original = "ABC\nXYZ";
+    bool correct = true;
+    for (const auto command : {Clear, DelWordLeft, DelWordRight, DelWordRightEnd, DelLineLeft, DelLineRight, DeleteBack,
+                               DeleteBackNotLine}) {
+        const bool right =
+            command == Clear || command == DelWordRight || command == DelWordRightEnd || command == DelLineRight;
+        const auto after = command == Clear ? "ABC\nXZ" : right ? "ABC\nX" : "ABC\nYZ";
+        for (const bool blocked : {true, false}) {
+            TestEditor::ResetStream(editor, original, 2, 2);
+            editor->Send(AddSelection, 5, 5);
+            const auto intact = [&] {
+                return editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                       editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetCurrentPos) == 5 &&
+                       TestEditor::Text(editor) == original && !editor->Send(CanUndo);
+            };
+            Require(intact(), "prepare two stream carets with typing restricted to the last");
+            TestEditor::ProtectedStyle locked(editor);
+            if (blocked) locked.Protect(right ? 5 : 4);
+            editor->Send(command);
+            if (!blocked) {
+                Require(TestEditor::Text(editor) == after && editor->Send(GetSelections) == 1,
+                        "only a writable main deletion drops the other caret");
+                editor->Send(Undo);
+            }
+            if (!intact()) {
+                std::println(stderr, "filtered deletion {}, blocked={}, remaining={}", std::to_underlying(command),
+                             blocked, editor->Send(GetSelections));
+                correct = false;
+            }
+            if (!blocked) {
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == after && editor->Send(GetSelections) == 1,
+                        "Redo drops only the filtered secondary caret");
+            }
+        }
+    }
+    const auto spaces = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, original, 2, 1);
+            const int caret = reverse ? 4 : 7;
+            const int anchor = reverse ? 7 : 4;
+            editor->Send(AddSelection, caret, anchor);
+            editor->Send(reverse ? SetSelectionNAnchorVirtualSpace : SetSelectionNCaretVirtualSpace, 1, 2);
+            TestEditor::ProtectedStyle locked(editor);
+            locked.Protect(5);
+            editor->Send(command);
+            if (editor->Send(GetSelections) != 2 || editor->Send(GetMainSelection) != 1 ||
+                editor->Send(GetSelectionNAnchor, 0) != 2 || editor->Send(GetSelectionNCaret, 0) != 1 ||
+                editor->Send(GetCurrentPos) != caret || editor->Send(GetAnchor) != anchor ||
+                editor->Send(reverse ? GetSelectionNAnchorVirtualSpace : GetSelectionNCaretVirtualSpace, 1) != 2 ||
+                editor->Send(CanUndo) || TestEditor::Text(editor) != original) {
+                std::println(stderr, "protected selection deletion {}, reverse={}, remaining={}",
+                             std::to_underlying(command), reverse, editor->Send(GetSelections));
+                correct = false;
+            }
+        }
+    }
+    TestEditor::ResetStream(editor, original, 2, 2);
+    editor->Send(AddSelection, 7, 7);
+    editor->Send(SetSelectionNCaretVirtualSpace, 1, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 1, 2);
+    editor->Send(DeleteBack);
+    Require(editor->Send(GetSelections) == 1 && editor->Send(GetSelectionNCaretVirtualSpace, 0) == 1 &&
+                !editor->Send(CanUndo) && TestEditor::Text(editor) == original,
+            "a virtual Backspace remains a successful caret move without a text edit");
+    editor->Send(SetVirtualSpaceOptions, spaces);
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+    Require(correct, "rejection and Undo preserve carets filtered by main-only deletion");
+}
 void CheckFilteredColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
@@ -364,6 +442,62 @@ void CheckFilteredColumnDeletion(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, typing);
 }
 
+void CheckProtectedColumnDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    bool intact = true;
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelLineLeft, DelLineRight, DelWordLeft,
+                               DelWordRight, DelWordRightEnd}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, "ABC\nXYZ", 0, 0);
+            TestEditor::ProtectedStyle locked(editor);
+            const int anchor = reverse ? 6 : 1;
+            const int caret = reverse ? 1 : 6;
+            const bool left = command == DelLineLeft || command == DelWordLeft;
+            const bool right = command == DelLineRight || command == DelWordRight || command == DelWordRightEnd;
+            const int offset = left ? 0 : right ? 2 : 1;
+            locked.Protect(offset);
+            locked.Protect(4 + offset);
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, caret);
+            editor->Send(command);
+            if (TestEditor::Text(editor) != "ABC\nXYZ" || editor->Send(CanUndo) ||
+                !editor->Send(SelectionIsRectangle) || editor->Send(GetSelections) != 2 ||
+                editor->Send(GetRectangularSelectionAnchor) != anchor ||
+                editor->Send(GetRectangularSelectionCaret) != caret ||
+                editor->Send(GetSelectionNStart, 1) != (reverse ? 1 : 5) ||
+                editor->Send(GetSelectionNEnd, 1) != (reverse ? 2 : 6)) {
+                std::println(stderr, "blocked column deletion {}, reverse={}", std::to_underlying(command), reverse);
+                intact = false;
+            }
+        }
+    }
+    Require(intact, "blocked deletion preserves both corners and the selected bytes on every row");
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelLineRight}) {
+        TestEditor::ResetStream(editor, "ABC\nXYZ", 0, 0);
+        TestEditor::ProtectedStyle locked(editor);
+        locked.Protect(command == DelLineRight ? 2 : 1);
+        editor->Send(SetRectangularSelectionAnchor, 1);
+        editor->Send(SetRectangularSelectionCaret, 6);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == (command == DelLineRight ? "ABC\nXY" : "ABC\nXZ") &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNAnchor, 0) == 1 &&
+                        editor->Send(GetSelectionNCaret, 0) == 2,
+                    "a writable row can be deleted without collapsing the protected row");
+        };
+        editor->Send(command);
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABC\nXYZ" && !editor->Send(CanUndo) &&
+                    editor->Send(SelectionIsRectangle) && editor->Send(GetRectangularSelectionAnchor) == 1 &&
+                    editor->Send(GetRectangularSelectionCaret) == 6,
+                "Undo restores the original rectangle after a partial deletion");
+        editor->Send(Redo);
+        check();
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+}
 void CheckSplitColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
@@ -1075,6 +1209,41 @@ void CheckStaleReplacement(EditorControl* editor) {
 
 void CheckSingleRowReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
+    const auto width = editor->Send(GetTabWidth);
+    const auto tabs = editor->Send(GetUseTabs);
+    editor->Send(SetTabWidth, 4);
+    editor->Send(SetUseTabs, 1);
+    for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, AutoCShow}) {
+        TestEditor::ResetStream(editor, "   ", 3, 3);
+        const auto marker = editor->Send(MarkerAdd, 0, 0);
+        const auto choose = editor->Send(AutoCGetChooseSingle);
+        if (command == AutoCShow) {
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, 1);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, 1);
+            editor->Send(AutoCSetChooseSingle, 1);
+            editor->Send(command, 0, reinterpret_cast<intptr_t>("X"));
+            editor->Send(AutoCSetChooseSingle, choose);
+        } else {
+            editor->Send(SetTargetRange, 3, 3);
+            editor->Send(SetTargetStartVirtualSpace, 1);
+            editor->Send(command, 1, reinterpret_cast<intptr_t>("X"));
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "\tX", "compress the expanded indentation into a tab");
+            Require(editor->Send(MarkerLineFromHandle, marker) == 0,
+                    "realizing a virtual column preserves the only row's bookmark");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "   " && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, marker) == 0,
+                "Undo restores the original indentation and bookmark");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    editor->Send(SetTabWidth, width);
+    editor->Send(SetUseTabs, tabs);
     const auto flags = editor->Send(GetSearchFlags);
     editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix));
     for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceTargetRE, ReplaceSel}) {
@@ -1104,6 +1273,154 @@ void CheckSingleRowReplacement(EditorControl* editor) {
         editor->Send(MarkerDeleteHandle, marker);
     }
     editor->Send(SetSearchFlags, flags);
+}
+
+void CheckSingleRowExpansion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto flags = editor->Send(GetSearchFlags);
+    const auto convert = editor->Send(GetPasteConvertEndings);
+    editor->Send(SetPasteConvertEndings, 1);
+    editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix));
+    for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceTargetRE, ReplaceSel, Paste}) {
+        for (const auto& [rows, converted] : {std::pair{"one\ntwo", "one\ntwo"}, std::pair{"\r\n", "\n"},
+                                              std::pair{"one\r\ntwo\rthree\n", "one\ntwo\nthree\n"}}) {
+            TestEditor::ResetStream(editor, "XY", 2, 0, Scintilla::EndOfLine::Lf);
+            const auto marker = editor->Send(MarkerAdd, 0, 0);
+            editor->Send(TargetWholeDocument);
+            Require(editor->Send(SearchInTarget, 6, reinterpret_cast<intptr_t>("(X)(Y)")) == 0, "capture the only row");
+            const std::string_view expected = command == Paste ? converted : rows;
+            if (command == Paste) {
+                editor->Send(CopyText, std::string_view(rows).size(), reinterpret_cast<intptr_t>(rows));
+                editor->Send(Paste);
+            } else {
+                const auto inserted = editor->Send(command, expected.size(), reinterpret_cast<intptr_t>(rows));
+                if (command != ReplaceSel)
+                    Require(inserted == static_cast<intptr_t>(expected.size()) && !editor->Send(GetTargetStart) &&
+                                editor->Send(GetTargetEnd) == inserted,
+                            "the expanded replacement target covers all new rows");
+            }
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == expected, "the replacement preserves all requested line breaks");
+                Require(editor->Send(MarkerLineFromHandle, marker) == editor->Send(GetLineCount) - 1,
+                        "the original bookmark follows the last inserted row just as it does inside the document");
+                const auto caret = command == ReplaceSel || command == Paste ? editor->Send(GetLength) : 0;
+                TestEditor::RequireSelection(editor, caret, caret, "multiline replacement retains command caret rules");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "XY" && !editor->Send(CanUndo) &&
+                        editor->Send(MarkerLineFromHandle, marker) == 0,
+                    "Undo restores the original bookmarked single row");
+            TestEditor::RequireSelection(editor, 2, 0, "Undo restores the reversed single-row selection");
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+    editor->Send(SetPasteConvertEndings, convert);
+    editor->Send(SetSearchFlags, flags);
+}
+
+void CheckReversedTargetReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const std::string_view text : {"R!", "!L"}) {
+        TestEditor::ResetStream(editor, "LXYR", 4, 4);
+        editor->Send(SetTargetRange, 3, 1);
+        editor->Send(ReplaceTargetMinimal, text.size(), reinterpret_cast<intptr_t>(text.data()));
+        const auto actual = TestEditor::Text(editor);
+        if (actual != "L" + std::string(text) + "R")
+            std::println(stderr, "reversed minimal replacement [{}] yielded [{}]", text, actual);
+        Require(actual == "L" + std::string(text) + "R", "minimal replacement ignores bytes outside both edges");
+    }
+    for (const auto command : {ReplaceTargetMinimal, ReplaceTarget, ReplaceTargetRE}) {
+        TestEditor::ResetStream(editor, "a\rXY\nb", 4, 2);
+        if (command == ReplaceTargetRE) {
+            const auto flags = editor->Send(GetSearchFlags);
+            editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp));
+            editor->Send(SetTargetRange, 6, 0);
+            Require(editor->Send(SearchInTarget, 2, reinterpret_cast<intptr_t>("XY")) == 2,
+                    "a reversed search still finds the preceding match");
+            editor->Send(SetSearchFlags, flags);
+        }
+        const auto middle = editor->Send(MarkerAdd, 1, 0);
+        const auto following = editor->Send(MarkerAdd, 2, 0);
+        // The LF just outside the target is not a common prefix.
+        editor->Send(SetTargetRange, 4, 2);
+        const auto inserted = editor->Send(command, 2, reinterpret_cast<intptr_t>("\nZ"));
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\r\nZ\nb" && editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                        editor->Send(MarkerLineFromHandle, following) == 2,
+                    "a reversed target replaces only its own text and keeps both bookmarks");
+        };
+        check();
+        Require(inserted == 2 && editor->Send(GetTargetStart) == 2 && editor->Send(GetTargetEnd) == 4,
+                "a reversed target reports the inserted range in document order");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\rXY\nb" && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                    editor->Send(MarkerLineFromHandle, following) == 2,
+                "one Undo restores the original reversed target edit");
+        TestEditor::RequireSelection(editor, 4, 2, "Undo restores the independent reversed selection");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, middle);
+        editor->Send(MarkerDeleteHandle, following);
+    }
+    TestEditor::ResetStream(editor, "LXYR", 4, 4);
+    editor->Send(SetTargetRange, 3, 1);
+    editor->ReplaceTargetWithNativeBytes("AB", {{0, 2}});
+    Require(TestEditor::Text(editor) == "LABR" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}},
+            "native byte origins use the lower target endpoint");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "LXYR" && editor->RawNativeBytes()->empty(), "undo reversed native target");
+    editor->Send(Redo);
+    Require(*editor->RawNativeBytes() == NativeByteRanges{{1, 3}}, "redo reversed native target");
+    TestEditor::ResetStream(editor, "X\nY\nZ", 5, 0);
+    const auto marker = editor->Send(MarkerAdd, 1, 0);
+    editor->Send(SetTargetRange, 5, 0);
+    editor->ReplaceTargetPreservingLines("A\nB\nC", {});
+    Require(TestEditor::Text(editor) == "A\nB\nC" && editor->Send(MarkerLineFromHandle, marker) == 1,
+            "line-preserving replacement plans from the lower target endpoint");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "X\nY\nZ" && editor->Send(MarkerLineFromHandle, marker) == 1,
+            "Undo retains the middle bookmark on a reversed multiline target");
+    editor->Send(MarkerDeleteHandle, marker);
+}
+
+void CheckTrimmedReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "中!", 3, 3);
+    editor->Send(TargetWholeDocument);
+    Require(editor->Send(ReplaceTargetMinimal, 4, reinterpret_cast<intptr_t>("严!")) == 1 &&
+                editor->Send(GetTargetStart) == 2 && editor->Send(GetTargetEnd) == 3,
+            "minimal replacement keeps the byte count of a shared UTF-8 prefix");
+    const auto checkCaret = [&] {
+        Require(TestEditor::Text(editor) == "严!", "minimal replacement changes the requested Chinese character");
+        TestEditor::RequireSelection(editor, 3, 3, "a trimmed target cannot strand the caret inside a character");
+    };
+    checkCaret();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "中!" && !editor->Send(CanUndo), "undo a one-byte UTF-8 difference");
+    editor->Send(Redo);
+    checkCaret();
+    TestEditor::ResetStream(editor, "a\rXY\nb", 4, 2);
+    const auto marker = editor->Send(MarkerAdd, 1, 0);
+    editor->Send(TargetWholeDocument);
+    const auto inserted = editor->Send(ReplaceTargetMinimal, 5, reinterpret_cast<intptr_t>("a\rZ\nb"));
+    Require(inserted == 1 && editor->Send(GetTargetStart) == 2 && editor->Send(GetTargetEnd) == 3,
+            "the minimal target covers just the changed row body");
+    const auto check = [&] {
+        Require(TestEditor::Text(editor) == "a\rZ\nb" && editor->Send(MarkerLineFromHandle, marker) == 1,
+                "trimming a common prefix and suffix retains the mixed row bookmark");
+    };
+    check();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "a\rXY\nb" && !editor->Send(CanUndo) &&
+                editor->Send(MarkerLineFromHandle, marker) == 1,
+            "one Undo restores the original bookmarked body");
+    editor->Send(Redo);
+    check();
+    editor->Send(MarkerDeleteHandle, marker);
 }
 
 void CheckMixedTargetReplacement(EditorControl* editor) {
@@ -1184,7 +1501,8 @@ void CheckMixedTargetReplacement(EditorControl* editor) {
     }
     TestEditor::ResetStream(editor, "a\rXZY\nb", 5, 2);
     editor->Send(SetTargetRange, 2, 5);
-    Require(editor->Send(ReplaceTargetMinimal, 3, reinterpret_cast<intptr_t>("XZY")) == 0 && !editor->Send(CanUndo),
+    Require(editor->Send(ReplaceTargetMinimal, 3, reinterpret_cast<intptr_t>("XZY")) == 0 && !editor->Send(CanUndo) &&
+                editor->Send(GetTargetStart) == 5 && editor->Send(GetTargetEnd) == 5,
             "an identical minimal replacement leaves no undo step");
     editor->Send(SetTargetRange, 2, 5);
     Require(editor->Send(ReplaceTargetMinimal, 3, reinterpret_cast<intptr_t>("X-Y")) == 1 &&
@@ -1412,6 +1730,60 @@ void CheckLineRangeEnter(EditorControl* editor) {
     }
 }
 
+void CheckSingleRowEnter(EditorControl* editor, Scintilla::EndOfLine mode) {
+    using enum Scintilla::Message;
+    const std::string eol = mode == Scintilla::EndOfLine::Lf ? "\n" : mode == Scintilla::EndOfLine::Cr ? "\r" : "\r\n";
+    enum class Shape { Stream, Adjacent, Lines, Column, VirtualEnd };
+    for (const auto shape : {Shape::Stream, Shape::Adjacent, Shape::Lines, Shape::Column, Shape::VirtualEnd}) {
+        const bool adjacent = shape == Shape::Adjacent;
+        for (const bool reverse : {false, true}) {
+            const auto anchor = reverse ? 2 : 0;
+            const auto caret = adjacent ? 1 : 2 - anchor;
+            TestEditor::ResetStream(editor, "XY", anchor, caret, mode);
+            if (adjacent) editor->Send(AddSelection, 2 - anchor, 1);
+            if (shape == Shape::Lines)
+                editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+            if (shape == Shape::Column) {
+                editor->Send(SetRectangularSelectionAnchor, anchor);
+                editor->Send(SetRectangularSelectionCaret, caret);
+            }
+            if (shape == Shape::VirtualEnd)
+                editor->Send(reverse ? SetSelectionNAnchorVirtualSpace : SetSelectionNCaretVirtualSpace, 0, 3);
+            const auto selectionMode = editor->Send(GetSelectionMode);
+            const auto marker = editor->Send(MarkerAdd, 0, 0);
+            const auto check = [&] {
+                const int count = adjacent ? 2 : 1;
+                Require(TestEditor::Text(editor) == (adjacent ? eol + eol : eol) &&
+                            editor->Send(GetSelections) == count,
+                        "Enter replaces each selected part of the only row with the document EOL");
+                if (editor->Send(MarkerLineFromHandle, marker) != count)
+                    std::println(stderr, "lost bookmark with shape={} eol={}", std::to_underlying(shape),
+                                 std::to_underlying(mode));
+                Require(editor->Send(MarkerLineFromHandle, marker) == count,
+                        "Enter keeps the only row's bookmark on the last new line");
+                for (int i = 0; i < count; ++i) {
+                    const auto position = editor->Send(PositionFromLine, reverse ? count - i : i + 1);
+                    Require(editor->Send(GetSelectionNAnchor, i) == position &&
+                                editor->Send(GetSelectionNCaret, i) == position,
+                            "each original range owns the caret after its own line break");
+                }
+            };
+            editor->Send(NewLine);
+            check();
+            editor->Send(Undo);
+            Require(
+                TestEditor::Text(editor) == "XY" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionMode) == selectionMode && editor->Send(GetSelectionNAnchor, 0) == anchor &&
+                    editor->Send(GetSelectionNCaret, 0) == caret && editor->Send(GetSelections) == (adjacent ? 2 : 1) &&
+                    editor->Send(MarkerLineFromHandle, marker) == 0,
+                "Undo restores the selections and the only row's bookmark before Enter");
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+}
+
 void CheckMixedRowEnter(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto eol = editor->Send(GetEOLMode);
@@ -1424,6 +1796,7 @@ void CheckMixedRowEnter(EditorControl* editor) {
         editor->SetAutoIndent(autoIndent);
         for (const auto mode : {Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::Cr, Scintilla::EndOfLine::CrLf}) {
             editor->Send(SetEOLMode, std::to_underlying(mode));
+            CheckSingleRowEnter(editor, mode);
             CheckLineRangeEnter(editor);
             for (const bool reverse : {false, true}) {
                 TestEditor::ResetStream(editor, "a\rXY\nb", reverse ? 4 : 2, reverse ? 2 : 4);
@@ -1752,7 +2125,9 @@ public:
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
                 CheckSplitCaretDeletion(frame->Editor());
+                CheckFilteredStreamDeletion(frame->Editor());
                 CheckFilteredColumnDeletion(frame->Editor());
+                CheckProtectedColumnDeletion(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckSecondaryLineCharacters(frame->Editor());
                 CheckColumnLineDeletion(frame->Editor());
@@ -1762,7 +2137,10 @@ public:
                 CheckPartialColumnReplacement(frame->Editor());
                 CheckPartialColumnTransform(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
+                CheckReversedTargetReplacement(frame->Editor());
+                CheckTrimmedReplacement(frame->Editor());
                 CheckSingleRowReplacement(frame->Editor());
+                CheckSingleRowExpansion(frame->Editor());
                 CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
                 CheckMixedRowEnter(frame->Editor());

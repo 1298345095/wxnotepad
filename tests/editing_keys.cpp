@@ -9,6 +9,9 @@
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
 #include <wx/ffile.h>
+#ifdef __WXGTK__
+#include <glib-object.h>
+#endif
 #include "steady_stopwatch.h"
 #include <cstdio>
 #include <print>
@@ -84,6 +87,34 @@ void NativeKey(EditorControl* editor, int key, const char* gesture, bool control
     Require(received, "actual private-display key reaches editor");
 #endif
     wxYield();
+}
+void CompositionKeys(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const int key : {WXK_BACK, WXK_DELETE, WXK_RETURN, WXK_TAB, WXK_LEFT, WXK_HOME}) {
+        Reset(editor, "draft", 4);
+        editor->Send(SetSel, 4, 1);
+#ifdef __WXMSW__
+        const auto window = static_cast<HWND>(editor->GetHandle());
+        SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
+#else
+        g_signal_emit_by_name(editor->m_imContext, "preedit-start");
+#endif
+        Require(editor->InputMethodComposing(), "composition starts on the native editor");
+        if (key == WXK_BACK)
+            NativeKey(editor, key, "BackSpace");
+        else
+            Key(editor, key);
+#ifdef __WXMSW__
+        SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+#else
+        g_signal_emit_by_name(editor->m_imContext, "preedit-end");
+#endif
+        Require(!editor->InputMethodComposing() && Text(editor) == "draft" && editor->Send(GetAnchor) == 4 &&
+                    editor->Send(GetCurrentPos) == 1 && !editor->Send(CanUndo),
+                "candidate editing and navigation keys leave the selected document text untouched");
+    }
+    Key(editor, WXK_BACK);
+    Require(Text(editor) == "dt" && editor->Send(CanUndo), "Backspace edits the document again after composition");
 }
 void WordAndLineEditing(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -184,6 +215,152 @@ void ApplicationAccelerators(EditorFrame* frame) {
                 "reserved application bindings must not fall through to unrelated core edits");
     }
     std::puts("PASS: application precedence, exact modifiers and original editing accelerators");
+}
+void ColumnPasteOverOnlyRow(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto mode = editor->Send(GetEOLMode);
+    for (const bool direct : {true, false}) {
+        for (const bool multiple : {false, true}) {
+            const std::string rows = multiple ? "X\nY" : "X";
+            if (!direct) {
+                Reset(editor, rows.c_str(), 0);
+                editor->Send(SetRectangularSelectionAnchor, 0);
+                editor->Send(SetRectangularSelectionCaret, editor->Send(GetLength));
+                editor->Send(Copy);
+            }
+            for (const bool column : {false, true}) {
+                for (const bool reverse : {false, true}) {
+                    Reset(editor, "abc", 0);
+                    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+                    const auto anchor = reverse ? 3 : 0;
+                    const auto caret = reverse ? 0 : 3;
+                    if (column) {
+                        editor->Send(SetRectangularSelectionAnchor, anchor);
+                        editor->Send(SetRectangularSelectionCaret, caret);
+                    } else {
+                        editor->Send(SetSel, anchor, caret);
+                    }
+                    const auto marker = editor->Send(MarkerAdd, 0, 0);
+                    if (direct)
+                        editor->Send(ReplaceRectangular, rows.size(), reinterpret_cast<intptr_t>(rows.data()));
+                    else
+                        editor->Send(Paste);
+                    const auto check = [&] {
+                        Require(Text(editor) == (multiple ? "X\r\nY" : "X") && editor->Send(GetCurrentPos) == 0 &&
+                                    editor->Send(GetAnchor) == 0 && !editor->Send(SelectionIsRectangle),
+                                "column replacement keeps its origin on the first row");
+                        Require(editor->Send(MarkerLineFromHandle, marker) == 0,
+                                "column replacement preserves the only bookmarked row");
+                    };
+                    check();
+                    editor->Send(Undo);
+                    Require(Text(editor) == "abc" && !editor->Send(CanUndo) &&
+                                bool(editor->Send(SelectionIsRectangle)) == column &&
+                                editor->Send(column ? GetRectangularSelectionAnchor : GetAnchor) == anchor &&
+                                editor->Send(column ? GetRectangularSelectionCaret : GetCurrentPos) == caret &&
+                                editor->Send(MarkerLineFromHandle, marker) == 0,
+                            "Undo restores the original directed selection and bookmark");
+                    editor->Send(Redo);
+                    check();
+                    editor->Send(MarkerDeleteHandle, marker);
+                }
+            }
+        }
+    }
+    constexpr char oneRow[] = "中\0Z\r\n\n";
+    for (const bool column : {false, true}) {
+        Reset(editor, "aXYb", 1);
+        if (column) {
+            editor->Send(SetRectangularSelectionAnchor, 3);
+            editor->Send(SetRectangularSelectionCaret, 1);
+        } else {
+            editor->Send(SetSel, 3, 1);
+        }
+        editor->Send(ReplaceRectangular, sizeof(oneRow) - 1, reinterpret_cast<intptr_t>(oneRow));
+        const auto check = [&] {
+            Require(Text(editor) == "a" + std::string(oneRow, sizeof("中\0Z") - 1) + "b" &&
+                        editor->Send(GetCurrentPos) == 1 && editor->Send(GetAnchor) == 1 &&
+                        !editor->Send(SelectionIsRectangle),
+                    "one column row inserts all counted bytes and leaves the caret at its start");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == "aXYb" && !editor->Send(CanUndo) &&
+                    bool(editor->Send(SelectionIsRectangle)) == column && editor->Send(GetAnchor) == 3 &&
+                    editor->Send(GetCurrentPos) == 1,
+                "Undo restores the directed range before single-row column input");
+        editor->Send(Redo);
+        check();
+    }
+    constexpr char counted[] = "\r\nX\0Z\r\r\nY\n";
+    for (const auto eol : {Scintilla::EndOfLine::CrLf, Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::Cr}) {
+        Reset(editor, "abc", 0);
+        editor->Send(SetEOLMode, std::to_underlying(eol));
+        editor->Send(SelectAll);
+        const auto marker = editor->Send(MarkerAdd, 0, 0);
+        editor->Send(ReplaceRectangular, sizeof(counted) - 1, reinterpret_cast<intptr_t>(counted));
+        const std::string separator = eol == Scintilla::EndOfLine::Lf   ? "\n"
+                                      : eol == Scintilla::EndOfLine::Cr ? "\r"
+                                                                        : "\r\n";
+        const auto expected = separator + std::string("X\0Z", 3) + separator + separator + "Y";
+        Require(Text(editor) == expected && editor->Send(MarkerLineFromHandle, marker) == 0,
+                "the empty first row keeps its bookmark and later rows retain counted bytes and document EOLs");
+        editor->Send(Undo);
+        Require(Text(editor) == "abc" && !editor->Send(CanUndo) && editor->Send(MarkerLineFromHandle, marker) == 0,
+                "one Undo restores the only row before a leading empty rectangle row");
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    editor->Send(SetEOLMode, mode);
+}
+void PlainTextOverColumnRow(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto paste = editor->Send(GetMultiPaste);
+    enum class Operation { Replace, PasteOnce, PasteEach, Swap };
+    for (const bool mixed : {false, true}) {
+        const auto input = mixed ? "a\rabc\nb" : "abc";
+        const auto start = mixed ? 2 : 0;
+        const auto line = mixed ? 1 : 0;
+        for (const auto command : {Operation::Replace, Operation::PasteOnce, Operation::PasteEach, Operation::Swap}) {
+            editor->Send(SetMultiPaste,
+                         std::to_underlying(command == Operation::PasteEach ? Scintilla::MultiPaste::Each
+                                                                            : Scintilla::MultiPaste::Once));
+            for (const bool reverse : {false, true}) {
+                Reset(editor, input, 0);
+                editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+                const auto anchor = start + (reverse ? 3 : 0);
+                const auto caret = start + (reverse ? 0 : 3);
+                editor->Send(SetRectangularSelectionAnchor, anchor);
+                editor->Send(SetRectangularSelectionCaret, caret);
+                const auto marker = editor->Send(MarkerAdd, line, 0);
+                if (command == Operation::Replace)
+                    editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+                else if (command == Operation::Swap)
+                    editor->SwapClipboard();
+                else
+                    editor->Send(Paste);
+                const auto check = [&] {
+                    const auto swap = command == Operation::Swap;
+                    Require(Text(editor) == (mixed ? "a\rX\nb" : "X") &&
+                                editor->Send(GetAnchor) == start + (swap && !reverse ? 0 : 1) &&
+                                editor->Send(GetCurrentPos) == start + (swap && reverse ? 0 : 1),
+                            "plain text replaces one rectangular row with the command's selection direction");
+                    Require(editor->Send(MarkerLineFromHandle, marker) == line,
+                            "plain text over a one-row rectangle preserves the original bookmark");
+                };
+                check();
+                editor->Send(Undo);
+                Require(Text(editor) == input && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                            editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                            editor->Send(GetRectangularSelectionCaret) == caret &&
+                            editor->Send(MarkerLineFromHandle, marker) == line,
+                        "Undo restores both corners and the original row");
+                editor->Send(Redo);
+                check();
+                editor->Send(MarkerDeleteHandle, marker);
+            }
+        }
+    }
+    editor->Send(SetMultiPaste, paste);
 }
 void ColumnReplacementHistory(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -780,6 +957,8 @@ void NativeClipboardKeys(EditorFrame* frame) {
     }
     const auto mode = editor->Send(Message::GetEOLMode);
     editor->Send(Message::SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    ColumnPasteOverOnlyRow(editor);
+    PlainTextOverColumnRow(editor);
     ColumnReplacementHistory(editor);
     PasteAtColumnCarets(editor);
     ColumnInputAcrossTabs(editor);
@@ -889,7 +1068,7 @@ void DirectTextInsertion(EditorControl* editor) {
             editor->Send(Undo);
             Require(Text(editor) == "a\nend" && !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 1 &&
                         editor->Send(GetAnchor) == anchor &&
-                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == virtualCaret,
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == (virtualCaret ? 1 : 0),
                     "Undo restores the original directed range or virtual caret");
             editor->Send(Redo);
             check();
@@ -1516,6 +1695,21 @@ void RectangleRowSeparators(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto convert = editor->Send(GetPasteConvertEndings);
     const auto eol = editor->Send(GetEOLMode);
+    constexpr char skipped[] = "\r\n\n中";
+    Reset(editor, "a\nb\nc", 0);
+    editor->Send(ReplaceRectangular, sizeof(skipped) - 1, reinterpret_cast<intptr_t>(skipped));
+    const auto checkOrigin = [&] {
+        Require(editor->Send(GetCurrentPos) == 0 && editor->Send(GetAnchor) == 0,
+                "leading empty rows do not move the rectangle's insertion origin");
+    };
+    Require(Text(editor) == "a\nb\n中c", "the first nonempty column row goes on its own line");
+    checkOrigin();
+    editor->Send(Undo);
+    Require(Text(editor) == "a\nb\nc" && !editor->Send(CanUndo), "Undo removes the inserted column row");
+    checkOrigin();
+    editor->Send(Redo);
+    Require(Text(editor) == "a\nb\n中c", "Redo skips the same two rows");
+    checkOrigin();
     for (const char* original : {"def\nabc", "Wide\niii", "m\n\ttext"}) {
         const auto replace = [&](const char* rows, int length) {
             Reset(editor, original, 1);
@@ -1563,6 +1757,62 @@ void RectangleRowSeparators(EditorControl* editor) {
 void TypeOnSelectedRows(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    const auto overtype = editor->Send(GetOvertype);
+    struct Row {
+        const char* before;
+        int anchor, caret, virtualColumns;
+        char input;
+        const char* after;
+        int newAnchor, newCaret;
+    };
+    for (const auto& row : {Row{"abc", 3, 0, 0, 'Q', "Q", 1, 1}, Row{"中", 0, 0, 0, 'Q', "Q", 1, 1},
+                            Row{"abc", 3, 0, 0, '(', "(abc)", 4, 1}, Row{"abc", 3, 0, 2, '(', "(abc)", 4, 1},
+                            Row{"a\rabc\nb", 5, 2, 2, '(', "a\r(abc)\nb", 6, 3}}) {
+        Reset(editor, row.before, row.caret);
+        editor->Send(SetOvertype, row.anchor == row.caret);
+        editor->Send(SetSel, row.anchor, row.caret);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, row.virtualColumns);
+        const auto line = editor->Send(LineFromPosition, row.caret);
+        const auto marker = editor->Send(MarkerAdd, line, 0);
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = row.input;
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        const auto check = [&] {
+            Require(Text(editor) == row.after && editor->Send(GetCurrentPos) == row.newCaret &&
+                        editor->Send(GetAnchor) == row.newAnchor,
+                    "typing over a row keeps the expected text and caret");
+            Require(editor->Send(MarkerLineFromHandle, marker) == line, "typing over a row keeps its bookmark");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == row.before && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, marker) == line && editor->Send(GetCurrentPos) == row.caret &&
+                    editor->Send(GetAnchor) == row.anchor &&
+                    editor->Send(GetSelectionNAnchorVirtualSpace, 0) == row.virtualColumns,
+                "Undo restores the row and its original selection");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    editor->Send(SetOvertype, overtype);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    Reset(editor, "a\rabc\nb", 2);
+    editor->Send(SetSel, 5, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+    editor->Send(AddSelection, 7, 6);
+    const auto middle = editor->Send(MarkerAdd, 1, 0);
+    wxKeyEvent opening(wxEVT_CHAR);
+    opening.m_keyCode = opening.m_uniChar = '(';
+    opening.SetEventObject(editor);
+    editor->GetEventHandler()->ProcessEvent(opening);
+    Require(Text(editor) == "a\r(abc)\n(b)" && editor->Send(MarkerLineFromHandle, middle) == 1,
+            "multiple enclosures wrap only the physical bytes on each row");
+    editor->Send(Undo);
+    Require(Text(editor) == "a\rabc\nb" && editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 2 &&
+                !editor->Send(CanUndo) && editor->Send(MarkerLineFromHandle, middle) == 1,
+            "Undo restores the secondary virtual endpoint before enclosure");
+    editor->Send(MarkerDeleteHandle, middle);
     for (const bool additional : {false, true}) {
         for (const bool keep : {false, true}) {
             editor->Send(SetAdditionalSelectionTyping, keep);
@@ -1859,11 +2109,12 @@ void EditsWithFilteredSelection(EditorControl* editor) {
     editor->Send(Redo);
     Require(Text(editor) == "abc\ndXYef" && editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 7,
             "Redo follows both typed characters at the main caret");
-    for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
+    for (const std::string unit : {"X", "é", "中", "😀", "\r\n"}) {
         const auto before = "a" + unit + "bc";
         const auto end = static_cast<intptr_t>(unit.size() + 1);
-        for (intptr_t pos = 2; pos < end; ++pos) {
-            for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        for (intptr_t pos = 1; pos < end; ++pos) {
+            for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+                if (pos == 1 && command != Clear) continue;
                 Reset(editor, before.c_str(), 0);
                 editor->Send(SetSel, end + 2, end + 1);
                 editor->Send(AddSelection, pos, pos);
@@ -1872,13 +2123,16 @@ void EditsWithFilteredSelection(EditorControl* editor) {
                 editor->Send(command);
                 const bool keepLine = command == DeleteBackNotLine && unit == "\r\n";
                 Require(Text(editor) == (keepLine ? before : "abc"),
-                        "filtered Backspace acts on a complete character at the main caret");
+                        "filtered deletion acts on a complete character at the main caret");
                 if (keepLine) {
                     Require(!editor->Send(CanUndo), "Backspace without line joining preserves CRLF");
                     continue;
                 }
                 editor->Send(Undo);
-                Require(Text(editor) == before && !editor->Send(CanUndo), "Undo restores the complete character");
+                Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetCurrentPos) == pos && editor->Send(GetSelectionNAnchor, 0) == end + 2 &&
+                            editor->Send(GetSelectionNCaret, 0) == end + 1,
+                        "Undo restores the complete character and both ranges");
                 editor->Send(Redo);
                 Require(Text(editor) == "abc" && editor->Send(GetCurrentPos) == 1,
                         "Redo leaves the caret at the deletion boundary");
@@ -1963,6 +2217,68 @@ void ProtectedReplacements(EditorControl* editor) {
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Y"));
     checkInsertion("Paste", false, [&] { editor->Send(Paste); });
     Require(retained, "stream insertion cannot split a protected span");
+    {
+        const auto typing = editor->Send(GetAdditionalSelectionTyping);
+        const auto overtype = editor->Send(GetOvertype);
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        const auto checkFiltered = [&](const auto& invoke) {
+            for (const auto& [anchor, caret] : {std::pair{7, 4}, std::pair{4, 7}, std::pair{5, 5}}) {
+                if (anchor == caret && !editor->Send(GetOvertype)) continue;
+                Reset(editor, "ABC\nXYZ", 0);
+                editor->Send(SetSel, 2, 1);
+                editor->Send(AddSelection, caret, anchor);
+                editor->Send(StartStyling, 5);
+                editor->Send(SetStyling, 1, protectedStyle);
+                invoke();
+                Require(Text(editor) == "ABC\nXYZ" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetMainSelection) == 1 && editor->Send(GetAnchor) == anchor &&
+                            editor->Send(GetCurrentPos) == caret && editor->Send(GetSelectionNAnchor, 0) == 2 &&
+                            editor->Send(GetSelectionNCaret, 0) == 1,
+                        "rejected main-only input preserves both ranges and their directions");
+            }
+        };
+        for (const bool overwrite : {false, true}) {
+            editor->Send(SetOvertype, overwrite);
+            checkFiltered(type);
+            checkFiltered([&] { editor->Send(FormFeed); });
+            for (const bool reverse : {false, true}) {
+                for (const bool blocked : {false, true}) {
+                    constexpr auto original = "abc\rABC\nXYZ";
+                    Reset(editor, original, 0);
+                    const int anchor = reverse ? 11 : 0;
+                    const int caret = reverse ? 4 : 7;
+                    editor->Send(SetRectangularSelectionAnchor, anchor);
+                    editor->Send(SetRectangularSelectionCaret, caret);
+                    const auto marker = editor->Send(MarkerAdd, 1, 0);
+                    editor->Send(StartStyling, blocked ? 5 : (reverse ? 9 : 1));
+                    editor->Send(SetStyling, 1, protectedStyle);
+                    type();
+                    const auto checkTyped = [&] {
+                        Require(Text(editor) == "abc\rY\nXYZ" && editor->Send(GetSelections) == 1 &&
+                                    !editor->Send(SelectionIsRectangle) && editor->Send(GetCurrentPos) == 5 &&
+                                    editor->Send(MarkerLineFromHandle, marker) == 1,
+                                "only the main row receives input when column typing is disabled");
+                    };
+                    if (!blocked) {
+                        checkTyped();
+                        editor->Send(Undo);
+                    }
+                    Require(Text(editor) == original && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                                editor->Send(MarkerLineFromHandle, marker) == 1 && editor->Send(GetSelections) == 2 &&
+                                editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                                editor->Send(GetRectangularSelectionCaret) == caret,
+                            blocked ? "rejected input preserves both column corners"
+                                    : "Undo restores both column corners");
+                    if (!blocked) {
+                        editor->Send(Redo);
+                        checkTyped();
+                    }
+                }
+            }
+        }
+        editor->Send(SetOvertype, overtype);
+        editor->Send(SetAdditionalSelectionTyping, typing);
+    }
     {
         const auto typing = editor->Send(GetAdditionalSelectionTyping);
         for (const bool keepCarets : {false, true}) {
@@ -2214,6 +2530,49 @@ void ProtectedReplacements(EditorControl* editor) {
     Require(Text(editor) != "  tag  text" && editor->Send(CanUndo),
             "inline Tab remains available beyond protected spaces");
     editor->Send(SetTabIndents, tabIndents);
+    const auto columnEol = editor->Send(GetEOLMode);
+    const auto columnOvertype = editor->Send(GetOvertype);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    enum class Input { Type, Overtype, FormFeed, Enter };
+    for (const auto command : {Input::Type, Input::Overtype, Input::FormFeed, Input::Enter}) {
+        editor->Send(SetOvertype, command == Input::Overtype);
+        for (const bool each : {false, true}) {
+            editor->Send(SetAdditionalSelectionTyping, each);
+            constexpr auto original = "中\nabc";
+            Reset(editor, original, 0);
+            editor->Send(StartStyling, 2);
+            editor->Send(SetStyling, 1, protectedStyle);
+            editor->Send(SetRectangularSelectionAnchor, 0);
+            editor->Send(SetRectangularSelectionCaret, 5);
+            editor->Send(SetSelectionNAnchor, 0, 0);
+            editor->Send(SetSelectionNCaret, 0, 1);
+            Require(editor->Send(GetSelectionNCaret, 0) == 1 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNStart, 1) == 4 && editor->Send(GetSelectionNEnd, 1) == 5,
+                    "only the secondary row splits a protected character");
+            if (command == Input::FormFeed || command == Input::Enter)
+                editor->Send(command == Input::Enter ? NewLine : FormFeed);
+            else
+                type();
+            if (each && command != Input::Enter) {
+                Require(Text(editor) == original && !editor->Send(CanUndo),
+                        "participating column rows must not expand into protected bytes");
+            } else {
+                const auto expected = command == Input::Enter      ? "中\n\nbc"
+                                      : command == Input::FormFeed ? "中\n\fbc"
+                                                                   : "中\nYbc";
+                Require(Text(editor) == expected && editor->Send(GetSelections) == 1,
+                        "a discarded column row cannot block the main replacement");
+                editor->Send(Undo);
+            }
+            Require(Text(editor) == original && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == 0 &&
+                        editor->Send(GetRectangularSelectionCaret) == 5,
+                    "rejection or Undo preserves the original column corners");
+        }
+    }
+    editor->Send(SetEOLMode, columnEol);
+    editor->Send(SetOvertype, columnOvertype);
+    editor->Send(SetAdditionalSelectionTyping, additional);
     constexpr auto input = "aXXb\ncYYd";
     const auto columnInsertion = [&](const char* name, bool protectMain, bool blocked, const auto& invoke) {
         Reset(editor, input, 0);
@@ -2661,6 +3020,7 @@ public:
                 WordAndLineEditing(frame);
                 ApplicationAccelerators(frame);
                 NativeClipboardKeys(frame);
+                CompositionKeys(frame->Editor());
                 ReadOnlyCompletion(frame->Editor());
                 CompletionAtMultipleCarets(frame->Editor());
                 EnterInColumn(frame->Editor());

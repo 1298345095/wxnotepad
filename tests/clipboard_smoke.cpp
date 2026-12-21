@@ -424,7 +424,11 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     Require(Text(editor) == "ab中文\tX12\ncd日本\tY34", "rectangle inserts each Unicode/tab row at the same column");
     undo("ab12\ncd34");
     const auto saved = wxFileName::GetCwd() + "/clipboard-shape-editor.txt";
-    Require(frame->SaveAs(saved).status == SaveStatus::Saved, "save actual rectangle edit result");
+    const auto saveResult = frame->SaveAs(saved);
+    if (saveResult.status != SaveStatus::Saved)
+        std::println(stderr, "Rectangle Save As failed (status {}, path {}): {}", std::to_underlying(saveResult.status),
+                     saved.utf8_string(), saveResult.error.utf8_string());
+    Require(saveResult.status == SaveStatus::Saved, "save actual rectangle edit result");
     {
         wxFFile file(saved, "rb");
         std::string bytes(static_cast<size_t>(file.Length()), '\0');
@@ -2736,6 +2740,31 @@ private:
 };
 
 #ifdef __WXMSW__
+void CheckComposingClipboard(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    peer.OfferText("offer");
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    const auto check = [&](int anchor, auto transfer) {
+        TestEditor::ResetStream(editor, "draft", anchor, 0);
+        SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
+        const bool canPaste = editor->CanPasteText(true);
+        transfer();
+        SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+        Require(!canPaste && Text(editor) == "draft" && !editor->Send(CanUndo) &&
+                    EditorClipboard::ReadPlainText(*editor) == "offer",
+                "clipboard transfers cannot change either side during composition");
+        TestEditor::RequireSelection(editor, anchor, 0, "a blocked transfer keeps the IME target");
+    };
+    check(0, [&] { editor->SwapClipboard(); });
+    check(3, [&] { editor->SwapClipboard(); });
+    check(3, [&] { editor->Send(Paste); });
+    check(3, [&] { editor->Send(Cut); });
+    check(3, [&] { editor->Send(LineCut); });
+    check(0, [&] { editor->Send(CutAllowLine); });
+    editor->SwapClipboard();
+    Require(Text(editor) == "offerdraft", "a caret swap works again after composition");
+}
+
 void CheckDeferredOleDrop(EditorControl* editor) {
     using enum Scintilla::Message;
     auto* target = editor->GetDropTarget();
@@ -2766,6 +2795,18 @@ void CheckDeferredOleDrop(EditorControl* editor) {
         editor->Send(SetReadOnly, 0);
     }
     Require(retained, "a rejected OLE drop cannot request deletion of the source text");
+
+    TestEditor::ResetStream(editor, "draft", 3, 0);
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    auto compose =
+        std::make_shared<std::function<void()>>([window] { SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0); });
+    DeferredText late(compose);
+    target->MSWSetDataSource(late.GetInterface());
+    const auto move = target->OnData(50, 5, wxDragMove);
+    target->MSWSetDataSource(nullptr);
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(!*compose && move == wxDragNone && Text(editor) == "draft" && !editor->Send(CanUndo),
+            "an IME session started during OLE rendering owns the destination");
 
     std::string contents = "left right";
     for (int i = 0; i < 100; ++i)
@@ -3232,6 +3273,30 @@ void CheckPendingPasteBoard(EditorFrame* frame, EditorControl* editor, Peer& pee
     SettleClipboard();
     Require(Text(editor) == "one two" && !editor->Send(CanUndo) && !editor->Send(GetModify),
             "a pending external offer must not make Paste Board import its own copy");
+#ifdef __WXMSW__
+    const auto mode = editor->Send(GetEOLMode);
+    TestEditor::ResetStream(editor, "one two", 3, 0, Scintilla::EndOfLine::Lf);
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
+    peer.OfferText("earlier");
+    board.Changed();
+    SettleClipboard();
+    SettleClipboard();
+    peer.OfferText("external");
+    board.Changed();
+    SettleClipboard();
+    SettleClipboard();
+    const bool untouched = Text(editor) == "one two" && editor->Send(GetAnchor) == 3 &&
+                           editor->Send(GetCurrentPos) == 0 && !editor->Send(CanUndo);
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(untouched, "Paste Board must not move the IME target or append inside a composition");
+    SettleClipboard();
+    SettleClipboard();
+    Require(Text(editor) == "one two\nexternal\n", "Paste Board resumes with one pending append after IME input");
+    editor->Send(Undo);
+    Require(Text(editor) == "one two" && !editor->Send(CanUndo), "the deferred append has its own undo step");
+    editor->Send(SetEOLMode, mode);
+#endif
 }
 
 #ifdef __WXGTK__
@@ -3330,6 +3395,21 @@ void CheckDeferredImports(EditorControl* editor) {
         }
     }
     Require(retained, "clipboard imports skip replaced or newly protected documents without moving the caret");
+#ifdef __WXMSW__
+    TestEditor::ResetStream(editor, "one two", 0, 3);
+    auto callback = std::make_shared<std::function<void()>>();
+    {
+        wxClipboardLocker lock;
+        Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish delayed text before IME");
+    }
+    const auto window = static_cast<HWND>(editor->GetHandle());
+    *callback = [window] { SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0); };
+    const auto result = editor->CapturePasteBoardClipboard();
+    *callback = {};
+    SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+    Require(result == StartupClipboardResult::Deferred && Text(editor) == "one two" && !editor->Send(CanUndo),
+            "Paste Board rechecks composition started during delayed rendering");
+#endif
 }
 
 void ClipboardRoundtrip(EditorFrame* frame, EditorControl* editor, Peer& peer) {
@@ -3751,6 +3831,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
 #endif
 #ifdef __WXMSW__
             CheckDeferredOleDrop(editor);
+            CheckComposingClipboard(editor, peer);
 #endif
             CheckPartialNativeCut(frame, editor, peer);
         }

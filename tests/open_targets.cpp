@@ -226,6 +226,9 @@ void FileTarget(EditorFrame* frame) {
     std::ofstream(folder / "42", std::ios::binary) << contents;
     run("target.txt,42", 12, 12, "42", 0);
     run("prefix target.txt:2:4 suffix", 10, 10, "target.txt", 9);
+    std::filesystem::create_directory(folder / "logs(test");
+    std::ofstream(folder / "logs(test" / "target.txt", std::ios::binary) << contents;
+    run("logs(test/target.txt", 12, 12, "target.txt", 0);
     run("[alt](./target.txt)", 12, 12, "target.txt", 0);
     run("[a](./)[b](./target.txt)", 16, 16, "target.txt", 0);
     run("[alt](target.txt)", 6, 6, "target.txt", 0);
@@ -413,6 +416,16 @@ void Anchor(EditorFrame* frame) {
                                          "URI punctuation is part of the local anchor");
         }
     }
+    for (const std::string name : {"https://example.invalid/page", "www.example.invalid", "part/https://host/next"}) {
+        const auto source = "See #" + name + "\n<i id='" + name + "'>";
+        TestEditor::ResetStream(editor, source.c_str());
+        for (const auto pos : {source.find('#'), source.find('\n') - 1}) {
+            editor->Send(Message::GotoPos, pos);
+            Require(frame->OpenSelection(true), "resolve a local anchor containing a highlighted URL");
+            TestEditor::RequireSelection(editor, source.rfind("id="), source.size() - 1,
+                                         "a highlighted URL inside a fragment keeps the leading hash");
+        }
+    }
     for (const std::string link : {"  '#part;'  ", "<#part;>", " #part; "}) {
         const auto source = link + "\n<i id='part'>\n<i id='part;'>";
         editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
@@ -428,6 +441,49 @@ void Anchor(EditorFrame* frame) {
     NativeSearch::Command(frame, open);
     TestEditor::RequireSelection(editor, markdown.find("id="), markdown.size() - 1,
                                  "a Markdown fragment resolves locally with balanced parentheses");
+    constexpr int incompleteLinks = 32'000;
+    std::string longLine;
+    for (int i = 0; i < incompleteLinks; ++i)
+        longLine += "](";
+    longLine += "[go](#target)\n<i id='target'>";
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(longLine.c_str()));
+    editor->Send(Message::GotoPos, longLine.find("target"));
+    Require(frame->OpenSelection(true), "resolve a fragment after incomplete links");
+    TestEditor::RequireSelection(editor, longLine.rfind("id="), longLine.size() - 1,
+                                 "an incomplete prefix cannot hide a complete Markdown destination");
+    for (const std::string prefix : {"[bad](<#open ", "[bad](<#open\\>text ", "[dir](<#path\\>) "}) {
+        const auto link = prefix + "[go](<#part;two>)\n<i id='part'>\n<i id='part;two'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        for (const auto caret : {link.find("part"), link.find("two")}) {
+            editor->Send(Message::GotoPos, caret);
+            Require(frame->OpenSelection(true), "resolve a bracketed link after an earlier opening bracket");
+            TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                         "an earlier angle bracket cannot consume the current destination");
+        }
+    }
+    for (const auto& [destination, id] :
+         {std::pair{R"(#path\)", R"(path\)"}, std::pair{R"(#path\>item\)", R"(path>item\)"},
+          std::pair{R"(#path\<item\>)", "path<item>"}}) {
+        const auto link = std::string("[go](<") + destination + ">)\n<i id='" + id + "'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        editor->Send(Message::GotoPos, link.find("path"));
+        Require(frame->OpenSelection(true), "resolve a bracketed target with escaped characters");
+        TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                     "a trailing backslash preserves escaped angle brackets inside the target");
+    }
+    for (const auto& [destination, id] :
+         {std::pair{"#part](#inner)", "part](#inner)"}, std::pair{"<#part](#inner)>", "part](#inner)"},
+          std::pair{"<#part](#inner>", "part](#inner"}, std::pair{R"(#part\((#inner))", "part((#inner)"}}) {
+        const auto link =
+            std::string("[one](#first)[two](") + destination + " 'title')\n<i id='inner'>\n<i id='" + id + "'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        for (const auto caret : {link.find("part"), link.find("inner")}) {
+            editor->Send(Message::GotoPos, caret);
+            Require(frame->OpenSelection(true), "resolve a fragment containing a link delimiter");
+            TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                         "a literal ]( inside the destination does not begin another link");
+        }
+    }
     for (const auto& [destination, id] :
          {std::pair{R"(#part\)two)", "part)two"}, std::pair{R"(#part\(two)", "part(two"},
           std::pair{R"(#part\(two\))", "part(two)"}, std::pair{R"(#part(two\)more))", "part(two)more)"}}) {
@@ -493,12 +549,15 @@ void Anchor(EditorFrame* frame) {
                                  "a shorter explicit selection can resolve a different anchor");
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }
-void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::string& expected, intptr_t caret = -1) {
+void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::string& expected, intptr_t caret = -1,
+                       intptr_t anchor = -1) {
     auto* editor = frame->Editor();
     const auto marker = Directory() / "desktop-received";
     std::filesystem::remove(marker);
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
-    editor->Send(Message::SetSel, caret < 0 ? 0 : caret, caret < 0 ? static_cast<intptr_t>(input.size()) : caret);
+    if (anchor < 0) anchor = caret < 0 ? 0 : caret;
+    if (caret < 0) caret = std::ssize(input);
+    editor->Send(Message::SetSel, anchor, caret);
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Tools", "Open File, Folder, Link, etc."));
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!std::filesystem::exists(marker) && std::chrono::steady_clock::now() < deadline) {
@@ -511,8 +570,7 @@ void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::
         std::println(stderr, "desktop received [{}] expected [{}]", received.c_str(), expected.c_str());
     Require(received == expected + "\n", "desktop association receives exact independently specified target");
     Require(TestEditor::Text(frame) == input, "desktop action preserves source bytes");
-    TestEditor::RequireSelection(editor, caret < 0 ? 0 : caret, caret < 0 ? static_cast<intptr_t>(input.size()) : caret,
-                                 "desktop action preserves source selection");
+    TestEditor::RequireSelection(editor, anchor, caret, "desktop action preserves source selection");
     std::println("PASS: desktop input {} -> {}", input.c_str(), expected.c_str());
 }
 void MailTargets(EditorFrame* frame) {
@@ -521,15 +579,62 @@ void MailTargets(EditorFrame* frame) {
                       "mailto:reader@example.invalid?subject=test%20value");
     std::puts("PASS: real mailto handler preserves bare email and explicit mail URI bytes");
 }
+void CheckSchemeBounds(EditorFrame* frame) {
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    auto* editor = frame->Editor();
+    bool correct = true;
+    for (const int length : {1, 2, 3, 30, 31, 32, 33, 64}) {
+        const auto address = std::string(length, 'a') + "://host/first,second";
+        for (const auto& prefix : {std::string{}, std::string{"See "}, std::string{"https://example.invalid "}}) {
+            const auto input = prefix + address;
+            const auto first = static_cast<intptr_t>(prefix.size());
+            const auto caret = first + length + 4;
+            TestEditor::ResetStream(editor, input.c_str(), caret, caret);
+            Require(frame->OpenSelection(true), "resolve the indicator without shell dispatch");
+            const bool marked = editor->Send(Message::IndicatorValueAt, link, caret);
+            const auto start = editor->Send(Message::IndicatorStart, link, caret);
+            const auto end = editor->Send(Message::IndicatorEnd, link, caret);
+            const bool valid = length >= 2 && length <= 32;
+            if (marked != valid || (marked && (start != first || end != std::ssize(input)))) {
+                std::println(stderr, "scheme length {} at {} marked={} span={}..{}", length, first, marked, start, end);
+                correct = false;
+            }
+        }
+    }
+    Require(correct, "measure only the scheme name and never turn a long name into a different short scheme");
+}
 void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& extension,
                    bool standardSchemes = false) {
     const auto run = [frame](const std::string& input, const std::string& expected, intptr_t caret = -1) {
         DesktopTargetCase(frame, input, expected, caret);
     };
     const auto protocol = scheme.utf8_string();
+    // Exercise a plain-text command before the event loop can paint the new URL.
+    auto* editor = frame->Editor();
+    CheckSchemeBounds(frame);
+    const auto address = protocol + "://host/path(one)";
+    const auto sentence = "See (" + address + ").";
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(sentence.c_str()));
+    const auto first = sentence.find(address);
+    editor->Send(Message::SetSel, first, first);
+    Require(frame->OpenSelection(true), "check a URL without opening a browser");
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    Require(editor->Send(Message::IndicatorValueAt, link, first) &&
+                editor->Send(Message::IndicatorStart, link, first) == static_cast<intptr_t>(first) &&
+                editor->Send(Message::IndicatorEnd, link, first) == static_cast<intptr_t>(first + address.size()),
+            "the command resolves a complete plain-text URL before paint");
     run(protocol + "://host:4321/path%20name", protocol + "://host:4321/path%20name");
+    run("[" + protocol + "://[2001:db8::1]/path]next", protocol + "://[2001:db8::1]/path", 3);
+    const auto nested = protocol + "://host/one," + protocol + "://host/two";
+    run(nested + "\tmore", nested, std::ssize(nested));
+    run(nested, nested, std::ssize(nested));
+    const auto parameters = protocol + "://host/one;v=2";
+    run(parameters + "\r\nnext", parameters, std::ssize(parameters));
+    run(parameters + " after", parameters, std::ssize(parameters));
     run("[alt](" + protocol + "://host/selected%20target.txt)", protocol + "://host/selected%20target.txt", 12);
     run(protocol + "://host/path(one)", protocol + "://host/path(one)");
+    run(sentence, address, 10);
+    run(protocol + "://host/one,two).", protocol + "://host/one,two", 5);
     run("[alt](" + protocol + "://host/path(one))", protocol + "://host/path(one)", 12);
     run("[alt](" + protocol + "://host/page\nunrelated)", protocol + "://host/page", 12);
     run("[alt](" + protocol + "://host/path;v=2 \"Read more\")", protocol + "://host/path;v=2", 12);
@@ -543,10 +648,20 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
         run("[alt](https://example.invalid/path(one))", "https://example.invalid/path(one)", 12);
         run("prefix(https://example.invalid/target", "https://example.invalid/target");
         run("//example.invalid/path%20name", "http://example.invalid/path%20name");
-        run("//example.invalid/next?url=https://other.invalid/page",
-            "http://example.invalid/next?url=https://other.invalid/page");
+        const std::string mail = "mailto:reader@example.invalid?body=https://other.invalid/Page";
+        run(mail, mail, mail.find("other"));
+        DesktopTargetCase(frame, mail, "https://other.invalid/Page", std::ssize(mail), mail.find("https"));
+        const std::string relative = "//example.invalid/next?url=https://other.invalid/page";
+        run(relative, "http:" + relative);
+        const auto sentenceWithLink = "See " + relative + " here";
+        run(sentenceWithLink, "http:" + relative, sentenceWithLink.find("other"));
+        run("//https://other.invalid/page", "https://other.invalid/page", 6);
         run("www.example.invalid/next?url=https://other.invalid/page",
             "http://www.example.invalid/next?url=https://other.invalid/page");
+        const std::string mixed = "WwW.example.invalid/Next?url=https://other.invalid/Page";
+        run(mixed, "http://" + mixed);
+        run(mixed, "http://" + mixed, mixed.find("other"));
+        run("WWW.example.invalid:1234/Path?q=A@B", "http://WWW.example.invalid:1234/Path?q=A@B");
         run("www.example.invalid/path", "http://www.example.invalid/path");
         run("www.example.invalid:1234/path?q=a@b", "http://www.example.invalid:1234/path?q=a@b");
         run("www.reader@example.invalid", "mailto:www.reader@example.invalid");
@@ -565,7 +680,6 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
     const auto marker = Directory() / "desktop-received";
     std::filesystem::remove(marker);
     const auto uri = protocol + "://host/has-no-containing-folder";
-    auto* editor = frame->Editor();
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(uri.c_str()));
     editor->Send(Message::SetSel, 0, static_cast<intptr_t>(uri.size()));
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Tools", "Open Containing Folder"));

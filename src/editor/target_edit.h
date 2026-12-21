@@ -40,6 +40,10 @@ public:
     TargetEditGroup(const TargetEditGroup&) = delete;
     TargetEditGroup& operator=(const TargetEditGroup&) = delete;
 
+    bool Enclose(intptr_t start, intptr_t end, std::string_view prefix, std::string_view suffix) const;
+    bool RemoveEnclosure(const Scintilla::CharacterRangeFull& opening,
+                         const Scintilla::CharacterRangeFull& closing) const;
+
     bool Insert(intptr_t position, std::string_view text) const {
         using enum Scintilla::Message;
         editor_.Send(SetTargetRange, position, position);

@@ -4,6 +4,10 @@
 #include "editor/native_byte_history.h"
 #include "editor/platform/core_headers.h"
 #include "editor/platform/text_drop_position.h"
+#ifdef __WXMSW__
+#include "PerLine.h"
+#include "UndoHistory.h"
+#endif
 #include <span>
 #include <utility>
 #include <vector>
@@ -17,6 +21,7 @@ class GtkTextDragDrop;
 
 class EditorControl::Core final : public Scintilla::Internal::ScintillaBase {
     friend struct EditorCoreObservation;
+    friend class TargetEditGroup;
 
 public:
     Core(EditorControl& window, int selectionOptions);
@@ -45,6 +50,7 @@ public:
     void SetInitialNativeBytes(NativeByteSnapshot ranges) { nativeBytes_.Reset(std::move(ranges)); }
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
     bool IsNativeTrailByte(intptr_t position);
+    bool IsNativeContinuation(Sci::Position position) override { return window_.IsNativeTrailByte(position); }
     intptr_t Gb18030Boundary(intptr_t position, int direction);
     bool IsNativeWordRange(intptr_t start, std::optional<intptr_t> end);
     std::pair<intptr_t, intptr_t> BlockCommentRange(intptr_t position, int commentStyleLast);
@@ -67,6 +73,7 @@ public:
     std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
     void ClipboardSelection(Scintilla::Internal::SelectionText& text, bool wholeCharacters = false) const;
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const;
+    Scintilla::Internal::SelectionSegment ReplacementTarget() const noexcept;
     intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
     void RequestDamage(const wxRect* rect) noexcept;
@@ -79,7 +86,8 @@ public:
     void RestoreNativeRectangleRanges(bool refreshStyles = false);
     void FlushPendingUIUpdate() { NotifyUpdateUI(); }
     void DpiChanged();
-    void Character(std::string_view text);
+    bool CommitImeText(std::string_view encoded);
+    void Character(std::string_view text, Scintilla::CharacterSource source = Scintilla::CharacterSource::DirectInput);
 #ifdef __WXMSW__
     // Original main-range Korean dictionary conversion; false reports an unavailable service.
     bool ConvertHanja();
@@ -140,13 +148,15 @@ public:
     void SyncSystemCaret();
 #ifdef __WXMSW__
     void RenderingSettingsChanged(bool force);
-    bool InputMethodComposing() const noexcept { return imeComposing_; }
+    bool InputMethodComposing() const noexcept { return imeComposing_ || pdoc->TentativeActive(); }
     std::optional<intptr_t> ImeMessage(unsigned message, uintptr_t wParam, intptr_t& lParam);
 #endif
     void RepairFoldSelection();
     void RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines);
     void SyncEditedColumn();
     bool RealizeCompletionCaret();
+    enum class CompletionSource { List, Word };
+    intptr_t ShowCompletion(uintptr_t entered, intptr_t listParam, CompletionSource source = CompletionSource::List);
     void MergeStreamCaretsAfterEdit();
     void UpdateVisualBraceMatching();
 
@@ -169,12 +179,14 @@ private:
     bool InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator);
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
-    bool BackspaceAtCarets() const noexcept {
-        // DelCharBack filters secondary selections before deciding
-        // whether to remove selected text or the preceding character.
+    decltype(auto) WithSelectionDeletion(const auto& erase);
+    bool DeletingAtCarets() const noexcept {
+        // Decide between selected text and adjacent characters using only
+        // the ranges that survive filtering for Delete and Backspace.
         return !additionalSelectionTyping && !sel.IsRectangular() ? sel.RangeMain().Empty() : sel.Empty();
     }
     int ApplyBackspace(Scintilla::Message message);
+    void FollowWidenedLineStarts();
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     void RepairAfterDeletion(Sci::Line previousLineCount);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
@@ -183,6 +195,7 @@ private:
     int TabAtCarets(Scintilla::Message message);
     enum class ReplacementRange { Target, Selection };
     bool PrepareVirtualInsertions(bool multiple);
+    void ReserveInsertionHistory(std::span<Scintilla::Internal::SelectionRange* const> ranges, bool overtype);
     bool PrepareVirtualIndentation(Scintilla::Internal::SelectionPosition pos,
                                    ReplacementRange source = ReplacementRange::Selection);
     void PadSharedIndentation(const std::vector<Scintilla::Internal::SelectionRange*>& ranges,
@@ -214,7 +227,7 @@ private:
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
     void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
-    intptr_t ShowCompletion(uintptr_t entered, intptr_t listParam);
+    void CompleteEachCall(size_t entered, std::string_view label);
     Sci::Position CompletionPrefixStart(Sci::Position end, uintptr_t entered) const;
     bool PlanSingleCompletion(uintptr_t entered, std::string_view label,
                               std::vector<Scintilla::Internal::SelectionPosition>& separators) const;
@@ -222,8 +235,8 @@ private:
         Selection,
         SelectionEach,
         CutLines,
-        Insert,
-        InsertMain,
+        InsertFiltered, // Drop secondary rows before replacing the main one.
+        InsertMain,     // Insert once, but clear the participating ranges first.
         InsertEach,
         MapText,
         MapUnion,
@@ -240,9 +253,10 @@ private:
         return sel.selType == SelTypes::stream || (sel.selType == SelTypes::lines && sel.Count() > 1);
     }
     bool FiltersStreamRanges(StreamEdit edit) const noexcept {
+        if (edit == StreamEdit::InsertFiltered) return true;
         return !additionalSelectionTyping &&
-               (edit == StreamEdit::Selection || edit == StreamEdit::CutLines || edit == StreamEdit::Insert ||
-                edit == StreamEdit::InsertMain || edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
+               (edit == StreamEdit::Selection || edit == StreamEdit::CutLines || edit == StreamEdit::InsertMain ||
+                edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
     }
     struct AdjustedRanges {
         std::vector<Scintilla::Internal::SelectionRange> ranges;
@@ -280,6 +294,10 @@ private:
     class TextDropTarget;
     class CallTipPopup;
     void DestroyCallTipWindow() noexcept;
+    bool insertingImePhrase_ = false;
+    bool ImeEditProtected(size_t characters) const;
+    bool InsertImeCharacters(std::string_view encoded, Scintilla::CharacterSource source,
+                             std::span<const unsigned char> indicators);
     Scintilla::Internal::SelectionPosition DropPositionAt(int x, int y);
     void ShowDropFeedback(int x, int y);
     void ClearDropFeedback();
@@ -287,7 +305,18 @@ private:
     void DestroySystemCaret();
     bool UsesInlineIme() const noexcept;
     intptr_t InlineComposition(uintptr_t flags);
-    void InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
+    void UndoImePreedit();
+    struct ImePreedit {
+        Scintilla::Internal::Selection selection;
+        std::vector<Scintilla::Internal::LineMarkers::SavedLine> markers;
+        std::unique_ptr<Scintilla::Internal::UndoHistory> history =
+            std::make_unique<Scintilla::Internal::UndoHistory>();
+        std::optional<uintptr_t> changeHistory;
+        NativeByteHistory nativeBytes;
+    };
+    std::unique_ptr<ImePreedit> preedit_;
+    bool PositionImeCarets(std::wstring_view text, intptr_t cursor);
+    bool InsertImeText(std::wstring_view text, Scintilla::CharacterSource source,
                        std::span<const unsigned char> indicators = {});
     bool imeComposing_ = false;
     void* systemCaretBitmap_ = nullptr;
@@ -302,17 +331,29 @@ private:
     int KeyCommand(Scintilla::Message message) override;
     int ApplyKeyCommand(Scintilla::Message message);
     int RunPreparedKeyCommand(Scintilla::Message message);
-    void TypeCharacter(std::string_view text);
+    struct TypedEnclosure {
+        NativeByteRanges shifted;
+        Sci::Position start = Sci::invalidPosition;
+        NativeTextCopy prepared;
+    };
+    void TypeCharacter(std::string_view text, Scintilla::CharacterSource source, TypedEnclosure* prepared = nullptr);
     void CancelStaleCompletion();
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
-    bool ReplaceMainText(std::string_view text);
+    bool TryReplaceColumnRow(std::string_view rows);
+    void ReserveMultipleReplacements(size_t insertions,
+                                     std::optional<Scintilla::Internal::SelectionSegment> first = {});
+    void ReserveClearSelection(bool keepAdditional, std::optional<std::string_view> columnRows = {},
+                               size_t separators = 0);
+    bool ReplaceMainText(std::string_view text, PasteShape shape = PasteShape::stream);
     Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text,
                                        ReplacementRange source = ReplacementRange::Selection);
     std::optional<Sci::Position> TryInsertBeforeRemoval(ReplacementRange source, std::string_view text);
     Scintilla::Internal::SelectionSegment StreamReplacementRange(bool keepAdditional) const;
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
+    int ApplyTab();
+    void ReserveIndentEdits(Scintilla::Message message);
     int ApplyIndent(Scintilla::Message message);
 
     EditorControl& window_;
@@ -329,15 +370,17 @@ private:
         NativeByteRange range;
         std::vector<unsigned char> overlaps;
     } gb18030Index_{};
-    enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces };
+    enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces, CompletionPrefix };
     KeyInsertion keyInsertion_ = KeyInsertion::None;
     std::span<Scintilla::Internal::SelectionPosition> trackedSeparators_;
-    NativeByteRanges* typedEnclosure_ = nullptr;
+    TypedEnclosure* typedEnclosure_ = nullptr;
+    std::vector<NativeTextCopy>* rangeEnclosures_ = nullptr;
     std::optional<EditTarget> dragSource_;
     struct DropPreparation;
     const DropPreparation* pendingDrop_ = nullptr;
     bool DragSourceUnchanged() const;
     Scintilla::Internal::SelectionRange DragRange() const;
+    bool CanReceiveText() const noexcept { return !pdoc->IsReadOnly() && !window_.InputMethodComposing(); }
     bool DropTextAt(TextDropPosition target, std::string_view text, bool move);
     int verticalWheel_ = 0;
     int horizontalWheel_ = 0;

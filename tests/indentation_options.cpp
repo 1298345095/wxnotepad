@@ -328,12 +328,131 @@ void OverlappingBackspace(EditorControl* editor) {
     }
     editor->Send(SetBackSpaceUnIndents, saved);
 }
+void VirtualBackspace(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto saved = editor->Send(GetBackSpaceUnIndents);
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->SetIndentationWidths(4, 4);
+    editor->Send(SetUseTabs, 0);
+    for (const bool reverse : {false, true}) {
+        const int index = reverse ? 1 : 0;
+        const auto check = [&](const char* text, int end, int physical, Message command, const char* expected,
+                               int after, int space) {
+            const int first = reverse ? physical : end;
+            const int second = reverse ? end : physical;
+            Reset(editor, text, first, first);
+            editor->Send(AddSelection, second, second);
+            editor->Send(SetSelectionNAnchorVirtualSpace, index, 3);
+            editor->Send(SetSelectionNCaretVirtualSpace, index, 3);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty),
+                    "physical and virtual carets start independently");
+            const auto matches = [&] {
+                if (NativeSearch::Text(editor) != expected || editor->Send(GetSelections) != (space ? 2 : 1))
+                    return false;
+                const int remaining = space ? index : 0;
+                return editor->Send(GetSelectionEmpty) && editor->Send(GetMainSelection) == (space ? 1 : 0) &&
+                       editor->Send(GetSelectionNCaret, remaining) == after &&
+                       editor->Send(GetSelectionNCaret, space ? 1 - index : 0) == after &&
+                       !editor->Send(GetSelectionNCaretVirtualSpace, space ? 1 - index : 0) &&
+                       editor->Send(GetSelectionNCaretVirtualSpace, remaining) == space &&
+                       editor->Send(GetSelectionNAnchorVirtualSpace, remaining) == space;
+            };
+            editor->Send(command);
+            Require(matches(), "Backspace moves virtual carets without an extra physical deletion");
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == text && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaret, index) == end &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, index) == 3 &&
+                        editor->Send(GetSelectionNAnchorVirtualSpace, index) == 3 &&
+                        editor->Send(GetSelectionNCaret, 1 - index) == physical &&
+                        !editor->Send(GetSelectionNCaretVirtualSpace, 1 - index),
+                    "Undo restores the original virtual and physical carets");
+            editor->Send(Redo);
+            Require(matches(), "Redo repeats only the physical deletion and virtual movement");
+        };
+        editor->Send(SetBackSpaceUnIndents, 0);
+        check("abc\nxyz", 3, 4, DeleteBack, "abcxyz", 3, 0);
+        check("abc\r\nxyz", 3, 5, DeleteBack, "abcxyz", 3, 0);
+        check("abc\n", 3, 4, DeleteBack, "abc", 3, 2);
+        for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+            editor->Send(SetBackSpaceUnIndents, 0);
+            check("abc\nxyz", 3, 3, command, "ab\nxyz", 2, 2);
+            editor->Send(SetBackSpaceUnIndents, 2);
+            check("abc     ", 8, 8, command, "abc ", 4, 2);
+            editor->Send(SetBackSpaceUnIndents, 1);
+            check("      \nxyz", 6, 6, command, "    \nxyz", 4, 2);
+            check("      \nxyz", 6, 2, command, "    \nxyz", 4, 2);
+            check("a\r      \nxyz", 8, 8, command, "a\r    \nxyz", 6, 2);
+            check("a\r      \nxyz", 8, 4, command, "a\r    \nxyz", 6, 2);
+        }
+    }
+    for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        constexpr auto original = "a\r      \nxyz";
+        Reset(editor, original, 2, 2);
+        editor->Send(AddSelection, 8, 8);
+        editor->Send(AddSelection, 8, 8);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 2, 1);
+        editor->Send(SetSelectionNCaretVirtualSpace, 2, 1);
+        const bool join = command == DeleteBack;
+        editor->Send(command);
+        History(editor, join ? "a    \nxyz" : "a\r    \nxyz", original);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                    editor->Send(GetSelectionNCaret, 0) == (join ? 1 : 2) &&
+                    editor->Send(GetSelectionNCaret, 1) == (join ? 5 : 6) &&
+                    !editor->Send(GetSelectionNCaretVirtualSpace, 1),
+                "the row-start caret follows the original break and the last virtual column reaches the new end");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 2) == 1,
+                "Undo restores the row start and the original single virtual column");
+    }
+    editor->Send(SetBackSpaceUnIndents, saved);
+    editor->Send(SetVirtualSpaceOptions, options);
+}
 void CoincidentBackTab(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetIndentationWidths(4, 2);
     editor->Send(SetTabIndents, 1);
     editor->Send(SetUseTabs, 0);
     editor->Send(SetAdditionalSelectionTyping, 1);
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const bool mixed : {false, true}) {
+        const auto original = mixed ? "a\r      \nend" : "a\n      \nend";
+        for (const bool tabs : {true, false}) {
+            editor->Send(SetUseTabs, tabs);
+            const auto expected =
+                tabs ? (mixed ? "a\r\t\nend" : "a\n\t\nend") : (mixed ? "a\r    \nend" : "a\n    \nend");
+            const auto end = tabs ? 3 : 6;
+            for (const int index : {0, 1}) {
+                const int first = index ? 4 : 8;
+                const int second = index ? 8 : 4;
+                Reset(editor, original, first, first);
+                editor->Send(AddSelection, second, second);
+                editor->Send(SetSelectionNAnchorVirtualSpace, index, 5);
+                editor->Send(SetSelectionNCaretVirtualSpace, index, 5);
+                editor->Send(BackTab);
+                History(editor, expected, original);
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetSelectionNCaret, index) == end &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, index) == 4 &&
+                            editor->Send(GetSelectionNAnchorVirtualSpace, index) == 4 &&
+                            editor->Send(GetSelectionNCaret, 1 - index) == end &&
+                            !editor->Send(GetSelectionNCaretVirtualSpace, 1 - index),
+                        "BackTab dedents once and moves the virtual caret to the preceding tab stop");
+                editor->Send(Undo);
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetSelectionNCaret, index) == 8 &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, index) == 5 &&
+                            editor->Send(GetSelectionNCaret, 1 - index) == 4,
+                        "Undo restores the shared indentation and both BackTab carets");
+            }
+        }
+    }
+    editor->Send(SetVirtualSpaceOptions, options);
     for (const bool dedent : {false, true}) {
         const auto original = dedent ? "      abcdef\nXYZ" : "abcdefghi\nXYZ";
         const int first = dedent ? 2 : 5;
@@ -379,12 +498,122 @@ void CoincidentBackTab(EditorControl* editor) {
         History(editor, back ? "abcdfghi" : "   abc", original);
     }
 }
-void MixedEndingIndent(EditorControl* editor) {
+void ReplaceOnlyRowWithTab(EditorControl* editor, bool rectangle, bool reverse) {
+    using enum Scintilla::Message;
+    const auto anchor = reverse ? 3 : 0;
+    const auto caret = reverse ? 0 : 3;
+    for (const bool tabIndents : {false, true}) {
+        editor->Send(SetTabIndents, tabIndents);
+        for (const bool literal : {false, true}) {
+            editor->Send(SetUseTabs, literal);
+            Reset(editor, "abc", anchor, caret);
+            if (rectangle) {
+                editor->Send(SetRectangularSelectionAnchor, anchor);
+                editor->Send(SetRectangularSelectionCaret, caret);
+            }
+            const auto marker = editor->Send(MarkerAdd, 0, 1);
+            const std::string padding = tabIndents ? "  " : literal ? "\t" : "    ";
+            const auto check = [&] {
+                Require(editor->Send(MarkerLineFromHandle, marker) == 0 && NativeSearch::Text(editor) == padding &&
+                            editor->Send(GetSelectionEmpty) && editor->Send(GetCurrentPos) == std::ssize(padding),
+                        "Tab replaces the only row and retains its bookmark and final caret");
+            };
+            editor->Send(Tab);
+            check();
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == "abc" && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetAnchor) == anchor && editor->Send(GetCurrentPos) == caret &&
+                        editor->Send(MarkerLineFromHandle, marker) == 0,
+                    "Undo restores the only row, selection direction and bookmark before Tab");
+            editor->Send(Redo);
+            check();
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+}
+
+void AdjacentIndentReplacements(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetIndentationWidths(4, 2);
+    editor->Send(SetTabIndents, 1);
+    for (const bool literal : {true, false}) {
+        editor->Send(SetUseTabs, literal);
+        for (const bool reverse : {true, false}) {
+            Reset(editor, "XY!", reverse ? 2 : 0, 1);
+            editor->Send(AddSelection, 1, reverse ? 0 : 2);
+            editor->Send(Tab);
+            const auto check = [&] {
+                Require(NativeSearch::Text(editor) == (literal ? "  \t!" : "    !") &&
+                            editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetSelectionNCaret, reverse) == 2 &&
+                            editor->Send(GetSelectionNCaret, !reverse) == (literal ? 3 : 4),
+                        "adjacent Tab replacements keep both indentation stops in either creation order");
+            };
+            check();
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == "XY!" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNAnchor, 0) == (reverse ? 2 : 0) &&
+                        editor->Send(GetSelectionNAnchor, 1) == (reverse ? 0 : 2),
+                    "one Undo restores the adjacent selections and their directions");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    // One indentation step can cross several hard tab stops.
+    editor->SetIndentationWidths(4, 6);
+    editor->Send(SetUseTabs, 1);
+    Reset(editor, "XY!\nAB!", 2, 1);
+    editor->Send(AddSelection, 5, 4);
+    editor->Send(AddSelection, 1, 0);
+    editor->Send(AddSelection, 5, 6);
+    editor->Send(Tab);
+    History(editor, "\t  \t\t!\n\t  \t\t!", "XY!\nAB!");
+    Require(editor->Send(GetSelections) == 4 && editor->Send(GetSelectionNCaret, 0) == 5 &&
+                editor->Send(GetSelectionNCaret, 1) == 10 && editor->Send(GetSelectionNCaret, 2) == 3 &&
+                editor->Send(GetSelectionNCaret, 3) == 12,
+            "Tab extends each row independently and retains both stops in creation order");
+}
+
+void MixedEndingIndent(EditorControl* editor) {
+    using enum Scintilla::Message;
+    AdjacentIndentReplacements(editor);
+    editor->SetIndentationWidths(4, 2);
+    for (const bool reverse : {false, true}) {
+        ReplaceOnlyRowWithTab(editor, false, reverse);
+        ReplaceOnlyRowWithTab(editor, true, reverse);
+    }
     editor->Send(SetUseTabs, 0);
     editor->Send(SetTabIndents, 1);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "abc", reverse ? 3 : 0, reverse ? 0 : 3);
+        editor->Send(AddSelection, 3, 3);
+        const auto mark = editor->Send(MarkerAdd, 0, 1);
+        editor->Send(Tab);
+        const auto check = [&] {
+            Require(editor->Send(MarkerLineFromHandle, mark) == 0 && NativeSearch::Text(editor) == "    " &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                        editor->Send(GetCurrentPos) == 4,
+                    "Tab retains the only row's bookmark with a trailing caret");
+        };
+        check();
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "abc" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == (reverse ? 3 : 0) &&
+                    editor->Send(GetSelectionNCaret, 0) == (reverse ? 0 : 3) && editor->Send(GetCurrentPos) == 3 &&
+                    editor->Send(MarkerLineFromHandle, mark) == 0,
+                "Undo restores the directed full selection, trailing caret and bookmark");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, mark);
+    }
     for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {
+        Reset(editor, "    ", 2, 2);
+        const auto only = editor->Send(MarkerAdd, 0, 1);
+        editor->Send(command);
+        History(editor, command == Tab || command == LineIndent ? "      " : "  ", "    ");
+        Require(editor->Send(MarkerLineFromHandle, only) == 0,
+                "rewriting the only row's indentation keeps its bookmark across Undo and Redo");
+        editor->Send(MarkerDeleteHandle, only);
         constexpr auto original = "A\r    \nB";
         Reset(editor, original, 3, 3);
         const auto row = editor->Send(MarkerAdd, 1, 1);
@@ -1073,6 +1302,7 @@ public:
                 MixedEndingIndent(editor);
                 CoincidentBackTab(editor);
                 OverlappingBackspace(editor);
+                VirtualBackspace(editor);
                 RectangleTab(editor);
                 VirtualTab(editor);
                 NativeTabStops(frame, directory / "native.txt");

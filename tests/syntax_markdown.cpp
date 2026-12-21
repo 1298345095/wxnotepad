@@ -334,6 +334,36 @@ void LinkTargets(EditorFrame* frame) {
         checkDelimiters();
     }
 }
+void NativeUrlRanges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto link = std::to_underlying(Scintilla::IndicatorNumbers::Link);
+    bool correct = true;
+    const auto check = [&](const std::string& text, intptr_t first, intptr_t last) {
+        const auto lead = static_cast<intptr_t>(text.find('\x81'));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        Require(editor->IsNativeTrailByte(lead + 1), "URL fixture contains one retained GBK pair");
+        editor->Send(Colourise, 0, -1);
+        const auto begin = editor->Send(IndicatorStart, link, first);
+        const auto end = editor->Send(IndicatorEnd, link, first);
+        if (!editor->Send(IndicatorValueAt, link, first) || begin != first || end != last) {
+            std::println(stderr, "GBK trail '{}' at {}: link {}..{}, expected {}..{}", text[lead + 1], lead + 1, begin,
+                         end, first, last);
+            correct = false;
+        }
+    };
+    for (const char trail : {']', '[', '\\', '|', '^'}) {
+        const auto address = std::string("https://host/\x81") + trail + "/path";
+        check(address + "]next", 0, std::ssize(address));
+    }
+    for (const auto* address : {"https://host/path", "WWW.example.invalid/path"}) {
+        const auto text = std::string("\x81w") + address;
+        check(text, 2, std::ssize(text));
+    }
+    EditorCoreObservation::SetNativeText(*editor, "\x81Www.example.invalid", {{0, 2}});
+    editor->Send(Colourise, 0, -1);
+    Require(correct && !editor->Send(IndicatorValueAt, link, 1),
+            "GBK trail bytes cannot delimit, extend or introduce a link");
+}
 void NativeLinkDelimiters(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -343,6 +373,7 @@ void NativeLinkDelimiters(EditorFrame* frame) {
     Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, std::nullopt, false, 0, 0).status ==
                 OpenStatus::Opened,
             "open a GBK document with inline links");
+    NativeUrlRanges(editor);
     const std::string plain = "\x81](#part;two)\n<i id='part;two'>";
     EditorCoreObservation::SetNativeText(*editor, plain, {{0, 2}});
     const auto caret = static_cast<intptr_t>(plain.find("part"));
@@ -360,6 +391,18 @@ void NativeLinkDelimiters(EditorFrame* frame) {
                                      "a trail byte cannot escape the closing title delimiter");
     }
 #ifdef __WXMSW__
+    // GBK 81 7C and 81 60 contain the two ASCII-looking token delimiters.
+    for (const auto& [trail, character] : {std::pair{'|', "亅"}, std::pair{'`', "乣"}}) {
+        const auto text = std::string("#left\x81") + trail + "right\n<i id='left" + character + "right'>";
+        const auto lead = static_cast<intptr_t>(text.find('\x81'));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        for (const auto pos : {text.find("left"), text.find("right")}) {
+            editor->Send(GotoPos, pos);
+            Require(frame->OpenSelection(true), "resolve the complete native fragment on either side of a GBK pair");
+            TestEditor::RequireSelection(editor, text.find("id="), text.size() - 1,
+                                         "a GBK trail byte cannot split a caret target");
+        }
+    }
     // C3 A9 means 茅 in GBK and é in UTF-8. Only the name contains native bytes.
     for (const bool native : {false, true}) {
         const auto text = std::string(native ? "#茅" : "#é") + "\n<a name='\xc3\xa9'>\n<i id='é'>";

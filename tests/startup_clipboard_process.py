@@ -1,6 +1,7 @@
 """One-shot clipboard startup through real packaged editors and a native publisher."""
 
 import argparse
+import ctypes
 import json
 import shutil
 import subprocess
@@ -25,6 +26,9 @@ MAXIMUM_STARTUP_FILES = 32
 @contextmanager
 def publisher(executable, folder):
     folder.mkdir()
+    if sys.platform == "win32":
+        grant_foreground = ctypes.WinDLL("user32", use_last_error=True).AllowSetForegroundWindow
+        grant_foreground.argtypes = [ctypes.c_ulong]
     with (folder / "peer.log").open("wb") as log:
         peer = subprocess.Popen([str(executable), str(folder)], stdout=log, stderr=log)
 
@@ -36,6 +40,15 @@ def publisher(executable, folder):
             (folder / "response").unlink(missing_ok=True)
             pending = folder / "request.tmp"
             pending.write_text(command, encoding="utf-8")
+            if sys.platform == "win32" and command not in ("ready", "quit", "hold", "release"):
+                # The editor may have taken focus since the preceding offer.
+                # Grant only this publisher permission to request activation.
+                # The peer still verifies its foreground window and text focus.
+                assert peer.poll() is None, ("Native publisher exited before request", peer.returncode)
+                if not grant_foreground(peer.pid):
+                    print(
+                        f"Publisher foreground grant failed for {peer.pid}: {ctypes.get_last_error()}", file=sys.stderr
+                    )
             pending.replace(folder / "request")
             deadline = time.monotonic() + PEER_TIMEOUT_SECONDS
             while time.monotonic() < deadline:

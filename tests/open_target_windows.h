@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <shlwapi.h>
 #include <wx/stdpaths.h>
+#include <format>
 #include <stdexcept>
 
 // Shell dispatch can resolve associations outside this process. Register only
@@ -51,8 +52,9 @@ class OwnedTargetAssociations final {
 public:
     OwnedTargetAssociations() {
         try {
-            scheme_ = L"wxnotepadopentarget" + std::to_wstring(GetCurrentProcessId()) + L"x" +
-                      std::to_wstring(GetTickCount64());
+            // Keep the scheme within HighlightUrl's 32-byte limit even on
+            // machines with long uptimes.
+            scheme_ = std::format(L"wxnp{:x}x{:x}", GetCurrentProcessId(), GetTickCount64());
             protocolKey_ = LR"(Software\Classes\)" + scheme_;
             extensionKey_ = LR"(Software\Classes\.)" + scheme_;
             Create(protocolKey_, protocol_, protocolCreated_);

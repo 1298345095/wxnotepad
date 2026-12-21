@@ -246,6 +246,77 @@ void CheckSingleChoiceCalls(EditorFrame* frame) {
         }
     }
     Require(matched, "a sole candidate reuses existing call delimiters without consuming the outer call");
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto mode = editor->Send(AutoCGetMulti);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool each : {false, true}) {
+        editor->Send(AutoCSetMulti, std::to_underlying(each ? Scintilla::MultiAutoComplete::Each
+                                                            : Scintilla::MultiAutoComplete::Once));
+        for (const bool ignoreCase : {false, true}) {
+            settings.ignoreCase = ignoreCase;
+            constexpr auto before = "foobar()\nfo 1)";
+            TestEditor::ResetStream(editor, before, 0, 0);
+            editor->Send(AddSelection, 11, 11);
+            if (each) {
+                editor->Send(SetSelectionNAnchor, 0, 11);
+                editor->Send(SetSelectionNCaret, 0, 11);
+            }
+            Require(editor->Send(GetSelections) == 2, "two carets before main-only or coincident completion");
+            CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "foobar()\nfoobar( 1)" && editor->Send(GetSelections) == 1 &&
+                            editor->Send(GetCurrentPos) == 16,
+                        "a discarded caret cannot prevent reuse of the closing parenthesis");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == (each ? 11 : 0) && editor->Send(GetCurrentPos) == 11,
+                    "Undo restores the main prefix and the discarded caret");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(AutoCSetMulti, std::to_underlying(Scintilla::MultiAutoComplete::Each));
+    editor->Send(AutoCSetChooseSingle, 1);
+    struct Calls {
+        const char* before;
+        intptr_t first, second;
+        const char* after;
+        intptr_t firstEnd, secondEnd;
+    };
+    for (const auto& calls : {Calls{"fo (x)\nfo", 2, 9, "foobar (x)\nfoobar()", 6, 19},
+                              Calls{"fo 1)\nouter(fo)", 2, 14, "foobar( 1)\nouter(foobar())", 7, 25},
+                              Calls{"fo)\nfo", 2, 6, "foobar()\nfoobar()", 7, 17},
+                              Calls{"foobar(x)\nfoobar", 6, 16, "foobar(x)\nfoobar()", 6, 18}}) {
+        for (const bool reverse : {false, true}) {
+            for (const bool ignoreCase : {false, true}) {
+                const auto first = reverse ? calls.second : calls.first;
+                const auto second = reverse ? calls.first : calls.second;
+                TestEditor::ResetStream(editor, calls.before, first, first);
+                editor->Send(AddSelection, second, second);
+                editor->Send(AutoCSetIgnoreCase, ignoreCase);
+                // Fix the choice so scanning a second call cannot open a list.
+                InsertSingleCompletion(*editor, "foobar()", std::string_view(calls.before, calls.first));
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == calls.after && editor->Send(GetSelections) == 2 &&
+                                editor->Send(GetCurrentPos) == (reverse ? calls.firstEnd : calls.secondEnd) &&
+                                editor->Send(GetSelectionNCaret, 0) == (reverse ? calls.secondEnd : calls.firstEnd),
+                            "Each reuses only the delimiters at its own destination");
+                };
+                check();
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == calls.before && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == first &&
+                            editor->Send(GetCurrentPos) == second,
+                        "Undo restores the two original call prefixes");
+                editor->Send(Redo);
+                check();
+            }
+        }
+    }
+    editor->Send(AutoCSetMulti, mode);
+    editor->Send(SetMultipleSelection, multiple);
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
@@ -653,6 +724,22 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "al al" && !editor->Send(CanUndo), "undo direct completion once");
         editor->Send(AutoCSetIgnoreCase, 1);
+        TestEditor::ResetStream(editor, "AL", 2, 2);
+        const auto only = editor->Send(MarkerAdd, 0, 0);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+        const auto checkOnly = [&] {
+            Require(TestEditor::Text(editor) == "alpha" && editor->Send(GetCurrentPos) == 5 &&
+                        editor->Send(MarkerLineFromHandle, only) == 0,
+                    "completing a whole-document prefix retains the only row's bookmark");
+        };
+        checkOnly();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "AL" && !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 2 &&
+                    editor->Send(MarkerLineFromHandle, only) == 0,
+                "undo restores the bookmarked single prefix");
+        editor->Send(Redo);
+        checkOnly();
+        editor->Send(MarkerDeleteHandle, only);
         constexpr auto before = "a\ral\nb\rAL\nc";
         TestEditor::ResetStream(editor, before, 9, 9);
         if (each) editor->Send(AddSelection, 4, 4);
@@ -719,6 +806,32 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
     editor->Send(AutoCSetIgnoreCase, 1);
     CheckVirtualChoice(editor);
     CheckColumnChoice(editor);
+    for (const bool replace : {false, true}) {
+        editor->Send(AutoCSetIgnoreCase, replace);
+        for (const int entered : {0, 2}) {
+            TestEditor::ResetStream(editor, "al al!", 2, 2);
+            editor->Send(AddSelection, 5, 5);
+            editor->Send(AddSelection, 6, 6);
+            editor->Send(SetSelectionNAnchor, 2, 2);
+            editor->Send(SetSelectionNCaret, 2, 2);
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2,
+                    "the main completion caret coincides with the first caret");
+            editor->Send(AutoCShow, entered, reinterpret_cast<intptr_t>(entered ? "alpha" : "pha"));
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "alpha alpha!" && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetCurrentPos) == 5 && editor->Send(GetSelectionNCaret, 1) == 11,
+                        "each distinct completion destination receives the candidate once");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "al al!" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 2 &&
+                        editor->Send(GetCurrentPos) == 2,
+                    "Undo restores all original completion carets");
+            editor->Send(Redo);
+            check();
+        }
+    }
     TestEditor::ResetStream(editor, "AL al", 2, 2);
     editor->Send(AddSelection, 5, 5);
     editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("al"));

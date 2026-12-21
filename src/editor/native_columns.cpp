@@ -51,6 +51,36 @@ intptr_t Gb18030Width(const core::Document& doc, intptr_t position, intptr_t end
     return std::max(1, NativeLegacyCharacterWidth({bytes, static_cast<size_t>(count)}, Gb18030CodePage));
 }
 
+// A valid-looking UTF-8 sequence cannot span a change of encoding.
+// Its unmarked fragments are incomplete and each byte stands alone.
+bool MixedUtf8(const core::Document& doc, const NativeByteRanges& raw, intptr_t pos) {
+    if (raw.empty() || !core::UTF8IsTrailByte(doc.UCharAt(pos))) return false;
+    Sci::Position start = pos;
+    Sci::Position end = pos;
+    return doc.InGoodUTF8(pos, start, end) && NativeByteRuns::Intersects(raw, start, end);
+}
+
+// Relative queries count CR and LF separately. Only marked bytes use
+// the original code page, even when a run also spells valid UTF-8.
+intptr_t RelativeStep(EditorControl& editor, const core::Document& doc, const NativeByteRanges& raw, int page,
+                      intptr_t pos, int direction, bool codeUnits) {
+    const auto byte = direction < 0 ? pos - 1 : pos;
+    if (!NativeByteRuns::Intersects(raw, byte, byte + 1)) {
+        if (MixedUtf8(doc, raw, direction < 0 ? byte : pos + 1)) return pos + direction;
+        const auto next = codeUnits ? doc.NextPositionUTF16(pos, direction) : doc.NextPosition(pos, direction);
+        return next;
+    }
+    const auto next = editor.NativeCharacterBoundary(pos + direction, direction);
+    // Four-byte GB18030 sequences can encode either one or two UTF-16 units.
+    constexpr intptr_t fourByteWidth = 4;
+    if (codeUnits && page == Gb18030CodePage && std::abs(next - pos) == fourByteWidth) {
+        char bytes[fourByteWidth];
+        doc.GetCharRange(bytes, std::min(pos, next), fourByteWidth);
+        if (NativeUtf16Units({bytes, sizeof(bytes)}, page) == 2) return pos + (next - pos) / 2;
+    }
+    return next;
+}
+
 Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int page, Measurements result,
                      intptr_t end, unsigned tabWidth, intptr_t target = std::numeric_limits<intptr_t>::max()) {
     auto range = std::ranges::upper_bound(raw, result.position, {}, &NativeByteRange::end);
@@ -165,8 +195,10 @@ Sci::Position EditorControl::Core::PositionFromLineX(Sci::Line line, int x) {
 Sci::Position EditorControl::Core::CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd) const {
     // Adjacent literal bytes can resemble UTF-8. Only the native code
     // page determines boundaries inside a marked span.
-    if (NativeByteRuns::Intersects(*RawNativeBytes(), position, position + 1) && !pdoc->IsCrLf(position - 1))
+    const auto raw = RawNativeBytes();
+    if (NativeByteRuns::Intersects(*raw, position, position + 1) && !pdoc->IsCrLf(position - 1))
         return window_.NativeCharacterBoundary(position, direction);
+    if (MixedUtf8(*pdoc, *raw, position)) return position;
     return pdoc->MovePositionOutsideChar(position, direction, checkLineEnd);
 }
 
@@ -344,14 +376,16 @@ void EditorControl::Core::RepairFoldSelection() {
 
 bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
     const bool inserting =
-        edit == StreamEdit::Insert || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
+        edit == StreamEdit::InsertFiltered || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
     const bool transform = edit == StreamEdit::SelectionEach || IsTextMapping(edit);
     const bool column = sel.IsRectangular() && (inserting || edit == StreamEdit::Overtype || transform);
     if ((!column && !HasStreamRanges()) || pdoc->IsReadOnly()) return true;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
-    const bool mainOnly = !column && FiltersStreamRanges(edit) && !(inserting && sel.Empty());
-    const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && BackspaceAtCarets());
+    // ReplaceSel and Paste Once clear the whole rectangle. Typing and
+    // Enter can discard its other rows before even looking at their bytes.
+    const bool mainOnly = FiltersStreamRanges(edit) && !(column && edit == StreamEdit::InsertMain);
+    const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && DeletingAtCarets());
     auto& ranges = adjusted.ranges;
     const auto copyRanges = [&] {
         ranges.reserve(sel.Count());
@@ -395,6 +429,11 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             }
             // Mappings preserve a selection of an individual CR or LF.
             AlignCharacterRange(range, !IsTextMapping(edit));
+            // Only the start column determines where replacement text goes.
+            // An end beyond the last selected byte would absorb a temporary
+            // separator inserted at that byte boundary before the edit.
+            if ((inserting || edit == StreamEdit::Overtype) && range.Length() && range.End().VirtualSpace())
+                range.EndSet(core::SelectionPosition(range.End().Position()));
             // Carets and virtual selections have no protected bytes. Check
             // the actual insertion point, after aligning split characters.
             if (vs.ProtectionActive() && !range.Length() &&
@@ -416,7 +455,7 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         adjusted.main = sel.Main();
         return true;
     }
-    const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
+    const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::InsertEach;
     // Overlap can predate character alignment. Transform each selected byte
     // once, keeping separate insertion points only for commands that use them.
     const auto mode = each                           ? RangeMerge::Insertion
@@ -556,8 +595,9 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
             if (edge != next) next = DisplayBoundary(*pdoc, message, from, edge);
             caret = MovePositionSoVisible(next, next < from ? -1 : 1);
         } else if (next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
-                   !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
-                   RangeContainsProtected(next - 1, next + 1)) {
+                   (!NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) &&
+                    !MixedUtf8(*pdoc, *RawNativeBytes(), next)) ||
+                   pdoc->IsPositionInLineEnd(next) || RangeContainsProtected(next - 1, next + 1)) {
             caret = MovePositionSoVisible(moved, moved < range.caret ? -1 : 1);
         } else {
             caret = core::SelectionPosition(NativeColumn(right ? PositionAfter : PositionBefore, from, 0));
@@ -688,25 +728,43 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
     const auto page = static_cast<int>(*window_.nativeBufferCodePage_);
     const auto tabs = static_cast<unsigned>(pdoc->tabInChars);
     const auto original = [&] { return ScintillaBase::WndProc(message, wParam, lParam); };
+    const auto needsNativeMeasure = [&](intptr_t start, intptr_t end) {
+        // An unmarked prefix or suffix can be part of an apparent UTF-8
+        // character whose marked bytes are just outside the query.
+        return start < end && (NativeByteRuns::Intersects(*raw, start, end) || MixedUtf8(*pdoc, *raw, start) ||
+                               MixedUtf8(*pdoc, *raw, end));
+    };
+    if (message == Message::PositionRelative || message == Message::PositionRelativeCodeUnits ||
+        message == Message::CountCodeUnits) {
+        auto pos = pdoc->ClampPositionIntoDocument(static_cast<intptr_t>(wParam));
+        if (message == Message::CountCodeUnits) {
+            const auto end = pdoc->ClampPositionIntoDocument(lParam);
+            if (!needsNativeMeasure(pos, end)) return original();
+            intptr_t count = 0;
+            for (; pos < end; pos = RelativeStep(window_, *pdoc, *raw, page, pos, 1, true))
+                ++count;
+            return count;
+        }
+        const auto limit = lParam < 0 ? 0 : pdoc->LengthNoExcept();
+        const int direction = lParam < 0 ? -1 : 1;
+        const bool codeUnits = message == Message::PositionRelativeCodeUnits;
+        for (; lParam && pos != limit; lParam -= direction)
+            pos = RelativeStep(window_, *pdoc, *raw, page, pos, direction, codeUnits);
+        return pos;
+    }
     if (message == Message::PositionBefore || message == Message::PositionAfter) {
         const auto length = pdoc->LengthNoExcept();
         if (wParam > static_cast<uintptr_t>(length)) return original();
         const auto step = message == Message::PositionAfter ? 1 : -1;
-        const auto next = static_cast<intptr_t>(wParam) + step;
-        // The UTF-8 core may split a native pair or join bytes belonging to
-        // different native characters. Keep the core's CRLF and edge handling.
-        if (next <= 0 || next >= length || pdoc->CharAt(next) == '\n' ||
-            !NativeByteRuns::Intersects(*raw, next, next + 1))
-            return original();
-        return window_.NativeCharacterBoundary(next, step);
+        return CharacterBoundary(static_cast<intptr_t>(wParam) + step, step);
     }
     if (message == Message::CountCharacters || message == Message::CountCharactersAndColumns) {
         auto* count = message == Message::CountCharactersAndColumns
                           ? reinterpret_cast<Scintilla::TextToFindFull*>(lParam)
                           : nullptr;
-        auto start = count ? count->chrg.cpMin : static_cast<intptr_t>(wParam);
-        const auto end = count ? count->chrg.cpMax : lParam;
-        if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
+        auto start = pdoc->ClampPositionIntoDocument(count ? count->chrg.cpMin : static_cast<intptr_t>(wParam));
+        const auto end = pdoc->ClampPositionIntoDocument(count ? count->chrg.cpMax : lParam);
+        if (!needsNativeMeasure(start, end)) return original();
         start = window_.NativeCharacterBoundary(start, -1);
         const Measurements initial{start, count ? count->chrgText.cpMin : 0, count ? count->chrgText.cpMax : 0};
         const auto result = Measure(*pdoc, *raw, page, initial, end, tabs);
@@ -719,7 +777,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         const auto line = lParam < 0 ? pdoc->SciLineFromPosition(pos) : lParam;
         const auto start = pdoc->LineStart(line);
         const auto end = std::min(pos, pdoc->LineEnd(line));
-        if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
+        if (!needsNativeMeasure(start, end)) return original();
         return Measure(*pdoc, *raw, page, {start, 0, 0}, end, tabs).column;
     }
     const auto* range =
@@ -732,9 +790,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
     if (target <= 0) return start;
     if (type == ColumnType::Byte) {
         if (target >= end - start) return end;
-        const auto byte = start + target;
-        if (!NativeByteRuns::Intersects(*raw, byte, byte + 1)) return original();
-        return window_.NativeCharacterBoundary(byte, -1);
+        return CharacterBoundary(start + target, -1, false);
     }
     if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
     const auto explicitWidth = static_cast<unsigned>(type) >> InitialLocation::TabWidthShift;

@@ -41,7 +41,7 @@ struct PrintSurface;
 
 // Original Edit.h::LineSelectionMode, including its built-in Visual Studio default.
 enum class LineSelectionMode { None, VisualStudio, Normal, OldVisualStudio };
-enum class StartupClipboardResult { Skipped, Imported, Failed, EditFailed };
+enum class StartupClipboardResult { Skipped, Imported, Failed, EditFailed, Deferred };
 // Original Styles.h::LineHighlightMode.
 enum class LineHighlightMode { None, BackgroundColor, OutlineFrame };
 enum class BlockNavigation { Start, End, Previous, Next, PreviousSibling, NextSibling };
@@ -228,12 +228,14 @@ public:
 
 private:
     friend struct EditorCoreObservation;
+    friend class TargetEditGroup;
     friend class DocumentSession;
     void SetInitialNativeBytes(NativeByteSnapshot ranges);
     // Interpret marked byte runs using the document's current ANSI page.
     std::optional<unsigned> nativeBufferCodePage_;
     friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);
     friend void RepairJoinedCharacters(EditorControl& editor);
+    friend bool InsertSingleCompletion(EditorControl&, const char*, std::string_view);
     friend void AcceptWordCompletion(EditorControl&, const WordCompletionSettings&, const Scintilla::NotificationData&);
     friend bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage);
     class Core;
@@ -243,6 +245,7 @@ private:
     wxTimer caretTimer_;
 #ifdef __WXGTK__
     bool inputMethodComposing_ = false;
+    unsigned long commitHandler_ = 0;
     unsigned long preeditStartHandler_ = 0;
     unsigned long preeditEndHandler_ = 0;
     void GTKHandleRealized() override;

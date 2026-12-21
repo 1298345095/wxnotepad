@@ -316,6 +316,8 @@ jobs:
             .ci/build/cmake/character_information.pdb
             .ci/build/cmake/base64_conversion.exe
             .ci/build/cmake/base64_conversion.pdb
+            .ci/build/cmake/position_status.exe
+            .ci/build/cmake/position_status.pdb
             .ci/build/cmake/native_byte_information.exe
             .ci/build/cmake/native_byte_information.pdb
             .ci/original-reference/*.json

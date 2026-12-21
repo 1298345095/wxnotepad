@@ -24,7 +24,7 @@ template <typename Edit> inline void Show(EditorFrame* frame, const Edit& edit, 
     timer.Bind(wxEVT_TIMER, [&timer, &edit, &failure, accept](wxTimerEvent&) {
         for (auto* window : wxTopLevelWindows) {
             auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || dialog->GetTitle() != "Tab Settings") continue;
+            if (!dialog || dialog->GetTitle() != "Tab Settings" || !dialog->IsShown() || !dialog->IsModal()) continue;
             timer.Stop();
             try {
                 edit(dialog);

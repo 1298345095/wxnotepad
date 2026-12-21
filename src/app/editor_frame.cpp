@@ -1052,8 +1052,6 @@ void EditorFrame::RecordRecentFile() {
 
 void EditorFrame::ShowRecentFiles() {
     auto& preferences = Preferences();
-    if (preferences.recentFiles.empty() || !ConfirmDiscardChanges(_("Save changes to %s before opening recent files?")))
-        return;
     const auto target = document_.CapturePromptTarget();
     RecentFilesDialog dialog(
         this, preferences,
@@ -1071,7 +1069,7 @@ void EditorFrame::ShowRecentFiles() {
         });
     const auto selected = dialog.Choose();
     if (selected && target == document_.CapturePromptTarget()) {
-        const auto result = LoadFile(DocumentLoad::Open{selected});
+        const auto result = Open(selected);
         if (result.status == OpenStatus::Failed)
             wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
     }
@@ -1277,7 +1275,9 @@ bool EditorFrame::CanDiscardUntitledWhitespace() const {
     // Pinned Notepad4 FileSave/IsASpace: only short ASCII-whitespace Untitled
     // documents bypass the lifecycle prompt; explicit Save still writes them.
     constexpr intptr_t UntitledWhitespacePromptThresholdBytes = 2048;
-    if (!document_.Path().empty()) return false;
+    // An inline preview can temporarily replace the entire unsaved draft
+    // with a space. Only committed bytes qualify for silent discard.
+    if (!document_.Path().empty() || document_.HasTentativeInput()) return false;
     const auto length = editor_->Send(Scintilla::Message::GetLength);
     if (length == 0) return true;
     if (length >= UntitledWhitespacePromptThresholdBytes) return false;

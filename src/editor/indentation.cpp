@@ -2,6 +2,7 @@
 #include "editor/command_undo_group.h"
 #include "editor/target_edit.h"
 #include "editor/stream_carets.h"
+#include "editor/native_byte_runs.h"
 #include "editor/bookmarks.h"
 #include "editor/ascii_character.h"
 #include "editor/generated/completion_constants.h"
@@ -109,6 +110,13 @@ std::optional<Sci::Position> TabIndentLimit(const core::Document& doc, Sci::Line
     return limit;
 }
 
+bool ChangesBlockIndent(const core::Document& doc, Message message, Sci::Line line, Sci::Position start,
+                        Sci::Position indent) noexcept {
+    // Without a prefix, only forward indentation on a nonempty line writes.
+    return start != indent ||
+           ((message == Message::Tab || message == Message::LineIndent) && start != doc.LineEnd(line));
+}
+
 std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const core::Document& doc, Message message) {
     std::vector<IndentBlock> blocks;
     std::vector<IndentBlock> independent;
@@ -187,15 +195,72 @@ bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept
         for (auto line = first; line <= last; ++line) {
             const auto left = pdoc->LineStart(line);
             const auto indent = pdoc->GetLineIndentPosition(line);
-            // Document::Indent skips blank rows. On an unindented text
-            // row, only forward indentation writes at the line start.
-            if (left == indent &&
-                (message == Message::LineDedent || message == Message::BackTab || left == pdoc->LineEnd(line)))
-                continue;
+            if (!ChangesBlockIndent(*pdoc, message, line, left, indent)) continue;
             if (IsProtectedEdit(window_, left, indent)) return true;
         }
     }
     return false;
+}
+
+void EditorControl::Core::ReserveIndentEdits(Message message) {
+    const auto raw = nativeBytes_.Snapshot();
+    if (raw->empty() || pdoc->IsReadOnly()) return;
+    const bool collecting = pdoc->IsCollectingUndo();
+    const bool tab = message == Message::Tab || message == Message::BackTab;
+    const auto lastNativeLine = pdoc->SciLineFromPosition(raw->back().end - 1);
+    Sci::Position rightmost = 0;
+    size_t insertions = 0;
+    // Editor::Indent visits selections in order and block lines bottom
+    // first. Prepare deletion records in the reverse of those two orders.
+    for (size_t i = sel.Count(); i-- > 0;) {
+        const auto& range = sel.Range(i);
+        const auto start = range.Start().Position();
+        const auto end = range.End().Position();
+        const auto first = pdoc->SciLineFromPosition(start);
+        if (first > lastNativeLine) continue;
+        auto last = pdoc->SciLineFromPosition(end);
+        rightmost = std::max(rightmost, pdoc->LineEnd(last));
+        if (first == last && tab) {
+            const auto left = pdoc->LineStart(first);
+            const auto limit = TabIndentLimit(*pdoc, first, range, message);
+            if (message == Message::BackTab) {
+                // Outside indentation BackTab only moves the caret.
+                if (!limit || *limit == left) continue;
+                if (collecting) nativeBytes_.ReserveRangeDeletion(left, *limit);
+                ++insertions;
+                if (*limit == pdoc->LineEnd(first)) ++insertions;
+                continue;
+            }
+            // Deleting the selection can expose more leading whitespace.
+            // The core then replaces that prefix before inserting the tab.
+            const bool rewritesPrefix = limit && (left < start || end < *limit);
+            if (sel.Count() == 1 && !rewritesPrefix && !range.Start().VirtualSpace())
+                return ReserveSelectionReplacement();
+            if (collecting) {
+                if (rewritesPrefix &&
+                    (NativeByteRuns::Intersects(*raw, left, start) || NativeByteRuns::Intersects(*raw, end, *limit)))
+                    nativeBytes_.ReserveRangeDeletion(left, *limit);
+                nativeBytes_.ReserveRangeDeletion(start, end);
+            }
+            ++insertions;
+            if (range.Start().VirtualSpace()) ++insertions;
+            if ((start == left && end == pdoc->LineEnd(first)) || limit == pdoc->LineEnd(first))
+                ++insertions; // A temporary separator can keep this row alive.
+        } else {
+            if (end == pdoc->LineStart(last)) --last;
+            for (auto line = first; line <= std::min(last, lastNativeLine); ++line) {
+                const auto left = pdoc->LineStart(line);
+                const auto indent = pdoc->GetLineIndentPosition(line);
+                if (!ChangesBlockIndent(*pdoc, message, line, left, indent)) continue;
+                if (collecting) nativeBytes_.ReserveRangeDeletion(left, indent);
+                ++insertions;
+                if (indent == pdoc->LineEnd(line)) ++insertions;
+            }
+        }
+    }
+    // When all affected lines precede the first native byte, the
+    // entire suffix moves together and no insertion can split a run.
+    if (insertions) nativeBytes_.ReserveRangeEdits(rightmost <= raw->front().start ? 1 : insertions);
 }
 
 int EditorControl::Core::TabAtStreamRanges(Message message) {
@@ -206,7 +271,9 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
     const bool mixedTabRanges =
         message == Message::Tab && !sel.Empty() &&
         std::ranges::any_of(blocks, [&](const IndentBlock& block) { return sel.Range(block.index).Empty(); });
-    const bool columnDependent = message == Message::Tab ? !pdoc->useTabs || mixedTabRanges : pdoc->tabIndents;
+    // Removing a leading selection can expose the next one as part of
+    // the indentation, even when inline Tab would insert a literal tab.
+    const bool columnDependent = pdoc->tabIndents || (message == Message::Tab && (!pdoc->useTabs || mixedTabRanges));
     const bool reorder = columnDependent && !std::ranges::is_sorted(blocks, {}, start);
     if (!mixedTabRanges && !reorder && blocks.size() == sel.Count()) {
         const core::UndoGroup group(pdoc, message == Message::BackTab);
@@ -327,7 +394,22 @@ int EditorControl::Core::IndentCaretLines(Message message) {
     return result;
 }
 
+void EditorControl::Core::FollowWidenedLineStarts() {
+    // Empty carets stay before the LF inserted at a row start. Move
+    // both endpoints past it, including interior rows of a rectangle.
+    const auto followLF = [&](core::SelectionPosition& pos) {
+        if (pos.Position() > 0 && pdoc->IsCrLf(pos.Position() - 1)) pos.Add(1);
+    };
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        followLF(sel.Range(i).anchor);
+        followLF(sel.Range(i).caret);
+    }
+}
+
 int EditorControl::Core::ApplyIndent(Message message) {
+    // Forward Tab prepares the ranges before it can add a separator.
+    // Line commands have only now resolved their actual block ranges.
+    if (message != Message::Tab) ReserveIndentEdits(message);
     const Scintilla::Internal::UndoGroup group(pdoc);
     const bool tab = message == Message::Tab || message == Message::BackTab;
     // SetLineIndentation deletes the entire prefix before rebuilding it.
@@ -364,15 +446,7 @@ int EditorControl::Core::ApplyIndent(Message message) {
             if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
             ++widened;
         }
-        // Empty carets at a row start stay before the inserted LF.
-        // Move each range, including interior rows of a rectangle.
-        const auto followLF = [&](core::SelectionPosition& pos) {
-            if (pos.Position() > 0 && pdoc->IsCrLf(pos.Position() - 1)) pos.Add(1);
-        };
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            followLF(sel.Range(i).anchor);
-            followLF(sel.Range(i).caret);
-        }
+        FollowWidenedLineStarts();
         result = indent();
     });
     // A completely dedented row still needs two separators.

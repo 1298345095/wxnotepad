@@ -14,19 +14,24 @@
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 namespace {
-size_t OpeningTagEnd(const wxString& text, size_t current, SyntaxLanguage language) {
+bool NeedsClosingTag(const wxString& text, size_t start, size_t current, SyntaxLanguage language) {
     using enum SyntaxLanguage;
     // Keep EditInsertTagDlgProc's first-'>' rule outside markup schemes.
-    if (language != Xml && language != Html && language != Php) return text.find('>', current);
-    if (current == text.length() || !HtmlTag::CanCloseAfterName(text[current].GetValue())) return wxString::npos;
+    if (language != Xml && language != Html && language != Php) {
+        const auto end = text.find('>', current);
+        return end != wxString::npos && text[end - 1] != '/';
+    }
+    if (current == text.length() || !HtmlTag::CanCloseAfterName(text[current].GetValue())) return false;
+    if (language == Php && text.find("<?", current) != wxString::npos)
+        return HtmlTag::HasPairedPhpOpeningTag(text.Mid(start).utf8_string());
     while ((current = text.find_first_of("<>\"'", current)) != wxString::npos) {
-        if (text[current] == '<') return wxString::npos;
-        if (text[current] == '>') return current;
+        if (text[current] == '<') return false;
+        if (text[current] == '>') return text[current - 1] != '/';
         current = text.find(text[current], current + 1);
         if (current == wxString::npos) break;
         ++current;
     }
-    return wxString::npos;
+    return false;
 }
 
 wxString ClosingTag(const wxString& text, SyntaxLanguage language) {
@@ -37,9 +42,7 @@ wxString ClosingTag(const wxString& text, SyntaxLanguage language) {
     while (current < text.length() && HtmlTag::IsNameCharacter(text[current].GetValue()))
         ++current;
     const auto name = text.Mid(start + 1, current - start - 1);
-    if (name.empty()) return {};
-    const auto end = OpeningTagEnd(text, current, language);
-    if (end == wxString::npos || text[end - 1] == '/') return {};
+    if (name.empty() || !NeedsClosingTag(text, start, current, language)) return {};
     if (language != SyntaxLanguage::Xml && name.length() < 13 && HtmlTag::IsVoid(name.utf8_string())) return {};
     return "</" + name + ">";
 }
