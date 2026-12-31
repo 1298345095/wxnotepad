@@ -30,7 +30,7 @@ Run its normal mode, `--extra` (explicit GBK and UTF-16LE without BOM), and
 `--redo` (protected selections with existing redo).
 
 The raw captures and saved files are preserved under
-`E:/NewNotepad4/wxnotepad-evidence/editor-navigation-controls-2026-11-07/156`:
+`<local-evidence-root>/editor-navigation-controls-2026-11-07/156`:
 `header-reference.tsv`, `header-extra-reference.tsv`, `header-redo-reference.tsv`,
 and the corresponding `original*.json` files. `tests/header_reference.tsv`
 concatenates their records after the first header. `tests/header_saved.tsv`

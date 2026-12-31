@@ -83,7 +83,7 @@ independently read UTF-16LE disk bytes. The native dialog checks the default,
 regex exclusion, literal mode and transformed replacement.
 
 Implementation evidence is retained outside the source checkout at
-`E:/NewNotepad4/wxnotepad-evidence/original-parity-implementation/issue-80/`.
+`<local-evidence-root>/original-parity-implementation/issue-80/`.
 `red-windows.log` records the missing transformed multiline query before the
 implementation. Windows runs use the owned hidden desktop probe; Linux runs
 use private X11 and Wayland sessions. No user desktop is switched.

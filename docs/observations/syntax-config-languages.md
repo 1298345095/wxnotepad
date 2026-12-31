@@ -55,7 +55,7 @@ python -X utf8 tests/reference_capture/capture_config_languages.py \
 The utility creates an owned private desktop and portable host, without global
 clipboard or screenshot inspection. Raw original JSON, red/green logs, builds,
 analyzer reports and platform results are retained in
-`E:/NewNotepad4/wxnotepad-evidence/completion-languages-2026-11-10/issue-194/`.
+`<local-evidence-root>/completion-languages-2026-11-10/issue-194/`.
 Final Spec/Standards reviews and integrated IME checks are coordinated by the
 parent implementation task.
 

@@ -174,4 +174,4 @@ Escape observation passed both complete cases (15.82 and 3.51 seconds).
 
 Local evidence and the approved proposal are retained under
 `F:/wxnotepad-evidence/wxwidgets-3.3.4-upgrade-2026-11-26/ci-284/`, with native
-controls under `/home/ctrls/wxnotepad-wxwidgets-3.3.4-2026-11-26/ci-followup/`.
+controls under `<linux-work-root>/wxnotepad-wxwidgets-3.3.4-2026-11-26/ci-followup/`.

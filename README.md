@@ -16,7 +16,8 @@ core's caret, including after scrolling and regaining focus. Chinese character
 events retain their UTF-8 conversion storage through insertion.
 
 Windows binaries declare Per-Monitor V2 DPI awareness, and offscreen text buffers
-inherit the window's display scale. See the [font validation record](docs/observations/windows-font-README.md).
+inherit the window's display scale. See [Windows font quality](docs/windows-font-quality.md)
+and the [font validation record](docs/observations/windows-font-README.md).
 
 View → Zoom offers Zoom In (Ctrl++ / Ctrl+= and keypad +), Zoom Out (Ctrl+- and
 keypad -), Zoom Level and Reset Zoom (Ctrl+\\). The original core uses 10%–500%
@@ -344,7 +345,8 @@ The source is organized into `app`, `document`, `search`, `syntax`, `settings`,
 ## Build and run
 
 GitHub Actions (`.github/workflows/`) build and test Windows and isolated Linux
-X11/Wayland, check formatting/structural rules/static analysis, and run CodeQL.
+X11/Wayland, check formatting/structural rules/static analysis, run CodeQL, and
+run [headless fuzz testing](docs/fuzzing.md).
 Pass `--help` to `.github/scripts/ci.py`, `checks.py`, `check_sdk.py`, and
 `binary_size.py` for local CLI flags.
 

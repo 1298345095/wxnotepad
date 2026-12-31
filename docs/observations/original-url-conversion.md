@@ -12,11 +12,11 @@ readable table groups byte/state-identical captured outcomes with explicit comma
 bits; the test still invokes and counts every captured command/input case. The
 fixtures were captured on Windows 11 build 26200 using the retained baseline
 executable built from the pinned original checkout. The build log is retained
-at `E:/NewNotepad4/wxnotepad/build/notepad4-baseline.log`.
+at `<build-dir>/notepad4-baseline.log`.
 
 The full capture, raw Shlwapi API probes, selection/state captures, native
 display logs and red/green runs are retained outside the repository at
-`E:/NewNotepad4/wxnotepad-evidence/next-native-text-tools-2026-11-06/134`.
+`<local-evidence-root>/next-native-text-tools-2026-11-06/134`.
 
 ## Observed behavior
 

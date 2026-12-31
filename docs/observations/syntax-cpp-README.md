@@ -25,7 +25,7 @@ The initial Windows test failed before implementation because `.CPP` still used
 Plain Text. Red/green logs, intermediate Wayland test-timing failures, final
 backend logs, original source archive, final source snapshot and targeted
 clang-tidy logs are preserved externally at
-`E:/NewNotepad4/wxnotepad-evidence/syntax-phase3/issue-31`.
+`<local-evidence-root>/syntax-phase3/issue-31`.
 
 Canonical clang-format 23.1.2 passes. Targeted clang-tidy checks cover the new
 implementation and behavioral test on Windows and Linux. Remaining diagnostics

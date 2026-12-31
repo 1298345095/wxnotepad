@@ -47,7 +47,7 @@ folding margin width, and retain the same bookmark pixels and shared margin widt
 
 Raw original capture scripts, states, numeric paint probes and red/green logs
 are preserved in
-`E:/NewNotepad4/wxnotepad-evidence/editor-navigation-controls-2026-11-07/153/`.
+`<local-evidence-root>/editor-navigation-controls-2026-11-07/153/`.
 Default DirectWrite captures establish native states and widths. Original numeric
 paint samples explicitly select the native GDI command (40046) and use
 `PrintWindow` into a temporary DC; only color counts are retained. Windows tests

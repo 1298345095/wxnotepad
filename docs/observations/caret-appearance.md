@@ -93,7 +93,7 @@ the full caret appearance fixture passed on private X11 and Wayland displays
   fixture without changing monitor scaling.
 
 Ticket execution logs and original captures are archived under
-`E:/NewNotepad4/wxnotepad-evidence/editor-navigation-controls-2026-11-07/154/`.
+`<local-evidence-root>/editor-navigation-controls-2026-11-07/154/`.
 The integration run also covers Windows real Microsoft Pinyin composition and
 the shared Windows/X11/Wayland regression suites. Linux human IME retains the
 existing project deferral.

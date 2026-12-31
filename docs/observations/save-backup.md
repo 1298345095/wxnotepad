@@ -54,7 +54,7 @@ Run it according to `docs/ci.md` using the tracked `ci.py probe` wrapper and a
 fresh output folder:
 
 ```text
-python -X utf8 .github/scripts/ci.py probe --report-dir F:/evidence/save-backup-probe --timeout 90 -- python -X utf8 tests/reference_capture/capture_save_backup.py F:/reference/Notepad4.exe F:/evidence/save-backup-original
+python -X utf8 .github/scripts/ci.py probe --report-dir /path/to/evidence/save-backup-probe --timeout 90 -- python -X utf8 tests/reference_capture/capture_save_backup.py /path/to/reference/Notepad4.exe /path/to/evidence/save-backup-original
 ```
 
 The November 18, 2026 capture archived the menu labels, original snapshots, raw

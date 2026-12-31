@@ -23,7 +23,7 @@ did not yet offer JSON. The pre-integration focused group passed **5/5 Windows,
 font group passed **6/6 Windows, 6/6 private X11 and 6/6 private Wayland**.
 Evidence, source snapshots and targeted
 clang-tidy logs live at
-`E:/NewNotepad4/wxnotepad-evidence/syntax-phase3/issue-35`.
+`<local-evidence-root>/syntax-phase3/issue-35`.
 
 Canonical clang-format 23.1.2 and offline data reproducibility checks pass.
 Targeted clang-tidy retains existing header/enum conventions and search findings;

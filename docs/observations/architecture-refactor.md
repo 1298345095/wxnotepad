@@ -115,14 +115,14 @@ Review totals: Standards 0; Spec 0. Neither axis has an outstanding issue.
 
 ## Evidence and remaining scope
 
-Machine-local archive: `E:/NewNotepad4/wxnotepad-evidence/architecture-refactor/`.
+Machine-local archive: `<local-evidence-root>/architecture-refactor/`.
 It contains implementation scripts, intermediate/final logs, CTest case outputs,
 analyzer diagnostics, review reports, build provenance, source archives, a Git
 bundle, runnable artifacts and a verified checksum manifest.
 
 The active checkout and its `build-refactor` output remain available. Linux builds
 and checks ran on the native filesystem in
-`/home/ctrls/.cache/wxnotepad-architecture-refactor`; the final cache is retained.
+`<linux-cache-root>/wxnotepad-architecture-refactor`; the final cache is retained.
 No disposable worktree was created for this restructuring. Earlier phase evidence
 and retained builds were not removed.
 

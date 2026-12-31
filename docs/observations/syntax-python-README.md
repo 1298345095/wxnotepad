@@ -20,5 +20,5 @@ BOM/mixed-EOL bytes. The lifecycle regressions remain in
 The first Windows test failed with expected Python keyword style 6 and actual
 Plain Text style 0. The registered original lexer and tables made it pass.
 Evidence and platform/static-analysis logs are retained outside the worktree at
-`E:/NewNotepad4/wxnotepad-evidence/syntax-phase3/issue-34`.
+`<local-evidence-root>/syntax-phase3/issue-34`.
 Python suite folding is tracked separately by #37.

@@ -60,7 +60,7 @@ Mixed-DPI monitor movement was not part of the human validation in this run.
 
 The wxWidgets 3.3 manifest and high-DPI documentation describe the required
 application manifest. The local wxWidgets 3.3.3 source at
-`E:/NewNotepad4/wx-v3.3.3` was inspected through its CodeGraph index, particularly
+The local wxWidgets v3.3.3 reference checkout was inspected through its CodeGraph index, particularly
 `src/msw/dcmemory.cpp` (`GetPPI`, `SetFont`, and bitmap content scale handling).
 The wxWidgets source was not modified.
 
@@ -69,5 +69,5 @@ passing test logs, debugger output, reproduction scripts, source patch and
 SHA-256 checksums are preserved separately from earlier evidence:
 
 ```text
-E:/NewNotepad4/wxnotepad-evidence/windows-font-33cc5b9
+<local-evidence-root>/windows-font-33cc5b9
 ```

@@ -64,9 +64,9 @@ logs, per-file YAML diagnostics, normalized JSON results, compilation databases,
 scripts, source snapshots/diff and runtime files under:
 
 ```text
-E:/NewNotepad4/wxnotepad-evidence/clang-tidy-fixes-877113b
+<local-evidence-root>/clang-tidy-fixes-877113b
 ```
 
 The earlier Windows baseline is independently retained under
-`E:/NewNotepad4/wxnotepad-evidence/clang-tidy-877113b` and copied into this
+`<local-evidence-root>/clang-tidy-877113b` and copied into this
 follow-up's `windows/before/`. `CHECKSUMS.sha256` records the final evidence files.

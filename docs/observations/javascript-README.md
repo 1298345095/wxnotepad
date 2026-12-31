@@ -31,7 +31,7 @@ The generator has 97% focused coverage with branch measurement enabled, above
 the unchanged 80% gate.
 
 Raw capture, JSON snapshots, red/green build/test logs and JUnit results are in
-`E:/NewNotepad4/wxnotepad-evidence/encoding-languages-2026-11-08/issue-179`.
+`<local-evidence-root>/encoding-languages-2026-11-08/issue-179`.
 Complete Windows and isolated X11/Wayland regression and native analysis are
 performed on the integration branch; final results belong to the overview's
 validation evidence.

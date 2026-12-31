@@ -98,7 +98,7 @@ policy #41–#44 remains separate from this batch.
 ## Retained evidence
 
 Machine-local archive:
-`E:/NewNotepad4/wxnotepad-evidence/navigation-view-implementation/`.
+`<local-evidence-root>/navigation-view-implementation/`.
 It holds issue snapshots, per-ticket red/green logs, source archives and patches,
 native build/test and analyzer outputs, review reports, merge records, delivery
 source/bundle/runtime artifacts and a verified SHA-256 manifest. The original

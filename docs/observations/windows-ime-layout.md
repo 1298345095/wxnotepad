@@ -97,7 +97,7 @@ explicit-save behavior without losing unrelated INI entries.
 
 Raw logs, the unviewed user screenshot and original public-API scroll captures
 are retained under
-`E:/NewNotepad4/wxnotepad-evidence/windows-ime-layout-2026-11-07`.
+`<local-evidence-root>/windows-ime-layout-2026-11-07`.
 Linux human IME validation remains deferred.
 
 `windows_ime_mode_change_*` exercises the approved rule through actual native
