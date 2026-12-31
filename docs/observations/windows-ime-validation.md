@@ -23,7 +23,7 @@ Windows Release: MSVC 14.51, wxWidgets 3.3.3#1, pinned core
 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`. Build entry:
 
 ```powershell
-python -X utf8 tools/build.py --source E:/NewNotepad4/notepad4
+python -X utf8 tools/build.py --source /path/to/notepad4
 ctest --test-dir build/cmake -C Release --output-on-failure
 ```
 

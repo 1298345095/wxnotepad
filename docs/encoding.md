@@ -230,6 +230,21 @@ CP54936 uses the original zero-flags conversion and represents the complete
 Unicode scalar stream. Both codecs use the existing transactional Save, Save
 As, first Save, Save Copy and Save with Original Time paths.
 
+GBK uses the original Windows CP936 identity (`EditEncoding.cpp` defines GBK as
+CP936), with explicit-length strict decoding and encoding including embedded NUL
+and mixed EOL bytes. `src/document/encoding/gbk_codec.cpp` reuses wxWidgets'
+CP936 conversion and carries a bidirectional compatibility delta of 2,149
+Windows-only PUA assignments compressed into 54 contiguous byte/codepoint ranges
+missing from Unix iconv's CP936 table. Those ranges were established by
+exhaustive strict two-byte decoding (65,536 entries) and BMP encoding
+comparisons between Win32 CP936 and Ubuntu iconv CP936 (verified against
+wxWidgets 3.3.3#1 / MSVC 19.51 vs. GCC 13 with no reverse collisions). Windows
+also encodes `U+F8F5` as `0xFF` while rejecting `0xFF` on strict decode; this
+host intentionally treats `U+F8F5` as lossy so saved GBK remains strictly
+reopenable. Measured original Win32 `WC_NO_BEST_FIT_CHARS` behavior maps Euro to
+`0x80`, unrepresentable BMP scalars (such as yen/snowman) to one `0x3F`, and
+unrepresentable supplementary scalars to two `0x3F` bytes.
+
 ## Original Japanese and Korean repertoires
 
 Japanese Shift-JIS is the original Windows CP932 identity, including half-width
