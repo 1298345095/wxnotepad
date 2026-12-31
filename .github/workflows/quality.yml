@@ -38,6 +38,8 @@ jobs:
           echo "$GITHUB_WORKSPACE/.ci/quality-venv/bin" >> "$GITHUB_PATH"
       - name: Check canonical C++ formatting
         run: python -X utf8 .github/scripts/checks.py format
+      - name: Check structural rules
+        run: python -X utf8 .github/scripts/checks.py rules
       - name: Check Python formatting
         run: ruff format --check .github/scripts tools tests
       - name: Check Python lint

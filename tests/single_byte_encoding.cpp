@@ -5,6 +5,7 @@
 #include "settings/settings_store.h"
 #include "app/localization.h"
 #include "status_helpers.h"
+#include "steady_stopwatch.h"
 #include "native_key_helpers.h"
 #include "native_dialog_helpers.h"
 #include "encoding_dialog_helpers.h"
@@ -629,7 +630,7 @@ void Backups() {
                 if (item.path() != path) result.push_back(item.path());
             return result;
         };
-        wxStopWatch clock;
+        TestClock::StopWatch clock;
         while (backups().empty() && clock.Time() < BackupDeadlineMilliseconds) {
             wxYield();
             wxMilliSleep(5);

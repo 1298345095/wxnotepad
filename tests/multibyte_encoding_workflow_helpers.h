@@ -9,6 +9,7 @@
 #include "native_key_helpers.h"
 #include "settings/settings_store.h"
 #include "status_helpers.h"
+#include "steady_stopwatch.h"
 #include <wx/wx.h>
 #include <wx/menu.h>
 #include <filesystem>
@@ -245,7 +246,7 @@ inline void Backups(std::span<const Codec> codecs, const char* suffix, const cha
                 if (item.path() != path) result.push_back(item.path());
             return result;
         };
-        wxStopWatch clock;
+        TestClock::StopWatch clock;
         while (backups().empty() && clock.Time() < BackupDeadlineMilliseconds) {
             wxYield();
             wxMilliSleep(5);
