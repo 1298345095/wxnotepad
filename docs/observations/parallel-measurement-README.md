@@ -70,7 +70,7 @@ Linux memory is VmRSS. Compare memory within a backend.
 | X11 | 235.82 → 225.42 | 96.78 → 87.00 | 123.36 → 133.52 |
 | Wayland | 236.29 → 234.86 | 112.08 → 104.50 | 144.33 → 164.71 |
 
-The existing [resource protocol](../resource-measurement.md) includes observer,
+The `tools/resources.py` measurement protocol includes observer,
 dispatch and 10 ms polling overhead; Update return is not compositor presentation.
 Memory snapshots follow one quiet second and are not peaks. OS caches remain
 enabled. Linux uses private Xvfb / nested Weston displays and native Linux

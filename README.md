@@ -330,9 +330,8 @@ Microsoft Pinyin human validation passed; see the
 deferred. More syntax languages, advanced editing, settings migration and release
 packaging remain future work. See the
 [phase 1 spec](https://github.com/1298345095/wxnotepad/issues/8),
-[search/replace spec](https://github.com/1298345095/wxnotepad/issues/21),
-[syntax/folding spec](https://github.com/1298345095/wxnotepad/issues/30) and the
-[full-application resource observations](docs/observations/issue20-README.md).
+[search/replace spec](https://github.com/1298345095/wxnotepad/issues/21) and
+[syntax/folding spec](https://github.com/1298345095/wxnotepad/issues/30).
 
 ## Code structure
 
