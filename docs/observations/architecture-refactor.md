@@ -26,7 +26,8 @@ runtime archive to keep host/platform symbols together.
 Native IME, clipboard and rendering code was retained. The private file I/O
 mechanics remain in `DocumentSession`; the plan made further extraction
 conditional on a useful implementation seam. Future settings, themes, languages
-and large-file policy are described in [the architecture document](../architecture.md).
+and large-file policy are tracked in `cmake/Targets.cmake`, `AGENTS.md`, and
+`.github/scripts/checks.py rules`.
 
 ## Behavioral validation
 

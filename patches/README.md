@@ -30,7 +30,8 @@ no separate Boost package is needed.
    new commit available locally. Review each hunk of `original-core.patch`
    against the new upstream implementation, including hunks that apply cleanly.
    Remove redundant changes when upstream covers the same behavior. Rebuild
-   the affected targets and follow [native validation](../docs/ci.md).
+   the affected targets and run native validation via `.github/scripts/ci.py`
+   and `.github/scripts/checks.py`.
 3. The archive excludes Notepad4's application-level `src/`. When porting
    those commands manually, compare the local behavior below before replacing
    code in `src/editor/`. The tests include wxnotepad-specific regressions
