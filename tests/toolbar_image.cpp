@@ -486,6 +486,7 @@ public:
                     "PASS: native ToolbarImage mode=%s dpi=%d bitmap=%dx%d dark=%d highContrast=%d display=%d\n",
                     mode_.utf8_str().data(), frame->GetDPI().x, bitmap.GetWidth(), bitmap.GetHeight(),
                     wxSystemSettings::GetAppearance().IsDark(), highContrast, wxDisplay::GetFromWindow(frame));
+                std::fflush(stdout);
                 if (mode_ == "restart") {
                     StartRestart(frame);
                     return;
@@ -504,6 +505,16 @@ public:
         return result_;
     }
     int OnExit() override { return result_; }
+    bool OnExceptionInMainLoop() override {
+        try {
+            throw;
+        } catch (const std::exception& error) {
+            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+        } catch (...) {
+            std::fputs("FAIL: unknown exception\n", stderr);
+        }
+        return false;
+    }
 
 private:
     bool RestartChild() {
@@ -519,7 +530,9 @@ private:
                 Require(ready, "Restart child has a real native window");
                 Artwork(frame);
                 const auto directory = TestFiles::Utf8Path(wxFileName(ini).GetPath().ToStdString(wxConvUTF8));
-                TestFiles::WriteBytes(directory / "restart-child", std::to_string(wxGetProcessId()));
+                const auto tempReceipt = directory / "restart-child.tmp";
+                TestFiles::WriteBytes(tempReceipt, std::to_string(wxGetProcessId()));
+                std::filesystem::rename(tempReceipt, directory / "restart-child");
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL child: {}\n", error.what());
@@ -544,12 +557,17 @@ private:
             [this](wxTimerEvent&) {
                 const auto receipt = TestFiles::TemporaryDirectory() / "restart-child";
                 if (destroyed_ && std::filesystem::exists(receipt)) {
-                    const auto child = std::stol(TestFiles::Bytes(receipt));
-                    if (child > 0 && child != wxGetProcessId() && !wxProcess::Exists(static_cast<int>(child))) {
-                        restartTimer_.Stop();
-                        result_ = 0;
-                        ExitMainLoop();
-                        return;
+                    try {
+                        long child = 0;
+                        if (wxString::FromUTF8(TestFiles::Bytes(receipt)).ToLong(&child) && child > 0 &&
+                            child != wxGetProcessId() && !wxProcess::Exists(static_cast<int>(child))) {
+                            restartTimer_.Stop();
+                            result_ = 0;
+                            ExitMainLoop();
+                            return;
+                        }
+                    } catch (const std::exception&) {
+                        // Retry until the child receipt finishes writing or the deadline expires.
                     }
                 }
                 if (std::chrono::steady_clock::now() >= restartDeadline_) {
