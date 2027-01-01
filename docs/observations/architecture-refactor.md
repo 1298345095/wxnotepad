@@ -26,7 +26,8 @@ runtime archive to keep host/platform symbols together.
 Native IME, clipboard and rendering code was retained. The private file I/O
 mechanics remain in `DocumentSession`; the plan made further extraction
 conditional on a useful implementation seam. Future settings, themes, languages
-and large-file policy are described in [the architecture document](../architecture.md).
+and large-file policy are tracked in `cmake/Targets.cmake`, `AGENTS.md`, and
+`.github/scripts/checks.py rules`.
 
 ## Behavioral validation
 
@@ -115,14 +116,14 @@ Review totals: Standards 0; Spec 0. Neither axis has an outstanding issue.
 
 ## Evidence and remaining scope
 
-Machine-local archive: `E:/NewNotepad4/wxnotepad-evidence/architecture-refactor/`.
+Machine-local archive: `<local-evidence-root>/architecture-refactor/`.
 It contains implementation scripts, intermediate/final logs, CTest case outputs,
 analyzer diagnostics, review reports, build provenance, source archives, a Git
 bundle, runnable artifacts and a verified checksum manifest.
 
 The active checkout and its `build-refactor` output remain available. Linux builds
 and checks ran on the native filesystem in
-`/home/ctrls/.cache/wxnotepad-architecture-refactor`; the final cache is retained.
+`<linux-cache-root>/wxnotepad-architecture-refactor`; the final cache is retained.
 No disposable worktree was created for this restructuring. Earlier phase evidence
 and retained builds were not removed.
 

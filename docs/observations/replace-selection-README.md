@@ -76,4 +76,4 @@ Undo/Redo. Independently read saved UTF-8 BOM/mixed-EOL bytes verify that both
 growth and shrinkage preserve text outside the selected range.
 
 Execution records are retained outside the repository at
-`E:/NewNotepad4/wxnotepad-evidence/original-parity-implementation/issue-77/`.
+`<local-evidence-root>/original-parity-implementation/issue-77/`.

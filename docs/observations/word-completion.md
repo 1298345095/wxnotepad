@@ -133,7 +133,7 @@ These targets passed native Windows (150% DPI) and isolated X11/Wayland at
 `GDK_SCALE=1` and `2`. Windows native message/accelerator tests ran on an owned
 private desktop. Native clang-tidy 23 (Windows) and 18 (Linux) checked the ten
 modified production/test translation units. Logs and frozen raw captures are in
-`E:/NewNotepad4/wxnotepad-evidence/completion-languages-2026-11-10/issue-191/`.
+`<local-evidence-root>/completion-languages-2026-11-10/issue-191/`.
 
 Human visual/IME checks remain part of the root's final integrated validation;
 Linux IME is deferred. Automatic triggers and the full settings controls belong

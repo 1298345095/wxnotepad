@@ -33,7 +33,7 @@ completion before a CallTip.
 Run the independent reference probe on Windows with the pinned executable:
 
 ```text
-python -X utf8 .github/scripts/ci.py probe --report-dir F:/evidence/calltip-reference-probe --timeout 140 --runs 1 -- python -X utf8 tests/reference_capture/capture_color_calltips.py --original F:/reference/Notepad4.exe --output F:/evidence/calltip-reference
+python -X utf8 .github/scripts/ci.py probe --report-dir /path/to/evidence/calltip-reference-probe --timeout 140 --runs 1 -- python -X utf8 tests/reference_capture/capture_color_calltips.py --original /path/to/reference/Notepad4.exe --output /path/to/evidence/calltip-reference
 ```
 
 Run the native `original_color_calltip` regression through `ci.py test` on

@@ -1,5 +1,21 @@
 # Opening files from the command line
 
+## Contents
+
+- [Option syntax and reference](#option-syntax-and-reference)
+- [Windows replacement printing](#windows-replacement-printing)
+- [Position jumps and option precedence](#position-jumps-and-option-precedence)
+- [Source encoding and current format switches](#source-encoding-and-current-format-switches)
+- [Startup search](#startup-search)
+- [Syntax scheme switches](#syntax-scheme-switches)
+- [Quoting and window title excerpt](#quoting-and-window-title-excerpt)
+- [Window position and Always On Top](#window-position-and-always-on-top)
+- [Missing files, directory targets, and file monitoring](#missing-files-directory-targets-and-file-monitoring)
+- [Window reuse and routing](#window-reuse-and-routing)
+- [Paste Board and one-shot clipboard import](#paste-board-and-one-shot-clipboard-import)
+- [Multi-file lists and `MultiFileArg`](#multi-file-lists-and-multifilearg)
+- [Parameter validation, ANSI source, and internal relaunch](#parameter-validation-ansi-source-and-internal-relaunch)
+
 Run `wxnotepad [options] [file]`. A relative file path is resolved from the
 caller's working directory. Quote paths containing spaces. File paths can contain
 Unicode characters, including supplementary characters.
@@ -9,6 +25,8 @@ option accepts a relative path from the caller's working directory. New Window,
 Open in New Window and Restart retain the resolved path. A missing selected
 configuration uses built-in defaults until settings are explicitly saved with F7
 or ordinary enabled exit saving. Selecting it does not copy the portable INI.
+
+## Option syntax and reference
 
 Windows accepts `/e`, `-e` and `--e` (and the corresponding prefixes for the other
 options below). Linux accepts `-e` and `--e`; a leading `/` always belongs to an
@@ -57,6 +75,8 @@ wxnotepad -r -q -l -t "Working notes" "new notes.txt"
 | `z notepad.exe` | Windows Notepad replacement compatibility: consume the debugged executable, then open the remaining single filename, or print with `/p <file>` to the default queue or `/pt <file> <printer>` to the named queue. `/pt` also accepts exactly four operands, consuming the final two as opaque compatibility metadata; either may be empty. Ordinary placement switches outside `/z` keep their existing meanings. |
 | `?` | Show help in the configured interface language. |
 
+## Windows replacement printing
+
 Replacement printing requires an existing, readable file; a readable empty file
 is valid. It reads disk content in an independent instance, regardless of `/r`,
 Reuse Window or Single File Instance, and does not receive ordinary open requests.
@@ -71,6 +91,8 @@ instead cause a print-job start failure, showing the existing Print error and re
 the loaded window. See [native printing](observations/native-printing.md#windows-replacement-startup-printing)
 for source-format options, saved print settings and the detailed contract.
 
+## Position jumps and option precedence
+
 `g` and `G` are case sensitive. Zero means the first line; a negative line or a
 line beyond the document jumps to the end. A negative column counts characters
 without expanding tabs for either option. Omitted columns start at the beginning
@@ -84,6 +106,8 @@ monitoring option wins within its category. UTF spellings accept optional
 hyphens, including `utf-8-bom` and `utf-16-be`. UTF-16 current-format switches
 always select a BOM; plain `utf8` selects no BOM.
 
+## Source encoding and current format switches
+
 Source decoding and current format are separate: `-e windows-1252 -utf16be -lf`
 reads CP1252 bytes, selects UTF-16BE with BOM for saving, and converts the loaded
 text to LF. Their relative argument order does not combine these operations.
@@ -96,6 +120,8 @@ step; EOL conversion can modify text and add an undo step. These switches do not
 save the source automatically. Normal Save, Save As and Save Copy use the selected
 current format and their existing loss-confirmation rules; recovery backups keep
 their existing raw editor-byte format.
+
+## Startup search
 
 Search runs after source decoding, syntax selection, current-format changes and
 the requested jump, regardless of the order of those options on the command
@@ -113,6 +139,8 @@ search. `mb` enables backslash transformation, while plain `m` retains the
 existing backslash-transformation setting. Other
 settings such as case sensitivity retain their existing values.
 
+## Syntax scheme switches
+
 A quick scheme switch clears an earlier `s` operand. A later `s` resolves its
 extension/name after parsing. The original new-process lexer equality rule is
 retained: a shortcut matching the initial lexer takes precedence over that later
@@ -121,6 +149,8 @@ as Text File in a new process; after a successful reused-window load it selects
 HTML. A shortcut selecting another lexer and named `s` selection use the existing
 file detection/file-variable rules; unrelated variables such as tab width remain
 effective.
+
+## Quoting and window title excerpt
 
 Title and search operands use the arguments decoded by the invoking shell.
 Embedded double quotes that reach wxnotepad remain literal text in both operands;
@@ -144,6 +174,8 @@ file, Save As or choosing a manual title mode follows the existing title-reset
 rules. Restart and Open in New Window retain the document's scheme but do not
 inherit the startup excerpt; it is not a persisted title preference.
 
+## Window position and Always On Top
+
 Window positions use native zero-based coordinates. Windows `/pos` uses physical
 outer pixels and workspace coordinates from `WINDOWPLACEMENT`; startup accounts
 for the monitor work-area offset. X11 `-pos` uses GDK logical outer coordinates.
@@ -157,6 +189,8 @@ GTK backends, including Wayland, retain the stored preference but disable the
 operation and show a localized explanation. Manually toggling the command on a
 supported desktop clears the temporary startup override and updates the preference.
 New Window and Restart load the stored preference without inheriting that override.
+
+## Missing files, directory targets, and file monitoring
 
 Opening a missing path asks whether to create an empty file. Yes creates the file,
 No keeps an empty document, and Cancel exits. A read failure reports an error and
@@ -178,6 +212,8 @@ does not apply the override. Normal enabled settings saving and Save Settings No
 can persist the mode/reset flag; with SaveSettings off and no explicit save,
 the stored preference stays unchanged. The next process honors reset-on-next-file.
 
+## Window reuse and routing
+
 Window reuse follows `n`/`ns`/`r`/`rs` or the stored routing preferences. A same-file
 activation selected by `ns` or `rs`, and a fileless activation, ignore creation,
 monitoring, current-format, title and scheme changes. When a search request is
@@ -189,6 +225,8 @@ retains the current document and skips those load-gated effects and search;
 the original post-cancel position jump still applies. A receiver-handled failure
 or cancellation is acknowledged once and the sending process exits zero, so use
 the visible load/error result rather than that exit code to determine success.
+
+## Paste Board and one-shot clipboard import
 
 `b` starts a separate Paste Board window, including with `r`, `ns` or `rs`.
 Ordinary window reuse never replaces a Paste Board document. Its initial
@@ -241,6 +279,8 @@ fallback after a read error; its missing-file Cancel queues an exit, imports
 first, and then asks whether to save the imported untitled document. wxnotepad
 preserves its cancellation and file-load failure boundary.
 
+## Multi-file lists and `MultiFileArg`
+
 A standalone `+` starts a multi-file list. Each following argument is one path,
 including names that resemble options. Quote each path containing spaces. The
 first 32 paths are collected; additional paths are ignored, matching the pinned
@@ -267,6 +307,8 @@ Missing-file confirmations, cancellation, directory targets and reading errors
 are handled independently in each child; another target's failure leaves the
 other documents intact. Internal Restart and New Window arguments retain their
 single-document meaning even when `MultiFileArg` is enabled.
+
+## Parameter validation, ANSI source, and internal relaunch
 
 The `e`, `s`, `t`, `g`, `G` and all six `m` search forms require a following
 parameter. A missing parameter shows a localized error and exits unsuccessfully

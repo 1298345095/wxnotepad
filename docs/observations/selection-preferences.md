@@ -17,7 +17,7 @@ state. Turning it back on starts recording new snapshots.
 `tests/reference_capture/capture_selection_preferences.py` copies the pinned
 original executable into an owned portable host and drives it on a private Win32
 desktop. It never uses the clipboard. The raw 23-state capture is retained under
-`E:/NewNotepad4/wxnotepad-evidence/completion-languages-2026-11-10/issue-188/`;
+`<local-evidence-root>/completion-languages-2026-11-10/issue-188/`;
 the reviewed scalar states are frozen in `tests/selection_preferences_reference.tsv`.
 The capture covers active ranges, forward/reverse selection history, both scroll
 axes, text Undo/Redo/save state, snapshot clearing, and native line typing.

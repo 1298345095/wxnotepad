@@ -90,7 +90,7 @@ triage, source snapshots, review reports, runtime binaries and checksums are
 preserved outside the checkout:
 
 ```text
-E:/NewNotepad4/wxnotepad-evidence/search-phase2
+<local-evidence-root>/search-phase2
 ```
 
 Key records are `windows-reviewed/`, `linux-reviewed/`, `review-fixes/`,

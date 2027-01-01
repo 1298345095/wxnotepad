@@ -60,7 +60,8 @@ Local SDKs need the same host tools. Set `WXNOTEPAD_GETTEXT_BIN` or pass
 `--gettext-bin` before a maintenance subcommand. CMake accepts the cache setting
 `-DWXNOTEPAD_GETTEXT_BIN=/path/to/host/tools/gettext/bin`; with vcpkg it discovers
 that directory in the host triplet automatically, otherwise it searches PATH.
-The maintained native validation entry points are in [ci.md](ci.md).
+The maintained native validation entry points are `.github/scripts/ci.py`,
+`checks.py`, and `check_sdk.py` (`--help` for flags).
 
 Existing SDKs need the repository overlay when updating host tools. Select the
 host triplet's `tools/gettext/bin` directory matching the interpreter/build platform.

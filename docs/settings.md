@@ -1,5 +1,23 @@
 # Original settings lifecycle
 
+## Contents
+
+- [Store lifecycle and paths](#store-lifecycle-and-paths)
+- [Appearance, window, and UI language](#appearance-window-and-ui-language)
+- [Date, time, and timestamp templates](#date-time-and-timestamp-templates)
+- [View, read-only, and language-detection flags](#view-read-only-and-language-detection-flags)
+- [Save cleanup, zoom, and visual markers](#save-cleanup-zoom-and-visual-markers)
+- [Find, Replace, and occurrence marking](#find-replace-and-occurrence-marking)
+- [Selection options and INI persistence](#selection-options-and-ini-persistence)
+- [Rendering technology and bidirectional layout](#rendering-technology-and-bidirectional-layout)
+- [Auto-insertion, tag closure, and tab defaults](#auto-insertion-tag-closure-and-tab-defaults)
+- [Syntax schemes, favorites, and per-scheme indentation](#syntax-schemes-favorites-and-per-scheme-indentation)
+- [Configuration file discovery and provenance](#configuration-file-discovery-and-provenance)
+- [Suppressed messages, line endings, and encoding defaults](#suppressed-messages-line-endings-and-encoding-defaults)
+- [Manual word completion](#manual-word-completion)
+
+## Store lifecycle and paths
+
 The application owns one `SettingsStore` for its lifetime. It loads once before
 creating the frame and applies the stored values to the existing editor. Feature
 modules do not read configuration files. Later settings work adds original fields
@@ -26,6 +44,8 @@ local file URL so it occupies one INI line. The Open With and Favorites
 directories use the same format for line breaks, quotes, trailing whitespace
 and literal `$` or `%` characters. These URLs bypass environment expansion.
 Other paths retain their normal portable or absolute spelling.
+
+## Appearance, window, and UI language
 
 `[Settings2] ToolbarImage` is the original load-only external toolbar BMP path.
 Environment variables use `%NAME%`; relative paths resolve beside the active INI,
@@ -70,6 +90,8 @@ Startup. Hide Title applies immediately on Windows. Linux window managers and
 compositors choose the decorations of a native fullscreen window. `ShowMenu`
 and `ShowStatusbar` retain their own values in either mode.
 
+## Date, time, and timestamp templates
+
 `[Settings2] DateTimeShort` and `DateTimeLong` are original load-only `wcsftime`
 templates for Time/Date (Short Form) and Time/Date (Long Form). Missing or empty
 values use the host-local time without seconds, one space, and the host short or
@@ -87,6 +109,8 @@ format. ASCII spaces are trimmed from each part. A missing key uses
 or empty part does nothing. Explicit and exit settings saves preserve the raw
 key without creating a missing one. See [date/time behavior](observations/original-date-time.md)
 for native-format differences and the approved no-op/history rules.
+
+## View, read-only, and language-detection flags
 
 The first slice restores `[Settings]` fields `ShowLineNumbers` (default `1`),
 `WordWrap` (default `1`), `ViewWhiteSpace` (default `0`) and `SaveSettings`
@@ -142,6 +166,8 @@ the current scheme; choosing Automatic rechecks current text and loaded file
 variables. New clears document overrides. Save As with the current/specific
 scheme retains that choice; All Files applies these automatic stages to the new
 path. See [content detection observations](observations/content-detection.md).
+
+## Save cleanup, zoom, and visual markers
 
 `FixLineEndings` and `FixTrailingBlanks` both default to `0`. Their original
 options are in File → Line Endings → Default: Ensure consistent line endings when saving,
@@ -203,6 +229,8 @@ limit through the existing explicit/exit lifecycle, omitting default values.
 Column Wrap uses this live boundary for its initial Boundary. Its accepted value
 is separately bounded to `1..512` and recalled until New or a successful Open
 replaces the document. This session recall does not change the marker limit.
+
+## Find, Replace, and occurrence marking
 
 Find/Replace extends this store with the original `[Settings]` fields:
 
@@ -320,6 +348,8 @@ pending dialog records; Sticky Window Position freezes persistence of the shared
 record. Wayland retains imported offsets while exposing only supported width
 behavior and identifying desktop-managed positioning.
 
+## Selection options and INI persistence
+
 `LineSelection` restores the original four modes: `0` None, `1` Visual Studio
 (the built-in default), `2` Normal and `3` Old Visual Studio. It uses the original
 integer-prefix parser without an added range clamp. Settings → Select and Edit
@@ -357,6 +387,8 @@ the configuration. This is the approved adjustment to the pinned Notepad4
 behavior, which saves settings before asking about the current document.
 Configuration editing retains normal encoding, read-only, save and history behavior.
 
+## Rendering technology and bidirectional layout
+
 Windows restores `[Settings] RenderingTechnology`, defaulting to `1` (DirectWrite).
 Settings > Advanced Settings > Rendering Technology retains the original labels
 Legacy GDI (`0`) and Direct2D (`1`). The radio state reports the actual renderer.
@@ -369,7 +401,8 @@ renderer based on the file or change document contents or history.
 
 Linux retains native Pango/Cairo rendering and exposes no Windows rendering
 choices. Its normal settings saves preserve the Windows `RenderingTechnology`
-entry, allowing portable configuration to retain that preference.
+entry, allowing portable configuration to retain that preference. For Windows
+`FontQuality` mappings and lifecycle, see [Windows font quality](windows-font-quality.md).
 
 **Editor direction and older INI files.** Settings > Advanced Settings >
 Bidirectional offers None (`Bidirectional=0`), Left to Right (`1`) and Right to
@@ -407,6 +440,8 @@ Saving Linux preferences preserves an existing Windows `EditLayoutRTL` row and
 value without applying an editor viewport mirror. The normal save lifecycle can
 still rewrite other settings and the INI encoding.
 
+## Auto-insertion, tag closure, and tab defaults
+
 `[Settings] AutoInsertMask` defaults to `511` and uses the original integer-prefix
 parser. Settings > Auto Completion Settings edits the original independent bits:
 parentheses `1`, braces `2`, square brackets `4`, angle brackets `8`, double quotes
@@ -434,6 +469,8 @@ Tab settings use this same store. `[Settings]` defaults are `TabWidth=4`,
 Tab widths range from 1 to 256; indentation widths range from 0 to 256, with 0
 using the tab width. Backspace's original bit 1 unindents the line; bit 2 deletes
 spaces to the previous indentation stop. Both choices are exposed in Tab Settings.
+
+## Syntax schemes, favorites, and per-scheme indentation
 
 Scheme → Syntax Scheme (F12) selects a delivered base scheme; the existing family
 menus retain dialect choices. The native tree shows Text File, ordered Favorite
@@ -516,6 +553,8 @@ delivered schemes; they do not add Python keyword completion or comment-prefix
 continuation. The port adapts `EditAutoC.cpp::EditAutoIndent` and the
 `Notepad4.cpp::SCN_CHARADDED` gate from the pinned original revision.
 
+## Configuration file discovery and provenance
+
 Windows keeps the pinned original discovery rule: a resolved executable path beginning
 with `C:\Program Files`, or containing `WinGet` or `hocolatey`, uses
 `FOLDERID_LocalAppData/Notepad4/Notepad4.ini`. Other locations use
@@ -539,6 +578,8 @@ The behavior and field names come from pinned Notepad4 revision
 `IniSectionParser::GetBoolImpl` in `src/Helpers.cpp`. The portable parser adapts
 those rules without pulling Windows profile APIs into the editor runtime. The
 upstream license remains in `licenses/Notepad4.txt`.
+
+## Suppressed messages, line endings, and encoding defaults
 
 Search feedback reads the original `[Suppressed Messages]` keys `MsgFindWrap1`,
 `MsgFindWrap2` and `MsgNotFound` when presenting a message. Their default is `0`:

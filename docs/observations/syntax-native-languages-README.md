@@ -73,7 +73,7 @@ passed again on Windows, X11 and Wayland (one native target per backend).
 
 Original executable, capture script, original JSON, source/build records,
 red/green logs, native test reports and analyzer diagnostics are retained under
-`E:/NewNotepad4/wxnotepad-evidence/completion-languages-2026-11-10/issue-193/`.
+`<local-evidence-root>/completion-languages-2026-11-10/issue-193/`.
 The reference capture and Windows tests use owned private desktops. X11/Wayland
 use the repository's isolated display runner. No screenshot inspection or Linux
 IME validation is claimed. The batch's independent final Spec/Standards reviews

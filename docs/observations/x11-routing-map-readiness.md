@@ -60,4 +60,4 @@ formatting checks passed. Required hosted workflows remain separate gates.
 
 Local logs, the initial hosted artifact and red/green evidence are retained at
 `F:/wxnotepad-evidence/main-ci-e46f2110-2026-11-26/` and
-`/home/ctrls/wxnotepad-x11-activation-e46f2110-2026-11-26/`.
+`<linux-work-root>/wxnotepad-x11-activation-e46f2110-2026-11-26/`.

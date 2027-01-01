@@ -63,7 +63,7 @@ API size conversions, and portable unsigned status-format arithmetic. The final
 targeted runs cover all affected behavior.
 
 The native build is retained at
-`/home/ctrls/.cache/wxnotepad-everyday-integration`; Windows validation used
+`<linux-cache-root>/wxnotepad-everyday-integration`; Windows validation used
 `build-everyday/cmake` in the integration checkout. Disposable implementer builds
 are archived separately before removal.
 
@@ -100,7 +100,7 @@ behavior and assertions.
 External evidence root:
 
 ```text
-E:/NewNotepad4/wxnotepad-evidence/everyday-editing-implementation/
+<local-evidence-root>/everyday-editing-implementation/
 ```
 
 It retains published issue bodies, per-ticket original red/green and native

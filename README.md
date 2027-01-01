@@ -16,7 +16,8 @@ core's caret, including after scrolling and regaining focus. Chinese character
 events retain their UTF-8 conversion storage through insertion.
 
 Windows binaries declare Per-Monitor V2 DPI awareness, and offscreen text buffers
-inherit the window's display scale. See the [font validation record](docs/observations/windows-font-README.md).
+inherit the window's display scale. See [Windows font quality](docs/windows-font-quality.md)
+and the [font validation record](docs/observations/windows-font-README.md).
 
 View → Zoom offers Zoom In (Ctrl++ / Ctrl+= and keypad +), Zoom Out (Ctrl+- and
 keypad -), Zoom Level and Reset Zoom (Ctrl+\\). The original core uses 10%–500%
@@ -326,13 +327,12 @@ leaving unrelated folds collapsed. Replacement still searches the full document.
 See the [syntax and folding validation record](docs/observations/syntax-README.md).
 
 Microsoft Pinyin human validation passed; see the
-[IME validation record](docs/evidence/issue-13/README.md). Linux IME remains
+[IME validation record](docs/observations/windows-ime-validation.md). Linux IME remains
 deferred. More syntax languages, advanced editing, settings migration and release
 packaging remain future work. See the
 [phase 1 spec](https://github.com/1298345095/wxnotepad/issues/8),
-[search/replace spec](https://github.com/1298345095/wxnotepad/issues/21),
-[syntax/folding spec](https://github.com/1298345095/wxnotepad/issues/30) and the
-[full-application resource observations](docs/observations/issue20-README.md).
+[search/replace spec](https://github.com/1298345095/wxnotepad/issues/21) and
+[syntax/folding spec](https://github.com/1298345095/wxnotepad/issues/30).
 
 ## Code structure
 
@@ -345,7 +345,8 @@ The source is organized into `app`, `document`, `search`, `syntax`, `settings`,
 ## Build and run
 
 GitHub Actions (`.github/workflows/`) build and test Windows and isolated Linux
-X11/Wayland, check formatting/structural rules/static analysis, and run CodeQL.
+X11/Wayland, check formatting/structural rules/static analysis, run CodeQL, and
+run [headless fuzz testing](docs/fuzzing.md).
 Pass `--help` to `.github/scripts/ci.py`, `checks.py`, `check_sdk.py`, and
 `binary_size.py` for local CLI flags.
 
@@ -433,14 +434,11 @@ Open/Save/Save As/close dialogs, byte-exact UTF-8/UTF-16LE/GBK roundtrips,
 loaded newline insertion, and cancellation/write-failure state retention.
 Windows also checks IMM composition/candidate positions and font after
 scrolling, refocus and composition start. These checks need a desktop and fail
-on a GUI process error or timeout. Native navigation and Microsoft Pinyin
-human checks are recorded separately in the
-[navigation](docs/evidence/issue-11/README.md) and
-[IME](docs/evidence/issue-13/README.md) evidence. File workflow records cover
-[Open](docs/evidence/issue-16/README.md),
-[Save/Save As](docs/evidence/issue-17/README.md),
-[UTF-16LE](docs/evidence/issue-18/README.md) and
-[GBK](docs/evidence/issue-19/README.md).
+on a GUI process error or timeout. Microsoft Pinyin human checks are recorded
+separately in the
+[IME validation record](docs/observations/windows-ime-validation.md); encoding
+roundtrips and compatibility deltas are documented in
+[Encoding behavior](docs/encoding.md).
 
 Search tests exercise native dialog controls and commands, explicit UTF-8 match
 ranges, regex captures, zero-length progress, editing history and independently

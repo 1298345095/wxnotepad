@@ -152,7 +152,7 @@ existing native-driver copy conventions and an existing test stream-size convers
 No new changed-line finding or compiler error remains in that scope.
 
 Active native source/build is under
-`/home/ctrls/.cache/wxnotepad-original-save-filter-44` (`src`, `build`), using the
+`<linux-cache-root>/wxnotepad-original-save-filter-44` (`src`, `build`), using the
 existing wxWidgets 3.3.3#1 installation and two build/analyzer workers. The final
 Windows native selector verification is included in the parent results above.
 The four Windows shared-desktop exclusions below remain reported; Linux IME
@@ -219,7 +219,7 @@ test cleanup preserves behavior and coverage.
 Evidence root:
 
 ```text
-E:/NewNotepad4/wxnotepad-evidence/large-file-highlighting-implementation/
+<local-evidence-root>/large-file-highlighting-implementation/
 ```
 
 `original-issue-44/` contains the original red/green logs, full native suites,
@@ -230,7 +230,7 @@ it is not part of this product delivery. Source/history/runtime archives and a
 checksum manifest preserve evidence before disposable workspaces are retired.
 
 The retained native source/build is
-`/home/ctrls/.cache/wxnotepad-original-save-filter-44` (source in `src`, CMake build
+`<linux-cache-root>/wxnotepad-original-save-filter-44` (source in `src`, CMake build
 in `build`). Windows reused `build-everyday/cmake` in the integration checkout.
 Deliverable configurations disable manifest installation and use existing installed
 dependencies. An initial configure accidentally started a manifest restore and was

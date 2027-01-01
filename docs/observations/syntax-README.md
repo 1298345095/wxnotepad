@@ -134,7 +134,7 @@ was run in this phase.
 ## Evidence and reproduction
 
 Full local evidence is retained at
-`E:/NewNotepad4/wxnotepad-evidence/syntax-phase3`: per-ticket red/green logs,
+`<local-evidence-root>/syntax-phase3`: per-ticket red/green logs,
 source snapshots, both review reports, final native compilation databases and
 analysis records, CTest outputs, resource rows/scripts/hashes and delivery archives.
 

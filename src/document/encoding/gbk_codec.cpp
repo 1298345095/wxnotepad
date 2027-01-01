@@ -16,7 +16,7 @@ const wxCSConv& GbkConverter() {
 // Measured with wxWidgets 3.3.3/Win32 strict CP936, matching Notepad4
 // 89b8b36e0ee2c23f73be922315f17261ccfbbe1a (EditEncoding.cpp GBK=936).
 // 2,149 mappings compressed into contiguous byte/codepoint ranges; see
-// docs/evidence/issue-19/README.md for probe provenance.
+// docs/encoding.md for probe provenance.
 struct PuaRange {
     unsigned first, last, unicode;
 };

@@ -50,7 +50,7 @@ height without model image inspection.
 
 Red/green logs, original executable/captures, native style sample, source and
 binary evidence are archived under
-`E:/NewNotepad4/wxnotepad-evidence/completion-languages-2026-11-10/issue-195/`.
+`<local-evidence-root>/completion-languages-2026-11-10/issue-195/`.
 Windows observed 144 DPI with a 12-point font and 28-pixel line height. Native
 backend results and analyzer diagnostics are retained with that evidence. The
 parent task owns final combined Spec/Standards reviews and integrated platform
