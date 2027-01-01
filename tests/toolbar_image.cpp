@@ -13,6 +13,9 @@
 #include <wx/process.h>
 #include <wx/timer.h>
 #include <array>
+#include <exception>
+#include <fstream>
+#include <optional>
 #ifdef __WXMSW__
 #include <commctrl.h>
 #endif
@@ -20,6 +23,16 @@
 namespace {
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+std::optional<long> ReadRestartChildPid(const std::filesystem::path& receipt) {
+    std::ifstream input(receipt, std::ios::binary);
+    if (!input.is_open()) return std::nullopt;
+    std::string text;
+    std::getline(input, text);
+    if (input.bad()) return std::nullopt;
+    long child = 0;
+    if (!wxString::FromUTF8(text).ToLong(&child) || child <= 0) return std::nullopt;
+    return child;
 }
 wxColour Ink(int identity) {
     return wxColour(20 + identity * 7, 210 - identity * 5, 40 + identity * 3);
@@ -505,13 +518,17 @@ public:
         return result_;
     }
     int OnExit() override { return result_; }
-    bool OnExceptionInMainLoop() override {
-        try {
-            throw;
-        } catch (const std::exception& error) {
-            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
-        } catch (...) {
-            std::fputs("FAIL: unknown exception\n", stderr);
+    bool OnExceptionInMainLoop() noexcept override {
+        if (const auto current = std::current_exception()) {
+            try {
+                std::rethrow_exception(current);
+            } catch (const std::exception& error) {
+                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+            } catch (...) {
+                std::fputs("FAIL: unknown exception\n", stderr);
+            }
+        } else {
+            std::fputs("FAIL: unhandled exception\n", stderr);
         }
         return false;
     }
@@ -552,34 +569,24 @@ private:
         NativeSearch::Command(frame, restart);
         restartDeadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         restartTimer_.SetOwner(this);
-        Bind(
-            wxEVT_TIMER,
-            [this](wxTimerEvent&) {
-                const auto receipt = TestFiles::TemporaryDirectory() / "restart-child";
-                if (destroyed_ && std::filesystem::exists(receipt)) {
-                    try {
-                        long child = 0;
-                        if (wxString::FromUTF8(TestFiles::Bytes(receipt)).ToLong(&child) && child > 0 &&
-                            child != wxGetProcessId() && !wxProcess::Exists(static_cast<int>(child))) {
-                            restartTimer_.Stop();
-                            result_ = 0;
-                            ExitMainLoop();
-                            return;
-                        }
-                    } catch (const std::exception&) {
-                        // Retry until the child receipt finishes writing or the deadline expires.
-                    }
-                }
-                if (std::chrono::steady_clock::now() >= restartDeadline_) {
-                    restartTimer_.Stop();
-                    std::fputs(
-                        "FAIL: actual Restart must destroy parent and paint external art in its independent child\n",
-                        stderr);
-                    ExitMainLoop();
-                }
-            },
-            restartTimer_.GetId());
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { PollRestart(); }, restartTimer_.GetId());
         restartTimer_.Start(10);
+    }
+    void PollRestart() {
+        if (const auto child =
+                destroyed_ ? ReadRestartChildPid(TestFiles::TemporaryDirectory() / "restart-child") : std::nullopt;
+            child && *child != wxGetProcessId() && !wxProcess::Exists(static_cast<int>(*child))) {
+            restartTimer_.Stop();
+            result_ = 0;
+            ExitMainLoop();
+            return;
+        }
+        if (std::chrono::steady_clock::now() >= restartDeadline_) {
+            restartTimer_.Stop();
+            std::fputs("FAIL: actual Restart must destroy parent and paint external art in its independent child\n",
+                       stderr);
+            ExitMainLoop();
+        }
     }
     wxTimer restartTimer_;
     std::chrono::steady_clock::time_point restartDeadline_;
