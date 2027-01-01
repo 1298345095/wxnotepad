@@ -9,7 +9,6 @@
     {"name": "quickjs-ng", "default-features": false, "platform": "linux"}
   ],
   "overrides": [
-    {"name": "wxwidgets", "version": "3.4.0", "port-version": 1},
-    {"name": "wayland-protocols", "version": "1.49", "port-version": 1}
+    {"name": "wxwidgets", "version": "3.4.0", "port-version": 1}
   ]
 }
