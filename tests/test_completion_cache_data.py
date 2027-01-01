@@ -4,12 +4,12 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 class CompletionCacheData(unittest.TestCase):
     def test_apache_extra_list_preserves_directives_and_sections(self):
-        from update_completion_cache import generate_apache
+        from tools.schemes.update_completion_cache import generate_apache
 
         # Pinned EditAutoC_Data0.h stores Apache completion separately from
         # lexConfig's empty keyword table. ServerNa has exactly one candidate.
@@ -27,7 +27,7 @@ class CompletionCacheData(unittest.TestCase):
         self.assertIn("src/EditAutoC_Data0.h", output)
 
     def test_scheme_identity_and_separate_masks(self):
-        from update_completion_cache import generate_cache
+        from tools.schemes.update_completion_cache import generate_cache
 
         # Original InitAutoCompletionCache declaration shapes, with independent
         # original expectations: Resource Script has no C++ generic-type mask.
@@ -54,7 +54,7 @@ default:
         self.assertIn("licenses/Notepad4.txt", output)
 
     def test_special_prefixes_preserve_original_context(self):
-        from update_completion_cache import generate_special
+        from tools.schemes.update_completion_cache import generate_special
 
         source = b"""static AddWordResult AutoC_AddSpecWord(WordList &pWList, int iCurrentStyle, int iPrevStyle, int ch, int chPrev) noexcept {
 #if NP2_ENABLE_LATEX_LIKE_EMOJI_INPUT
@@ -86,7 +86,7 @@ void EditCompleteUpdateConfig() noexcept {
         self.assertNotIn("lexJavaScript", output)
 
     def test_keyword_indent_preserves_matlab_indent_only(self):
-        from update_completion_cache import generate_indentation
+        from tools.schemes.update_completion_cache import generate_indentation
 
         source = b"""static const char *EditKeywordIndent(LPCEDITLEXER pLex, const char *head, AutoIndentType *indent) noexcept {
  switch (pLex->rid) {

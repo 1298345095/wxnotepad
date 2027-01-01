@@ -4,7 +4,7 @@ The pinned Notepad4 revision `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`
 supplies `LexJavaScript.cxx`, JavaScript/TypeScript consumed keyword lists,
 per-list attributes, grouped default styles and extension sets. The original
 BSD license is retained in `licenses/Notepad4.txt`. Run
-`python tools/update_schemes.py --source /path/to/notepad4 --schemes JavaScript TypeScript` to reproduce
+`python tools/schemes/update_schemes.py --source /path/to/notepad4 --schemes JavaScript TypeScript` to reproduce
 the two headers; `--output-dir` supports comparison without changing the checkout.
 Completion-only lists 8–11 are omitted; empty consumed indices remain present.
 

@@ -4,8 +4,8 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from scheme_data import generate_scheme, style_initializers
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.schemes.scheme_data import generate_scheme, style_initializers
 
 
 class ShellSchemeData(unittest.TestCase):

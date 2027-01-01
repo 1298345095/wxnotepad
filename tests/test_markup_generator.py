@@ -9,8 +9,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-SPEC = importlib.util.spec_from_file_location("markup_generator", ROOT / "tools/update_markup_schemes.py")
+sys.path.insert(0, str(ROOT))
+SPEC = importlib.util.spec_from_file_location("markup_generator", ROOT / "tools/schemes/update_markup_schemes.py")
 GENERATOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GENERATOR)
 
@@ -66,7 +66,9 @@ class MarkupGenerator(unittest.TestCase):
 
     def test_cli_help(self):
         subprocess.run(
-            [sys.executable, str(ROOT / "tools/update_markup_schemes.py"), "--help"], check=True, capture_output=True
+            [sys.executable, str(ROOT / "tools/schemes/update_markup_schemes.py"), "--help"],
+            check=True,
+            capture_output=True,
         )
 
 

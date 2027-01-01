@@ -308,12 +308,12 @@ Their original captures and native workflow matrix are documented in the
 Highlighting uses the pinned original lexers, consumed keyword lists and default
 light syntax colors while retaining the native font and point size. Typing and
 Undo/Redo update syntax through the core's incremental styling lifecycle. The
-`tools/update_schemes.py --source <original-checkout>` command reproduces the
+`tools/schemes/update_schemes.py --source <original-checkout>` command reproduces the
 full scheme tables from the pinned original checkout. Generated headers record
 revision, source hash and license, preserving completion-only groups and original
 attributes. Only lexer-consumed lists are installed in the original lexer.
 The historical per-language commands remain aliases; markup embedded style
-offsets are reproduced by `tools/update_markup_schemes.py`.
+offsets are reproduced by `tools/schemes/update_markup_schemes.py`.
 
 C/C++, Python, JSON, Shell Script, HTML, XML, JavaScript/JSX, TypeScript/TSX, Rust, Go and Lua support code folding. JavaScript
 and TypeScript use the original shared JavaScript lexer with separate keyword lists

@@ -1,11 +1,18 @@
 """Reproduce HTML/XML and their embedded JS/CSS style data from pinned Notepad4."""
 
 import argparse
+import sys
 from pathlib import Path
 
-from scheme_data import generate_scheme, provenance, read_pinned, style_initializers
-
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.schemes.scheme_data import (  # noqa: E402 -- Initialize repo root first.
+    generate_scheme,
+    provenance,
+    read_pinned,
+    style_initializers,
+)
 
 
 def styles(text, group, offset=""):

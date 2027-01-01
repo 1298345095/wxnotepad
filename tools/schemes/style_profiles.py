@@ -5,12 +5,15 @@ import codecs
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 
-import update_schemes
-from scheme_data import REVISION, original_scheme, provenance, read_pinned
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.schemes import update_schemes  # noqa: E402 -- Initialize repo root first.
+from tools.schemes.scheme_data import REVISION, original_scheme, provenance, read_pinned  # noqa: E402 -- Initialize repo root first.
 
-ROOT = Path(__file__).resolve().parents[1]
 GENERATOR_NAME = "style_profiles.py"
 
 

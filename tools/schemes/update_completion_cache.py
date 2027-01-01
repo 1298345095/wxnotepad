@@ -2,11 +2,14 @@
 
 import argparse
 import re
+import sys
 from pathlib import Path
 
-from scheme_data import provenance, read_pinned
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.schemes.scheme_data import provenance, read_pinned  # noqa: E402 -- Initialize repo root first.
 
-ROOT = Path(__file__).resolve().parents[1]
 CLANG_FORMAT_OFF = "// clang-format off"
 CLANG_FORMAT_ON = "// clang-format on"
 GENERATOR_NAME = "update_completion_cache.py"

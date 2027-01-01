@@ -7,7 +7,7 @@ lexer algorithm, dialect values (GitHub 0, GitLab 1, Pandoc 2), byte styles and
 heading folding are unchanged. Copyright and license remain in
 `licenses/Notepad4.txt`.
 
-`python tools/update_schemes.py --source <original-checkout> --schemes Markdown`
+`python tools/schemes/update_schemes.py --source <original-checkout> --schemes Markdown`
 reproduces the table through the shared importer. The original extensions are
 `md; markdown; mdown; mkdn; mkd; litcoffee; rmd; jmd`; associated filenames take
 precedence over content sniffing. GitHub GFM is the original automatic dialect.

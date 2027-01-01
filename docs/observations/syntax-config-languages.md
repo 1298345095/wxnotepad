@@ -2,7 +2,7 @@
 
 The three schemes reuse the shared importer described in
 [the native-language handoff](syntax-native-languages-README.md#shared-import-path).
-`tools/update_schemes.py --source <original-checkout> --schemes TOML YAML CMake`
+`tools/schemes/update_schemes.py --source <original-checkout> --schemes TOML YAML CMake`
 imports the complete pinned `stlTOML.cpp`, `stlYAML.cpp` and `stlCMake.cpp` tables.
 Their generated headers retain source hashes, original keyword attribute bytes,
 null completion-only groups and scalar editing metadata. The maintained original

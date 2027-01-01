@@ -20,7 +20,7 @@ def import_schemes(source, *schemes):
         subprocess.run(
             [
                 sys.executable,
-                ROOT / "tools/update_schemes.py",
+                ROOT / "tools/schemes/update_schemes.py",
                 "--source",
                 source,
                 "--output-dir",
