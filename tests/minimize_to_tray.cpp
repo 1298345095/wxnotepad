@@ -419,7 +419,7 @@ std::optional<NativeTrayEntry> NativeTray() {
             NOTIFYICONIDENTIFIER icon{};
             icon.cbSize = sizeof(icon);
             icon.hWnd = window;
-            // Pinned wxWidgets 3.3.4 src/msw/taskbar.cpp NotifyIconData uses
+            // Pinned wxWidgets 3.4.0 src/msw/taskbar.cpp NotifyIconData uses
             // uID 99.
             constexpr UINT WxTaskBarIconIdentity = 99;
             icon.uID = WxTaskBarIconIdentity;

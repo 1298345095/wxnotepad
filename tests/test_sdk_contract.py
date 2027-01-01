@@ -26,15 +26,15 @@ class SdkContract(unittest.TestCase):
         prefix = self.root / "installed" / triplet
         configuration = prefix / "share/wxwidgets"
         configuration.mkdir(parents=True)
-        header = prefix / ("include/wx/version.h" if "windows" in triplet else "include/wx-3.3/wx/version.h")
+        header = prefix / ("include/wx/version.h" if "windows" in triplet else "include/wx-3.4/wx/version.h")
         header.parent.mkdir(parents=True)
         header.write_text("fixture SDK header\n", encoding="utf-8")
         libraries = prefix / "lib"
         libraries.mkdir()
         names = (
-            ("wxmsw333u_core_vc_x64_custom.lib", "wxbase333u_vc_x64_custom.lib")
+            ("wxmsw340u_core_vc_x64_custom.lib", "wxbase340u_vc_x64_custom.lib")
             if "windows" in triplet
-            else ("libwx_gtk3u_core-3.3.a", "libwx_baseu-3.3.a")
+            else ("libwx_gtk3u_core-3.4.a", "libwx_baseu-3.4.a")
         )
         for name in names:
             (libraries / name).touch()
@@ -75,8 +75,8 @@ class SdkContract(unittest.TestCase):
         artifact.mkdir()
         (artifact / "wxnotepad.exe").touch()
         for name in (
-            "wxbase333u_vc_x64_custom.dll",
-            "wxmsw333u_core_vc_x64_custom.dll",
+            "wxbase340u_vc_x64_custom.dll",
+            "wxmsw340u_core_vc_x64_custom.dll",
             "libpng16.dll",
             "z.dll",
             "application_dependency.dll",
@@ -99,7 +99,7 @@ class SdkContract(unittest.TestCase):
     def test_stc_and_standalone_core_artifacts_in_release_or_debug_fail(self):
         prefix = self.configure()
         names = (
-            "debug/bin/wxmsw333ud_stc_vc_x64_custom.pdb",
+            "debug/bin/wxmsw340ud_stc_vc_x64_custom.pdb",
             "lib/Scintilla.lib",
             "debug/lib/Lexilla.lib",
             "lib/libscintilla.a",
@@ -132,7 +132,7 @@ class SdkContract(unittest.TestCase):
         self.assertFalse(report["success"])
         self.assertEqual(report["forbidden_runtime_artifacts"], [str(shared_codec)])
         shared_codec.unlink()
-        forbidden = prefix / "lib/libwxlexilla-3.3.a"
+        forbidden = prefix / "lib/libwxlexilla-3.4.a"
         forbidden.touch()
         report = SDK.inspect(self.build, artifact)
         self.assertFalse(report["success"])
@@ -160,7 +160,7 @@ class SdkContract(unittest.TestCase):
         prefix = self.configure()
         for attempt in ("clean", "stale"):
             if attempt == "stale":
-                (prefix / "lib/wxmsw333u_stc.lib").touch()
+                (prefix / "lib/wxmsw340u_stc.lib").touch()
             output = self.root / "reports" / f"{attempt}.json"
             command = [
                 sys.executable,

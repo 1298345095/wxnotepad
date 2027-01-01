@@ -1,12 +1,14 @@
 {
   "name": "wxnotepad",
   "version-string": "0.1.0",
-  "builtin-baseline": "d186940b2f0c4e8e5b4ff804af57d2a26fbfa091",
+  "builtin-baseline": "55836dcbce712804e23e1dc60eb53d19aee69668",
   "dependencies": [
     {"name": "gettext", "host": true, "default-features": false, "features": ["tools"]},
     {"name": "wxwidgets", "default-features": false},
     {"name": "gtk3", "default-features": false, "features": ["wayland"], "platform": "linux"},
     {"name": "quickjs-ng", "default-features": false, "platform": "linux"}
   ],
-  "overrides": [{"name": "wxwidgets", "version": "3.3.4", "port-version": 1}]
+  "overrides": [
+    {"name": "wxwidgets", "version": "3.4.0", "port-version": 1}
+  ]
 }

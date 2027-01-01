@@ -1,6 +1,6 @@
 {
   "name": "wxwidgets",
-  "version": "3.3.4",
+  "version": "3.4.0",
   "port-version": 1,
   "description": [
     "Widget toolkit and tools library for creating graphical user interfaces (GUIs) for cross-platform applications. ",
@@ -112,7 +112,7 @@
       "description": "Build wxSound support",
       "dependencies": [
         {
-          "name": "sdl2",
+          "name": "sdl3",
           "default-features": false,
           "platform": "!windows & !osx & !ios"
         }
@@ -122,7 +122,7 @@
       "description": "The Edge backend uses Microsoft's Edge WebView2",
       "dependencies": [
         {
-          "name": "webview2",
+          "name": "webview2-sdk",
           "platform": "windows"
         }
       ]

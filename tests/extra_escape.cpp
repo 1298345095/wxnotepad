@@ -371,7 +371,7 @@ void CheckCancelledCompositionKey(EditorFrame* frame) {
         Require(!frame->IsIconized(), "IME cancellation before the keyboard hook must not also minimize");
         Require(replay.InitialDownObserved() && replay.Complete(),
                 "initial physical Escape and retrieved VK_PROCESSKEY follow the captured native order");
-        // wxMSW 3.3.4 handles Escape after GetMessage, where the IME has
+        // wxMSW 3.4.0 handles Escape after GetMessage, where the IME has
         // already replaced this consumed key with VK_PROCESSKEY.
         Require(replay.EscapeHookCount() == 0, "IME-consumed Escape never reaches the application character hook");
         Require(TestEditor::Text(editor) == "committed IME word!" && editor->Send(Scintilla::Message::CanUndo),
