@@ -13,7 +13,10 @@ import time
 from ctypes import wintypes as w
 from pathlib import Path
 
-from original_windows import find_frames
+if __package__:
+    from .original_windows import find_frames
+else:
+    from original_windows import find_frames
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 from native_windows import read_unicode_clipboard  # noqa: E402 -- Share independent native transport.
