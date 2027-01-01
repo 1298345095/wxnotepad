@@ -15,7 +15,7 @@ from pathlib import Path
 
 from original_windows import find_frames
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 from native_windows import read_unicode_clipboard  # noqa: E402 -- Share independent native transport.
 
 # Pinned Notepad4/Scintilla and native platform protocol values.

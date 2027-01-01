@@ -99,11 +99,11 @@ def capture() -> None:
         "fileTypeInput": "\n".join(paths),
         "fileTypeExpected": "\n".join(sorted(paths, key=cmp_to_key(lambda a, b: cmp(a, b, True)))),
     }
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     header = root / "tests/sort_reference_fixtures.h"
     with header.open("w", encoding="utf-8", newline="\n") as file:
         file.write(
-            "// Captured by tools/capture_sort_fixtures.py on Windows 11 build 26200, zh-SG.\n#pragma once\nnamespace SortReference {\n"
+            "// Captured by tests/reference_capture/capture_sort_fixtures.py on Windows 11 build 26200, zh-SG.\n#pragma once\nnamespace SortReference {\n"
         )
         for name, value in result.items():
             file.write(f'inline constexpr const char* {name} = R"fixture({value})fixture";\n')

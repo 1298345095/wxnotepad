@@ -80,7 +80,7 @@ def write_reference_header(path, results):
 
     count = sum(1 for result in results if "command" in result and not result["reverse"])
     rows = [
-        "// Captured from Notepad4 89b8b36 by tools/capture_number_radix.py.",
+        "// Captured from Notepad4 89b8b36 by tests/reference_capture/capture_number_radix.py.",
         "// Original Windows process, WM_COMMAND and Scintilla public messages.",
         "#pragma once",
         "#include <array>",

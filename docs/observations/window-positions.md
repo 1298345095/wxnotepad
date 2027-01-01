@@ -3,7 +3,7 @@
 The behavior source is Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`:
 `LoadSettings`, `SaveWindowPosition`, `ClearWindowPositionHistory`,
 `SnapToDefaultPos`, and `CMD_COPYWINPOS` in `Notepad4.cpp`.
-`tools/capture_window_positions.py` captures an independent owned original
+`tests/reference_capture/capture_window_positions.py` captures an independent owned original
 process's native rectangles, INI and clipboard, including a copied-argument
 launch. It verifies the recorded reference executable's SHA-256 before use.
 

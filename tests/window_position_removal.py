@@ -18,10 +18,10 @@ from support.observed_app import Process
 # Pinned Notepad4/Scintilla and native platform protocol values.
 WM_CLOSE = 0x10
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from capture_window_positions import ORIGINAL_SHA256, REVISION, Placement  # noqa: E402 -- Bootstrap source tools first.
-from original_windows import find_frames  # noqa: E402 -- Bootstrap source tools first.
-from window_position_process import native_rectangle, secondary_windows_positions  # noqa: E402 -- Bootstrap source tools first.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "reference_capture"))
+from capture_window_positions import ORIGINAL_SHA256, REVISION, Placement  # noqa: E402 -- Bootstrap capture helpers first.
+from original_windows import find_frames  # noqa: E402 -- Bootstrap capture helpers first.
+from window_position_process import native_rectangle, secondary_windows_positions  # noqa: E402 -- Bootstrap capture helpers first.
 
 
 def original(executable, arguments):

@@ -37,7 +37,7 @@ CAPTIONS = {
 def native_rectangle(app, *, deadline=None):
     """Query the owned native outer rectangle independently of the app observer."""
     if sys.platform == "win32":
-        from capture_window_positions import Placement
+        from reference_capture.capture_window_positions import Placement
 
         user = c.WinDLL("user32", use_last_error=True)
         user.GetWindowPlacement.argtypes = [w.HWND, c.POINTER(Placement)]
@@ -186,7 +186,7 @@ def seed_clipboard(peer=None):
 
 def native_work_area(app):
     if sys.platform == "win32":
-        from capture_window_positions import Monitor
+        from reference_capture.capture_window_positions import Monitor
 
         user = c.WinDLL("user32")
         user.MonitorFromWindow.argtypes = [w.HWND, w.DWORD]
@@ -274,7 +274,7 @@ def retain_position_failure(error, app):
 
 
 def secondary_windows_positions():
-    from capture_window_positions import Monitor
+    from reference_capture.capture_window_positions import Monitor
 
     user = c.WinDLL("user32")
     callback = c.WINFUNCTYPE(w.BOOL, w.HANDLE, w.HDC, c.POINTER(w.RECT), w.LPARAM)

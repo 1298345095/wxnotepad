@@ -70,11 +70,11 @@ both UTF-7 settings8/65000 and HZ52936 with LoadASCIIasUTF8 off/on: off decodes,
 on retains ASCII UTF-8. Original and native capture entry points use the
 docs/ci.md probe wrapper.
 
-tools/capture_utf7_hz_api.py records the numeric NLS inventory independently;
-tools/generate_hz_mappings.py CAPTURE OUTPUT generates the checked-in mapping
-header and records source capture hashes. tools/prepare_utf7_hz_fixtures.py
+tests/reference_capture/capture_utf7_hz_api.py records the numeric NLS inventory independently;
+tests/reference_capture/generate_hz_mappings.py CAPTURE OUTPUT generates the checked-in mapping
+header and records source capture hashes. tests/reference_capture/prepare_utf7_hz_fixtures.py
 ORIGINAL NATIVE DESTINATION materializes the conversion fixtures;
-tools/capture_utf7_hz_files_api.py ORIGINAL DESTINATION records corresponding
+tests/reference_capture/capture_utf7_hz_files_api.py ORIGINAL DESTINATION records corresponding
 native file samples. manifest.json retains source-capture and fixture hashes.
 
 External evidence root:

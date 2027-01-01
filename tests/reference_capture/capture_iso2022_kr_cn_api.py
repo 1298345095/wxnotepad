@@ -5,7 +5,8 @@ import json
 import sys
 from pathlib import Path
 
-from report_paths import report_path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from report_paths import report_path  # noqa: E402 -- Initialize the repository tools path first.
 
 
 def capture_shifted_tables(output, decode):

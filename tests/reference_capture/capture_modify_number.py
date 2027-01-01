@@ -352,7 +352,7 @@ def write_reference_header(path, results):
 
     cases = [result for result in results if "command" in result]
     rows = [
-        "// Captured from pinned Notepad4 89b8b36 by tools/capture_modify_number.py.",
+        "// Captured from pinned Notepad4 89b8b36 by tests/reference_capture/capture_modify_number.py.",
         "// Original Windows process; WM_COMMAND and public Scintilla messages.",
         "#pragma once",
         "#include <array>",

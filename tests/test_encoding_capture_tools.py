@@ -13,7 +13,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
+CAPTURE_DIR = ROOT / "tests/reference_capture"
+sys.path.insert(0, str(CAPTURE_DIR))
 
 
 class NativeBoundary:
@@ -89,7 +90,7 @@ class EncodingCaptureToolsTest(unittest.TestCase):
             patch.object(c, "set_last_error", new=kernel.reset_error, create=True),
             contextlib.redirect_stdout(output),
         ):
-            runpy.run_path(str(ROOT / "tools" / name), run_name="__main__")
+            runpy.run_path(str(CAPTURE_DIR / name), run_name="__main__")
         if name == "capture_utf7_hz_files_api.py":
             loader.assert_called_once_with("kernel32")
         else:

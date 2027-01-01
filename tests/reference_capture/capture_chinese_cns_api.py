@@ -5,7 +5,9 @@ import sys
 from pathlib import Path
 
 from capture_mac_cjk_api import WindowsCodePage, capture_page, page_summary, windows_converter
-from report_paths import report_path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from report_paths import report_path  # noqa: E402 -- Initialize the repository tools path first.
 
 
 def main():
