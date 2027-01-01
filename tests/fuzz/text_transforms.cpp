@@ -21,8 +21,9 @@ std::wstring MakeUtf16Units(std::string_view bytes) {
     std::wstring result;
     result.reserve(bytes.size() / 2);
     for (size_t offset = 0; offset + 1 < bytes.size(); offset += 2) {
-        const uint16_t unit = static_cast<uint16_t>(static_cast<unsigned char>(bytes[offset]) |
-                                                    (static_cast<unsigned char>(bytes[offset + 1]) << 8U));
+        const auto low = static_cast<unsigned>(static_cast<unsigned char>(bytes[offset]));
+        const auto high = static_cast<unsigned>(static_cast<unsigned char>(bytes[offset + 1]));
+        const auto unit = static_cast<uint16_t>(low | (high << 8U));
         result.push_back(static_cast<wchar_t>(unit));
     }
     return result;

@@ -1,7 +1,5 @@
-#include "support.h"
+#include "encoding_support.h"
 #include "document/encoding/chinese_codec.h"
-#include "document/encoding/document_codec.h"
-#include "document/encoding/encoding_detection.h"
 #include "document/encoding/euc_jp_codec.h"
 #include "document/encoding/gbk_codec.h"
 #include "document/encoding/iso2022_decode.h"
@@ -34,31 +32,17 @@ void CheckStrictPair(const std::optional<std::string>& lenient, const std::optio
                     "strict decoding succeeds only with the same Unicode output as lenient decoding");
 }
 
-void CheckRawRanges(std::string_view text, const NativeByteRanges& raw) {
-    size_t offset = 0;
-    const auto limit = static_cast<intptr_t>(text.size());
-    for (const auto& range : raw) {
-        Fuzz::Check(range.start >= static_cast<intptr_t>(offset) && range.start < range.end && range.end <= limit,
-                    "native byte ranges remain sorted, non-empty, disjoint and within bounds");
-        const auto start = static_cast<size_t>(range.start);
-        Fuzz::Check(IsUtf8(text.substr(offset, start - offset)),
-                    "decoded spans outside native byte ranges remain valid UTF-8");
-        offset = static_cast<size_t>(range.end);
-    }
-    Fuzz::Check(IsUtf8(text.substr(offset)), "trailing decoded span outside native byte ranges remains valid UTF-8");
-}
-
 void CheckIso2022Decoded(const std::optional<std::string>& decoded, const NativeByteRanges& raw,
                          FileEncoding jpEncoding, FileEncoding krCnEncoding) {
     if (!decoded) return;
-    CheckRawRanges(*decoded, raw);
+    Fuzz::CheckRawRanges(*decoded, raw);
     for (const auto encoding : {jpEncoding, krCnEncoding}) {
         const auto encoded = FindFileEncodingInfo(encoding).family == CodecFamily::Iso2022Jp
                                  ? EncodeIso2022Jp(*decoded, encoding, raw)
                                  : EncodeIso2022KrCn(*decoded, encoding, raw);
         NativeByteRanges reRaw;
         if (const auto reDecoded = DecodeIso2022(encoded.bytes, FindFileEncodingInfo(encoding).codePage, &reRaw))
-            CheckRawRanges(*reDecoded, reRaw);
+            Fuzz::CheckRawRanges(*reDecoded, reRaw);
     }
 }
 
@@ -102,8 +86,8 @@ void CheckLegacy(std::string_view text) {
             Fuzz::Check(DecodeJapaneseKorean(encoded.bytes, encoding) == text,
                         "lossless Japanese/Korean encoding preserves Unicode");
     }
-    const auto eucJp = EncodeEucJp(text);
-    if (!eucJp.loss) Fuzz::Check(DecodeEucJp(eucJp.bytes) == text, "lossless EUC-JP encoding preserves Unicode");
+    if (const auto eucJp = EncodeEucJp(text); !eucJp.loss)
+        Fuzz::Check(DecodeEucJp(eucJp.bytes) == text, "lossless EUC-JP encoding preserves Unicode");
     for (const auto encoding : macCjkEncodings) {
         const auto encoded = EncodeMacCjk(text, encoding);
         if (!encoded.loss)
@@ -113,13 +97,13 @@ void CheckLegacy(std::string_view text) {
         const auto encoded = EncodeIso2022Jp(text, encoding);
         NativeByteRanges raw;
         if (const auto decoded = DecodeIso2022(encoded.bytes, FindFileEncodingInfo(encoding).codePage, &raw))
-            CheckRawRanges(*decoded, raw);
+            Fuzz::CheckRawRanges(*decoded, raw);
     }
     for (const auto encoding : iso2022KrCnEncodings) {
         const auto encoded = EncodeIso2022KrCn(text, encoding);
         NativeByteRanges raw;
         if (const auto decoded = DecodeIso2022(encoded.bytes, FindFileEncodingInfo(encoding).codePage, &raw))
-            CheckRawRanges(*decoded, raw);
+            Fuzz::CheckRawRanges(*decoded, raw);
     }
 }
 
@@ -146,7 +130,7 @@ void CheckSelectedEncoding(const FileEncodingInfo& info, std::string_view payloa
                           .systemOem = false,
                           .variables = {}};
     if (DecodeLoadedDocument(loaded, {}, std::nullopt).empty()) {
-        CheckRawRanges(loaded.text, loaded.raw);
+        Fuzz::CheckRawRanges(loaded.text, loaded.raw);
         const auto encoded =
             EncodeDocument(loaded.text, EncodingChoice(loaded.encoding, loaded.bom, false, false), loaded.raw);
         Fuzz::Check(encoded.has_value(), "a decoded document re-encodes through EncodeDocument");
@@ -202,7 +186,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 
     if (size >= 1) {
         const auto all = ReloadEncodings();
-        CheckSelectedEncoding(all[selector % all.size()], bytes.substr(1), (selector & 0x80U) != 0);
+        CheckSelectedEncoding(all[selector % all.size()], bytes.substr(1),
+                              (static_cast<unsigned>(selector) & 0x80U) != 0);
     }
 
     // Legacy encoders have a valid-UTF-8 precondition, enforced by DocumentSession.

@@ -6,7 +6,7 @@
 
 namespace {
 constexpr size_t HeaderBytes = 4;
-enum SyntaxFlags : uint8_t {
+enum class SyntaxFlag : unsigned {
     AutoSelect = 1,
     NoCgiGuess = 2,
     NoHtmlGuess = 4,
@@ -16,6 +16,10 @@ enum SyntaxFlags : uint8_t {
     UseFavorites = 64,
     UseFileMode = 128
 };
+
+constexpr bool HasFlag(unsigned flags, SyntaxFlag flag) {
+    return (flags & std::to_underlying(flag)) != 0;
+}
 constexpr std::array paths = {
     "sample.txt",  "sample.m",  "sample.r",    "sample.cgi",  "sample.fcgi",  "sample.xml",     "sample.asp",
     "sample.aspx", "sample.in", "sample.m.in", "sample.r.in", "sample.html",  "CMakeLists.txt", "CMakeCache.txt",
@@ -46,7 +50,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (size < HeaderBytes) return 0;
     Fuzz::InitializeWx();
 
-    const uint8_t flags = data[0];
+    const unsigned flags = data[0];
+    const unsigned sliceBits = data[3];
     const auto languageCount = static_cast<size_t>(std::to_underlying(SyntaxLanguage::Count));
     const auto chosenLanguage = static_cast<SyntaxLanguage>(data[2] % languageCount);
     auto remaining = Fuzz::Bytes(data + HeaderBytes, size - HeaderBytes);
@@ -62,29 +67,29 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (const auto index = data[1] % (paths.size() + 1); index < paths.size()) {
         path = wxString::FromUTF8(paths[index]);
     } else {
-        path = Utf8OrLatin1(takeSlice(static_cast<size_t>(data[3] & 31U)));
+        path = Utf8OrLatin1(takeSlice(static_cast<size_t>(sliceBits & 31U)));
     }
 
     SyntaxDetectionOptions options;
-    options.autoSelect = (flags & AutoSelect) != 0;
-    options.noCgiGuess = (flags & NoCgiGuess) != 0;
-    options.noHtmlGuess = (flags & NoHtmlGuess) != 0;
-    options.noAutoDetection = (flags & NoAutoDetection) != 0;
+    options.autoSelect = HasFlag(flags, SyntaxFlag::AutoSelect);
+    options.noCgiGuess = HasFlag(flags, SyntaxFlag::NoCgiGuess);
+    options.noHtmlGuess = HasFlag(flags, SyntaxFlag::NoHtmlGuess);
+    options.noAutoDetection = HasFlag(flags, SyntaxFlag::NoAutoDetection);
     options.defaultLanguage = chosenLanguage;
 
-    if (flags & UseCustomExtension) {
-        options.extensions[chosenLanguage] = Utf8OrLatin1(takeSlice(static_cast<size_t>((data[3] >> 2U) & 31U)));
+    if (HasFlag(flags, SyntaxFlag::UseCustomExtension)) {
+        options.extensions[chosenLanguage] = Utf8OrLatin1(takeSlice(static_cast<size_t>((sliceBits >> 2U) & 31U)));
     }
-    if (flags & UseFavorites) {
-        options.favoriteSchemes = Utf8OrLatin1(takeSlice(static_cast<size_t>((data[3] >> 3U) & 31U)));
+    if (HasFlag(flags, SyntaxFlag::UseFavorites)) {
+        options.favoriteSchemes = Utf8OrLatin1(takeSlice(static_cast<size_t>((sliceBits >> 3U) & 31U)));
     }
 
     std::string_view fileMode;
-    if (flags & UseFileMode) {
-        fileMode = takeSlice(static_cast<size_t>(data[3] & 31U));
+    if (HasFlag(flags, SyntaxFlag::UseFileMode)) {
+        fileMode = takeSlice(static_cast<size_t>(sliceBits & 31U));
     }
 
-    const bool dosEncoding = (flags & DosEncoding) != 0;
+    const bool dosEncoding = HasFlag(flags, SyntaxFlag::DosEncoding);
     const auto prefix = remaining;
 
     const auto docType = DetectMarkupDocType(prefix);

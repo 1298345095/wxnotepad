@@ -1,6 +1,4 @@
-#include "support.h"
-#include "document/encoding/document_codec.h"
-#include "document/encoding/encoding_detection.h"
+#include "encoding_support.h"
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -158,20 +156,6 @@ void CheckDetectedInvariants(const DetectedEncoding& detected, std::string_view 
         Fuzz::Check(!OriginalEncodingIdentifier(choice).empty(), "detected encodings retain an original identifier");
     }
 }
-
-void CheckRawRanges(std::string_view text, const NativeByteRanges& raw) {
-    size_t offset = 0;
-    const auto limit = static_cast<intptr_t>(text.size());
-    for (const auto& range : raw) {
-        Fuzz::Check(range.start >= static_cast<intptr_t>(offset) && range.start < range.end && range.end <= limit,
-                    "decoded native byte ranges remain sorted, non-empty, disjoint and within bounds");
-        const auto start = static_cast<size_t>(range.start);
-        Fuzz::Check(IsUtf8(text.substr(offset, start - offset)),
-                    "decoded spans outside native byte ranges remain valid UTF-8");
-        offset = static_cast<size_t>(range.end);
-    }
-    Fuzz::Check(IsUtf8(text.substr(offset)), "trailing decoded span outside native byte ranges remains valid UTF-8");
-}
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -186,10 +170,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                                   .noFileVariables = (data[0] & NoFileVariables) != 0};
     const auto strong = SelectEncoding(data[2]);
     std::optional<EncodingChoice> weak;
-    if (const auto codec = SelectEncoding(data[3])) weak = EncodingChoice(*codec, (data[5] & WeakBom) != 0);
-    if (data[5] & WeakNativeDefault)
+    const unsigned weakFlags = data[5];
+    if (const auto codec = SelectEncoding(data[3])) weak = EncodingChoice(*codec, (weakFlags & WeakBom) != 0);
+    if (weakFlags & WeakNativeDefault)
         weak = NativeEncodingChoice();
-    else if (data[5] & WeakNativeOem)
+    else if (weakFlags & WeakNativeOem)
         weak = NativeOemEncodingChoice();
     const auto path = wxString::FromUTF8(paths[data[4] % paths.size()]);
     const auto bytes = Fuzz::Bytes(data + HeaderBytes, size - HeaderBytes);
@@ -209,14 +194,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                               .systemOem = detected.systemOem,
                               .variables = {}};
         if (DecodeLoadedDocument(loaded, options, detected.nativeAnsiCodePage, detected.utf8Validated).empty())
-            CheckRawRanges(loaded.text, loaded.raw);
+            Fuzz::CheckRawRanges(loaded.text, loaded.raw);
     }
 
     const auto ansi = DetectAnsiSourceEncoding(bytes);
     Fuzz::Check(Same(ansi, DetectAnsiSourceEncoding(bytes)), "ANSI source detection is deterministic");
     CheckDetectedInvariants(ansi, bytes);
 
-    const auto pages = nativeProfiles[(data[5] >> 3U) % nativeProfiles.size()];
+    const auto pages = nativeProfiles[(weakFlags >> 3U) % nativeProfiles.size()];
     for (const auto source : {QuickReloadEncoding::Ansi, QuickReloadEncoding::Oem, QuickReloadEncoding::Default}) {
         const auto reloaded = DetectQuickReloadEncoding(bytes, source, options, pages);
         Fuzz::Check(Same(reloaded, DetectQuickReloadEncoding(bytes, source, options, pages)),

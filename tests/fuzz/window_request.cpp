@@ -71,7 +71,8 @@ wxString SanitizedText(std::string_view bytes) {
     }
     if (!IsUtf8(clean)) {
         for (char& ch : clean) {
-            if (static_cast<unsigned char>(ch) >= 0x80U) ch = static_cast<char>('a' + (ch & 15));
+            if (static_cast<unsigned char>(ch) >= 0x80U)
+                ch = static_cast<char>('a' + (static_cast<unsigned>(static_cast<unsigned char>(ch)) & 15U));
         }
     }
     return wxString::FromUTF8(clean.data(), clean.size());
@@ -89,8 +90,8 @@ std::optional<EncodingChoice> CanonicalEncoding(uint8_t byte) {
 void CheckStructuredRoundTrip(const uint8_t* data, size_t size) {
     if (size < StructuredHeaderBytes) return;
     WindowRequest request;
-    const uint8_t flags = data[0];
-    const uint8_t flags2 = data[1];
+    const unsigned flags = data[0];
+    const unsigned flags2 = data[1];
     const auto payload = Fuzz::Bytes(data + StructuredHeaderBytes, size - StructuredHeaderBytes);
     const size_t split1 = payload.size() / 3;
     const size_t split2 = (payload.size() * 2) / 3;
@@ -99,12 +100,11 @@ void CheckStructuredRoundTrip(const uint8_t* data, size_t size) {
     const auto part3 = SanitizedText(payload.substr(split2));
 
     const bool hasSearch = (flags & 1U) != 0;
-    const bool hasPath = !hasSearch || (flags & 2U) != 0;
-    if (hasPath) {
+    if (!hasSearch || (flags & 2U) != 0) {
 #ifdef __WXMSW__
         request.startup = "C:\\wxnotepad-fuzz\\" + part1;
 #else
-        request.startup = "/tmp/wxnotepad-fuzz/" + part1;
+        request.startup = "/wxnotepad-fuzz/" + part1;
 #endif
     }
     request.encoding = CanonicalEncoding(data[2]);
@@ -132,12 +132,13 @@ void CheckStructuredRoundTrip(const uint8_t* data, size_t size) {
     if (flags2 & 8U) {
         const intptr_t line = static_cast<intptr_t>(data[9]) - 128;
         const intptr_t column = static_cast<intptr_t>(data[10]) - 128;
+        const unsigned locationBits = data[11];
         unsigned type = 0;
-        if (data[11] & 1U) {
-            type = static_cast<unsigned>(data[11] >> 1U) % (std::to_underlying(Scintilla::ColumnType::Byte) + 1);
+        if (locationBits & 1U) {
+            type = (locationBits >> 1U) % (std::to_underlying(Scintilla::ColumnType::Byte) + 1);
         } else {
             const unsigned tabWidth =
-                static_cast<unsigned>(data[11] >> 1U) % (static_cast<unsigned>(OriginalSettingLimits::MaxTabWidth) + 1);
+                (locationBits >> 1U) % (static_cast<unsigned>(OriginalSettingLimits::MaxTabWidth) + 1);
             type = tabWidth << InitialLocation::TabWidthShift;
         }
         request.initialLocation = InitialLocation{line, column, type};
