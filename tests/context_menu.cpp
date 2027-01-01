@@ -1039,6 +1039,7 @@ public:
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
                 result_ = 1;
             }
+            NativeKeys::ParkPrivateX11Pointer();
             frame->Destroy();
             ExitMainLoop();
         });
