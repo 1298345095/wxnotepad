@@ -10,7 +10,15 @@
     {"name": "gb18030-mapping-swaps", "hex": "a6d984318236a8bc8135f437fe5982359037"},
     {"name": "chinese-truncated", "hex": "813081a1a1ff818130ff00"},
     {"name": "single-byte-repertoire", "file": "fixtures/encoding_175/cp1252-all256.bin"},
-    {"name": "nul-and-noncharacters", "hex": "00efbfbfefbfbee29ca8f48fbfbf"}
+    {"name": "nul-and-noncharacters", "hex": "00efbfbfefbfbee29ca8f48fbfbf"},
+    {"name": "utf7-shifts", "text": "+-Hello+ACA-+Ti1i-world+2D3cAA-trailing+"},
+    {"name": "hz-escapes", "text": "ASCII~~tilde~{VPND~}~\n~{!#"},
+    {"name": "iso2022-jp", "hex": "1b2442242224241b284931321b2842411b24284430211b284a0e215f0f80ff00"},
+    {"name": "iso2022-kr-cn", "hex": "1b2429430e30210f1b2429410e30210f1b2429470e21211b242a4821210041"},
+    {"name": "euc-jp-and-ss2", "hex": "8eb1a1a1a237f521f5a18f00fe"},
+    {"name": "korean-euc-johab", "hex": "b0a18441c9a1fea1ff00"},
+    {"name": "cns-mac-cjk", "hex": "812181a180fdff00a1a1"},
+    {"name": "ebcdic-selector", "hex": "450015406f818283dce1ecedfcfdff"}
   ],
   "detection": [
     {"name": "empty", "prefix": "0f0000000000", "hex": ""},
@@ -27,7 +35,10 @@
     {"name": "vhdl-preference", "prefix": "000000000600", "hex": "2d2d2080a00d0a"},
     {"name": "xml-encoding", "prefix": "000000000800", "text": "<?xml version='1.0' encoding='Big5'?>\n"},
     {"name": "tag-beyond-first-window", "prefix": "000000000000", "padding": 513, "text": "coding: GB18030\n"},
-    {"name": "unsupported-default", "prefix": "000f00000000", "hex": "8181ff00"}
+    {"name": "unsupported-default", "prefix": "000f00000000", "hex": "8181ff00"},
+    {"name": "iso2022-alias", "prefix": "005c00000a18", "text": "iso-2022-jp"},
+    {"name": "utf7-declaration", "prefix": "006000000020", "text": "# coding: utf-7\n+Ti1i-\n"},
+    {"name": "ebcdic-weak", "prefix": "004500450028", "hex": "406f8182dce1"}
   ],
   "file_variables": [
     {"name": "empty", "hex": ""},

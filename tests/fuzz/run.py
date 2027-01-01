@@ -37,7 +37,9 @@ def materialize(target, directory):
 def execute(command, log, timeout):
     environment = dict(os.environ)
     environment.setdefault("LC_ALL", "C.UTF-8")
-    symbolizer = shutil.which("llvm-symbolizer-18") or shutil.which("llvm-symbolizer")
+    symbolizer = (
+        shutil.which("llvm-symbolizer-21") or shutil.which("llvm-symbolizer-18") or shutil.which("llvm-symbolizer")
+    )
     if symbolizer:
         environment.setdefault("ASAN_SYMBOLIZER_PATH", symbolizer)
     environment.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")

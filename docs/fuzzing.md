@@ -10,8 +10,8 @@ Three targets cover:
 
 | Target | Inputs and checks |
 | --- | --- |
-| `fuzz_codecs` | Arbitrary bytes through UTF-8 validation, UTF-16LE/BE, GBK, GB18030, Big5, Windows-1252 and DOS-437 decoding; valid UTF-8 through encoders; Unicode equality when an encoder reports no loss |
-| `fuzz_detection` | Six control bytes select original detection options, default encoding, strong/weak choices, file extension and weak BOM/native ANSI/OEM identity; remaining bytes are file content; checks explicit-choice precedence, deterministic detection and settings normalization |
+| `fuzz_codecs` | Arbitrary bytes through UTF-8 validation, UTF-16LE/BE, UTF-7, HZ, ISO-2022, GBK, GB18030, Big5, CNS 11643, Shift-JIS, Windows-949, EUC-JP/KR, Johab, Mac CJK and all single-byte codecs, plus `DecodeLoadedDocument`/`EncodeDocument` and `NativeByteRanges` bounds; valid UTF-8 through encoders; strict/lenient consistency and Unicode equality when an encoder reports no loss |
+| `fuzz_detection` | Six control bytes select original detection options, default encoding catalog/code-page settings, strong/weak choices across all supported encodings, file extension, weak BOM/native ANSI/OEM identity and simulated native code-page profiles; remaining bytes are file content and alias slices; checks `DetectEncoding`, `DetectAnsiSourceEncoding`, `DetectQuickReloadEncoding`, `MatchSourceEncoding`, `DecodeLoadedDocument`, explicit-choice precedence, `utf8Validated` soundness, deterministic detection and settings normalization |
 | `fuzz_file_variables` | Arbitrary bytes through original file-variable and encoding-tag parsing with each disable-option combination; checks original bounds and suppression rules |
 
 Legacy encoders require valid UTF-8. The harness respects that caller contract;

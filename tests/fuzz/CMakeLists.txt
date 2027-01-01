@@ -1,6 +1,7 @@
 # Compile the actual production implementations without linking the GUI runtime.
 add_library(fuzz_subjects STATIC
     ../../src/document/file_variables.cpp
+    ../../src/document/encoding/document_codec.cpp
     ../../src/document/encoding/encoding_detection.cpp
     ../../src/document/encoding/utf16_codec.cpp
     ../../src/document/encoding/gbk_codec.cpp
@@ -9,15 +10,21 @@ add_library(fuzz_subjects STATIC
     ../../src/document/encoding/chinese_cns_codec.cpp
     ../../src/document/encoding/japanese_korean_codec.cpp
     ../../src/document/encoding/euc_jp_codec.cpp
+    ../../src/document/encoding/iso2022_decode.cpp
+    ../../src/document/encoding/iso2022_jp_codec.cpp
+    ../../src/document/encoding/iso2022_kr_cn_codec.cpp
     ../../src/document/encoding/utf7_hz_codec.cpp
     ../../src/document/encoding/korean_multibyte_codec.cpp
     ../../src/document/encoding/mac_cjk_codec.cpp
     ../../src/document/encoding/wx_conversion.cpp
+    ../../src/editor/platform/native_encoding.cpp
+    "${NOTEPAD4_SOURCE}/scintilla/src/CharClassify.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/src/UniConversion.cxx")
 target_include_directories(fuzz_subjects PUBLIC ../../src
-    PRIVATE "${NOTEPAD4_SOURCE}/scintilla/src")
+    PRIVATE "${NOTEPAD4_SOURCE}/scintilla/include" "${NOTEPAD4_SOURCE}/scintilla/src")
 target_link_libraries(fuzz_subjects PUBLIC wx::base)
 if(MSVC)
+    target_compile_definitions(fuzz_subjects PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(fuzz_subjects PRIVATE /utf-8 /Zc:char8_t-)
 else()
     target_compile_options(fuzz_subjects PRIVATE -fno-char8_t)
