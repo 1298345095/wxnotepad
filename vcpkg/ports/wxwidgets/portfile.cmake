@@ -1,13 +1,8 @@
-set(platform_patches)
-if(VCPKG_TARGET_IS_LINUX)
-    list(APPEND platform_patches gtk-static-wayland-symbols.patch)
-endif()
-
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO wxWidgets/wxWidgets
     REF "v${VERSION}"
-    SHA512 6a5cf817826b2a11b396b730211471d78b7ae5a0ee5eafdb36438ff0adbd9bd5d0fb9f55bda45b00f5116d051f6b6740621ca7414005fcdec8a12ec655487592
+    SHA512 4f78d7f3d8a844614e6f8b47e1c0a2118e422209a6f98c4375b8caad37c1764470808197d07c1618ba3180997b64c0bf08c45bdca9a9537b56999b47885b56c2
     HEAD_REF master
     PATCHES
         install-layout.patch
@@ -16,9 +11,9 @@ vcpkg_from_github(
         fix-libs-export.patch
         fix-pcre2.patch
         gtk3-link-libraries.patch
-        sdl2.patch
+        sdl3.patch
         libsecret-link-dirs.patch
-        ${platform_patches}
+        wayland-static-xdg-shell.patch
 )
 
 vcpkg_check_features(
@@ -34,6 +29,12 @@ vcpkg_check_features(
 # Only use wxUSE_WEBVIEW_EDGE on Windows (webview2)
 if(VCPKG_TARGET_IS_WINDOWS AND "webview" IN_LIST FEATURES)
     list(APPEND FEATURE_OPTIONS "-DwxUSE_WEBVIEW_EDGE=ON")
+endif()
+
+# Disable AppIndicator support on Linux for now (remove when we get
+# libayatana-appindicator)
+if(VCPKG_TARGET_IS_LINUX)
+    list(APPEND FEATURE_OPTIONS "-DwxUSE_APPINDICATOR=OFF")
 endif()
 
 set(OPTIONS_RELEASE "")
@@ -169,7 +170,7 @@ vcpkg_cmake_configure(
 )
 
 vcpkg_cmake_install()
-vcpkg_cmake_config_fixup(CONFIG_PATH lib/cmake/wxWidgets-3.3)
+vcpkg_cmake_config_fixup(CONFIG_PATH lib/cmake/wxWidgets-3.4)
 
 # The CMake export is not ready for use: It lacks a config file.
 file(REMOVE_RECURSE
@@ -179,7 +180,7 @@ file(REMOVE_RECURSE
 
 set(tools wxrc)
 if(NOT VCPKG_TARGET_IS_WINDOWS)
-    list(APPEND tools wxrc-3.3)
+    list(APPEND tools wxrc-3.4)
     file(MAKE_DIRECTORY "${CURRENT_PACKAGES_DIR}/tools/${PORT}")
     file(RENAME "${CURRENT_PACKAGES_DIR}/bin/wx-config" "${CURRENT_PACKAGES_DIR}/tools/${PORT}/wx-config")
     if(NOT VCPKG_BUILD_TYPE)
@@ -247,13 +248,12 @@ foreach(config IN LISTS configs)
     vcpkg_replace_string("${config}" "${CURRENT_INSTALLED_DIR}/debug" [[${prefix}]])
 endforeach()
 
-# wxWidgets 3.3.4's wx_get_dependencies (build/cmake/config.cmake) leaks raw
+# wxWidgets 3.4.0's wx_get_dependencies (build/cmake/config.cmake) leaks raw
 # CMake target names into wx-config's LIBS for imported deps that lack an
 # IMPORTED_LOCATION (i.e. vcpkg's header-only NanoSVG), producing entries like
 # "-lNanoSVG::nanosvg" that later trip target_link_libraries in downstream
 # projects. Strip those; vcpkg-cmake-wrapper.cmake re-adds the real
-# NanoSVG::nanosvg{,rast} targets for static builds. The upstream 3.3.4 release
-# still needs this workaround (see wxWidgets/wxWidgets#23373).
+# NanoSVG::nanosvg{,rast} targets for static builds (see wxWidgets/wxWidgets#23373).
 file(GLOB all_configs LIST_DIRECTORIES false
     "${CURRENT_PACKAGES_DIR}/lib/wx/config/*"
     "${CURRENT_PACKAGES_DIR}/debug/lib/wx/config/*"
@@ -276,7 +276,7 @@ if(NOT "debug-support" IN_LIST FEATURES)
     if(VCPKG_TARGET_IS_WINDOWS)
         vcpkg_replace_string("${CURRENT_PACKAGES_DIR}/include/wx/debug.h" "#define wxDEBUG_LEVEL 1" "#define wxDEBUG_LEVEL 0")
     else()
-        vcpkg_replace_string("${CURRENT_PACKAGES_DIR}/include/wx-3.3/wx/debug.h" "#define wxDEBUG_LEVEL 1" "#define wxDEBUG_LEVEL 0")
+        vcpkg_replace_string("${CURRENT_PACKAGES_DIR}/include/wx-3.4/wx/debug.h" "#define wxDEBUG_LEVEL 1" "#define wxDEBUG_LEVEL 0")
     endif()
 endif()
 
