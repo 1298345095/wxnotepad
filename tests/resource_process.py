@@ -7,11 +7,11 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from app_observation import AppExited, StateTimeout
-from app_observation import publish_command as command
-from app_observation import wait_state as observe_state
-from resources import native_edit
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.runtime.app_observation import AppExited, StateTimeout
+from tools.runtime.app_observation import publish_command as command
+from tools.runtime.app_observation import wait_state as observe_state
+from tools.runtime.resources import native_edit
 
 
 def process_windows(process):

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from localization_native import Dialogs
 from support.observed_app import Child
-from weston_scene import mapped_toplevel
+from tools.runtime.weston_scene import mapped_toplevel
 
 
 def restore_native_window():

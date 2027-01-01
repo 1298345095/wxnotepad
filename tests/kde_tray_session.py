@@ -9,8 +9,8 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from weston_scene import input_ready_toplevel  # noqa: E402 -- Reuse the native scene observer from tools.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.runtime.weston_scene import input_ready_toplevel  # noqa: E402 -- Reuse the native scene observer from tools.
 
 HOST_READY_TIMEOUT_SECONDS = 12
 HOST_QUERY_TIMEOUT_SECONDS = 2

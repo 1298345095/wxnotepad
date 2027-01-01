@@ -63,7 +63,7 @@ jobs:
           set -euo pipefail
           ulimit -c unlimited
           xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' dbus-run-session -- \
-            python -X utf8 tools/clipboard_isolated.py wayland \
+            python -X utf8 tools/runtime/clipboard_isolated.py wayland \
             ctest --test-dir .ci/build/cmake -C Release -R '^json_highlighting$' \
             --repeat until-fail:20 --output-on-failure --no-tests=error \
             --output-junit "$GITHUB_WORKSPACE/.ci/reports/json-repeat.xml" \

@@ -1,7 +1,7 @@
 """Run native clipboard checks inside xvfb-run + dbus-run-session.
 
 Usage: xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' \
-       dbus-run-session -- python3 tools/clipboard_isolated.py wayland ctest ...
+       dbus-run-session -- python3 tools/runtime/clipboard_isolated.py wayland ctest ...
 All focus/input stays on xvfb-run's private DISPLAY. No WSLg/Windows bridge.
 Set WXNOTEPAD_DISPLAY_LOG_DIR to retain the full private Weston log.
 """
@@ -19,7 +19,10 @@ import time
 from collections import deque
 from pathlib import Path
 
-from weston_scene import input_ready_toplevel, mapped_toplevel_position
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.runtime.weston_scene import input_ready_toplevel, mapped_toplevel_position  # noqa: E402 -- Initialize repo root first.
 
 WESTON_LOG = "weston.log"
 SWITCH_WINDOW_KEY = "super+Tab"

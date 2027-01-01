@@ -18,8 +18,11 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from app_observation import POLL, AppExited, StateTimeout, publish_command
-from app_observation import wait_state as observe_state
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.runtime.app_observation import POLL, AppExited, StateTimeout, publish_command  # noqa: E402 -- Initialize repo root first.
+from tools.runtime.app_observation import wait_state as observe_state  # noqa: E402 -- Initialize repo root first.
 
 QUIET = 1.0
 

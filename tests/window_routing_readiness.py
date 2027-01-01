@@ -10,8 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from app_observation import read_state
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.runtime.app_observation import read_state
 
 MAP_PUBLICATION_DELAY_SECONDS = 0.1
 STARTUP_TIMEOUT_SECONDS = 15

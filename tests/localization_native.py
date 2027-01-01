@@ -7,7 +7,7 @@ import time
 from ctypes import wintypes
 
 from resource_process import command, wait_state
-from weston_scene import mapped_toplevel
+from tools.runtime.weston_scene import mapped_toplevel
 
 ATSPI_IPC_ERROR = 1  # ATSPI_ERROR_IPC; this native error enum is not exposed by the GI bindings.
 

@@ -39,7 +39,7 @@ def native_hidden(app, deadline=None):
         native = subprocess.check_output(["xwininfo", "-id", app.state["frame_x11_window"]], text=True, timeout=2)
         assert "Map State: IsUnMapped" in native, native
     elif app.state["backend"] == "GdkWaylandDisplay":
-        from weston_scene import mapped_toplevel
+        from tools.runtime.weston_scene import mapped_toplevel
 
         scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
         # The hidden flag can precede Wayland's unmap commit. Reuse only the
@@ -269,7 +269,7 @@ def fallback(fixture):
             )
             assert "Iconic" in state and "_NET_WM_STATE_SKIP_TASKBAR" not in state, state
         if app.state["backend"] == "GdkWaylandDisplay":
-            from weston_scene import mapped_toplevel
+            from tools.runtime.weston_scene import mapped_toplevel
 
             deadline = time.monotonic() + 4
             while time.monotonic() < deadline:

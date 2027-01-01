@@ -579,11 +579,11 @@ def test(
         child_environment = dict(environment, WXNOTEPAD_DISPLAY_LOG_DIR=str(workspace / "display"))
         isolated = [
             sys.executable,
-            ROOT / "tools/xvfb_session.py",
+            ROOT / "tools/runtime/xvfb_session.py",
             "dbus-run-session",
             "--",
             sys.executable,
-            ROOT / "tools/clipboard_isolated.py",
+            ROOT / "tools/runtime/clipboard_isolated.py",
             backend,
             *selected,
         ]

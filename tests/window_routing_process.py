@@ -517,7 +517,7 @@ def matrix(fixture):
 
 def capture_policy_failure(fixture, app, requester, choice, wait_started_ns, failure):
     """Freeze owned process/file observations before cleanup or any new command."""
-    from app_observation import read_state
+    from tools.runtime.app_observation import read_state
 
     snapshot = {
         "choice": choice,
@@ -939,7 +939,7 @@ class WindowsRoutingEndpoint:
 
 
 def wait_for_close_withdrawal(app, endpoint):
-    from app_observation import read_state
+    from tools.runtime.app_observation import read_state
 
     deadline = time.monotonic() + 15
     state = {}
@@ -1037,7 +1037,7 @@ def activation(fixture):
             minimize = "Minimize wxnotepad" if code == "en" else "最小化 wxnotepad(M)"
             app.choose(menu_id(app.state, minimize))
             fixture.dialogs.key(app, "Escape")
-            from weston_scene import mapped_toplevel
+            from tools.runtime.weston_scene import mapped_toplevel
 
             deadline = time.monotonic() + 15
             while True:
@@ -1110,11 +1110,11 @@ def sessions(fixture):
                 peer = subprocess.Popen(
                     [
                         sys.executable,
-                        str(ROOT / "tools/xvfb_session.py"),
+                        str(ROOT / "tools/runtime/xvfb_session.py"),
                         "dbus-run-session",
                         "--",
                         sys.executable,
-                        str(ROOT / "tools/clipboard_isolated.py"),
+                        str(ROOT / "tools/runtime/clipboard_isolated.py"),
                         backend,
                         sys.executable,
                         str(ROOT / "tests/window_routing_session_peer.py"),
