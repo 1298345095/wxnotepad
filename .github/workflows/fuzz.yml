@@ -23,7 +23,7 @@ jobs:
   fuzz:
     name: Linux Clang 21 / libFuzzer + ASan + UBSan
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       PYTHONUTF8: '1'
       LC_ALL: C.UTF-8
@@ -55,7 +55,7 @@ jobs:
       - name: Build fuzzers and replay executables
         run: cmake --build .ci/build/fuzz --parallel "$(nproc)"
       - name: Replay fixed regression corpus under sanitizers
-        run: ctest --test-dir .ci/build/fuzz --output-on-failure --parallel 3
+        run: ctest --test-dir .ci/build/fuzz --output-on-failure --parallel "$(nproc)"
       - name: Restore accumulated corpus
         id: corpus
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5

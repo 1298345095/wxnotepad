@@ -10,7 +10,15 @@
     {"name": "gb18030-mapping-swaps", "hex": "a6d984318236a8bc8135f437fe5982359037"},
     {"name": "chinese-truncated", "hex": "813081a1a1ff818130ff00"},
     {"name": "single-byte-repertoire", "file": "fixtures/encoding_175/cp1252-all256.bin"},
-    {"name": "nul-and-noncharacters", "hex": "00efbfbfefbfbee29ca8f48fbfbf"}
+    {"name": "nul-and-noncharacters", "hex": "00efbfbfefbfbee29ca8f48fbfbf"},
+    {"name": "utf7-shifts", "text": "+-Hello+ACA-+Ti1i-world+2D3cAA-trailing+"},
+    {"name": "hz-escapes", "text": "ASCII~~tilde~{VPND~}~\n~{!#"},
+    {"name": "iso2022-jp", "hex": "1b2442242224241b284931321b2842411b24284430211b284a0e215f0f80ff00"},
+    {"name": "iso2022-kr-cn", "hex": "1b2429430e30210f1b2429410e30210f1b2429470e21211b242a4821210041"},
+    {"name": "euc-jp-and-ss2", "hex": "8eb1a1a1a237f521f5a18f00fe"},
+    {"name": "korean-euc-johab", "hex": "b0a18441c9a1fea1ff00"},
+    {"name": "cns-mac-cjk", "hex": "812181a180fdff00a1a1"},
+    {"name": "ebcdic-selector", "hex": "450015406f818283dce1ecedfcfdff"}
   ],
   "detection": [
     {"name": "empty", "prefix": "0f0000000000", "hex": ""},
@@ -27,7 +35,10 @@
     {"name": "vhdl-preference", "prefix": "000000000600", "hex": "2d2d2080a00d0a"},
     {"name": "xml-encoding", "prefix": "000000000800", "text": "<?xml version='1.0' encoding='Big5'?>\n"},
     {"name": "tag-beyond-first-window", "prefix": "000000000000", "padding": 513, "text": "coding: GB18030\n"},
-    {"name": "unsupported-default", "prefix": "000f00000000", "hex": "8181ff00"}
+    {"name": "unsupported-default", "prefix": "000f00000000", "hex": "8181ff00"},
+    {"name": "iso2022-alias", "prefix": "005c00000a18", "text": "iso-2022-jp"},
+    {"name": "utf7-declaration", "prefix": "006000000020", "text": "# coding: utf-7\n+Ti1i-\n"},
+    {"name": "ebcdic-weak", "prefix": "004500450028", "hex": "406f8182dce1"}
   ],
   "file_variables": [
     {"name": "empty", "hex": ""},
@@ -41,5 +52,37 @@
     {"name": "before-window-boundary", "padding": 511, "text": "tab-width: 3; coding: Big5\n"},
     {"name": "after-window-boundary", "padding": 513, "text": "tab-width: 5; coding: GB18030\n"},
     {"name": "mysql", "text": "/*!40101 SET NAMES utf8mb4 */;\n"}
+  ],
+  "syntax_detection": [
+    {"name": "empty", "prefix": "01000000", "hex": ""},
+    {"name": "shebang-python", "prefix": "01180000", "text": "#!/usr/bin/env python3\nprint(1)\n"},
+    {"name": "doctype-html", "prefix": "01050000", "text": "<!DOCTYPE html>\n<html><body>hi</body></html>\n"},
+    {"name": "asp-directive", "prefix": "01060000", "text": "<%@ Page Language=\"C#\" %>\n"},
+    {"name": "matlab-ambiguous", "prefix": "01010000", "text": "% comment\nfunction [y] = f(x)\n"},
+    {"name": "rebol-ambiguous", "prefix": "01020000", "text": "REBOL [Title: \"demo\"]\n"},
+    {"name": "yaml-frontmatter", "prefix": "01180000", "text": "---\n# yaml\nkey: value\n"},
+    {"name": "cpp-comments", "prefix": "01180000", "text": "// header\n#include <vector>\n"},
+    {"name": "shell-if-fi", "prefix": "01180000", "text": "# script\nif true; then\nfi\n"},
+    {"name": "favorites-and-mode", "prefix": "e11a0506", "text": "myext;python;1 2 3\n{\"a\": 1}\n"}
+  ],
+  "window_request": [
+    {"name": "empty", "hex": ""},
+    {"name": "valid-unix-packet", "text": "open\nL3RtcC9kZW1vLnR4dA==\n-1\n0\nANSI\n0\n1\n2\n1\n10\n5\n0\nc3RhcnR1cA==\n-1\n2\ncXVlcnk=\n15\n0\n1\ndGl0bGU="},
+    {"name": "valid-search-only", "text": "open\n\n\n\n\n0\n0\n0\n0\n\n\n\n\n\n\nZm9v\n9\n0\n\n"},
+    {"name": "malformed-base64", "text": "open\n***not-base64***\n\n\n\n0\n0\n0\n0\n\n\n\n\n\n\n\n0\n0\n\n"},
+    {"name": "structured-search-and-path", "prefix": "ff05010202030405060708090a0b0c0d", "text": "file.txt|startup-id|query-text"},
+    {"name": "structured-location-tabwidth", "prefix": "55ff0007011200000004080c00000000", "text": "demo/path\u0000ignored"}
+  ],
+  "text_transforms": [
+    {"name": "empty", "hex": ""},
+    {"name": "digits-and-nuls", "text": "a0010\u0000a2\u0000a000000000000000000012345"},
+    {"name": "utf16-surrogates-and-ext", "hex": "41002e007400780074003dd800de0000310030005c002e006300"},
+    {"name": "escapes-and-html", "text": "\\n\\t\\\"'<>&amp;&lt;&gt;&quot;&apos;&unknown;\\"},
+    {"name": "hex-escapes", "text": "\\x41\\u4E2D\\uD83D\\uDE00U+01F600\\U0001F600\\uD800"},
+    {"name": "single-supplementary", "text": "😀"},
+    {"name": "cjk-width-kana", "prefix": "03", "text": "ｶﾞｷﾞｸﾞｹﾞｺﾞABC123漢字简体繁體"},
+    {"name": "title-sentence-invert", "prefix": "00", "text": "hello. WORLD! i̇stanbul ß ﬁ\u0000tail"},
+    {"name": "latex-and-emoji", "text": "sum"},
+    {"name": "emoji-lookup", "text": ":smile:"}
   ]
 }
