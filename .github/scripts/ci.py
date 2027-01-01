@@ -17,8 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-from cmake_cache import read_cmake_cache  # noqa: E402 -- The tools path must be initialized first.
+sys.path.insert(0, str(ROOT))
+from tools.common.cmake_cache import read_cmake_cache  # noqa: E402 -- Initialize the repository root path first.
 
 WORK = ROOT / ".ci"
 REPORTS = WORK / "reports"
@@ -579,11 +579,11 @@ def test(
         child_environment = dict(environment, WXNOTEPAD_DISPLAY_LOG_DIR=str(workspace / "display"))
         isolated = [
             sys.executable,
-            ROOT / "tools/xvfb_session.py",
+            ROOT / "tools/runtime/xvfb_session.py",
             "dbus-run-session",
             "--",
             sys.executable,
-            ROOT / "tools/clipboard_isolated.py",
+            ROOT / "tools/runtime/clipboard_isolated.py",
             backend,
             *selected,
         ]

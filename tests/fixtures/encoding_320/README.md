@@ -54,8 +54,8 @@ the original rich editor buffer and history.
 
 Use `tests/reference_capture/capture_mac_cjk.py`, `capture_mac_cjk_loss.py`,
 `capture_mac_cjk_controls.py` and `capture_mac_cjk_current.py` through the
-`docs/ci.md` native probe entry point. `tools/capture_mac_cjk_api.py` records the
-independent NLS inventory; `tools/generate_mac_cjk_mappings.py CAPTURE OUTPUT`
+`docs/ci.md` native probe entry point. `tests/reference_capture/capture_mac_cjk_api.py` records the
+independent NLS inventory; `tests/reference_capture/generate_mac_cjk_mappings.py CAPTURE OUTPUT`
 reconstructs the committed mapping header from that inventory. The header records
 each source capture's SHA-256. Regeneration was compared byte-for-byte.
 
@@ -69,7 +69,7 @@ loading Windows NLS.
 Run the generator from the repository root when updating the checked-in header:
 
 ```text
-python tools/generate_mac_cjk_mappings.py F:/wxnotepad-evidence/cjk-multibyte-codecs-2026-12-01/320/api-03 src/document/encoding/mac_cjk_mappings.h
+python tests/reference_capture/generate_mac_cjk_mappings.py F:/wxnotepad-evidence/cjk-multibyte-codecs-2026-12-01/320/api-03 src/document/encoding/mac_cjk_mappings.h
 ```
 
 The explicit capture input may be outside the invocation directory. Each fixed

@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-from report_paths import report_path  # noqa: E402 -- The tools path must be initialized first.
+sys.path.insert(0, str(ROOT))
+from tools.common.report_paths import report_path  # noqa: E402 -- Initialize the repository root path first.
 
 
 def region(data, offset, size):

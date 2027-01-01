@@ -13,8 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-SPEC = importlib.util.spec_from_file_location("resources", ROOT / "tools/resources.py")
+sys.path.insert(0, str(ROOT))
+SPEC = importlib.util.spec_from_file_location("resources", ROOT / "tools/runtime/resources.py")
 RESOURCES = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RESOURCES)
 

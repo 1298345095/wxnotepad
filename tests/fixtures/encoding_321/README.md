@@ -40,8 +40,8 @@ Linux glibc 2.43 has no CP20000, WINDOWS-20000 or X-CHINESE-CNS converter;
 its EUC-TW and Big5 converters differ as above. The Linux implementation uses
 the separately captured NLS single/pair and reverse tables, preserving the
 original CNS framing and canonical mappings without another dependency.
-`tools/capture_chinese_cns_api.py` reuses the independent NLS inventory helper,
-and `tools/generate_chinese_cns_mappings.py` reproduces the portable header from
+`tests/reference_capture/capture_chinese_cns_api.py` reuses the independent NLS inventory helper,
+and `tests/reference_capture/generate_chinese_cns_mappings.py` reproduces the portable header from
 `tests/fixtures/chinese_cns_generator/cp20000.json`. All 17,464 encodable BMP
 scalars produce identical flags-zero and no-best-fit bytes. Every strict
 single/pair validity result is retained in `cp20000.strict.bin`.

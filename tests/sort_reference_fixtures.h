@@ -1,4 +1,4 @@
-// Captured by tools/capture_sort_fixtures.py on Windows 11 build 26200, zh-SG.
+// Captured by tests/reference_capture/capture_sort_fixtures.py on Windows 11 build 26200, zh-SG.
 #pragma once
 namespace SortReference {
 inline constexpr const char* logicalInput = R"fixture(a2

@@ -4,8 +4,8 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from weston_scene import input_ready_toplevel, mapped_toplevel, mapped_toplevel_position
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.runtime.weston_scene import input_ready_toplevel, mapped_toplevel, mapped_toplevel_position
 
 
 def view(pid=42, surface=7, title="Save changes?", role="xdg_toplevel", marker=""):

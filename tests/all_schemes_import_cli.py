@@ -8,8 +8,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-from scheme_data import REVISION, read_pinned  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from tools.schemes.scheme_data import REVISION, read_pinned  # noqa: E402
 
 
 def main():
@@ -62,7 +62,7 @@ def main():
         subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "tools/update_schemes.py"),
+                str(ROOT / "tools/schemes/update_schemes.py"),
                 "--source",
                 str(args.source),
                 "--output-dir",

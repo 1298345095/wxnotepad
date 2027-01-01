@@ -10,7 +10,7 @@ from pathlib import Path
 
 import ci
 import windows_foreground
-from report_paths import report_path
+from tools.common.report_paths import report_path
 
 CONTEXT_CASE = "original_editor_context_menu"
 SWAP_CASE = "original_clipboard_swap"

@@ -13,7 +13,6 @@ import time
 from ctypes import wintypes as w
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from capture_number_radix import find_editor_windows
 
 original = Path(sys.argv[1]).resolve()

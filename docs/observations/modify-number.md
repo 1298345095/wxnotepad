@@ -2,7 +2,7 @@
 
 Reference: Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`,
 `Edit.cpp::EditModifyNumber`, `Notepad4.rc::CMD_INCREASENUM/CMD_DECREASENUM`.
-Original runtime fixtures are captured by `tools/capture_modify_number.py` from an
+Original runtime fixtures are captured by `tests/reference_capture/capture_modify_number.py` from an
 owned original Windows process using its public Scintilla messages and original
 commands. `tests/modify_number_fixtures.h` retains the independently captured text,
 selection endpoints, modified flag, Undo/Redo availability and selection count

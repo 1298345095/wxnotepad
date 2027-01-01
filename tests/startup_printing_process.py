@@ -219,7 +219,7 @@ def capture(executable, root, printer="", case="default"):
     try:
         if isolated:
             from resource_process import command, wait_state
-            from resources import native_edit
+            from tools.runtime.resources import native_edit
 
             observed = root / "old-editor"
             observed.mkdir()

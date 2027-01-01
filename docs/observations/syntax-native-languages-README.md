@@ -7,7 +7,7 @@ Copyright and the original BSD license are retained in `licenses/Notepad4.txt`.
 
 ## Shared import path
 
-Run `python tools/update_schemes.py --source <original-checkout>` to reproduce
+Run `python tools/schemes/update_schemes.py --source <original-checkout>` to reproduce
 all ordinary delivered tables. `--schemes Rust Go Lua --output-dir <directory>`
 selects a batch and a reviewable destination. `scheme_data.py` extends the existing
 extraction helpers; it reads the fixed original table and generated settings

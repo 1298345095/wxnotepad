@@ -26,7 +26,7 @@ class EncodingMappingTools(unittest.TestCase):
 
     def run_tool(self, name, *arguments, succeeds=True):
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tools" / name), *map(str, arguments)],
+            [sys.executable, str(ROOT / "tests/reference_capture" / name), *map(str, arguments)],
             cwd=self.root,
             capture_output=True,
             text=True,

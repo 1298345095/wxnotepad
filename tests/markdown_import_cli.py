@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(
         [
             sys.executable,
-            str(root / "tools/update_schemes.py"),
+            str(root / "tools/schemes/update_schemes.py"),
             "--source",
             args.source,
             "--output-dir",

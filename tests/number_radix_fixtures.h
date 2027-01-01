@@ -1,4 +1,4 @@
-// Captured from Notepad4 89b8b36 by tools/capture_number_radix.py.
+// Captured from Notepad4 89b8b36 by tests/reference_capture/capture_number_radix.py.
 // Original Windows process, WM_COMMAND and Scintilla public messages.
 #pragma once
 #include <array>

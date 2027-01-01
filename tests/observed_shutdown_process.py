@@ -10,10 +10,10 @@ import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from app_observation import read_state
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from resource_process import command, observation_context
 from support.observed_app import Application
+from tools.runtime.app_observation import read_state
 
 
 @contextmanager

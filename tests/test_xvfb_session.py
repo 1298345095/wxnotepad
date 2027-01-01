@@ -65,7 +65,7 @@ class PrivateXvfb(unittest.TestCase):
             ], output
             """)
         result = subprocess.run(
-            [sys.executable, ROOT / "tools/xvfb_session.py", sys.executable, "-c", probe],
+            [sys.executable, ROOT / "tools/runtime/xvfb_session.py", sys.executable, "-c", probe],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -86,7 +86,7 @@ class PrivateXvfb(unittest.TestCase):
             "    x11.XCloseDisplay(display)\n"
         )
         result = subprocess.run(
-            [sys.executable, ROOT / "tools/xvfb_session.py", sys.executable, "-c", probe],
+            [sys.executable, ROOT / "tools/runtime/xvfb_session.py", sys.executable, "-c", probe],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -167,7 +167,7 @@ class PrivateXvfb(unittest.TestCase):
         result = subprocess.run(
             [
                 sys.executable,
-                ROOT / "tools/xvfb_session.py",
+                ROOT / "tools/runtime/xvfb_session.py",
                 sys.executable,
                 "-c",
                 'import os,sys; print(os.environ["XAUTHORITY"]); sys.exit(23)',

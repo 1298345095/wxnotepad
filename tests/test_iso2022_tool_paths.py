@@ -27,7 +27,7 @@ class Iso2022ToolPaths(unittest.TestCase):
     def assert_rejected(self, tool, output):
         arguments = [output] if tool.startswith("capture") else [self.directory / "missing-input", output]
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tools" / tool), *map(str, arguments)],
+            [sys.executable, str(ROOT / "tests/reference_capture" / tool), *map(str, arguments)],
             cwd=self.work,
             capture_output=True,
             text=True,

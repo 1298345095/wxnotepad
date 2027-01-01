@@ -4,7 +4,7 @@ Reference: Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`,
 `src/Edit.cpp::EditURLEncodeSelection`, `EditURLEncode`, `EditURLDecode`,
 and `EditReplaceMainSelection`. The editor buffer remains UTF-8.
 
-`tools/capture_url_fixtures.py` drives an owned original Windows editor process
+`tests/reference_capture/capture_url_fixtures.py` drives an owned original Windows editor process
 through its actual Scintilla messages and original command IDs. It reads raw
 document bytes and selection/history state, and checks that one Undo restores
 the exact input before generating `tests/url_reference_fixtures.tsv`. This

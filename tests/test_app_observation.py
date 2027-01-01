@@ -7,10 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import app_observation as observation
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import resource_process
-import resources
+import tools.runtime.app_observation as observation
+import tools.runtime.resources as resources
 
 
 class AppObservation(unittest.TestCase):
@@ -22,7 +22,7 @@ class AppObservation(unittest.TestCase):
             "from pathlib import Path\n"
             "sys.path.insert(0, sys.argv[1])\n"
             "driver = importlib.import_module(sys.argv[2])\n"
-            "import app_observation\n"
+            "import tools.runtime.app_observation as app_observation\n"
             "assert driver.read_state is app_observation.read_state\n"
             "print(Path(app_observation.__file__).resolve())\n"
         )
@@ -38,7 +38,7 @@ class AppObservation(unittest.TestCase):
                         timeout=5,
                     )
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertEqual(result.stdout.strip(), str(tests.parent / "tools/app_observation.py"))
+                    self.assertEqual(result.stdout.strip(), str(tests.parent / "tools/runtime/app_observation.py"))
 
     def test_state_keeps_tabs_in_values_and_empty_fields(self):
         with tempfile.TemporaryDirectory() as name:

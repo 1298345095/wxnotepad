@@ -40,7 +40,7 @@ for name, title, identity, attributes, flags, styles in [
         assert style in content
 with tempfile.TemporaryDirectory() as directory:
     subprocess.run(
-        [sys.executable, str(ROOT / "tools/style_profiles.py"), "--source", source, "--output-root", directory],
+        [sys.executable, str(ROOT / "tools/schemes/style_profiles.py"), "--source", source, "--output-root", directory],
         check=True,
     )
     for relative in [

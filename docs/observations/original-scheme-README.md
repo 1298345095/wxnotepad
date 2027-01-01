@@ -16,7 +16,7 @@ Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`.
 The capture helper, raw JSON and process log are retained under the owner's
 `wxnotepad-evidence/encoding-languages-2026-11-08/issue-180/`. It ran on an owned
 private Windows desktop using native controls and Scintilla messages, without
-clipboard writes or screenshots. `tools/update_markup_schemes.py` separately
+clipboard writes or screenshots. `tools/schemes/update_markup_schemes.py` separately
 reproduces imported HTML/XML and embedded JS/CSS tables from that pinned source;
 these generated tables are not the oracle used by the differential tests below.
 

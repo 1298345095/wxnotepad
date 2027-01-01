@@ -33,6 +33,14 @@ selection/history states; `capture_chinese_files.py` records original mapped
 bodies for independently encoded file-byte fixtures. `capture_chinese_api.py`
 records the scalar Windows NLS data embedded by Linux.
 
+All Windows-only Win32/NLS API capture utilities (`capture_*_api.py`,
+`capture_column_wrap_digits.py`, `capture_custom_case.py`, `capture_sort_nls.py`),
+original Notepad4 UI/fixture capture drivers (`original_windows.py`,
+`capture_modify_number.py`, `capture_number_radix.py`, `capture_sort_fixtures.py`,
+`capture_url_fixtures.py`, `capture_window_positions.py`, `csv_reference.py`),
+and portable encoding-table generators (`generate_*_mappings.py`,
+`prepare_utf7_hz_fixtures.py`) live together in this directory.
+
 Sonar's existing `sonar.tests=tests` and `tests/**/*.py` inclusion classify these
 utilities as test code. Application code and maintained production tools remain
 subject to the existing 80% new-code coverage gate.

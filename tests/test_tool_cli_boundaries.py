@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "reference_capture"))
 from capture_number_radix import write_reference_header
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +22,7 @@ class OfflineCaptureExports(unittest.TestCase):
 
     def convert_csv(self, capture, output):
         return subprocess.run(
-            [sys.executable, "-X", "utf8", ROOT / "tools/csv_reference.py", capture, output],
+            [sys.executable, "-X", "utf8", ROOT / "tests/reference_capture/csv_reference.py", capture, output],
             cwd=self.working,
             capture_output=True,
             text=True,
