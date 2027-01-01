@@ -365,8 +365,8 @@ repository root, provision dependencies with its overlay ports and a matching
 host triplet so the host-only gettext tools use the same native platform:
 
 ```text
-vcpkg install --triplet x64-windows-static-md --host-triplet x64-windows-static-md --overlay-ports=.github/ports --x-install-root=G:/vcpkg/installed
-vcpkg install --triplet x64-linux --host-triplet x64-linux --overlay-ports=.github/ports --x-install-root=/home/ctrls/vcpkg/installed
+vcpkg install --triplet x64-windows-static-md --host-triplet x64-windows-static-md --overlay-ports=.github/ports --x-install-root=<vcpkg-root>/installed
+vcpkg install --triplet x64-linux --host-triplet x64-linux --overlay-ports=.github/ports --x-install-root="$HOME/vcpkg/installed"
 ```
 
 The overlays select GNU gettext 0.23.2 and the project's wxWidgets/GTK recipes.
@@ -380,13 +380,13 @@ from the system. Static linking does not remove the system runtime requirement.
 Use them when updating an existing installation as well as creating a new one.
 The build entry point reuses an existing vcpkg installation and does not install
 packages. Adapt those example installation paths to `<vcpkg-root>/installed` on
-your machine. Pass its root explicitly when it is not `G:/vcpkg` (Windows) or
-`~/vcpkg` (Linux). The CMake package check requires wxWidgets 3.3.4 exactly.
+your machine. Pass `--vcpkg-root` or set `VCPKG_ROOT` when it is not `~/vcpkg`.
+The CMake package check requires wxWidgets 3.3.4 exactly.
 
 Windows, from the repository root in PowerShell 7:
 
 ```powershell
-python -X utf8 tools/build.py --source E:/NewNotepad4/notepad4 --vcpkg-root G:/vcpkg --test
+python -X utf8 tools/build.py --source <path-to-notepad4> --vcpkg-root <vcpkg-root> --test
 ./build/cmake/Release/wxnotepad.exe
 ```
 

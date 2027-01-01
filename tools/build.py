@@ -133,9 +133,7 @@ def main():
     parser.add_argument(
         "--vcpkg-root",
         type=Path,
-        default=Path(
-            os.environ.get("VCPKG_ROOT", "G:/vcpkg" if sys.platform == "win32" else str(Path.home() / "vcpkg"))
-        ),
+        default=Path(os.environ.get("VCPKG_ROOT") or (Path.home() / "vcpkg")),
     )
     parser.add_argument("--test", action="store_true", help="Run real GUI CTest checks; requires a desktop")
     parser.add_argument("--prepare-only", action="store_true")
