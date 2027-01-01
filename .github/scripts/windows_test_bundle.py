@@ -15,8 +15,8 @@ import time
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-from cmake_cache import read_cmake_cache  # noqa: E402 -- Initialize the repository tools path first.
+sys.path.insert(0, str(ROOT))
+from tools.common.cmake_cache import read_cmake_cache  # noqa: E402 -- Initialize the repository root path first.
 
 MANIFEST = ".ci/windows-test-runtime.json"
 TRIPLET = ".ci/vcpkg/installed/x64-windows-ci"

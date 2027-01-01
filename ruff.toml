@@ -2,7 +2,7 @@ target-version = "py314"
 line-length = 120
 indent-width = 4
 include = ["*.py"]
-src = [".github/scripts", "tools", "tests", "tests/reference_capture"]
+src = [".", ".github/scripts", "tools", "tests", "tests/reference_capture"]
 preview = false
 
 [lint]

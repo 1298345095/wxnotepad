@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-from cmake_cache import read_cmake_cache as read_cmake_cache  # noqa: E402 -- Initialize tools, then re-export for callers.
+sys.path.insert(0, str(ROOT))
+from tools.common.cmake_cache import read_cmake_cache as read_cmake_cache  # noqa: E402 -- Initialize root, then re-export for callers.
 
 
 def bundle_application(source, cmake, folder, reports=None):

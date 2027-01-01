@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from cmake_cache import read_cmake_cache
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.common.cmake_cache import read_cmake_cache  # noqa: E402 -- Initialize the repository root path first.
 
 
 class CMakeCache(unittest.TestCase):

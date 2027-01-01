@@ -17,8 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-from cmake_cache import read_cmake_cache  # noqa: E402 -- The tools path must be initialized first.
+sys.path.insert(0, str(ROOT))
+from tools.common.cmake_cache import read_cmake_cache  # noqa: E402 -- Initialize the repository root path first.
 
 WORK = ROOT / ".ci"
 REPORTS = WORK / "reports"
