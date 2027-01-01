@@ -284,7 +284,7 @@ Application-only lexer attributes (completion, indentation and encoding defaults
 are not imported. Existing document and native font settings remain in effect.
 
 Regenerate the checked-in data offline with
-`python tools/update_cpp_scheme.py --source /path/to/notepad4`. The command reads
+`python tools/update_schemes.py --source /path/to/notepad4 --schemes CPP`. The command reads
 the pinned Git object without changing the source checkout and records the
 original file's SHA-256 in the generated header. Builds use that checked-in
 header and the verified source archive, so no additional download is needed.
@@ -295,7 +295,7 @@ JSON uses the unmodified `scintilla/lexers/LexJSON.cxx` from that archive.
 `src/syntax/generated/json_scheme_data.h` contains the keyword list and expanded default style
 groups from pinned `src/EditLexers/stlJSON.cpp`, including the list's
 `KeywordAttr_PreSorted` attribute. Regenerate it offline with
-`python tools/update_json_scheme.py --source /path/to/notepad4`; the header
+`python tools/update_schemes.py --source /path/to/notepad4 --schemes JSON`; the header
 records the source SHA-256 and uses the same license notice. JSON selects only
 `.json` automatically. The lexer also colors JSON5 constructs; no parser or
 schema validation is added, and document indentation/encoding defaults stay in

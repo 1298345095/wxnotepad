@@ -50,9 +50,18 @@ class JavaScriptGeneratorTest(unittest.TestCase):
             revision = git("commit-tree", "--no-gpg-sign", git("write-tree"), "-m", "Original scheme fixture")
             output = Path(temporary) / "generated"
             output.mkdir()
-            arguments = ["update_javascript_scheme.py", "--source", str(source), "--output-dir", str(output)]
+            arguments = [
+                "update_schemes.py",
+                "--source",
+                str(source),
+                "--output-dir",
+                str(output),
+                "--schemes",
+                "JavaScript",
+                "TypeScript",
+            ]
             with patch.object(scheme_data, "REVISION", revision), patch.object(sys, "argv", arguments):
-                runpy.run_path(str(ROOT / "tools/update_javascript_scheme.py"), run_name="__main__")
+                runpy.run_path(str(ROOT / "tools/update_schemes.py"), run_name="__main__")
             for name in ("javascript", "typescript"):
                 text = (output / f"{name}_scheme_data.h").read_text(encoding="utf-8")
                 self.assertIn(revision, text)
@@ -73,9 +82,9 @@ class JavaScriptGeneratorTest(unittest.TestCase):
             )
 
     def test_source_argument_is_required(self):
-        with patch.object(sys, "argv", ["update_javascript_scheme.py"]), contextlib.redirect_stderr(io.StringIO()):
+        with patch.object(sys, "argv", ["update_schemes.py"]), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as result:
-                runpy.run_path(str(ROOT / "tools/update_javascript_scheme.py"), run_name="__main__")
+                runpy.run_path(str(ROOT / "tools/update_schemes.py"), run_name="__main__")
         self.assertEqual(result.exception.code, 2)
 
 
