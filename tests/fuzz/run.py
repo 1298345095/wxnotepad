@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TARGETS = ("codecs", "detection", "file_variables")
+TARGETS = ("codecs", "detection", "file_variables", "syntax_detection", "window_request", "text_transforms")
 MAX_INPUT_BYTES = 64 * 1024
 INPUT_TIMEOUT_SECONDS = 10
 PROCESS_GRACE_SECONDS = 30

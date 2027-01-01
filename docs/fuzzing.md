@@ -6,13 +6,16 @@ file-variable implementations and the pinned `UniConversion.cxx`; the existing
 wxWidgets binary dependency is reused without sanitizer instrumentation. The
 application and its runtime dependencies are unchanged.
 
-Three targets cover:
+Six targets cover:
 
 | Target | Inputs and checks |
 | --- | --- |
 | `fuzz_codecs` | Arbitrary bytes through UTF-8 validation, UTF-16LE/BE, UTF-7, HZ, ISO-2022, GBK, GB18030, Big5, CNS 11643, Shift-JIS, Windows-949, EUC-JP/KR, Johab, Mac CJK and all single-byte codecs, plus `DecodeLoadedDocument`/`EncodeDocument` and `NativeByteRanges` bounds; valid UTF-8 through encoders; strict/lenient consistency and Unicode equality when an encoder reports no loss |
 | `fuzz_detection` | Six control bytes select original detection options, default encoding catalog/code-page settings, strong/weak choices across all supported encodings, file extension, weak BOM/native ANSI/OEM identity and simulated native code-page profiles; remaining bytes are file content and alias slices; checks `DetectEncoding`, `DetectAnsiSourceEncoding`, `DetectQuickReloadEncoding`, `MatchSourceEncoding`, `DecodeLoadedDocument`, explicit-choice precedence, `utf8Validated` soundness, deterministic detection and settings normalization |
 | `fuzz_file_variables` | Arbitrary bytes through original file-variable and encoding-tag parsing with each disable-option combination; checks original bounds and suppression rules |
+| `fuzz_syntax_detection` | Four control bytes select syntax-detection options, path, default/custom language and auxiliary slices; remaining bytes are file content; checks `DetectMarkupDocType`, `LanguageForPath` and `DetectLanguage` determinism, catalog bounds and disable-option rules |
+| `fuzz_window_request` | Arbitrary bytes through `WindowRequestProtocol::DecodeText` and `Decode`, plus structured `WindowRequest` construction through `Encode`/`Decode`; checks embedded-NUL rejection, field bounds and lossless wire roundtrips |
+| `fuzz_text_transforms` | Arbitrary bytes through `OriginalLogicalKey` collation, `OriginalExtensionOffset`, `OriginalNlsUppercase`, C/HTML escape/unescape, `CharacterToHex`/`HexToCharacter`, `MapCustomCase` (case, width/kana, Chinese conversion) and `GetLaTeXInputUnicodeCharacter`; checks strict weak ordering, escape/hex roundtrips, determinism and UTF-8 preservation |
 
 Legacy encoders require valid UTF-8. The harness respects that caller contract;
 malformed bytes go through decoders and the validator. Lossy legacy conversions,
@@ -44,7 +47,7 @@ python3 tests/fuzz/run.py fuzz --bin-dir .ci/build/fuzz/tests/fuzz \
 
 `WXNOTEPAD_FUZZ_ONLY` builds only these headless tests and requires Linux/Clang.
 Ordinary Windows/MSVC and Linux/GCC test builds compile the same harnesses with
-a small replay driver and register three fixed-corpus CTest tests. No display,
+a small replay driver and register six fixed-corpus CTest tests. No display,
 clipboard, Google Test or fuzz runtime is required for ordinary replay. This
 also keeps harnesses in the normal clang-tidy compilation database.
 
