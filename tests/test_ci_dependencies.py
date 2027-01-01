@@ -37,7 +37,7 @@ class DependencyTools(unittest.TestCase):
         self.assertEqual(len(installations), 1)
         command = installations[0]
         self.assertEqual(command[command.index("--host-triplet") + 1], triplet)
-        self.assertIn(f"--overlay-ports={ROOT / '.github/ports'}", command)
+        self.assertIn(f"--overlay-ports={ROOT / 'vcpkg/ports'}", command)
         return environment_file
 
     @unittest.skipUnless(GETTEXT, "Requires the selected SDK host gettext tools")

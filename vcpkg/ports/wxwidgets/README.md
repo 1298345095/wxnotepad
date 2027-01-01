@@ -65,7 +65,8 @@ build patches are removed because their fixes are included in this release.
 The SDL patch follows upstream's SDL3-first detection while preserving the SDL2
 config-package fallback and exported dependencies for the optional sound feature.
 
-Select this overlay for local dependency builds with
-`--overlay-ports=<repository>/.github/ports`. CI already selects that directory
-and includes it in the dependency cache key. Existing installed SDKs change
-only when rebuilt with the overlay.
+`vcpkg-configuration.json` selects `vcpkg/ports` automatically for local
+dependency builds from the repository root (or pass
+`--overlay-ports=<repository>/vcpkg/ports` explicitly). CI already selects
+that directory and includes it in the dependency cache key. Existing installed
+SDKs change only when rebuilt with the overlay.

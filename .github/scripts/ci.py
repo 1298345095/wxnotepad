@@ -141,7 +141,7 @@ def dependencies():
             "--host-triplet",
             TRIPLET,
             f"--overlay-triplets={ROOT / '.github/triplets'}",
-            f"--overlay-ports={ROOT / '.github/ports'}",
+            f"--overlay-ports={ROOT / 'vcpkg/ports'}",
             f"--x-install-root={VCPKG / 'installed'}",
             "--clean-after-build",
         ],

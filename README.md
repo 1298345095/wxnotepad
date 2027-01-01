@@ -360,13 +360,14 @@ Ninja, and a working desktop. Keep WSL sources and builds on its Linux filesyste
 The SDK capability test compiles and runs C++23 `std::print` and `std::println`,
 including exact formatted UTF-8 output. GCC coverage uses the matching `gcov-15`.
 
-`vcpkg.json` fixes the registry baseline and wxWidgets port revision. From this
-repository root, provision dependencies with its overlay ports and a matching
+`vcpkg.json` fixes the registry baseline and wxWidgets port revision, and
+`vcpkg-configuration.json` selects `vcpkg/ports` as the overlay-ports
+directory. From this repository root, provision dependencies with a matching
 host triplet so the host-only gettext tools use the same native platform:
 
 ```text
-vcpkg install --triplet x64-windows-static-md --host-triplet x64-windows-static-md --overlay-ports=.github/ports --x-install-root=<vcpkg-root>/installed
-vcpkg install --triplet x64-linux --host-triplet x64-linux --overlay-ports=.github/ports --x-install-root="$HOME/vcpkg/installed"
+vcpkg install --triplet x64-windows-static-md --host-triplet x64-windows-static-md --x-install-root=<vcpkg-root>/installed
+vcpkg install --triplet x64-linux --host-triplet x64-linux --x-install-root="$HOME/vcpkg/installed"
 ```
 
 The overlays select GNU gettext 0.23.2 and the project's wxWidgets/GTK recipes.

@@ -19,10 +19,10 @@ before child images are destroyed, and retains the cancellation token until its
 button-side cleanup. Normal completion releases that extra reference. Existing
 parent cancellation order and lifetime semantics are preserved.
 
-The CI dependency install explicitly selects `.github/ports`; its binary-cache
-inputs include this overlay. A local dependency build can select the same patch
-with `--overlay-ports=<repository>/.github/ports`. Existing installed SDKs remain
-unchanged until rebuilt with that option.
+`vcpkg-configuration.json` selects `vcpkg/ports` for local and CI dependency
+installs, and CI also passes `--overlay-ports` explicitly and includes the
+overlay in its binary-cache inputs. Existing installed SDKs remain unchanged
+until rebuilt with `vcpkg/ports`.
 
 The captured failure is the GTK `set_button_image_get_info_cb` path. Related
 upstream history: <https://github.com/GNOME/gtk/commit/559d32420c21a5888d0cc37169157e91780b6c9d5f>.
