@@ -4,15 +4,15 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from english_settings import english_settings
+from temporary_directory import TemporaryDirectory
 
 
 def main():
     source = Path(sys.argv[1]).resolve()
-    with tempfile.TemporaryDirectory(prefix="wxnotepad-boundary-settings-") as name:
+    with TemporaryDirectory(prefix="wxnotepad-boundary-settings-", cleanup_timeout_seconds=10.0) as name:
         folder = Path(name)
         executable = folder / source.name
         shutil.copy2(source, executable)

@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-if os.environ.get("GDK_BACKEND") == "wayland":
+if os.environ.get("GDK_BACKEND") in ("wayland", "x11"):
     if (
         os.environ.get("DISPLAY") in (None, ":0", ":0.0")
         or not os.environ.get("XAUTHORITY")

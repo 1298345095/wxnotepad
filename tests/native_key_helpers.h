@@ -27,6 +27,22 @@
 // Native shortcuts target the caller's editor on the existing private display.
 namespace NativeKeys {
 inline constexpr auto FocusAcknowledgementTimeout = std::chrono::seconds(3);
+inline void ParkPrivateX11Pointer() {
+#ifdef __WXGTK__
+    wxString displayName;
+    wxString authority;
+    wxString focusFile;
+    if (!wxGetEnv("DISPLAY", &displayName) || displayName.empty() || displayName == ":0" || displayName == ":0.0" ||
+        !wxGetEnv("XAUTHORITY", &authority) || authority.empty() ||
+        !wxGetEnv("WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS", &focusFile) || focusFile.empty())
+        return;
+    auto* gdkDisplay = gdk_display_get_default();
+    if (!gdkDisplay || !GDK_IS_X11_DISPLAY(gdkDisplay)) return;
+    auto* xdisplay = GDK_DISPLAY_XDISPLAY(gdkDisplay);
+    XWarpPointer(xdisplay, static_cast<Window>(0), DefaultRootWindow(xdisplay), 0, 0, 0, 0, 0, 0);
+    XSync(xdisplay, False);
+#endif
+}
 inline void DispatchFocusEvents([[maybe_unused]] wxWindow* window) {
     NativeSearch::DispatchEvents(window);
 }
