@@ -125,7 +125,7 @@ Most tests launch real GUI windows and require an active desktop session.
 | [`docs/observations/`](docs/observations/) | Platform, IME, syntax, search, and feature validation records |
 | [`patches/README.md`](patches/README.md) | Pinned Notepad4 core revision and patch maintenance |
 | [`tools/README.md`](tools/README.md) | Repository tools and scheme importers |
-| [`GLOSSARY.md`](GLOSSARY.md) & [`docs/adr/`](docs/adr/) | Project terminology and architecture decision records |
+| [`docs/adr/`](docs/adr/) | Architecture decision records |
 
 ## License & Third-Party Notices
 

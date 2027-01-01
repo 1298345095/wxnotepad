@@ -26,7 +26,7 @@ PINNED_ACTION_RE = re.compile(r"^[^@]+@[0-9a-f]{40}$")
 MARKDOWN_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
 LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-CHECKED_MARKDOWN_PATHS = ("AGENTS.md", "GLOSSARY.md", "README.md", "docs/adr")
+CHECKED_MARKDOWN_PATHS = ("AGENTS.md", "README.md", "docs/adr")
 
 
 def _strip_cpp_comments(text):
