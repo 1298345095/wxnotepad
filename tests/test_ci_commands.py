@@ -77,7 +77,7 @@ class WindowsCMakeCommands(unittest.TestCase):
             script.write_text(
                 'file(WRITE "${OUTPUT}" "${WINDOWS_PATH}\n${SPACED_PATH}\n${LITERAL}")\n', encoding="utf-8"
             )
-            values = [r"D:\a\wxnotepad\wxnotepad\.ci\vcpkg", "C:/Program Files/示例 SDK", 'literal $value & "quotes"']
+            values = [r"D:\a\wxnotepad\wxnotepad\.ci\vcpkg", "C:/Program Files/示例 deps", 'literal $value & "quotes"']
             command = CI.cmake_command(
                 [
                     f"-DOUTPUT={output}",

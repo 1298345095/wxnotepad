@@ -15,7 +15,7 @@ class CMakeCache(unittest.TestCase):
             directory = Path(folder)
             (directory / "CMakeCache.txt").write_text(
                 "# Ignored:STRING=comment\n// Another:PATH=comment\n\n"
-                "VCPKG_INSTALLED_DIR:PATH=C:/SDK 测试/with spaces=retained\n"
+                "VCPKG_INSTALLED_DIR:PATH=C:/deps 测试/with spaces=retained\n"
                 "VCPKG_TARGET_TRIPLET:STRING=x64-windows-ci\n"
                 "EMPTY:STRING=\nENABLED:BOOL=OFF\nLIST:STRING=one;two\n"
                 "DUPLICATE:STRING=old\nDUPLICATE:STRING=new\n"
@@ -25,7 +25,7 @@ class CMakeCache(unittest.TestCase):
             self.assertEqual(
                 read_cmake_cache(directory),
                 {
-                    "VCPKG_INSTALLED_DIR": "C:/SDK 测试/with spaces=retained",
+                    "VCPKG_INSTALLED_DIR": "C:/deps 测试/with spaces=retained",
                     "VCPKG_TARGET_TRIPLET": "x64-windows-ci",
                     "EMPTY": "",
                     "ENABLED": "OFF",

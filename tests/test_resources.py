@@ -229,7 +229,7 @@ class ResourceReports(unittest.TestCase):
             cmake = root / "cmake"
             cmake.mkdir()
             (cmake / "CMakeCache.txt").write_text(
-                "CMAKE_BUILD_TYPE:STRING=Release\nUNRELATED:STRING=value\nwxWidgets_DIR:PATH=/sdk/wx\n",
+                "CMAKE_BUILD_TYPE:STRING=Release\nUNRELATED:STRING=value\nwxWidgets_DIR:PATH=/deps/wx\n",
                 encoding="utf-8",
             )
             samples = {key: root / f"{key}.txt" for key in ("small", "10MiB", "100MiB")}
@@ -260,7 +260,7 @@ class ResourceReports(unittest.TestCase):
             self.assertEqual(report["source_commit"], "measured-commit")
             self.assertEqual(report["exe_sha256"], hashlib.sha256(b"fixture executable").hexdigest())
             self.assertEqual(report["core_build_record"], {"commit": "pinned-core"})
-            self.assertEqual(report["cmake_build"], ["CMAKE_BUILD_TYPE:STRING=Release", "wxWidgets_DIR:PATH=/sdk/wx"])
+            self.assertEqual(report["cmake_build"], ["CMAKE_BUILD_TYPE:STRING=Release", "wxWidgets_DIR:PATH=/deps/wx"])
             self.assertEqual(
                 report["planned_counts"], {"startup_per_case": 2, "idle_per_case": 1, "operations_per_size": 1}
             )

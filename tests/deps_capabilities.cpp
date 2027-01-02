@@ -25,7 +25,7 @@ static_assert(wxUSE_PRINTING_ARCHITECTURE && wxUSE_ZLIB && wxUSE_LIBPNG && wxUSE
 static_assert(wxUSE_IMAGE && wxUSE_ICO_CUR && wxUSE_XPM);
 static_assert(wxUSE_CLIPBOARD && wxUSE_DRAG_AND_DROP && wxUSE_FSWATCHER);
 static_assert(wxUSE_LISTCTRL && wxUSE_TREECTRL && wxUSE_NOTEBOOK && wxUSE_SPINCTRL);
-#if WXNOTEPAD_VERIFY_TRIMMED_SDK
+#if WXNOTEPAD_VERIFY_TRIMMED_DEPS
 static_assert(!wxUSE_STC, "The application uses the separately pinned original core");
 #ifdef __WXMSW__
 static_assert(!wxUSE_GRID && !wxUSE_DATAVIEWCTRL && !wxUSE_TREELISTCTRL);
@@ -41,7 +41,7 @@ static_assert(!wxUSE_ZIPSTREAM && !wxUSE_TARSTREAM && !wxUSE_ARCHIVE_STREAMS && 
 #endif
 #ifdef __WXMSW__
 #ifdef WXUSINGDLL
-#error The Windows SDK must link wxWidgets statically
+#error The Windows deps must link wxWidgets statically
 #endif
 #if defined(_MSC_VER) && !defined(_DLL)
 #error The Microsoft C and C++ runtime must remain dynamically linked
@@ -82,7 +82,7 @@ void CheckCapabilities() {
     Require(std::string_view(printed.data(), printedSize) == expectedPrint,
             "std::print and std::println must retain formatted UTF-8 output bytes");
 
-    wxFrame frame(nullptr, wxID_ANY, "Hidden SDK capability probe");
+    wxFrame frame(nullptr, wxID_ANY, "Hidden deps capability probe");
     auto grid = std::make_unique<wxGridSizer>(2);
     wxListCtrl list(&frame);
     wxTreeCtrl tree(&frame);
@@ -108,7 +108,7 @@ void CheckCapabilities() {
                 printout.GetTitle() == "Retained printing capability",
             "printing and page setup objects must retain their data without sending a print job");
 
-    constexpr std::string_view payload = "retained SDK zlib capability";
+    constexpr std::string_view payload = "retained deps zlib capability";
     wxMemoryOutputStream compressed;
     {
         wxZlibOutputStream stream(compressed);
@@ -142,7 +142,7 @@ void CheckCapabilities() {
             "XPM artwork must retain its pixels");
 #ifdef __WXMSW__
     const wxIconBundle icons("APP_ICON", nullptr);
-    Require(!icons.IsEmpty() && icons.GetIcon().IsOk(), "the application icon resource must load through the SDK");
+    Require(!icons.IsEmpty() && icons.GetIcon().IsOk(), "the application icon resource must load through the deps");
 #endif
 }
 class ProbeApp final : public wxApp {
@@ -154,7 +154,7 @@ public:
         int result = 0;
         try {
             CheckCapabilities();
-            std::puts("PASS: retained SDK capabilities (native controls, printing, zlib, PNG/SVG/XPM and icons)");
+            std::puts("PASS: retained deps capabilities (native controls, printing, zlib, PNG/SVG/XPM and icons)");
         } catch (const std::exception& error) {
             std::cerr << "FAIL: " << error.what() << '\n';
             result = 1;

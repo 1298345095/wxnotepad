@@ -63,7 +63,7 @@ Cancelling the PDF driver's Save dialog can report a print failure when the
 driver fails to start the document. Ordinary `/p` placement, UI printing and GTK
 printing keep their existing paths.
 
-The bundled static GTK SDK builds the configured print backends into GTK itself
+The bundled static GTK deps build the configured print backends into GTK itself
 so the dialog and backends use a single GObject registry.
 
 `original_printing` is the native CTest case. On GTK it drives the native dialog

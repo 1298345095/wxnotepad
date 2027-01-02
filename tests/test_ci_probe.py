@@ -131,7 +131,7 @@ class NativeProbe(unittest.TestCase):
         self.assertEqual(summary["completed_runs"], 2)
         for item in summary["results"]:
             self.assertEqual(item["exit_code"], 0)
-            self.assertIn("PASS: retained SDK capabilities", Path(item["log"]).read_text(encoding="utf-8"))
+            self.assertIn("PASS: retained deps capabilities", Path(item["log"]).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

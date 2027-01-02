@@ -15,15 +15,15 @@ if(UNIX)
 endif()
 find_package(Python3 3.14 REQUIRED COMPONENTS Interpreter)
 add_subdirectory(tests/fuzz)
-add_gui_program(sdk_capabilities tests/sdk_capabilities.cpp wx::core wx::base)
-target_compile_definitions(sdk_capabilities PRIVATE
-    WXNOTEPAD_VERIFY_TRIMMED_SDK=$<BOOL:${WXNOTEPAD_VERIFY_TRIMMED_SDK}>)
-add_test(NAME sdk_retained_capabilities COMMAND sdk_capabilities)
-set_tests_properties(sdk_retained_capabilities PROPERTIES TIMEOUT 30)
+add_gui_program(deps_capabilities tests/deps_capabilities.cpp wx::core wx::base)
+target_compile_definitions(deps_capabilities PRIVATE
+    WXNOTEPAD_VERIFY_TRIMMED_DEPS=$<BOOL:${WXNOTEPAD_VERIFY_TRIMMED_DEPS}>)
+add_test(NAME deps_retained_capabilities COMMAND deps_capabilities)
+set_tests_properties(deps_retained_capabilities PROPERTIES TIMEOUT 30)
 add_test(NAME native_probe_process_runner COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ci_probe.py" -v)
 set_tests_properties(native_probe_process_runner PROPERTIES TIMEOUT 60
-    ENVIRONMENT "WXNOTEPAD_GUI_PROBE=$<TARGET_FILE:sdk_capabilities>;WXNOTEPAD_NATIVE_PROBE_EVIDENCE=${CMAKE_BINARY_DIR}/Testing/Temporary/native-probe")
+    ENVIRONMENT "WXNOTEPAD_GUI_PROBE=$<TARGET_FILE:deps_capabilities>;WXNOTEPAD_NATIVE_PROBE_EVIDENCE=${CMAKE_BINARY_DIR}/Testing/Temporary/native-probe")
 add_gui_program(default_encoding tests/default_encoding.cpp app_shell)
 add_test(NAME original_default_encoding_dialog COMMAND default_encoding)
 set_tests_properties(original_default_encoding_dialog PROPERTIES TIMEOUT 60)

@@ -20,5 +20,5 @@ or case-specific formatted-output substitution is used.
 The independent original and standalone patched engine agree on 36 samples in
 `292/nan-comparison.json` under the implementation evidence directory. The real
 native/frame and packaged-application fixtures exercise the same values and
-the original result insertion/history boundaries. The SDK's actual vcpkg SPDX
+the original result insertion/history boundaries. The deps' actual vcpkg SPDX
 records retain the overlay files and patch provenance in the application bundle.

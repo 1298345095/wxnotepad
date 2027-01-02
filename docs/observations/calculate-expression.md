@@ -122,7 +122,7 @@ including exact portable configuration preservation.
 The exact implementation candidate `b29c39af0f4b0fa9bf795aa2e66c53513d36f8ac`
 passed all three focused cases on 2026-11-28. Windows used the baseline system
 engine; private Linux X11 and Wayland used the matching static QuickJS-ng
-`0.16.2#1` SDK. The native case exercises both entry points, and both packaged
+`0.16.2#1` deps. The native case exercises both entry points, and both packaged
 cases exercise English, Simplified Chinese and Traditional Chinese.
 
 | Backend | Native both commands | Packaged Calculate | Packaged Evaluate JS |

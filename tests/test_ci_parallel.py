@@ -363,8 +363,8 @@ class ParallelCTest(unittest.TestCase):
             CI.test_shards(self.build, "^missing-test$", 4, self.directory / "reports")
 
     @unittest.skipUnless(sys.platform == "linux", "Private Linux sessions")
-    def test_non_sdk_cmake_probe_runs_without_a_glib_helper(self):
-        reports = self.directory / "non-sdk evidence"
+    def test_non_deps_cmake_probe_runs_without_a_glib_helper(self):
+        reports = self.directory / "non-deps evidence"
         CI.test("x11", self.build, "^owned-custom$", 1, report_directory=reports)
         self.assertEqual((self.results / "2.done").read_text(encoding="utf-8"), "2")
         self.assertIn("100% tests passed", (reports / "x11-shard-1-ctest.log").read_text(encoding="utf-8"))
@@ -389,10 +389,10 @@ class ParallelCTest(unittest.TestCase):
         self.assertGreater(CI.load_test_timings(timings)["owned-custom"], 0)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux GLib runtime provisioning")
-    def test_selected_sdk_missing_helper_fails_before_starting_any_session(self):
+    def test_selected_deps_missing_helper_fails_before_starting_any_session(self):
         with (self.build / "CMakeCache.txt").open("a", encoding="utf-8") as output:
             output.write(
-                f"\nVCPKG_INSTALLED_DIR:PATH={self.directory / 'missing SDK'}\n"
+                f"\nVCPKG_INSTALLED_DIR:PATH={self.directory / 'missing deps'}\n"
                 "VCPKG_TARGET_TRIPLET:STRING=x64-linux-ci\n"
             )
         reports = self.directory / "missing-helper evidence"
@@ -402,11 +402,11 @@ class ParallelCTest(unittest.TestCase):
         self.assertFalse((reports / "x11-shard-1-ctest.log").exists())
 
     @unittest.skipUnless(sys.platform == "linux", "Linux GLib runtime provisioning")
-    def test_incomplete_sdk_or_application_cache_is_not_treated_as_ctest_only(self):
+    def test_incomplete_deps_or_application_cache_is_not_treated_as_ctest_only(self):
         cache = self.build / "CMakeCache.txt"
         original = cache.read_text(encoding="utf-8")
         for name, metadata in (
-            ("partial-sdk", "VCPKG_INSTALLED_DIR:PATH=/missing-sdk"),
+            ("partial-deps", "VCPKG_INSTALLED_DIR:PATH=/missing-deps"),
             ("application", "CMAKE_PROJECT_NAME:STATIC=wxnotepad"),
         ):
             with self.subTest(name=name):

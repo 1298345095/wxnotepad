@@ -1,4 +1,4 @@
-"""Read the configured build values shared by packaging and SDK checks."""
+"""Read the configured build values shared by packaging and deps checks."""
 
 import re
 

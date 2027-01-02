@@ -215,7 +215,7 @@ def configure(app_only, *, coverage=False, compiler_cache=False):
             "Ninja",
             "-DCMAKE_BUILD_TYPE=Release",
             "-DWXNOTEPAD_ENABLE_DIAGNOSTICS=OFF",
-            "-DWXNOTEPAD_VERIFY_TRIMMED_SDK=ON",
+            "-DWXNOTEPAD_VERIFY_TRIMMED_DEPS=ON",
             "-DWXNOTEPAD_ENABLE_COVERAGE=" + ("ON" if coverage else "OFF"),
             f"-DPython3_EXECUTABLE={sys.executable}",
             "-DBUILD_TESTING=" + ("OFF" if app_only else "ON"),
@@ -531,8 +531,8 @@ def test(
         return
 
     environment = dict(os.environ)
-    # CTest-only display probes have no application SDK. A cache selecting the
-    # application or either SDK field must still validate its complete helper path.
+    # CTest-only display probes have no application deps. A cache selecting the
+    # application or either deps field must still validate its complete helper path.
     if (cmake_dir / "CMakeCache.txt").exists():
         cache = read_cmake_cache(cmake_dir)
         if (
@@ -620,7 +620,7 @@ def diagnostic_build(jobs, *, compiler_cache=False):
                 f"-DVCPKG_OVERLAY_TRIPLETS={ROOT / '.github/triplets'}",
                 "-DBUILD_TESTING=ON",
                 "-DWXNOTEPAD_ENABLE_DIAGNOSTICS=ON",
-                "-DWXNOTEPAD_VERIFY_TRIMMED_SDK=ON",
+                "-DWXNOTEPAD_VERIFY_TRIMMED_DEPS=ON",
                 f"-DPython3_EXECUTABLE={sys.executable}",
                 *compiler_launcher_arguments(compiler_cache),
             ]
@@ -676,7 +676,7 @@ def bundle_linux_runtime(executable, destination, symbols, installed, reports):
 
 def linux_gio_helper(cache):
     # GLib's compiled libexec prefix points into vcpkg's disposable package
-    # staging tree. Select the helper from this build's actual installed SDK.
+    # staging tree. Select the helper from this build's actual installed deps.
     helper = Path(cache["VCPKG_INSTALLED_DIR"]) / cache["VCPKG_TARGET_TRIPLET"] / GIO_LAUNCH_HELPER
     if not helper.is_file() or not os.access(helper, os.X_OK):
         raise FileNotFoundError(f"Required executable GLib desktop launch helper: {helper}")
@@ -702,7 +702,7 @@ def bundle_licenses(source_root, installed, triplet, destination, windows):
         target.mkdir(parents=True, exist_ok=True)
         shutil.copy2(notice, target / "copyright")
         if not windows and notice.parent.name == "quickjs-ng":
-            # The statically linked expression engine carries its actual SDK
+            # The statically linked expression engine carries its actual deps
             # package/source records as well as both complete license notices.
             for record in ("vcpkg.spdx.json", "vcpkg-spdx-resources.json"):
                 shutil.copy2(notice.parent / record, target / record)

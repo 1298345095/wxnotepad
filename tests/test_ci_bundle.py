@@ -28,9 +28,9 @@ class DistributionBundle(unittest.TestCase):
         self.directory = self.work / "runtime files/Release"
         self.directory.mkdir(parents=True)
         self.reports = self.work / "bundle reports"
-        self.installed = self.work / "sdk packages"
+        self.installed = self.work / "deps packages"
         self.installed.mkdir()
-        self.triplet = "fixture-sdk"
+        self.triplet = "fixture-deps"
         source = self.work / "prepared original/wxnotepad-source.json"
         source.parent.mkdir()
         source.write_text('{"revision": "bundle-fixture"}', encoding="utf-8")

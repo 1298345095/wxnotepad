@@ -277,10 +277,10 @@ jobs:
         if: ${{ !cancelled() && inputs.publish-build && (steps.build.outcome == 'success' || steps.runtime.outcome == 'success') }}
         shell: bash
         run: python -X utf8 .github/scripts/ci.py bundle
-      - name: Verify configured SDK and distributed dependency footprint
+      - name: Verify configured deps and distributed dependency footprint
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.bundle.outcome == 'success' }}
         shell: bash
-        run: python -X utf8 .github/scripts/check_sdk.py --cmake-dir .ci/build/cmake --artifact-dir .ci/artifact --output .ci/reports/sdk-contract.json
+        run: python -X utf8 .github/scripts/check_deps.py --cmake-dir .ci/build/cmake --artifact-dir .ci/artifact --output .ci/reports/deps-contract.json
       - name: Record binary size and verify complete artwork
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.bundle.outcome == 'success' }}
         shell: bash

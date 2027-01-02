@@ -143,7 +143,7 @@ class CharacterInfoHangMonitor(unittest.TestCase):
         ]
         result = self.execute(command)
         self.assertEqual(result.returncode, 0, repr(result))
-        self.assertIn("PASS: retained SDK capabilities", result.stdout)
+        self.assertIn("PASS: retained deps capabilities", result.stdout)
         self.assertFalse(self.dumps.exists())
 
     def test_capture_failure_is_visible_and_does_not_shorten_child_lifetime(self):

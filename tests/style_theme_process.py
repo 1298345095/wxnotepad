@@ -48,7 +48,7 @@ class ThemeAcceptance(Acceptance):
             super().__init__(args, directory)
         else:
             # VM validation consumes the actual frozen artifact: no synthetic
-            # CMake cache or SDK stands in for its original native build.
+            # CMake cache or deps stand in for its original native build.
             self.args = args
             self.directory = directory
             self.logs = args.evidence / "runs" / directory.name

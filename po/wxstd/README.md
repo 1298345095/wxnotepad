@@ -1,7 +1,7 @@
 # Locked wxWidgets stock catalogs
 
 These PO files are verbatim copies from wxWidgets 3.4.0, the application's locked
-SDK version, distributed under the wxWidgets package license. The original
+deps version, distributed under the wxWidgets package license. The original
 copyright and translator notices remain in each PO. The package license is
 included in [licenses/wxWidgets.txt](../../licenses/wxWidgets.txt), and the artifact
 bundler retains that notice.
@@ -15,6 +15,6 @@ Upstream release: https://github.com/wxWidgets/wxWidgets/releases/tag/v3.4.0
 | zh_TW.po | 9f46de63bb8c960b080831cf7e6dcf78c82f623785b2f1fc081882f1fe39cebd |
 
 Compile these sources with the application's host msgfmt step as `wxstd.mo`.
-Do not depend on optional SDK-installed locale files or merge application messages
+Do not depend on optional deps-installed locale files or merge application messages
 into these stock catalogs. Updating the locked toolkit requires reviewing these
 sources and notices together.

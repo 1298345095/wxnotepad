@@ -56,14 +56,14 @@ installation. Tools reside under the host installation's
 `tools/gettext/bin`; they are neither copied beside the application nor linked
 into it. The toolkit and editor core need no rebuild for application PO edits.
 
-Local SDKs need the same host tools. Set `WXNOTEPAD_GETTEXT_BIN` or pass
+Local deps need the same host tools. Set `WXNOTEPAD_GETTEXT_BIN` or pass
 `--gettext-bin` before a maintenance subcommand. CMake accepts the cache setting
 `-DWXNOTEPAD_GETTEXT_BIN=/path/to/host/tools/gettext/bin`; with vcpkg it discovers
 that directory in the host triplet automatically, otherwise it searches PATH.
 The maintained native validation entry points are `.github/scripts/ci.py`,
-`checks.py`, and `check_sdk.py` (`--help` for flags).
+`checks.py`, and `check_deps.py` (`--help` for flags).
 
-Existing SDKs need the repository overlay when updating host tools. Select the
+Existing deps installations need the repository overlay when updating host tools. Select the
 host triplet's `tools/gettext/bin` directory matching the interpreter/build platform.
 
 ## Marking messages
@@ -138,7 +138,7 @@ is independent of the active document, working directory and writable settings.
 The stock PO files are verbatim imports from the locked wxWidgets 3.4.0 source;
 [their provenance](../po/wxstd/README.md) records source hashes and notices. The
 existing wxWidgets package notice is retained in artifacts. Do not depend on
-optional SDK-installed MOs.
+optional deps-installed MOs.
 
 To add a release language, add its metadata row and reviewed application and
 matching stock PO files. Compile/check the catalogs and run actual packaged
