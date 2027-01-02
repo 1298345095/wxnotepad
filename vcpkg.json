@@ -5,6 +5,7 @@
   "dependencies": [
     {"name": "gettext", "host": true, "default-features": false, "features": ["tools"]},
     {"name": "wxwidgets", "default-features": false},
+    {"name": "gdk-pixbuf", "default-features": false, "features": ["png"], "platform": "linux"},
     {"name": "gtk3", "default-features": false, "features": ["wayland"], "platform": "linux"},
     {"name": "quickjs-ng", "default-features": false, "platform": "linux"}
   ],

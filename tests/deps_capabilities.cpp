@@ -27,16 +27,25 @@ static_assert(wxUSE_CLIPBOARD && wxUSE_DRAG_AND_DROP && wxUSE_FSWATCHER);
 static_assert(wxUSE_LISTCTRL && wxUSE_TREECTRL && wxUSE_NOTEBOOK && wxUSE_SPINCTRL);
 #if WXNOTEPAD_VERIFY_TRIMMED_DEPS
 static_assert(!wxUSE_STC, "The application uses the separately pinned original core");
-#ifdef __WXMSW__
 static_assert(!wxUSE_GRID && !wxUSE_DATAVIEWCTRL && !wxUSE_TREELISTCTRL);
 static_assert(!wxUSE_DOC_VIEW_ARCHITECTURE && !wxUSE_MDI && !wxUSE_MDI_ARCHITECTURE);
 static_assert(!wxUSE_REGEX && !wxUSE_LIBJPEG && !wxUSE_LIBTIFF && !wxUSE_LIBWEBP);
 static_assert(!wxUSE_GIF && !wxUSE_PCX && !wxUSE_TGA && !wxUSE_IFF && !wxUSE_PNM);
 static_assert(!wxUSE_ANIMATIONCTRL && !wxUSE_CALENDARCTRL && !wxUSE_DATEPICKCTRL && !wxUSE_TIMEPICKCTRL);
 static_assert(!wxUSE_FINDREPLDLG && !wxUSE_WIZARDDLG && !wxUSE_SPLASH);
-static_assert(!wxUSE_ACTIVEX && !wxUSE_JOYSTICK && !wxUSE_SEARCHCTRL && !wxUSE_RICHTOOLTIP);
-static_assert(!wxUSE_SVG && !wxUSE_POSTSCRIPT && !wxUSE_AFM_FOR_POSTSCRIPT && !wxUSE_POSTSCRIPT_ARCHITECTURE_IN_MSW);
+static_assert(!wxUSE_JOYSTICK && !wxUSE_SEARCHCTRL && !wxUSE_RICHTOOLTIP);
+static_assert(!wxUSE_SVG && !wxUSE_AFM_FOR_POSTSCRIPT);
 static_assert(!wxUSE_ZIPSTREAM && !wxUSE_TARSTREAM && !wxUSE_ARCHIVE_STREAMS && !wxUSE_FS_ARCHIVE && !wxUSE_FS_ZIP);
+static_assert(!wxUSE_WEBREQUEST && !wxUSE_WEBREQUEST_CURL);
+static_assert(!wxUSE_PROTOCOL && !wxUSE_PROTOCOL_HTTP && !wxUSE_PROTOCOL_FTP && !wxUSE_PROTOCOL_FILE && !wxUSE_URL &&
+              !wxUSE_FS_INET);
+static_assert(!wxUSE_OPENGL && !wxUSE_GLCANVAS);
+static_assert(!wxUSE_AUI && !wxUSE_HTML && !wxUSE_PROPGRID && !wxUSE_RIBBON && !wxUSE_RICHTEXT && !wxUSE_XRC &&
+              !wxUSE_XML && !wxUSE_DEBUGREPORT);
+#ifdef __WXMSW__
+static_assert(!wxUSE_ACTIVEX && !wxUSE_POSTSCRIPT && !wxUSE_POSTSCRIPT_ARCHITECTURE_IN_MSW);
+#else
+static_assert(wxUSE_SOCKETS && wxUSE_IPC && !wxUSE_TASKBARICON && !wxUSE_DETECT_SM);
 #endif
 #endif
 #ifdef __WXMSW__
