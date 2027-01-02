@@ -33,7 +33,7 @@ Adapt the installation path to `<vcpkg-root>/installed` on your machine. `tools/
 
 ### Deps capability verification
 
-`.github/scripts/check_deps.py` verifies the configured compiler and deps by compiling and running a C++23 `std::print` and `std::println` probe, including exact formatted UTF-8 output. Linux GCC coverage uses the matching `gcov-15` executable.
+`tests/deps_capabilities.cpp` (CTest `deps_retained_capabilities`) verifies retained wxWidgets capabilities, trimmed-deps compile flags, and C++23 `std::print`/`std::println` formatted UTF-8 output. `.github/scripts/check_deps.py` checks the configured vcpkg installation and packaged runtime dependency footprint (confirming `wxSTC` is absent and no unexpected shared libraries are bundled). Linux GCC coverage uses the matching `gcov-15` executable.
 
 ## Preparing the upstream Notepad4 core
 
