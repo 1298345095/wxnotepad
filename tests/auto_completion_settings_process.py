@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-auto-insertion-") as name:
     executable = folder / source.name
     shutil.copy2(source, executable)
     env = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-    config = folder / "Notepad4.ini"
+    config = folder / "wxnotepad.ini"
     config.write_text("[Settings]\nAutoInsertMask=33279\nUnrelated=keep\n", encoding="utf-16")
     original_config = config.read_bytes()
     for mode in ("--disable", "--reopen"):
@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-auto-close-tags-") as name:
     executable = folder / source.name
     shutil.copy2(source, executable)
     env = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-    config = folder / "Notepad4.ini"
+    config = folder / "wxnotepad.ini"
     config.write_text("[Settings]\nAutoCompleteOption=32775\nAutoInsertMask=33279\nUnrelated=keep\n", encoding="utf-16")
     for mode in ("--tags", "--tags-reopen"):
         result = subprocess.run(
@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-word-preferences-") as name:
     executable = folder / source.name
     shutil.copy2(source, executable)
     env = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-    config = folder / "Notepad4.ini"
+    config = folder / "wxnotepad.ini"
     config.write_text(chr(10).join(("[Settings]", "Unrelated=keep", "")), encoding="utf-16")
     for mode in ("--words", "--words-reopen"):
         result = subprocess.run(

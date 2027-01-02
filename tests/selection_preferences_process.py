@@ -56,14 +56,14 @@ def main():
         folder = Path(name)
         portable = folder / "portable"
         portable.mkdir()
-        exercise(source, portable, portable / "Notepad4.ini", environment)
+        exercise(source, portable, portable / "wxnotepad.ini", environment)
         if args.installed_directory:
             with tempfile.TemporaryDirectory(
                 prefix="wxnotepad-selection-", dir=args.installed_directory
             ) as installed_name:
                 native_config = folder / "config"
                 environment["XDG_CONFIG_HOME"] = str(native_config)
-                exercise(source, Path(installed_name), native_config / "Notepad4" / "Notepad4.ini", environment)
+                exercise(source, Path(installed_name), native_config / "wxnotepad" / "wxnotepad.ini", environment)
     print("PASS: selection menu explicit/exit saves, disabled exit, reopen and unrelated bits/settings")
 
 

@@ -19,7 +19,7 @@ def custom_configuration(source, folder):
     shutil.copy2(source, executable)
     config = folder / "selected settings.ini"
     config.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=7\n"), encoding="utf-16")
-    portable = folder / "Notepad4.ini"
+    portable = folder / "wxnotepad.ini"
     portable.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=3\n"), encoding="utf-16")
     decoy = portable.read_bytes()
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
@@ -55,7 +55,7 @@ def custom_configuration(source, folder):
 def open_configuration(source, folder):
     executable = folder / source.name
     shutil.copy2(source, executable)
-    config = folder / "Notepad4.ini"
+    config = folder / "wxnotepad.ini"
     config.write_text(english_settings("; keep comment\n[Settings]\nSaveSettings=1\nTabWidth=7\n"), encoding="utf-16")
     original = config.read_bytes()
     document = folder / "current.txt"
@@ -63,7 +63,7 @@ def open_configuration(source, folder):
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
     app = Process(executable, folder / "open", environment, document)
     try:
-        identity = menu_id(app.state, "Open Notepad4.ini")
+        identity = menu_id(app.state, "Open wxnotepad.ini")
         assert menus(app.state)[identity]["label"].endswith("\tCtrl+F7")
         app.choose(identity)
         assert Path(app.state["document_path"]) == config
@@ -117,7 +117,7 @@ def main():
         executable = folder / source.name
         shutil.copy2(source, executable)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         config.write_text(
             english_settings("; keep comment\n[Settings]\nSaveSettings=0\nWordWrap=0\nCustom=retained\n"),
             encoding="utf-16",

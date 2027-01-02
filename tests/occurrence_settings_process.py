@@ -20,8 +20,8 @@ def main():
         executable = folder / source.name
         shutil.copy2(source, executable)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
-        (folder / "Notepad4.ini-default").write_text(
+        config = folder / "wxnotepad.ini"
+        (folder / "wxnotepad.ini-default").write_text(
             english_settings("; keep\n[Settings]\nSaveSettings=0\nMarkOccurrences=14suffix\nUnrelated=keep\n"),
             encoding="utf-16",
         )

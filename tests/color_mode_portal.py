@@ -102,7 +102,7 @@ def main():
             "[wxnotepad]\nColorMode=0\n[Global Styles]\nDefault Code Style=font:$(Code); size:13\n",
             encoding="utf-16",
         )
-        dark = fixture.config.with_name("Notepad4 DarkTheme.ini")
+        dark = fixture.config.with_name("wxnotepad DarkTheme.ini")
         dark.write_text(
             "[Global Styles]\nDefault Code Style=font:$(Code); size:14; fore:#D4D4D4; back:#1E1E1E\n", encoding="utf-16"
         )

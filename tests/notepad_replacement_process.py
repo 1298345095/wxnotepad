@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-notepad-replacement-") as dir
     sample = root / "替代測試 含空格.txt"
     expected = "Notepad replacement opens this Unicode document.\r\n简体 繁體 🎨\r\n".encode()
     sample.write_bytes(expected)
-    config = root / "Notepad4.ini"
+    config = root / "wxnotepad.ini"
     config.write_text(
         "[Settings]\nWarnLineEndings=0\n[Settings2]\nUILanguage=1033\nMultiFileArg=1\n[Flags]\nShellUseSystemMRU=0\n",
         encoding="utf-16",

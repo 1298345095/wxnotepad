@@ -55,7 +55,7 @@ def finish_start(app):
 
 
 def paths(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\n")
     working = root / "caller working 中文"
     working.mkdir()
     original = "ordinary\t中文😀\r\nsecond\n".encode("utf-8")
@@ -91,7 +91,7 @@ def paths(executable, root):
 
 
 def encodings(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\nLoadASCIIasUTF8=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\nLoadASCIIasUTF8=0\n")
     cases = (
         ("wInDoWs_1252", b"caf\xe9\r\n", "café\r\n", "CP1252"),
         ("ibm437", b"\x82\x9c\r\n", "é£\r\n", "CP437"),
@@ -134,7 +134,7 @@ def encodings(executable, root):
 def positions(executable, root, display=False):
     fixture = "startup_display_reference.json" if display else "startup_g_reference.json"
     reference = json.loads((Path(__file__).parent / "data" / fixture).read_text(encoding="utf-8"))
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\nTabWidth=4\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\nTabWidth=4\n")
     target = root / "positions 中文😀.txt"
     original = reference["text"].encode("utf-8")
     target.write_bytes(original)
@@ -173,7 +173,7 @@ def positions(executable, root, display=False):
 
 
 def readonly(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\nTabWidth=4\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\nTabWidth=4\n")
     target = root / "foldable source 中文😀.txt"
     original = ("int f() {\n" + "// filler\n" * 99 + "\t中😀target\n}\n").encode("utf-8")
     target.write_bytes(original)
@@ -224,7 +224,7 @@ def help_message(executable, root):
         ("zh_CN", 2052, "命令行帮助", "用法：wxnotepad [选项] [文件]"),
         ("zh_TW", 1028, "命令列說明", "用法：wxnotepad [選項] [檔案]"),
     ):
-        settings(executable.parent / "Notepad4.ini", preference)
+        settings(executable.parent / "wxnotepad.ini", preference)
         with (root / (code + "-help.log")).open("wb") as log:
             process = subprocess.Popen(
                 [str(executable), "/?" if sys.platform == "win32" else "-?"],
@@ -256,7 +256,7 @@ def missing_files(executable, root):
         ("zh_CN", 2052, "创建文件？"),
         ("zh_TW", 1028, "建立檔案？"),
     ):
-        settings(executable.parent / "Notepad4.ini", preference)
+        settings(executable.parent / "wxnotepad.ini", preference)
         for choice in ("yes", "no", "cancel"):
             target = root / f"{code}-{choice}-missing 中文😀.txt"
             app = pending_start(
@@ -325,7 +325,7 @@ def failures(executable, root):
         ("zh_CN", 2052, "无法打开文件", "命令行错误", "选项“-e”需要参数。", "无法打开文件以读取。"),
         ("zh_TW", 1028, "無法開啟檔案", "命令列錯誤", "選項「-e」需要參數。", "無法開啟檔案進行讀取。"),
     ):
-        settings(executable.parent / "Notepad4.ini", preference)
+        settings(executable.parent / "wxnotepad.ini", preference)
         app = pending_start(
             executable,
             root / (code + "-missing-encoding"),
@@ -375,7 +375,7 @@ def missing_parameters(executable, root):
         ("zh_CN", 2052, "命令行错误", "选项“%s”需要参数。"),
         ("zh_TW", 1028, "命令列錯誤", "選項「%s」需要參數。"),
     ):
-        settings(executable.parent / "Notepad4.ini", preference)
+        settings(executable.parent / "wxnotepad.ini", preference)
         for prefix in prefixes:
             for option in ("e", "s", "g", "G"):
                 argument = prefix + option
@@ -397,7 +397,7 @@ def missing_parameters(executable, root):
                     app.stop()
     # Preserve the adjacent original nonnumeric g/G pathname fallback using
     # owned relative filenames. No drive-root pathname is created or probed.
-    settings(executable.parent / "Notepad4.ini", 1033)
+    settings(executable.parent / "wxnotepad.ini", 1033)
     for option in ("g", "G"):
         target = root / f"-{option} nonnumeric-{ord(option)}.txt"
         data = b"original pathname fallback\r\n"
@@ -430,7 +430,7 @@ def native_ansi_page():
 
 
 def identities(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "LoadASCIIasUTF8=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "LoadASCIIasUTF8=0\n")
     for index, (alias, source, current, encoding, expected) in enumerate(
         (
             ("utf-8", b"caf\xc3\xa9\r\n", "1252", "CP1252", b"caf\xe9\r\n"),
@@ -525,7 +525,7 @@ def installed(executable, root):
     with tempfile.TemporaryDirectory(prefix="startup-", dir=parent) as name:
         prefix = Path(name)
         application = prefix / "bin" / executable.name
-        shutil.copytree(executable.parent, application.parent, ignore=shutil.ignore_patterns("Notepad4.ini"))
+        shutil.copytree(executable.parent, application.parent, ignore=shutil.ignore_patterns("wxnotepad.ini"))
         (prefix / "share").mkdir()
         (application.parent / "locale").rename(prefix / "share/locale")
         target = root / "installed source 中文😀.txt"
@@ -537,7 +537,7 @@ def installed(executable, root):
             ("zh_TW", 1028, "檔案(&F)"),
         ):
             config_home = root / (code + "-config")
-            config = config_home / "Notepad4/Notepad4.ini"
+            config = config_home / "wxnotepad/wxnotepad.ini"
             config.parent.mkdir(parents=True)
             config_bytes = settings(config, preference)
             env = environment(application, root / "children", code)
@@ -559,7 +559,7 @@ def installed(executable, root):
             finally:
                 app.stop()
             assert config.read_bytes() == config_bytes and target.read_bytes() == original
-            assert not (application.parent / "Notepad4.ini").exists()
+            assert not (application.parent / "wxnotepad.ini").exists()
     print(
         "PASS: installed startup options, XDG settings and delivered locale resources in all three languages",
         flush=True,

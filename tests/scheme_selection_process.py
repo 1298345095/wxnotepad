@@ -38,7 +38,7 @@ def main():
         if (source.parent / "locale").exists():
             shutil.copytree(source.parent / "locale", folder / "locale")
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         unknown = folder / "input.unknown"
         cpp = folder / "input.cpp"
         unknown.write_bytes(b"data\n")

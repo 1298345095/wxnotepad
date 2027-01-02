@@ -19,9 +19,9 @@ from support.app_package import menu_id, menus
 from support.observed_app import Process, wait_child
 
 LANGUAGES = {
-    "en": (1033, "&Open Notepad4.ini", "A&dvanced Settings", "Save Settings &Now", "Save changes?", "&Read Only Mode"),
-    "zh_CN": (2052, "打开 Notepad4.ini(&O)", "高级设置(&D)", "立即保存设置(&N)", "保存修改？", "只读模式(&R)"),
-    "zh_TW": (1028, "開啟 Notepad4.ini(&O)", "進階設定(&D)", "立即儲存設定(&N)", "儲存變更？", "唯讀模式(&R)"),
+    "en": (1033, "&Open wxnotepad.ini", "A&dvanced Settings", "Save Settings &Now", "Save changes?", "&Read Only Mode"),
+    "zh_CN": (2052, "打开 wxnotepad.ini(&O)", "高级设置(&D)", "立即保存设置(&N)", "保存修改？", "只读模式(&R)"),
+    "zh_TW": (1028, "開啟 wxnotepad.ini(&O)", "進階設定(&D)", "立即儲存設定(&N)", "儲存變更？", "唯讀模式(&R)"),
 }
 DOCUMENT_FIELDS = ("document_path", "length", "dirty", "encoding", "bom", "read_only", "caret_position", "can_undo")
 EDIT_OBSERVATION_SECONDS = 15
@@ -134,7 +134,7 @@ def lifecycle(source, directory, language):
     preference, open_label, advanced_label, save_label, _, read_only_label = LANGUAGES[language]
     dialogs = Dialogs(directory)
     config = directory / "selected 中文.ini"
-    portable = directory / "Notepad4.ini"
+    portable = directory / "wxnotepad.ini"
     portable.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=3\n"), encoding="utf-16")
     decoy = portable.read_bytes()
     document = directory / "current.txt"
@@ -241,7 +241,7 @@ def failures(source, directory):
         assert config.read_bytes().startswith(b"\xff\xfe"), "F7 explicitly creates the selected configuration"
         original = config.read_bytes()
         with unreadable(config):
-            app.begin("menu", str(menu_id(app.state, "Open Notepad4.ini")))
+            app.begin("menu", str(menu_id(app.state, "Open wxnotepad.ini")))
             window = dialogs.wait(app.process, "Could not open file", "Could not open the file for reading.")
             dialogs.answer(app.process, "ok", window=window)
             app.finish()
@@ -278,7 +278,7 @@ def children(source, directory):
     environment["WXNOTEPAD_OBSERVE_ROOT"] = str(root)
     config = directory / "selected settings.ini"
     config.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=7\n"), encoding="utf-16")
-    portable = directory / "Notepad4.ini"
+    portable = directory / "wxnotepad.ini"
     portable.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=3\n"), encoding="utf-16")
     decoy = portable.read_bytes()
     document = directory / "current.txt"
@@ -290,7 +290,7 @@ def children(source, directory):
         app.choose(menu_id(app.state, "New Window"))
         child = wait_child(root, previous)
         assert child.state["tab_width"] == "7", "New Window reloads the same selected configuration"
-        child.choose(menu_id(child.state, "Open Notepad4.ini"))
+        child.choose(menu_id(child.state, "Open wxnotepad.ini"))
         assert Path(child.state["document_path"]) == config
         child.close()
         child.stop()
@@ -298,7 +298,7 @@ def children(source, directory):
         app.choose(menu_id(app.state, "Open in New Window"))
         child = wait_child(root, previous)
         assert child.state["tab_width"] == "7" and Path(child.state["document_path"]) == document
-        child.choose(menu_id(child.state, "Open Notepad4.ini"))
+        child.choose(menu_id(child.state, "Open wxnotepad.ini"))
         assert Path(child.state["document_path"]) == config
         child.close()
         child.stop()
@@ -307,7 +307,7 @@ def children(source, directory):
         assert app.process.wait(timeout=10) == 0
         child = wait_child(root, previous)
         assert child.state["tab_width"] == "7", "Restart reloads the same selected configuration"
-        child.choose(menu_id(child.state, "Open Notepad4.ini"))
+        child.choose(menu_id(child.state, "Open wxnotepad.ini"))
         assert Path(child.state["document_path"]) == config
         assert portable.read_bytes() == decoy
         child.close()
@@ -325,11 +325,11 @@ def installed(source, directory):
     assert parent.is_dir() and os.access(parent, os.W_OK), "owned installed-app parent comes from GUI dependency setup"
     with tempfile.TemporaryDirectory(prefix="settings-access-", dir=parent) as name:
         executable, environment = application(source, Path(name))
-        config = directory / "user-config" / "Notepad4" / "Notepad4.ini"
+        config = directory / "user-config" / "wxnotepad" / "wxnotepad.ini"
         config.parent.mkdir(parents=True)
         config.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=7\n"), encoding="utf-16")
         original = config.read_bytes()
-        decoy = executable.parent / "Notepad4.ini"
+        decoy = executable.parent / "wxnotepad.ini"
         decoy.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=3\n"), encoding="utf-16")
         decoy_bytes = decoy.read_bytes()
         environment["XDG_CONFIG_HOME"] = str(config.parent.parent)

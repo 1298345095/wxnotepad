@@ -22,7 +22,7 @@ def main():
         shutil.copy2(source, executable)
         if (source.parent / "locale").exists():
             shutil.copytree(source.parent / "locale", folder / "locale")
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         path = folder / "named 中文.txt"
         path.write_text("captured text", encoding="utf-8")
         children = folder / "children"

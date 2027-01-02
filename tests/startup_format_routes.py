@@ -70,7 +70,7 @@ def retain_save_failure(app, error):
 
 
 def routing(executable, root, code):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     settings(config, PREFERENCE[code], "WordWrap=0\nFileWatchingMode=0\n")
     config.write_text(config.read_text(encoding="utf-16") + "ReuseWindow=1\nSingleFileInstance=0\n", encoding="utf-16")
     dialogs = Dialogs(root / "dialogs")
@@ -150,7 +150,7 @@ def routing(executable, root, code):
 
 
 def multifile(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\n")
     sources = [root / f"source {index} 中文.txt" for index in range(2)]
     for source in sources:
         source.write_bytes(b"caf\xe9\r\nnext\r\n")
@@ -177,7 +177,7 @@ def multifile(executable, root):
 def saves(executable, root):
     save_progress("prepare source and start application")
     settings(
-        executable.parent / "Notepad4.ini",
+        executable.parent / "wxnotepad.ini",
         1033,
         "WordWrap=0\nFileWatchingMode=0\nAutoSaveOption=9\nAutoSavePeriod=150\n",
     )

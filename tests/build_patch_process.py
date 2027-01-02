@@ -31,7 +31,7 @@ def main():
         shutil.copy2(source, executable)
         shutil.copytree(source.parent / "locale", folder / "locale")
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         for extension, identity, title, text in zip(
             ["ini", "mak", "diff"],
             [48, 45, 50],

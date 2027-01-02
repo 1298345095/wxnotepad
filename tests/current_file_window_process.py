@@ -493,16 +493,16 @@ def installed(fixture):
     with tempfile.TemporaryDirectory(prefix="current-file-", dir=parent) as directory:
         prefix = Path(directory)
         executable = prefix / "bin" / fixture.executable.name
-        shutil.copytree(fixture.executable.parent, executable.parent, ignore=shutil.ignore_patterns("Notepad4.ini"))
+        shutil.copytree(fixture.executable.parent, executable.parent, ignore=shutil.ignore_patterns("wxnotepad.ini"))
         (prefix / "share").mkdir()
         (executable.parent / "locale").rename(prefix / "share/locale")
         fixture.executable = executable
         config_home = fixture.directory / "native-config 中文"
-        fixture.config = config_home / "Notepad4/Notepad4.ini"
+        fixture.config = config_home / "wxnotepad/wxnotepad.ini"
         fixture.config.parent.mkdir(parents=True)
         fixture.startup_environment = {"XDG_CONFIG_HOME": str(config_home)}
         basic(fixture)
-        assert not (executable.parent / "Notepad4.ini").exists()
+        assert not (executable.parent / "wxnotepad.ini").exists()
     print(
         "PASS: installed current-file menu/Alt+0 children discover XDG settings and share/locale in all three languages",
         flush=True,

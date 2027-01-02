@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix="swift-zig-") as name:
     executable = bundle_application(
         args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
     )
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     restart = automatic = toggle_comment = undo = redo = None
     captions = {
         "en": ["Swift Source", "Zig Source"],

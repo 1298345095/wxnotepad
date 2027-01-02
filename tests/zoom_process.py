@@ -17,7 +17,7 @@ def main():
         executable = folder / source.name
         shutil.copy2(source, executable)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         config.write_text(english_settings("[Settings]\nZoomLevel=175%\nUnrelated=keep\n"), encoding="utf-16")
         app = Application(executable, folder, environment)
         try:

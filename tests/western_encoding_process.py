@@ -15,7 +15,7 @@ def main():
         executable = folder / source.name
         shutil.copy2(source, executable)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         config.write_text("[Settings]\nSaveSettings=0\n[Unrelated]\nKeep=1\n", encoding="utf-16")
         for mode in ("write", "read"):
             environment["WXNOTEPAD_WESTERN_SUPPRESSION"] = mode

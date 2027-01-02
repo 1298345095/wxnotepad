@@ -29,7 +29,7 @@ def run(args):
         children = root / "children"
         children.mkdir()
         previous_pids = package_pids(executable)
-        settings(executable.parent / "Notepad4.ini", 1033, "DefaultEncoding=1252\nFileWatchingMode=0\n", save=True)
+        settings(executable.parent / "wxnotepad.ini", 1033, "DefaultEncoding=1252\nFileWatchingMode=0\n", save=True)
         source = root / "source.txt"
         source_bytes = bytes.fromhex(SOURCE_CASE["source"])
         source.write_bytes(source_bytes)

@@ -42,7 +42,7 @@ def main():
             args.executable.resolve(), args.cmake_dir.resolve(), directory / "bundle", directory / "bundle-reports"
         )
         for code, (language, submenu, labels) in TEXT.items():
-            settings(executable.parent / "Notepad4.ini", language, "DefaultEOLMode=0\n")
+            settings(executable.parent / "wxnotepad.ini", language, "DefaultEOLMode=0\n")
             source = directory / f"{code}.txt"
             # Reuse the same relocated bundle and saved language preference on restart.
             for restart in (False, True):

@@ -70,7 +70,7 @@ def localized_dialogs(executable, root, environment):
             "開啟資料夾(F)",
         ),
     ):
-        ini = executable.parent / "Notepad4.ini"
+        ini = executable.parent / "wxnotepad.ini"
         ini.write_text(
             f"[Settings]\nSaveSettings=0\nAutoSaveOption=22\nAutoSavePeriod=125\n[Settings2]\nUILanguage={language}\n",
             encoding="utf-16",
@@ -87,7 +87,7 @@ def localized_dialogs(executable, root, environment):
                 dialogs.click(window, folder)
                 record = root / "folder-argv"
                 wait_for(record.exists, "Open Folder launches the platform file-manager boundary")
-                expected = root / "xdg" / "Notepad4" / "AutoSave"
+                expected = root / "xdg" / "wxnotepad" / "AutoSave"
                 assert record.read_text() == str(expected) and expected.is_dir()
             with owned_topmost(dialogs, app.process, window):
                 capture_and_check(dialogs, app, window, screenshots / (code + ".png"))
@@ -129,7 +129,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="wxnotepad-periodic-package-") as name:
         root = Path(name)
         executable = bundle_application(args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle")
-        ini = executable.parent / "Notepad4.ini"
+        ini = executable.parent / "wxnotepad.ini"
         ini.write_text(
             english_settings(
                 "[Settings]\nAutoSaveOption=23\nAutoSavePeriod=150\nFileWatchingMode=0\nWarnLineEndings=0\n"

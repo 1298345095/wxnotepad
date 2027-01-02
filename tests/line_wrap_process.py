@@ -15,7 +15,7 @@ def main():
         executable = folder / source.name
         shutil.copy2(source, executable)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         for value, expected in (("91", 91), ("-1", 0), ("9999", 4096), ("invalid", 80)):
             config.write_text(f"[Settings]\nLongLinesLimit={value}\nUnrelated=keep\n", encoding="utf-16")
             subprocess.run(

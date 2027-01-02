@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-unreadable-settings-") as nam
     folder = Path(name)
     executable = folder / source.name
     shutil.copy2(source, executable)
-    config = folder / "Notepad4.ini"
+    config = folder / "wxnotepad.ini"
     original = "[Settings]\nSaveSettings=0\n; user comment\nUnrelated=keep\n[Custom]\nValue=preserved\n".encode(
         "utf-16"
     )

@@ -474,7 +474,7 @@ public:
         std::setvbuf(stdout, nullptr, _IONBF, 0);
         const int language = argc > 1 ? wxAtoi(argv[1]) : EnglishLanguage;
         AppLocalization::Initialize(static_cast<uint16_t>(language));
-        const auto ini = TestFiles::TemporaryDirectory() / "Notepad4.ini";
+        const auto ini = TestFiles::TemporaryDirectory() / "wxnotepad.ini";
         const auto favorites = ini.parent_path() / "favorites";
         std::filesystem::create_directories(favorites);
         TestFiles::WriteBytes(favorites / "item.txt", "favorite sample\n");

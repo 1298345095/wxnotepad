@@ -89,8 +89,8 @@ def main():
     header, dark = generate(args.source)
     (output_root / "src/syntax/generated/style_profiles.h").write_text(header, encoding="utf-8", newline="\n")
     (output_root / "resources").mkdir(exist_ok=True)
-    (output_root / "resources/Notepad4 DarkTheme.ini-default").write_bytes(dark)
-    (output_root / "resources/Notepad4 DarkTheme.NOTICE.txt").write_text(
+    (output_root / "resources/wxnotepad DarkTheme.ini-default").write_bytes(dark)
+    (output_root / "resources/wxnotepad DarkTheme.NOTICE.txt").write_text(
         "Notepad4 dark style profile\n"
         "Source: https://github.com/zufuliu/notepad4\n"
         f"Revision: {REVISION}\n"

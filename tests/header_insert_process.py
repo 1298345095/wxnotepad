@@ -21,7 +21,7 @@ def run(source, reference):
         executable = folder / source.name
         shutil.copy2(source, executable)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         rows = list(csv.DictReader(reference.open(encoding="utf-8"), delimiter="\t"))
         utf8_rows = {(row["language"], row["command"]): row for row in rows if row["encoding"] == "utf8"}
         utf8_bom_rows = {(row["language"], row["command"]): row for row in rows if row["encoding"] == "utf8bom"}

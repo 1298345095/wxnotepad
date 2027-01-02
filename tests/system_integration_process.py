@@ -72,7 +72,7 @@ def main():
     if args.unique_evidence:
         args.evidence = args.evidence / str(os.getpid())
     args.evidence.mkdir(parents=True, exist_ok=False)
-    config = args.evidence / "Notepad4.ini"
+    config = args.evidence / "wxnotepad.ini"
     config.write_text("[Settings]\nWarnLineEndings=0\n[Flags]\nShellUseSystemMRU=0\n", encoding="utf-16")
     with config.open("a", encoding="utf-16-le") as stream:
         stream.write(chr(10).join(("[Settings2]", f"UILanguage={args.language}", "")))

@@ -147,10 +147,10 @@ constexpr const char DarkProfile[] = R"NP4({self.dark_text})NP4";
             self.assertEqual(
                 (root / "src/syntax/generated/style_profiles.h").read_bytes(), self.expected_header().encode("utf-8")
             )
-            distributed = (root / "resources/Notepad4 DarkTheme.ini-default").read_bytes()
+            distributed = (root / "resources/wxnotepad DarkTheme.ini-default").read_bytes()
             self.assertEqual(distributed[:2], codecs.BOM_UTF16_LE)
             self.assertEqual(distributed[2:].decode("utf-16le"), self.dark_text.replace("\n", "\r\n"))
-            notice = (root / "resources/Notepad4 DarkTheme.NOTICE.txt").read_bytes()
+            notice = (root / "resources/wxnotepad DarkTheme.NOTICE.txt").read_bytes()
             self.assertEqual(
                 notice,
                 (

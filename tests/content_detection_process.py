@@ -44,7 +44,7 @@ def observe(app, evidence, label, lexer, style, scheme=None, encoding="UTF-8", b
 
 def tracer(executable, root, evidence, scenario):
     body = "[Styles]\nAutoSelect=0\n" if scenario == "auto-select" else "NoAutoDetection=1\n"
-    write_config(executable.parent / "Notepad4.ini", body)
+    write_config(executable.parent / "wxnotepad.ini", body)
     original = b"# mode: python\nreturn 42\n" if scenario == "variables" else JSON_BYTES
     expected = {
         "tracer": (1, 0, "Plain Text"),
@@ -73,7 +73,7 @@ def tracer(executable, root, evidence, scenario):
 def mode_association(executable, root, evidence):
     # Pinned original review capture: canonical Web Source Code, with JavaScript
     # style 70 on Response; filename associations may select another ASP dialect.
-    write_config(executable.parent / "Notepad4.ini", "NoAutoDetection=1\n")
+    write_config(executable.parent / "wxnotepad.ini", "NoAutoDetection=1\n")
     target = root / "mode.unknown"
     original = b'// mode: asp\n<% Response.Write("x") %>\n'
     target.write_bytes(original)
@@ -107,7 +107,7 @@ def mode_prefix(executable, root, evidence):
     target.write_bytes(original)
     for label, favorites, lexer, style, scheme in cases:
         write_config(
-            executable.parent / "Notepad4.ini",
+            executable.parent / "wxnotepad.ini",
             f"NoAutoDetection=1\n[Styles]\nFavoriteSchemes={favorites}\n",
         )
         app = Process(
@@ -132,7 +132,7 @@ def stages(executable, root, evidence):
         reference = list(csv.DictReader((line for line in stream if not line.startswith("#")), delimiter="\t"))
     for disabled in (False, True):
         rows = [row for row in reference if bool(int(row["no_auto"])) == disabled]
-        write_config(executable.parent / "Notepad4.ini", f"NoAutoDetection={int(disabled)}\n")
+        write_config(executable.parent / "wxnotepad.ini", f"NoAutoDetection={int(disabled)}\n")
         target = root / rows[0]["filename"]
         target.write_bytes(bytes.fromhex(rows[0]["hex"]))
         app = Process(
@@ -172,7 +172,7 @@ def stages(executable, root, evidence):
         ("NoAutoDetection=1\n[Styles]\nAutoSelect=0\n", "mode.txt", b"# mode: python\nreturn 42\n", 2, 1),
     )
     for index, (body, filename, original, lexer, style) in enumerate(cases):
-        write_config(executable.parent / "Notepad4.ini", body)
+        write_config(executable.parent / "wxnotepad.ini", body)
         target = root / filename
         target.write_bytes(original)
         app = Process(
@@ -187,7 +187,7 @@ def stages(executable, root, evidence):
 
 
 def settings_lifecycle(executable, root, evidence, language):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     target = root / "settings.unknown"
     target.write_bytes(JSON_BYTES)
     (root / "children").mkdir()
@@ -237,7 +237,7 @@ def settings_lifecycle(executable, root, evidence, language):
             app.stop()
     # Actual default-file import and Restart retain original load-only fields.
     config.unlink()
-    seed = executable.parent / "Notepad4.ini-default"
+    seed = executable.parent / "wxnotepad.ini-default"
     body = "NoAutoDetection=1suffix\nNoCGIGuess=1suffix\nNoHTMLGuess=1suffix\nNoFileVariables=0suffix\n"
     write_config(seed, body, language, save=True)
     app = Process(executable, root / "import", env, startup=target)
@@ -267,20 +267,20 @@ def installed(executable, root, evidence, windows=False):
         assert windows, "the Windows installed scenario runs only in the explicitly selected disposable user/VM"
         parent = root / "WinGet-installed"
         parent.mkdir()
-        config = Path(os.environ["LOCALAPPDATA"]) / "Notepad4/Notepad4.ini"
-        assert not config.exists(), "the isolated Windows user starts without a Notepad4.ini"
+        config = Path(os.environ["LOCALAPPDATA"]) / "wxnotepad/wxnotepad.ini"
+        assert not config.exists(), "the isolated Windows user starts without a wxnotepad.ini"
     else:
         parent = Path("/opt/wxnotepad-file-workflows-test")
         assert parent.is_dir() and os.access(parent, os.W_OK), "existing isolated installed-app test prefix is required"
-        config = root / "xdg/Notepad4/Notepad4.ini"
+        config = root / "xdg/wxnotepad/wxnotepad.ini"
     with tempfile.TemporaryDirectory(prefix="content-detection-", dir=parent) as name:
         package = Path(name) / "artifact"
         shutil.copytree(executable.parent, package)
         installed_executable = package / executable.name
-        adjacent = package / "Notepad4.ini"
+        adjacent = package / "wxnotepad.ini"
         write_config(adjacent, "NoAutoDetection=0\n")
         decoy = adjacent.read_bytes()
-        write_config(package / "Notepad4.ini-default", "NoAutoDetection=1suffix\n")
+        write_config(package / "wxnotepad.ini-default", "NoAutoDetection=1suffix\n")
         env = environment(installed_executable, root / "children")
         if sys.platform != "win32":
             env["XDG_CONFIG_HOME"] = str(config.parent.parent)
@@ -290,7 +290,7 @@ def installed(executable, root, evidence, windows=False):
             app = Process(installed_executable, root / f"installed-{index}", env, startup=target)
             try:
                 observe(app, evidence, f"installed-{index}", 1, 0)
-                app.choose(menu_id(app.state, "Open Notepad4.ini"))
+                app.choose(menu_id(app.state, "Open wxnotepad.ini"))
                 assert Path(app.state["document_path"]) == config, app.state["document_path"]
                 app.send("open", str(target))
                 observe(app, evidence, f"installed-reopen-{index}", 1, 0)
@@ -315,7 +315,7 @@ def encodings(executable, root, evidence):
         ("cp1252", text.encode("cp1252"), "CP1252", "0", ("-e", "windows1252")),
     )
     for disabled in (False, True):
-        write_config(executable.parent / "Notepad4.ini", f"NoAutoDetection={int(disabled)}\n")
+        write_config(executable.parent / "wxnotepad.ini", f"NoAutoDetection={int(disabled)}\n")
         for name, original, encoding, bom, source in formats:
             target = root / (name + ".unknown")
             target.write_bytes(original)

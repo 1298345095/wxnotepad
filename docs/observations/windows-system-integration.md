@@ -4,7 +4,7 @@ Ticket #333 compares with pinned Notepad4
 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`, `Dialogs.cpp`'s
 `SystemIntegrationDlgProc`, registration helpers, and the `/z` startup branch.
 The entry is under Settings → Advanced Settings, immediately before Open
-Notepad4.ini. Linux retains its existing external-document tools and has no
+wxnotepad.ini. Linux retains its existing external-document tools and has no
 Windows registration dialog.
 
 The dialog reads the effective Windows registrations when opened and after
@@ -61,7 +61,7 @@ After preserving the isolated VM's initial state, the guarded manual probes can
 replay the actual registration and file-open flow. Set
 `WXNOTEPAD_INTEGRATION_TEST_VM=1` in that VM process and use a fresh evidence
 directory for every invocation. Stage the executable and locale catalogs in an
-owned portable directory with an adjacent owned `Notepad4.ini`, using the default
+owned portable directory with an adjacent owned `wxnotepad.ini`, using the default
 AppID for these probes. Shell-launched children do not carry the dialog probe's
 private `--config` argument; the adjacent INI keeps their configuration owned and
 consistent:

@@ -29,7 +29,7 @@ def main():
     args = parser.parse_args()
     assert sys.platform == "win32" and os.environ.get("WXNOTEPAD_INTEGRATION_TEST_VM") == "1"
     args.evidence.mkdir(parents=True, exist_ok=False)
-    config = args.evidence / "Notepad4.ini"
+    config = args.evidence / "wxnotepad.ini"
     config.write_text(
         "[Settings]\nWarnLineEndings=0\n[Flags]\nShellUseSystemMRU=0\n[Settings2]\nUILanguage=1033\n", encoding="utf-16"
     )

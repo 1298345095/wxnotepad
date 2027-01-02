@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-unchanged-settings-") as name
     folder = Path(name)
     executable = folder / source.name
     shutil.copy2(source, executable)
-    configuration = folder / "Notepad4.ini"
+    configuration = folder / "wxnotepad.ini"
     configuration.write_text(english_settings("[Settings]\nSaveSettings=1\n"), encoding="utf-16")
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
 

@@ -28,7 +28,7 @@ def run_raw_handoffs(args, cases):
         executable = bundle_application(
             args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
         )
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         for case in cases:
             for transition, caption in (("new-window", "Open in New Window"), ("restart", "Restart")):
                 children = root / f"children-{case.page}-{transition}"

@@ -173,7 +173,7 @@ def find_query(dialogs, window):
 
 
 def session(executable, root):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     settings(config, 1033, "WordWrap=0\nSelectOption=0\nSaveFindReplace=1\nFindReplaceOption=2\n")
     target = root / "session.txt"
     target.write_bytes(b"alpha\r\nmid\r\nalpha\r\n")
@@ -210,7 +210,7 @@ def accelerator(app, suffix):
 
 
 def lifecycle(executable, root, code):
-    settings(executable.parent / "Notepad4.ini", PREFERENCE[code], "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", PREFERENCE[code], "WordWrap=0\n")
     dialogs = Dialogs(root / "dialogs")
     previous, target = root / "previous.txt", root / "incoming.txt"
     original = b"alpha\r\nmid\r\nalpha\r\n"
@@ -299,7 +299,7 @@ def multifile(executable, root):
 
 
 def feedback(executable, root, code):
-    settings(executable.parent / "Notepad4.ini", PREFERENCE[code], "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", PREFERENCE[code], "WordWrap=0\n")
     dialogs = Dialogs(root / "dialogs")
     env = environment(executable, root / "children", code)
     target = root / "feedback.txt"
@@ -330,7 +330,7 @@ def feedback(executable, root, code):
     # Both pinned original engines report invalid startup expressions through
     # the ordinary NotFound modal, independently captured in original-feedback-01.
     for preference in (2, 1):
-        settings(executable.parent / "Notepad4.ini", PREFERENCE[code], f"WordWrap=0\nFindReplaceOption={preference}\n")
+        settings(executable.parent / "wxnotepad.ini", PREFERENCE[code], f"WordWrap=0\nFindReplaceOption={preference}\n")
         app = pending_start(executable, root / f"invalid-{preference}", env, ("-mr", "[", str(target)), root)
         try:
             window = dialogs.wait(app.process, "wxnotepad", message)
@@ -356,7 +356,7 @@ def feedback(executable, root, code):
 
 
 def preferences(executable, root):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     target = root / "preferences.txt"
     env = environment(executable, root / "children")
     transform = 8 << 10
@@ -469,7 +469,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="wxnotepad-startup-search-") as name:
         root = Path(name).resolve()
         executable = bundle_application(args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle")
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         config_bytes = settings(config, 1033, "WordWrap=0\n")
         if args.scenario == "combined":
             combined(executable, root)

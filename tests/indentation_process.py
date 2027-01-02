@@ -18,7 +18,7 @@ def main():
         executable = folder / source.name
         shutil.copy2(source, executable)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         startup = folder / "sample.txt"
         startup.write_bytes(b"# tab-width: 7; indent-tabs-mode: true\nroot\n  alpha\n    beta\n")
         cases = [

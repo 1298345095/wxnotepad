@@ -47,7 +47,7 @@ class LinuxBundle(unittest.TestCase):
             (licenses / "fixture.txt").write_text("Fixture license\n", encoding="utf-8")
             resources = root / "resources"
             resources.mkdir()
-            profile_files = ("Notepad4 DarkTheme.ini-default", "Notepad4 DarkTheme.NOTICE.txt")
+            profile_files = ("wxnotepad DarkTheme.ini-default", "wxnotepad DarkTheme.NOTICE.txt")
             for name in profile_files:
                 shutil.copy2(ROOT / "resources" / name, resources / name)
             notice = installed / "x64-linux-ci/share/probe/copyright"

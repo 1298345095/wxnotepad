@@ -143,7 +143,8 @@ public:
                     "script fixture enters process-local complementary 96 DPI mode");
 #endif
         wxInitAllImageHandlers();
-        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory("Notepad4.ini")));
+        settings_ =
+            std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory("wxnotepad.ini")));
         settings_->values.warnLineEndings = false;
         settings_->values.indentation.detectIndentation = false;
         settings_->values.wordWrap = false;

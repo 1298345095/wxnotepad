@@ -117,7 +117,7 @@ The first slice restores `[Settings]` fields `ShowLineNumbers` (default `1`),
 (default `1`). Missing or invalid boolean values use the built-in default;
 Notepad4's boolean parser accepts a leading `0` or `1`. There is no second
 configuration overlay. An existing INI takes precedence over a distribution's
-`Notepad4.ini-default`, which seeds a missing INI; built-in defaults fill missing
+`wxnotepad.ini-default`, which seeds a missing INI; built-in defaults fill missing
 fields. This is a partial original-settings implementation, not complete settings
 or appearance import.
 
@@ -378,7 +378,7 @@ use the original Unicode INI format (UTF-16LE with BOM); the reader also accepts
 existing text INI files through the platform text converter.
 If an existing INI cannot be read completely, settings writes fail without replacing it.
 
-Settings > Advanced Settings > Open Notepad4.ini (Ctrl+F7) opens the current
+Settings > Advanced Settings > Open wxnotepad.ini (Ctrl+F7) opens the current
 instance's resolved configuration through the ordinary document-opening flow.
 It asks about unsaved document changes, preserves the current document on
 Cancel or read failure, and reports a missing configuration as an ordinary
@@ -557,13 +557,13 @@ continuation. The port adapts `EditAutoC.cpp::EditAutoIndent` and the
 
 Windows keeps the pinned original discovery rule: a resolved executable path beginning
 with `C:\Program Files`, or containing `WinGet` or `hocolatey`, uses
-`FOLDERID_LocalAppData/Notepad4/Notepad4.ini`. Other locations use
-`Notepad4.ini` next to the executable. If the known-folder lookup fails, it falls
+`FOLDERID_LocalAppData/wxnotepad/wxnotepad.ini`. Other locations use
+`wxnotepad.ini` next to the executable. If the known-folder lookup fails, it falls
 back to the executable directory.
 
 Linux maps native installation prefixes `/usr/`, `/bin/`, `/opt/`, `/app/` and
-`/snap/` to `$XDG_CONFIG_HOME/Notepad4/Notepad4.ini`, falling back to
-`$HOME/.config/Notepad4/Notepad4.ini` when XDG_CONFIG_HOME is unset or relative.
+`/snap/` to `$XDG_CONFIG_HOME/wxnotepad/wxnotepad.ini`, falling back to
+`$HOME/.config/wxnotepad/wxnotepad.ini` when XDG_CONFIG_HOME is unset or relative.
 Other executable locations retain the portable directory rule. Paths use Linux
 separators; original section and setting names stay unchanged. No mode switch or
 additional configuration format is introduced.

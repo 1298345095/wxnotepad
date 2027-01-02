@@ -25,7 +25,7 @@ READ_ERRORS = {
 
 
 def quiet_create(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\n")
     target = root / "quiet new 中文😀.txt"
     app = start(
         executable, root / "quiet", environment(executable, root / "children"), arguments=("-q", str(target)), cwd=root
@@ -47,7 +47,7 @@ def quiet_create(executable, root):
 
 def ansi_empty_files(executable, root):
     # Keep a legacy ANSI identity observable when the empty document's scheme is applied.
-    settings(executable.parent / "Notepad4.ini", 1033, "LoadANSIasUTF8=0\nLoadASCIIasUTF8=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "LoadANSIasUTF8=0\nLoadASCIIasUTF8=0\n")
     env = environment(executable, root / "children")
     options = ("-q", "-e", "ANSI")
     page = native_ansi_page()
@@ -95,7 +95,7 @@ def external_write(target, data):
 
 def monitoring(executable, root):
     for option, saved, expected in (("-l", 0, 2), ("-l0", 2, 0)):
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         settings(config, 1033, f"FileWatchingMode={saved}\nFileWatchingOption=1\n")
         config.write_text(
             config.read_text(encoding="utf-16") + "FileCheckInterval=20\nAutoReloadTimeout=50\n", encoding="utf-16"
@@ -138,7 +138,7 @@ def monitoring(executable, root):
 
 
 def routed_creation_failure(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "FileWatchingMode=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "FileWatchingMode=0\n")
     source = root / "unchanged.txt"
     source.write_bytes(b"unchanged receiver\r\n")
     target = root / "missing parent" / "missing.txt"
@@ -198,7 +198,7 @@ def routed_creation_failure(executable, root):
 
 
 def quiet_matrix(executable, root, language):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     prefixes = ("/", "-", "--") if sys.platform == "win32" else ("-", "--")
     for index, prefix in enumerate(prefixes):
         settings(config, LANGUAGES[language], "SaveRecentFiles=65\n")
@@ -250,7 +250,7 @@ def quiet_matrix(executable, root, language):
 
 
 def quiet_errors(executable, root, language):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     settings(config, LANGUAGES[language], "FileWatchingMode=0\nSaveRecentFiles=65\n")
     env = environment(executable, root / "children", language)
     dialogs = Dialogs(root / "dialogs")
@@ -317,7 +317,7 @@ def watch_matrix(executable, root, language):
     if sys.platform == "win32":
         cases += [(("/L",), 0, 2, 3, 0), (("/l0",), 2, 0, 0, 0), (("/l-",), 2, 0, 1, 0), (("/lO",), 2, 0, 2, 0)]
     for index, (arguments, saved, expected, flags, reset) in enumerate(cases):
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         settings(
             config,
             LANGUAGES[language],
@@ -367,7 +367,7 @@ def watch_matrix(executable, root, language):
 
 
 def watch_persistence(executable, root):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     target = root / "persisted.txt"
     target.write_bytes(b"unchanged persisted document\r\n")
     env = environment(executable, root / "children")
@@ -442,7 +442,7 @@ def wait_loaded(app, length):
 
 
 def routed_policy(executable, root, language):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     settings(config, LANGUAGES[language], "FileWatchingMode=0\nFileWatchingOption=1\n")
     config.write_text(
         config.read_text(encoding="utf-16") + "FileCheckInterval=20\nAutoReloadTimeout=50\n", encoding="utf-16"
@@ -508,11 +508,11 @@ def routed_policy(executable, root, language):
 def multifile_policy(executable, root, language):
     for enabled in (False, True):
         settings(
-            executable.parent / "Notepad4.ini",
+            executable.parent / "wxnotepad.ini",
             LANGUAGES[language],
             f"FileWatchingMode={0 if enabled else 2}\nFileWatchingOption=1\n",
         )
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         config.write_text(
             config.read_text(encoding="utf-16") + "FileCheckInterval=20\nAutoReloadTimeout=50\n", encoding="utf-16"
         )
@@ -547,7 +547,7 @@ def routed_decisions(executable, root):
     env = environment(executable, root / "children")
     dialogs = Dialogs(root / "dialogs")
     for choice in ("yes", "no", "cancel"):
-        settings(executable.parent / "Notepad4.ini", 1033, "FileWatchingMode=0\n")
+        settings(executable.parent / "wxnotepad.ini", 1033, "FileWatchingMode=0\n")
         source = root / f"dirty-{choice}.txt"
         source.write_bytes(b"first\r\nsecond\r\n")
         target = root / f"quiet-{choice}.txt"
@@ -589,7 +589,7 @@ def routed_decisions(executable, root):
             if request:
                 request.stop()
     for choice in ("yes", "no"):
-        settings(executable.parent / "Notepad4.ini", 1033, "FileWatchingMode=0\n")
+        settings(executable.parent / "wxnotepad.ini", 1033, "FileWatchingMode=0\n")
         target = root / f"modal-{choice}.txt"
         app = start(executable, root / f"modal-app-{choice}", env, arguments=("-n",), cwd=root)
         request = None

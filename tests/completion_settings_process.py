@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-completion-") as directory:
         ("custom", base + custom + "SaveSettings=0\n", "keep"),
         ("custom", base + custom + "SaveSettings=0\n", "explicit"),
     ]:
-        ini = folder / "Notepad4.ini"
+        ini = folder / "wxnotepad.ini"
         ini.write_text(settings, encoding="utf-16")
         result = subprocess.run([str(executable), mode, action], capture_output=True, text=True, timeout=30, env=env)
         if result.returncode:

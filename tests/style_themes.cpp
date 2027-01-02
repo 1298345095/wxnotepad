@@ -57,7 +57,7 @@ public:
         directory_ = wxFileName::CreateTempFileName("wxnotepad-style-themes");
         wxRemoveFile(directory_);
         wxFileName::Mkdir(directory_);
-        path_ = wxFileName(directory_, "Notepad4.ini").GetFullPath();
+        path_ = wxFileName(directory_, "wxnotepad.ini").GetFullPath();
         if (argc > 1 && wxString(argv[1]) == "profiles") {
             SetExitOnFrameDelete(false);
             CallAfter([this] {

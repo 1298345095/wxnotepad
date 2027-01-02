@@ -42,7 +42,7 @@ def main():
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
         if sys.platform != "win32":
             environment["LC_ALL"] = "C.UTF-8"
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         document = folder / "insert.txt"
         cases = [
             ('  "短-%Y-%m-%d"  ', "long-%H:%M", "date"),

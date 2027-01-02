@@ -47,7 +47,7 @@ int ReadFindReplaceWidth(const IniDocument& document, const wxString& section) {
 
 std::optional<std::string> InitialConfiguration(const wxString& directory, bool existing) {
     if (!existing) {
-        const wxString source = wxFileName(directory, "Notepad4.ini-default").GetFullPath();
+        const wxString source = wxFileName(directory, "wxnotepad.ini-default").GetFullPath();
         if (!wxFileExists(source))
             return EncodingConversion::FromWide(wxMBConvUTF16LE(),
                                                 L"\uFEFF[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n");
@@ -74,7 +74,7 @@ wxString ConfigurationPath() {
         programPath.Contains("hocolatey")) {
         PWSTR local = nullptr;
         if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &local))) {
-            directory = wxFileName(local, "Notepad4").GetFullPath();
+            directory = wxFileName(local, "wxnotepad").GetFullPath();
             CoTaskMemFree(local);
         }
     }
@@ -86,11 +86,11 @@ wxString ConfigurationPath() {
         wxString config;
         if (!wxGetEnv("XDG_CONFIG_HOME", &config) || !wxFileName(config).IsAbsolute())
             config = wxFileName(wxGetHomeDir(), ".config").GetFullPath();
-        directory = wxFileName(config, "Notepad4").GetFullPath();
+        directory = wxFileName(config, "wxnotepad").GetFullPath();
     }
 #endif
     wxFileName::Mkdir(directory, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
-    const wxString path = wxFileName(directory, "Notepad4.ini").GetFullPath();
+    const wxString path = wxFileName(directory, "wxnotepad.ini").GetFullPath();
     const IniDirectoryUpdate update(path);
     if (!update) return path;
     // Keep FindIniFile's short-file rule, but publish the complete header
@@ -234,7 +234,7 @@ void SettingsStore::WriteExtensions() {
 }
 
 wxString SettingsStore::DarkProfilePath() const {
-    return wxFileName(wxFileName(document_.Path()).GetPath(), "Notepad4 DarkTheme.ini").GetFullPath();
+    return wxFileName(wxFileName(document_.Path()).GetPath(), "wxnotepad DarkTheme.ini").GetFullPath();
 }
 
 FontSettings SettingsStore::LoadStyleProfile(StyleTheme theme) const {

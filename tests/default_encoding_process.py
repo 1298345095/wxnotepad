@@ -23,9 +23,9 @@ def run(source, installed_directory):
             config_folder = folder
             if installed:
                 environment["XDG_CONFIG_HOME"] = str(folder / "config")
-                config_folder = folder / "config" / "Notepad4"
+                config_folder = folder / "config" / "wxnotepad"
                 config_folder.mkdir(parents=True)
-            config = config_folder / "Notepad4.ini"
+            config = config_folder / "wxnotepad.ini"
             choices = [
                 ("UTF-8", None),
                 ("UTF-8 with BOM", 4),

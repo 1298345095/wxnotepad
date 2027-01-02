@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def run(executable, folder, settings, expected, action="keep", fixture=None):
-    ini = folder / "Notepad4.ini"
+    ini = folder / "wxnotepad.ini"
     ini.write_text(settings, encoding="utf-16")
     arguments = [str(executable), "--preferences", *map(str, expected), action]
     if fixture is not None:

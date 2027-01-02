@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-ini-detection-") as directory
     executable = folder / source.name
     shutil.copy2(source, executable)
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-    (folder / "Notepad4.ini").write_text(
+    (folder / "wxnotepad.ini").write_text(
         "[Settings]\nSaveSettings=0\nWordWrap=0\nDetectIndentation=0\nWarnLineEndings=0\n"
         "[Settings2]\nUILanguage=1033\n",
         encoding="utf-16",

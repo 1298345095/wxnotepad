@@ -24,7 +24,7 @@ def checked(app, identity, expected):
 
 
 def lifecycle(executable, root, ini=None, environment_overrides=None):
-    ini = ini or executable.parent / "Notepad4.ini"
+    ini = ini or executable.parent / "wxnotepad.ini"
     children = root / "children"
     children.mkdir()
     env = environment(executable, children)
@@ -141,7 +141,7 @@ def main():
                 assert "WinGet" in str(executable), (
                     "owned installed-mode Windows package must use original discovery prefix"
                 )
-                ini = Path(os.environ["LOCALAPPDATA"]) / "Notepad4" / "Notepad4.ini"
+                ini = Path(os.environ["LOCALAPPDATA"]) / "wxnotepad" / "wxnotepad.ini"
                 assert not ini.exists(), (
                     "installed-mode test requires an isolated profile without preexisting configuration"
                 )
@@ -162,10 +162,10 @@ def main():
                 installed = prefix / "bin" / executable.name
                 shutil.copytree(executable.parent, installed.parent)
                 config_home = root / "native-user"
-                ini = config_home / "Notepad4" / "Notepad4.ini"
+                ini = config_home / "wxnotepad" / "wxnotepad.ini"
                 ini.parent.mkdir(parents=True)
                 lifecycle(installed, root, ini, {"XDG_CONFIG_HOME": str(config_home)})
-                assert not (installed.parent / "Notepad4.ini").exists()
+                assert not (installed.parent / "wxnotepad.ini").exists()
             print("PASS: actual installed package uses native original-format configuration discovery")
             return
         if args.scenario == "lifecycle":
@@ -176,7 +176,7 @@ def main():
             (2052, "始终置顶(&T)", "当前桌面不支持窗口置顶。"),
             (1028, "始終置頂(&T)", "目前桌面不支援視窗置頂。"),
         ):
-            settings(executable.parent / "Notepad4.ini", language)
+            settings(executable.parent / "wxnotepad.ini", language)
             app = Process(executable, root / f"app-{language}", environment(executable, root / "children"))
             try:
                 identity = menu_id(app.state, caption.replace("&", ""))

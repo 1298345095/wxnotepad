@@ -38,7 +38,7 @@ a manual backup still covers the same revision.
 Automatic names append ` YYYYMMDD HHMMSS mmmPID` and the original extension.
 Manual naming, exclusive creation, sibling/fallback order, native ANSI versus
 UTF-8 bytes, metadata EOL and incomplete-write deletion share the delivered
-[manual writer](save-backup.md). The folder is `Notepad4/AutoSave` under Windows
+[manual writer](save-backup.md). The folder is `wxnotepad/AutoSave` under Windows
 LocalAppData or Linux XDG data home, with the documented executable/home fallback.
 Open Folder invokes the platform's file manager.
 

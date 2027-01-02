@@ -39,7 +39,7 @@ def main():
         dialogs = Dialogs(directory)
         for code in args.languages:
             language, hex_caption, info_caption, title = TEXT[code]
-            settings(executable.parent / "Notepad4.ini", language, "DefaultEOLMode=1\n")
+            settings(executable.parent / "wxnotepad.ini", language, "DefaultEOLMode=1\n")
             app = Process(
                 executable,
                 directory / code,

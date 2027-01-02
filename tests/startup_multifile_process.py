@@ -80,7 +80,7 @@ def launch_list(executable, folder, working, arguments, expected, language="en",
 
 
 def counts(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033)
+    settings(executable.parent / "wxnotepad.ini", 1033)
     reference = json.loads(
         (Path(__file__).parent / "data/startup_multifile_reference.json").read_text(encoding="utf-8")
     )
@@ -123,7 +123,7 @@ def routing_matrix(executable, root, language, config=None, overrides=None):
         for reuse, single in ((0, 0), (0, 1), (1, 0), (1, 1)):
             folder = root / f"matrix-{int(default)}-{reuse}-{single}"
             folder.mkdir()
-            config = config or executable.parent / "Notepad4.ini"
+            config = config or executable.parent / "wxnotepad.ini"
             settings(config, preference, "WordWrap=0\n")
             config.write_text(
                 config.read_text(encoding="utf-16")
@@ -187,7 +187,7 @@ def routing_matrix(executable, root, language, config=None, overrides=None):
 
 
 def single_and_duplicates(executable, root):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     settings(config, 1033)
     config.write_text(
         config.read_text(encoding="utf-16") + "MultiFileArg=1\nReuseWindow=1\nSingleFileInstance=1\n",
@@ -265,7 +265,7 @@ def installed(executable, root):
         local = ctypes.create_unicode_buffer(32768)
         csidl_local_appdata = 0x1C
         assert ctypes.windll.shell32.SHGetFolderPathW(None, csidl_local_appdata, None, 0, local) == 0
-        config = Path(local.value) / "Notepad4/Notepad4.ini"
+        config = Path(local.value) / "wxnotepad/wxnotepad.ini"
         assert not config.exists(), "Installed Windows validation requires the coordinator's owned empty VM profile"
         owned_parent = not config.parent.exists()
         config.parent.mkdir(parents=True, exist_ok=True)
@@ -279,7 +279,7 @@ def installed(executable, root):
         with tempfile.TemporaryDirectory(prefix=prefix_name, dir=parent) as name:
             prefix = Path(name)
             application = prefix / "bin" / executable.name
-            shutil.copytree(executable.parent, application.parent, ignore=shutil.ignore_patterns("Notepad4.ini"))
+            shutil.copytree(executable.parent, application.parent, ignore=shutil.ignore_patterns("wxnotepad.ini"))
             if sys.platform != "win32":
                 (prefix / "share").mkdir()
                 (application.parent / "locale").rename(prefix / "share/locale")
@@ -289,11 +289,11 @@ def installed(executable, root):
                 overrides = {}
                 if sys.platform != "win32":
                     config_home = folder / "config"
-                    config = config_home / "Notepad4/Notepad4.ini"
+                    config = config_home / "wxnotepad/wxnotepad.ini"
                     config.parent.mkdir(parents=True)
                     overrides["XDG_CONFIG_HOME"] = str(config_home)
                 routing_matrix(application, folder, language, config, overrides)
-                assert not (application.parent / "Notepad4.ini").exists()
+                assert not (application.parent / "wxnotepad.ini").exists()
         print(
             "PASS: real installed configuration, both collection modes and all routing/language combinations",
             flush=True,
@@ -306,7 +306,7 @@ def installed(executable, root):
 
 
 def two_files(executable, root, default=False):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     settings(config, 1033)
     if default:
         config.write_text(config.read_text(encoding="utf-16") + "MultiFileArg=1\n", encoding="utf-16")
@@ -342,7 +342,7 @@ def pending_peer(dialogs, executable, exclude):
 
 
 def partial_failures(executable, root, directory_only=False):
-    settings(executable.parent / "Notepad4.ini", 1033)
+    settings(executable.parent / "wxnotepad.ini", 1033)
     dialogs = Dialogs(root / "dialogs")
     choices = ("directory",) if directory_only else ("yes", "no", "cancel", "unreadable")
     for choice in choices:

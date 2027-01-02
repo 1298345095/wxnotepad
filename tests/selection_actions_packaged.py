@@ -63,7 +63,7 @@ def main():
             if (source.parent / directory).exists():
                 shutil.copytree(source.parent / directory, package / directory)
         for preference, (code, expected) in CAPTIONS.items():
-            settings(package / "Notepad4.ini", preference)
+            settings(package / "wxnotepad.ini", preference)
             app = Process(
                 executable,
                 root / code,

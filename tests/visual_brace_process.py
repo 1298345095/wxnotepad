@@ -20,8 +20,8 @@ def main():
         executable = folder / source.name
         shutil.copy2(source, executable)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
-        seed = folder / "Notepad4.ini-default"
+        config = folder / "wxnotepad.ini"
+        seed = folder / "wxnotepad.ini-default"
         seed.write_text(
             english_settings(
                 "; keep comment\n[Settings]\nSaveSettings=0\nMatchBraces=0suffix\n"

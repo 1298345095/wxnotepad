@@ -1,7 +1,7 @@
 """Guarded installed Favorites check for the coordinator's isolated Windows VM.
 
 Never registered in the host desktop suite: this requires an explicitly named
-VM and an absent real per-user Notepad4 INI, which is restored to absent.
+VM and an absent real per-user wxnotepad INI, which is restored to absent.
 """
 
 import argparse
@@ -33,8 +33,8 @@ def main():
     assert root.is_relative_to(local) and root.name.startswith("WxNotepadWindowTools288-")
     root.mkdir(parents=True, exist_ok=True)
     args.evidence.mkdir(parents=True, exist_ok=True)
-    config = local / "Notepad4" / "Notepad4.ini"
-    assert not config.exists(), "Installed-mode test requires an absent real per-user Notepad4 INI"
+    config = local / "wxnotepad" / "wxnotepad.ini"
+    assert not config.exists(), "Installed-mode test requires an absent real per-user wxnotepad INI"
     directory_existed = config.parent.exists()
     owner = str(uuid.uuid4())
     app = None
@@ -44,7 +44,7 @@ def main():
             name = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="installed-run-", dir=root))
             runtime = Path(name)
             package = runtime / "WinGet"
-            shutil.copytree(args.package, package, ignore=shutil.ignore_patterns("Notepad4.ini"))
+            shutil.copytree(args.package, package, ignore=shutil.ignore_patterns("wxnotepad.ini"))
             executable = package / "wxnotepad.exe"
             assert executable.is_file()
             favorites = package / "favorites"
@@ -87,7 +87,7 @@ def main():
                 app.close()
                 app.stop()
                 app = None
-                assert not (package / "Notepad4.ini").exists(), "Installed mode never writes executable-local INI"
+                assert not (package / "wxnotepad.ini").exists(), "Installed mode never writes executable-local INI"
                 saved = config.read_text(encoding="utf-16")
                 assert "Favorites=" in saved and "UnrelatedSetting=keep" in saved and owner in saved
                 (args.evidence / f"installed-{attempt}.ini.txt").write_text(saved, encoding="utf-8")

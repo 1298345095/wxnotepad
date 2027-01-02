@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-line-comments-") as name:
     folder = Path(name)
     executable = folder / source.name
     shutil.copy2(source, executable)
-    config = folder / "Notepad4.ini"
+    config = folder / "wxnotepad.ini"
     for value, spaced in ((None, True), ("255suffix", False), ("1280", True)):
         entry = "" if value is None else f"AutoInsertMask={value}\n"
         config.write_text(f"[Settings]\n{entry}Unrelated=keep\n", encoding="utf-16")

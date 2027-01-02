@@ -43,11 +43,11 @@ def main():
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
         if args.installed_directory:
             executable_folder = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.installed_directory)))
-            config_folder = folder / "native-config" / "Notepad4"
+            config_folder = folder / "native-config" / "wxnotepad"
             environment["XDG_CONFIG_HOME"] = str(folder / "native-config")
         executable = executable_folder / source.name
         shutil.copy2(source, executable)
-        seed = executable_folder / "Notepad4.ini-default"
+        seed = executable_folder / "wxnotepad.ini-default"
         seed.write_text(
             english_settings(
                 "[Settings]\nWordWrap=invalid\nAutoIndent=invalid\nShowLineNumbers=1\nViewWhiteSpace=0\n"
@@ -85,7 +85,7 @@ def main():
             assert app.state["auto_indent"] == "0", app.state
             app.close()
             assert seed.read_bytes() == template, "initialization must not change the template"
-            saved = (config_folder / "Notepad4.ini").read_bytes().decode("utf-16")
+            saved = (config_folder / "wxnotepad.ini").read_bytes().decode("utf-16")
             assert "WordWrap=0" in saved and "ShowLineNumbers=0" in saved and "ViewWhiteSpace=1" in saved, repr(saved)
             assert "DefaultEOLMode=1" in saved and "WarnLineEndings=0" in saved, repr(saved)
             assert "AutoIndent=0" in saved, saved
@@ -111,7 +111,7 @@ def main():
             app.close()
         finally:
             app.stop()
-        saved = (config_folder / "Notepad4.ini").read_text(encoding="utf-16")
+        saved = (config_folder / "wxnotepad.ini").read_text(encoding="utf-16")
         assert "SaveSettings=0" in saved and "WordWrap=0" in saved, saved
         assert "AutoShrinkScrollWidth=1" in saved, saved
         assert "AutoIndent=0" in saved, saved
@@ -148,7 +148,7 @@ def main():
             app.close()
         finally:
             app.stop()
-        saved = (config_folder / "Notepad4.ini").read_text(encoding="utf-16")
+        saved = (config_folder / "wxnotepad.ini").read_text(encoding="utf-16")
         assert "SaveSettings=0" in saved, saved
         assert "WordWrap=" not in saved and "ShowLineNumbers=" not in saved and "ViewWhiteSpace=" not in saved, saved
         assert "AutoIndent=" not in saved, saved
@@ -166,7 +166,7 @@ def main():
             ("-4294967297", "0"),
             ("1suffix", "2"),
         ):
-            (config_folder / "Notepad4.ini").write_text(
+            (config_folder / "wxnotepad.ini").write_text(
                 english_settings("[Settings]\nSaveSettings=0\nWarnLineEndings=0\nDefaultEOLMode=" + value + "\n"),
                 encoding="utf-16",
             )
@@ -176,7 +176,7 @@ def main():
                 app.close()
             finally:
                 app.stop()
-        config = config_folder / "Notepad4.ini"
+        config = config_folder / "wxnotepad.ini"
         config.write_text(
             english_settings(
                 "[Settings]\nAutoIndent=0\nTabWidth=7\nIndentWidth=3\nTabsAsSpaces=1\nTabIndents=0\n"

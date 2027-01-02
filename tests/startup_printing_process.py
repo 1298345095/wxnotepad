@@ -59,7 +59,7 @@ def print_error(executable, root, case, language=1033):
     source = root / ("MISSING 文件測試.txt" if case == "file-missing" else "A.txt")
     if case != "file-missing":
         source.write_bytes(b"The missing-printer request must never print this file.\r\n")
-    config = root / "Notepad4.ini"
+    config = root / "wxnotepad.ini"
     config.write_text(f"[Settings2]\nUILanguage={language}\n", encoding="utf-8")
     arguments = [str(executable), "--config", str(config), "/z", "notepad.exe", "/pt", str(source)]
     expected = "Use /pt <file> <printer> with two or four arguments."
@@ -177,7 +177,7 @@ def capture(executable, root, printer="", case="default"):
     suffix = "café source-encoding sentinel" if profile else "alpha page-order sentinel"
     body = "\r\n".join(f"A381-LINE-{line:04d} {suffix}" for line in range(1, 241))
     source.write_bytes(b"" if empty else body.encode("cp1252" if profile else "utf-8"))
-    config = root / "Notepad4.ini"
+    config = root / "wxnotepad.ini"
     config.write_text(
         (
             "[Settings]\nPrintHeader=2\nPrintFooter=0\nPrintZoom=125\nPrintColorMode=2\n"
@@ -404,7 +404,7 @@ def reverse_capture(executable, root):
     ordinary = root / "普通打开 B.txt"
     source.write_bytes(b"Reverse isolation keeps print target A loaded.\r\n")
     ordinary.write_bytes(b"Ordinary opening must create its own B window.\r\n")
-    config = root / "Notepad4.ini"
+    config = root / "wxnotepad.ini"
     config.write_text(
         "[Settings]\nSaveSettings=1\n[Settings2]\nUILanguage=1033\nReuseWindow=1\nSingleFileInstance=1\n",
         encoding="utf-8",

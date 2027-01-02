@@ -54,7 +54,7 @@ class ThemeAcceptance(Acceptance):
             self.logs = args.evidence / "runs" / directory.name
             self.executable = directory / "bundle/artifact" / args.executable.name
             shutil.copytree(args.executable.parent, self.executable.parent)
-            self.config = self.executable.parent / "Notepad4.ini"
+            self.config = self.executable.parent / "wxnotepad.ini"
             self.observation = directory / "children"
             self.observation.mkdir()
             self.working = directory / "unrelated working 中文"
@@ -142,7 +142,7 @@ def basic(fixture):
     document = fixture.directory / "theme saved 中文.cpp"
     original = b"\xef\xbb\xbfint main() {\r\n  // style profiles\r\n  return 0;\r\n}\r\n"
     document.write_bytes(original)
-    dark_file = fixture.config.with_name("Notepad4 DarkTheme.ini")
+    dark_file = fixture.config.with_name("wxnotepad DarkTheme.ini")
     fixture.config.unlink(missing_ok=True)
     dark_file.unlink(missing_ok=True)
     app = launch(fixture, document)
@@ -273,7 +273,7 @@ def installed(fixture):
         (executable.parent / "locale").rename(prefix / "share/locale")
         fixture.executable = executable
         config_home = fixture.directory / "isolated user config 中文"
-        fixture.config = config_home / "Notepad4/Notepad4.ini"
+        fixture.config = config_home / "wxnotepad/wxnotepad.ini"
         fixture.config.parent.mkdir(parents=True)
         original_launch = fixture.launch
         fixture.launch = lambda *args, **kwargs: original_launch(
@@ -282,8 +282,8 @@ def installed(fixture):
         before = {str(path.relative_to(prefix)): path.read_bytes() for path in prefix.rglob("*") if path.is_file()}
         with readonly(prefix):
             basic(fixture)
-            assert not (executable.parent / "Notepad4.ini").exists()
-            assert not (executable.parent / "Notepad4 DarkTheme.ini").exists()
+            assert not (executable.parent / "wxnotepad.ini").exists()
+            assert not (executable.parent / "wxnotepad DarkTheme.ini").exists()
             after = {str(path.relative_to(prefix)): path.read_bytes() for path in prefix.rglob("*") if path.is_file()}
             assert after == before, "Read-only installation output is untouched while user profiles persist"
         print(

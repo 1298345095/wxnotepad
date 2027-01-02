@@ -18,7 +18,7 @@ def run(executable):
         application = folder / source.name
         shutil.copy2(source, application)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         fixture = folder / "fallback.txt"
         cases = [
             ("DefaultEncoding=932", b"\xb6\xfa\x40\r\n", "CP932", 0, 8, None),

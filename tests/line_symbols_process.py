@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-line-symbols-") as name:
     folder = Path(name)
     executable = folder / source.name
     shutil.copy2(source, executable)
-    config = folder / "Notepad4.ini"
+    config = folder / "wxnotepad.ini"
 
     def run(mode, row):
         result = subprocess.run(
@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-line-symbols-") as name:
         rows = list(csv.DictReader(captured, delimiter="\t"))
     for row in rows:
         if row["input"] == "omit":
-            (folder / "Notepad4.ini-default").write_text(seed(row), encoding="utf-16")
+            (folder / "wxnotepad.ini-default").write_text(seed(row), encoding="utf-16")
         else:
             config.write_text(seed(row), encoding="utf-16")
         run("enable", row)

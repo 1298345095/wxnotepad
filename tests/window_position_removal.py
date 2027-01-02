@@ -91,7 +91,7 @@ def main():
             shutil.copy2(source, folder / source.name)
             if (source.parent / "locale").exists():
                 shutil.copytree(source.parent / "locale", folder / "locale")
-            (folder / "Notepad4.ini").write_text(
+            (folder / "wxnotepad.ini").write_text(
                 "[Settings]\nSaveSettings=1\n[Settings2]\nUILanguage=1033\n", encoding="utf-16"
             )
         argument = ",".join(map(str, (*positions[0], 0)))
@@ -104,7 +104,7 @@ def main():
         assert observed["candidate"] == observed["original"], observed
         histories = {}
         for name in ("candidate", "original"):
-            config = read_settings(root / name / "Notepad4.ini")
+            config = read_settings(root / name / "wxnotepad.ini")
             histories[name] = {
                 section: dict(config[section])
                 for section in config.sections()
