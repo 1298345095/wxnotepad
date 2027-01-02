@@ -71,6 +71,6 @@ The original capture uses the granted active input desktop, a registered normal
 native peer and a real click whose hit-tested caption must belong to that peer.
 This gives the normal peer actual foreground activation before comparing native
 Z order. The resulting ten-row preference/override/manual-clear record is frozen
-in `tests/always_on_top_reference.json`, with its executable hash and document
+in `tests/data/always_on_top_reference.json`, with its executable hash and document
 sample. The original Save Settings Now information dialog is verified and closed
 before proceeding; its synchronous command must finish within the same guard.

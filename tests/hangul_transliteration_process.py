@@ -29,7 +29,7 @@ def main():
     assert sys.platform == "win32", "Korean transliteration is Windows-only"
     capability = "available"
     fixtures = {}
-    for line in Path(__file__).with_name("hangul_reference.tsv").read_text().splitlines():
+    for line in (Path(__file__).parent / "data/hangul_reference.tsv").read_text().splitlines():
         if line.startswith("#"):
             continue
         fields = line.split("\t")

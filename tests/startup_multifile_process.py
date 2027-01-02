@@ -81,7 +81,9 @@ def launch_list(executable, folder, working, arguments, expected, language="en",
 
 def counts(executable, root):
     settings(executable.parent / "Notepad4.ini", 1033)
-    reference = json.loads(Path(__file__).with_name("startup_multifile_reference.json").read_text(encoding="utf-8"))
+    reference = json.loads(
+        (Path(__file__).parent / "data/startup_multifile_reference.json").read_text(encoding="utf-8")
+    )
     for expected in reference["explicit_counts"]:
         count = expected["input"]
         folder = root / f"count-{count}"
@@ -113,7 +115,9 @@ def counts(executable, root):
 
 def routing_matrix(executable, root, language, config=None, overrides=None):
     preference = {"en": 1033, "zh_CN": 2052, "zh_TW": 1028}[language]
-    reference = json.loads(Path(__file__).with_name("startup_multifile_reference.json").read_text(encoding="utf-8"))
+    reference = json.loads(
+        (Path(__file__).parent / "data/startup_multifile_reference.json").read_text(encoding="utf-8")
+    )
     expected = next(doc for doc in reference["options"]["documents"] if "file 0 " in doc["filename"])
     for default in (False, True):
         for reuse, single in ((0, 0), (0, 1), (1, 0), (1, 1)):

@@ -168,7 +168,7 @@ endforeach()
 if(WIN32)
     add_gui_program(hangul_transliteration tests/hangul_transliteration.cpp app_shell)
     target_compile_definitions(hangul_transliteration PRIVATE
-        "HANGUL_STATE_REFERENCE=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/hangul_reference.tsv\"")
+        "HANGUL_STATE_REFERENCE=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/hangul_reference.tsv\"")
     add_test(NAME original_hangul_transliteration COMMAND hangul_transliteration)
     set_tests_properties(original_hangul_transliteration PROPERTIES TIMEOUT 90)
     add_test(NAME original_hangul_transliteration_process COMMAND "${Python3_EXECUTABLE}" -X utf8
@@ -179,8 +179,8 @@ if(WIN32)
 
     add_gui_program(latin_transliteration tests/latin_transliteration.cpp app_shell)
     target_compile_definitions(latin_transliteration PRIVATE
-        "LATIN_REFERENCE=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/latin_reference.tsv\""
-        "LATIN_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/latin_files_reference.tsv\"")
+        "LATIN_REFERENCE=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/latin_reference.tsv\""
+        "LATIN_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/latin_files_reference.tsv\"")
     add_dependencies(latin_transliteration wxnotepad_catalogs)
     add_test(NAME original_latin_transliteration COMMAND latin_transliteration)
     set_tests_properties(original_latin_transliteration PROPERTIES TIMEOUT 90)

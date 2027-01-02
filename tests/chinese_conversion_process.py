@@ -28,7 +28,7 @@ def main():
     args.evidence.mkdir(parents=True, exist_ok=True)
     capability = "els" if sys.platform == "win32" else "nls-fallback"
     fixtures = {}
-    for line in Path(__file__).with_name("chinese_reference.tsv").read_text().splitlines():
+    for line in (Path(__file__).parent / "data/chinese_reference.tsv").read_text().splitlines():
         if line.startswith("#"):
             continue
         fields = line.split("\t")

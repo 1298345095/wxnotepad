@@ -71,7 +71,7 @@ set_tests_properties(packaged_extra_escape_localization PROPERTIES TIMEOUT 120)
 
 add_editor_test(window_title original_window_title 60)
 target_compile_definitions(window_title PRIVATE
-    "WINDOW_TITLE_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/window_title_reference.tsv\"")
+    "WINDOW_TITLE_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/window_title_reference.tsv\"")
 add_dependencies(window_title wxnotepad_catalogs)
 if(WIN32)
     add_test(NAME original_window_title_native_ansi COMMAND window_title --native-ansi)

@@ -18,7 +18,7 @@ state. Turning it back on starts recording new snapshots.
 original executable into an owned portable host and drives it on a private Win32
 desktop. It never uses the clipboard. The raw 23-state capture is retained under
 `<local-evidence-root>/completion-languages-2026-11-10/issue-188/`;
-the reviewed scalar states are frozen in `tests/selection_preferences_reference.tsv`.
+the reviewed scalar states are frozen in `tests/data/selection_preferences_reference.tsv`.
 The capture covers active ranges, forward/reverse selection history, both scroll
 axes, text Undo/Redo/save state, snapshot clearing, and native line typing.
 History fixtures use long lines and visible caret columns so their offsets are

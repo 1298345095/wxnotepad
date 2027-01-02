@@ -23,7 +23,7 @@ def main():
     args.evidence.mkdir(parents=True, exist_ok=True)
     rows = [
         line.split()
-        for line in Path(__file__).with_name("code_format_files_reference.tsv").read_text().splitlines()[1:]
+        for line in (Path(__file__).parent / "data/code_format_files_reference.tsv").read_text().splitlines()[1:]
     ]
     reference = {bool(int(row[1])): row for row in rows if row[0] == "utf-8" and row[2] == "0"}
     with tempfile.TemporaryDirectory(prefix="code-format-localization-") as directory:

@@ -99,7 +99,7 @@ System default passes all four native Windows creation coordinates as
 choice, so the frame uses two-phase creation for this native override.
 X11 leaves initial system placement to its actual window manager.
 
-`tests/advanced_placement_reference.json` records 28 independent original native
+`tests/data/advanced_placement_reference.json` records 28 independent original native
 measurements at 150% DPI, including normal and outer rectangles, work area,
 combination order and document length. The English process matrix exercises both
 prefixes, optional colons, all aliases and those combinations. Focused Simplified

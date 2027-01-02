@@ -33,7 +33,7 @@ The independently captured executable SHA-256 is
 `tests/reference_capture/capture_content_detection.py` observes an owned original
 desktop and records document bytes, history, actual native status, lexer and all
 style bytes through public Scintilla messages. The reviewed 32-sample
-`tests/content_detection_reference.tsv` retains those input/style bytes and the
+`tests/data/content_detection_reference.tsv` retains those input/style bytes and the
 established port display names. Capture provenance and failed attempts remain
 outside the repository under
 `F:/wxnotepad-evidence/edit-load-preferences-361-365-2026-12-02/365`.

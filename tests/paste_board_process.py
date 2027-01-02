@@ -19,7 +19,7 @@ from startup_options_process import summary
 from support.app_package import bundle_application, environment, settings
 from support.observed_app import Process
 
-REFERENCE = json.loads(Path(__file__).with_name("paste_board_reference.json").read_text(encoding="utf-8"))
+REFERENCE = json.loads((Path(__file__).parent / "data/paste_board_reference.json").read_text(encoding="utf-8"))
 OBSERVATIONS = {row["name"]: row for row in REFERENCE["cases"]}
 LABELS = {1033: "Paste Board", 2052: "粘贴板", 1028: "貼上板"}
 UNAVAILABLE = {

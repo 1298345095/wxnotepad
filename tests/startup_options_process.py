@@ -133,7 +133,7 @@ def encodings(executable, root):
 
 def positions(executable, root, display=False):
     fixture = "startup_display_reference.json" if display else "startup_g_reference.json"
-    reference = json.loads(Path(__file__).with_name(fixture).read_text(encoding="utf-8"))
+    reference = json.loads((Path(__file__).parent / "data" / fixture).read_text(encoding="utf-8"))
     settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\nTabWidth=4\n")
     target = root / "positions 中文😀.txt"
     original = reference["text"].encode("utf-8")

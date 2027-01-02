@@ -80,24 +80,24 @@ endif()
 add_editor_test(special_insert original_special_insertion 60)
 add_editor_test(header_insert original_header_insertion 90)
 target_compile_definitions(header_insert PRIVATE
-    "HEADER_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/header_reference.tsv\"")
+    "HEADER_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/header_reference.tsv\"")
 add_test(NAME original_header_insertion_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/header_insert_process.py" "$<TARGET_FILE:wxnotepad>"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/header_saved.tsv")
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/header_saved.tsv")
 set_tests_properties(original_header_insertion_process PROPERTIES TIMEOUT 180)
 target_compile_definitions(special_insert PRIVATE
-    "SPECIAL_INSERT_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/special_insert_reference.tsv\""
-    "SPECIAL_INSERT_STATES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/special_insert_states.tsv\""
-    "SPECIAL_INSERT_SAVED=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/special_insert_saved.tsv\"")
+    "SPECIAL_INSERT_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/special_insert_reference.tsv\""
+    "SPECIAL_INSERT_STATES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/special_insert_states.tsv\""
+    "SPECIAL_INSERT_SAVED=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/special_insert_saved.tsv\"")
 add_test(NAME original_special_insertion_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/special_insert_process.py" "$<TARGET_FILE:wxnotepad>"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/special_insert_reference.tsv")
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/special_insert_reference.tsv")
 set_tests_properties(original_special_insertion_process PROPERTIES TIMEOUT 90)
 add_editor_test(path_text original_path_text_insertion 90)
 add_editor_test(read_only_file original_read_only_file 120)
 add_editor_test(read_only original_read_only_mode 120)
 target_compile_definitions(read_only PRIVATE
-    "READ_ONLY_REFERENCE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/read_only_reference.tsv\"")
+    "READ_ONLY_REFERENCE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/read_only_reference.tsv\"")
 add_editor_test(url_conversion original_url_conversion 60)
 if(WIN32)
     add_gui_program(base64_conversion tests/base64_conversion.cpp app_shell)
@@ -110,9 +110,9 @@ else()
     add_editor_test(base64_conversion original_base64_conversion 60)
 endif()
 target_compile_definitions(base64_conversion PRIVATE
-    "BASE64_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/base64_reference.tsv\"")
+    "BASE64_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/base64_reference.tsv\"")
 target_compile_definitions(url_conversion PRIVATE
-    "URL_REFERENCE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/url_reference_fixtures.tsv\"")
+    "URL_REFERENCE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/url_reference_fixtures.tsv\"")
 add_test(NAME original_date_time_settings COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/date_time_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_date_time_settings PROPERTIES TIMEOUT 90)

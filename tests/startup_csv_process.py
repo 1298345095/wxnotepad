@@ -39,7 +39,7 @@ def main():
     parser.add_argument("--forward", action="store_true")
     parser.add_argument("--extension", choices=("txt", "tsv"))
     args = parser.parse_args()
-    reference = json.loads(Path(__file__).with_name("startup_csv_reference.json").read_text(encoding="utf-8"))
+    reference = json.loads((Path(__file__).parent / "data/startup_csv_reference.json").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="wxnotepad-startup-csv-") as name:
         root = Path(name).resolve()
         executable = bundle_application(args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle")
