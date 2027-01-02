@@ -49,7 +49,7 @@ if(WIN32)
 endif()
 
 add_gui_program(extra_escape tests/extra_escape.cpp app_shell)
-add_test(NAME original_extra_escape COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_extra_escape COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:extra_escape>")
 set_tests_properties(original_extra_escape PROPERTIES TIMEOUT 60)
 if(WIN32)
@@ -60,8 +60,8 @@ if(WIN32)
     set_tests_properties(windows_pinyin_escape_gdi windows_pinyin_escape_directwrite PROPERTIES
         TIMEOUT 45 SKIP_RETURN_CODE 77)
 endif()
-add_test(NAME original_extra_escape_lifecycle COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+add_test(NAME original_extra_escape_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/extra_escape_process.py" "$<TARGET_FILE:extra_escape>")
 set_tests_properties(original_extra_escape_lifecycle PROPERTIES TIMEOUT 120)
 add_test(NAME packaged_extra_escape_localization COMMAND "${Python3_EXECUTABLE}" -X utf8

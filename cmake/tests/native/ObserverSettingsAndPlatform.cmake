@@ -112,19 +112,19 @@ if(WIN32)
     set_tests_properties(original_system_integration_dialog PROPERTIES TIMEOUT 30)
     foreach(language IN ITEMS 1033 2052 1028)
         add_test(NAME original_system_integration_cancel_${language}
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/system_integration_process.py"
+            COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tests/system_integration_process.py"
                 "$<TARGET_FILE:wxnotepad>" "${CMAKE_BINARY_DIR}/Testing/Temporary/system-integration/${language}"
                 cancel --language ${language} --unique-evidence)
         set_tests_properties(original_system_integration_cancel_${language} PROPERTIES TIMEOUT 60
             ENVIRONMENT "WXNOTEPAD_INTEGRATION_TEST_VM=1")
     endforeach()
     add_test(NAME original_notepad_replacement_open
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/notepad_replacement_process.py"
+        COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tests/notepad_replacement_process.py"
             "$<TARGET_FILE:wxnotepad>")
     set_tests_properties(original_notepad_replacement_open PROPERTIES TIMEOUT 60)
     foreach(verb IN ITEMS p pt)
         add_test(NAME original_notepad_replacement_print_${verb}_unavailable
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/notepad_replacement_process.py"
+            COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tests/notepad_replacement_process.py"
                 "$<TARGET_FILE:wxnotepad>" /${verb})
         set_tests_properties(original_notepad_replacement_print_${verb}_unavailable PROPERTIES TIMEOUT 30)
     endforeach()
@@ -185,19 +185,19 @@ if(WIN32)
     endforeach()
 
     add_test(NAME startup_notepad_replacement_print_pt_missing
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
+        COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
             "$<TARGET_FILE:wxnotepad>" "${CMAKE_BINARY_DIR}/Testing/Temporary/startup-printing/pt-missing"
             --case pt-missing --unique-evidence)
     set_tests_properties(startup_notepad_replacement_print_pt_missing PROPERTIES TIMEOUT 60
         ENVIRONMENT "WXNOTEPAD_STARTUP_PRINT_TEST_VM=1")
     add_test(NAME startup_notepad_replacement_print_pt_unknown
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
+        COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
             "$<TARGET_FILE:wxnotepad>" "${CMAKE_BINARY_DIR}/Testing/Temporary/startup-printing/pt-unknown"
             --case pt-unknown --unique-evidence)
     set_tests_properties(startup_notepad_replacement_print_pt_unknown PROPERTIES TIMEOUT 60
         ENVIRONMENT "WXNOTEPAD_STARTUP_PRINT_TEST_VM=1")
     add_test(NAME startup_notepad_replacement_print_missing_file
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
+        COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
             "$<TARGET_FILE:wxnotepad>" "${CMAKE_BINARY_DIR}/Testing/Temporary/startup-printing/file-missing"
             --case file-missing --unique-evidence)
     set_tests_properties(startup_notepad_replacement_print_missing_file PROPERTIES TIMEOUT 60
@@ -205,7 +205,7 @@ if(WIN32)
     foreach(case IN ITEMS pt-three-empty pt-five p-missing read-failure)
         string(REPLACE "-" "_" test_suffix "${case}")
         add_test(NAME startup_notepad_replacement_print_${test_suffix}
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
+            COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
                 "$<TARGET_FILE:wxnotepad>" "${CMAKE_BINARY_DIR}/Testing/Temporary/startup-printing/${case}"
                 --case "${case}" --unique-evidence)
         set_tests_properties(startup_notepad_replacement_print_${test_suffix} PROPERTIES TIMEOUT 60
@@ -215,7 +215,7 @@ if(WIN32)
         foreach(case IN ITEMS pt-missing pt-unknown)
             string(REPLACE "-" "_" test_suffix "${case}")
             add_test(NAME startup_notepad_replacement_print_${test_suffix}_${language}
-                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
+                COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_printing_process.py"
                     "$<TARGET_FILE:wxnotepad>" "${CMAKE_BINARY_DIR}/Testing/Temporary/startup-printing/${case}-${language}"
                     --case "${case}" --language "${language}" --unique-evidence)
             set_tests_properties(startup_notepad_replacement_print_${test_suffix}_${language} PROPERTIES TIMEOUT 60

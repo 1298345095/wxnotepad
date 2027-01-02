@@ -28,7 +28,7 @@ endif()
 
 add_gui_program(selection_actions tests/selection_actions.cpp app_shell)
 add_dependencies(selection_actions run_command_child wxnotepad_catalogs)
-add_test(NAME original_selection_actions COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_selection_actions COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/selection_actions_process.py" "$<TARGET_FILE:selection_actions>")
 set_tests_properties(original_selection_actions PROPERTIES TIMEOUT 90)
 if(WIN32)
@@ -48,15 +48,15 @@ if(WIN32)
         ENVIRONMENT "WXNOTEPAD_BUILD_PATCH_GDI=1")
 endif()
 
-add_test(NAME original_ini_content_detection COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_ini_content_detection COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/build_patch_detection_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_ini_content_detection PROPERTIES TIMEOUT 90)
 foreach(language IN ITEMS en zh_CN zh_TW)
-    add_test(NAME original_build_patch_process_${language} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_build_patch_process_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/build_patch_process.py" "$<TARGET_FILE:wxnotepad>" --language "${language}")
     set_tests_properties(original_build_patch_process_${language} PROPERTIES TIMEOUT 120)
     if(WIN32)
-        add_test(NAME original_build_patch_process_gdi_${language} COMMAND "${Python3_EXECUTABLE}"
+        add_test(NAME original_build_patch_process_gdi_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/build_patch_process.py" "$<TARGET_FILE:wxnotepad>"
             --language "${language}" --gdi)
         set_tests_properties(original_build_patch_process_gdi_${language} PROPERTIES TIMEOUT 120)

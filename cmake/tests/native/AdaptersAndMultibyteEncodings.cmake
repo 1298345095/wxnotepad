@@ -31,12 +31,12 @@ foreach(language 2052 1028)
     set_tests_properties(original_mac_cjk_localized_${language} PROPERTIES TIMEOUT 90
         ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
 endforeach()
-add_test(NAME original_mac_cjk_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_mac_cjk_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_cjk_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-cjk-process")
 set_tests_properties(original_mac_cjk_process PROPERTIES TIMEOUT 90)
-add_test(NAME original_mac_cjk_current_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_mac_cjk_current_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_cjk_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --current
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-cjk-current-process")
@@ -66,12 +66,12 @@ foreach(language 2052 1028)
     set_tests_properties(original_korean_multibyte_localized_${language} PROPERTIES TIMEOUT 90
         ENVIRONMENT "WXNOTEPAD_KOREAN_MULTIBYTE_NATIVE_KEYS=1;WXNOTEPAD_KOREAN_MULTIBYTE_LANGUAGE=${language}")
 endforeach()
-add_test(NAME original_korean_multibyte_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_korean_multibyte_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/korean_multibyte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/korean-multibyte-process")
 set_tests_properties(original_korean_multibyte_process PROPERTIES TIMEOUT 90)
-add_test(NAME original_korean_multibyte_current_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_korean_multibyte_current_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/korean_multibyte_current_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/korean-multibyte-current_process")
@@ -105,7 +105,7 @@ foreach(direction source current)
     if(direction STREQUAL "current")
         set(euc_jp_direction --current)
     endif()
-    add_test(NAME original_euc_jp_${direction}_process COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_euc_jp_${direction}_process COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/euc_jp_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" ${euc_jp_direction}
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/euc-jp-${direction}-process")
@@ -136,18 +136,18 @@ foreach(language 2052 1028)
     set_tests_properties(original_iso2022_jp_localized_${language} PROPERTIES TIMEOUT 90
         ENVIRONMENT "WXNOTEPAD_ISO2022_JP_NATIVE_KEYS=1;WXNOTEPAD_ISO2022_JP_LANGUAGE=${language}")
 endforeach()
-add_test(NAME original_iso2022_jp_source_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_iso2022_jp_source_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/iso2022_jp_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-jp-source-process")
 set_tests_properties(original_iso2022_jp_source_process PROPERTIES TIMEOUT 90)
-add_test(NAME original_iso2022_jp_current_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_iso2022_jp_current_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/iso2022_jp_current_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-jp-current-process")
 set_tests_properties(original_iso2022_jp_current_process PROPERTIES TIMEOUT 90)
 if(NOT WIN32)
-    add_test(NAME original_iso2022_jp_raw_process COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_iso2022_jp_raw_process COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/iso2022_jp_raw_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}"
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-jp-raw-process")
@@ -157,7 +157,7 @@ endif()
 foreach(order le be)
     foreach(transition new-window restart)
         set(handoff_case seven_bit_utf16_${order}_${transition}_process)
-        add_test(NAME ${handoff_case} COMMAND "${Python3_EXECUTABLE}"
+        add_test(NAME ${handoff_case} COMMAND "${Python3_EXECUTABLE}" -X utf8
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/seven_bit_utf16_handoff_process.py" "$<TARGET_FILE:wxnotepad>"
             --cmake-dir "${CMAKE_BINARY_DIR}" --order ${order} --transition ${transition}
             --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/${handoff_case}")
@@ -171,7 +171,7 @@ if(WIN32)
         "HANGUL_STATE_REFERENCE=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/hangul_reference.tsv\"")
     add_test(NAME original_hangul_transliteration COMMAND hangul_transliteration)
     set_tests_properties(original_hangul_transliteration PROPERTIES TIMEOUT 90)
-    add_test(NAME original_hangul_transliteration_process COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_hangul_transliteration_process COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/hangul_transliteration_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}"
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/hangul-process")
@@ -196,15 +196,15 @@ add_dependencies(file_properties_links wxnotepad_catalogs)
 add_test(NAME original_file_properties_links COMMAND file_properties_links)
 set_tests_properties(original_file_properties_links PROPERTIES TIMEOUT 60)
 if(UNIX AND NOT APPLE)
-    add_test(NAME original_file_properties_links_native COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_file_properties_links_native COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/file_properties_links_native.py" "$<TARGET_FILE:file_properties_links>")
     set_tests_properties(original_file_properties_links_native PROPERTIES TIMEOUT 90)
-    add_test(NAME original_file_properties_links_manager COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_file_properties_links_manager COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/file_properties_links_native.py" "$<TARGET_FILE:file_properties_links>"
         --properties)
     set_tests_properties(original_file_properties_links_manager PROPERTIES TIMEOUT 90)
     foreach(language 2052 1028)
-        add_test(NAME original_file_properties_links_localized_${language} COMMAND "${Python3_EXECUTABLE}"
+        add_test(NAME original_file_properties_links_localized_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/file_properties_links_native.py" "$<TARGET_FILE:file_properties_links>")
         set_tests_properties(original_file_properties_links_localized_${language} PROPERTIES TIMEOUT 90
             ENVIRONMENT "WXNOTEPAD_FILE_ACTION_LANGUAGE=${language}")
@@ -240,14 +240,14 @@ foreach(direction source current)
     if(direction STREQUAL "current")
         set(iso2022_direction --current)
     endif()
-    add_test(NAME original_iso2022_kr_cn_${direction}_process COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_iso2022_kr_cn_${direction}_process COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/iso2022_kr_cn_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" ${iso2022_direction}
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-kr-cn-${direction}-process")
     set_tests_properties(original_iso2022_kr_cn_${direction}_process PROPERTIES TIMEOUT 90)
 endforeach()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_test(NAME original_iso2022_kr_cn_raw_process COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_iso2022_kr_cn_raw_process COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/iso2022_kr_cn_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --raw
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-kr-cn-raw-process")
@@ -283,7 +283,7 @@ foreach(direction source current)
     if(direction STREQUAL "current")
         set(chinese_cns_direction --current)
     endif()
-    add_test(NAME original_chinese_cns_${direction}_process COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_chinese_cns_${direction}_process COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/chinese_cns_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" ${chinese_cns_direction}
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/chinese-cns-${direction}-process")
@@ -319,7 +319,7 @@ foreach(direction source current)
     if(direction STREQUAL current)
         set(utf7_hz_direction --current)
     endif()
-    add_test(NAME original_utf7_hz_${direction}_process COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_utf7_hz_${direction}_process COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/utf7_hz_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" ${utf7_hz_direction}
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/utf7-hz-${direction}-process")

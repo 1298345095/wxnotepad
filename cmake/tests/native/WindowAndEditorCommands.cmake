@@ -2,39 +2,39 @@ add_gui_program(always_on_top tests/always_on_top.cpp app_shell)
 add_gui_program(window_transparency tests/window_transparency.cpp app_shell)
 add_dependencies(window_transparency wxnotepad_catalogs)
 foreach(language 1033 2052 1028)
-    add_test(NAME original_window_transparency_${language} COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+    add_test(NAME original_window_transparency_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/composited_x11_session.py" "$<TARGET_FILE:window_transparency>" ${language} full)
     set_tests_properties(original_window_transparency_${language} PROPERTIES TIMEOUT 60)
 endforeach()
 add_dependencies(always_on_top wxnotepad_catalogs)
 if(UNIX)
-    add_test(NAME original_window_transparency_unavailable COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_window_transparency_unavailable COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_transparency>" 1033 unavailable)
     set_tests_properties(original_window_transparency_unavailable PROPERTIES TIMEOUT 60)
 endif()
 foreach(language 1033 2052 1028)
-    add_test(NAME original_always_on_top_${language} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_always_on_top_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:always_on_top>" ${language})
     set_tests_properties(original_always_on_top_${language} PROPERTIES TIMEOUT 60)
 endforeach()
-add_test(NAME packaged_always_on_top COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+add_test(NAME packaged_always_on_top COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/always_on_top_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}")
 set_tests_properties(packaged_always_on_top PROPERTIES TIMEOUT 120)
-add_test(NAME packaged_always_on_top_lifecycle COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+add_test(NAME packaged_always_on_top_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/always_on_top_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --scenario lifecycle)
 set_tests_properties(packaged_always_on_top_lifecycle PROPERTIES TIMEOUT 120)
 if(UNIX)
-    add_test(NAME packaged_always_on_top_installed COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+    add_test(NAME packaged_always_on_top_installed COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/always_on_top_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --installed)
     set_tests_properties(packaged_always_on_top_installed PROPERTIES TIMEOUT 120)
-    add_test(NAME native_managed_x11_readiness COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME native_managed_x11_readiness COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_readiness.py")
     set_tests_properties(native_managed_x11_readiness PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
 endif()
@@ -69,23 +69,23 @@ add_test(NAME packaged_calculate_expression COMMAND "${Python3_EXECUTABLE}" -X u
 set_tests_properties(packaged_calculate_expression PROPERTIES TIMEOUT 180)
 
 add_gui_program(window_position tests/window_position.cpp app_shell)
-add_test(NAME original_window_position COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_window_position COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_position>")
 set_tests_properties(original_window_position PROPERTIES TIMEOUT 60)
-add_test(NAME original_window_position_process COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+add_test(NAME original_window_position_process COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/window_position_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}")
 set_tests_properties(original_window_position_process PROPERTIES TIMEOUT 90)
-add_test(NAME original_window_position_displays COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+add_test(NAME original_window_position_displays COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/window_position_displays.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_window_position_displays PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     add_gui_program(window_position_geometry tests/window_position_geometry.cpp app_shell)
     target_link_options(window_position_geometry PRIVATE -Wl,--wrap=gdk_window_get_frame_extents)
-    add_test(NAME native_window_position_geometry COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME native_window_position_geometry COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_position_geometry>")
     set_tests_properties(native_window_position_geometry PROPERTIES TIMEOUT 15 SKIP_RETURN_CODE 77)
 endif()

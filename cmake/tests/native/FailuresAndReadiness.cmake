@@ -38,7 +38,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQUAL "3
         TIMEOUT_SIGNAL_NAME SIGQUIT TIMEOUT_SIGNAL_GRACE_PERIOD 5)
 endif()
 add_editor_test(file_change_monitor native_file_watcher_lifetime 30)
-add_test(NAME original_bar_visibility_lifecycle COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_bar_visibility_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/bar_visibility_process.py" "$<TARGET_FILE:bar_visibility>")
 set_tests_properties(original_bar_visibility_lifecycle PROPERTIES TIMEOUT 120)
 if(WIN32)

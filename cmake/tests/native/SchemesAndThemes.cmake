@@ -17,7 +17,7 @@ else()
     add_test(NAME original_java_csharp_kotlin_scale2 COMMAND syntax_java_languages)
     set_tests_properties(original_java_csharp_kotlin_scale2 PROPERTIES TIMEOUT 120 ENVIRONMENT "GDK_SCALE=2;GDK_DPI_SCALE=1")
 endif()
-add_test(NAME original_java_csharp_kotlin_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_java_csharp_kotlin_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/java_languages_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/java-languages-process")
 set_tests_properties(original_java_csharp_kotlin_process PROPERTIES TIMEOUT 180)
@@ -47,7 +47,7 @@ target_compile_definitions(syntax_css_sql PRIVATE
     "CSS_SQL_COMPLETION_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/css_sql_completion_reference.tsv\""
     "CSS_SQL_TYPING_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/css_sql_typing_reference.tsv\"")
 foreach(language IN ITEMS en zh_CN zh_TW)
-    add_test(NAME original_css_sql_process_${language} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_css_sql_process_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/css_sql_process.py" "$<TARGET_FILE:wxnotepad>" --language "${language}")
     set_tests_properties(original_css_sql_process_${language} PROPERTIES TIMEOUT 120)
 endforeach()
@@ -98,7 +98,7 @@ else()
     set_tests_properties(original_batch_powershell_autohotkey_scale2 PROPERTIES TIMEOUT 90
         ENVIRONMENT "GDK_SCALE=2;GDK_DPI_SCALE=1")
 endif()
-add_test(NAME original_batch_powershell_autohotkey_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_batch_powershell_autohotkey_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/script_languages_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/script-languages-process")
 set_tests_properties(original_batch_powershell_autohotkey_process PROPERTIES TIMEOUT 180)
