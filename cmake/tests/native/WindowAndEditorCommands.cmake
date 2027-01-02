@@ -56,8 +56,8 @@ set_tests_properties(packaged_file_favorites PROPERTIES TIMEOUT 180)
 
 add_editor_test(code_format original_code_format 120)
 target_compile_definitions(code_format PRIVATE
-    "CODE_FORMAT_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/code_format_reference.tsv\""
-    "CODE_FORMAT_FILES_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/code_format_files_reference.tsv\"")
+    "CODE_FORMAT_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/code_format_reference.tsv\""
+    "CODE_FORMAT_FILES_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/code_format_files_reference.tsv\"")
 add_test(NAME packaged_code_format_localization COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/code_format_localization.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/code-format-localization")
@@ -101,8 +101,8 @@ set_tests_properties(packaged_modify_number PROPERTIES TIMEOUT 120)
 
 add_editor_test(width_kana original_width_kana 90)
 target_compile_definitions(width_kana PRIVATE
-    "WIDTH_KANA_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_reference.tsv\""
-    "WIDTH_KANA_STATES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_states.tsv\"")
+    "WIDTH_KANA_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/width_kana_reference.tsv\""
+    "WIDTH_KANA_STATES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/width_kana_states.tsv\"")
 add_test(NAME packaged_width_kana COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/width-kana-package")

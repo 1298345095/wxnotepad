@@ -16,7 +16,7 @@ from support.observed_app import Process, wait_child
 
 LANGUAGES = {"en": 1033, "zh_CN": 2052, "zh_TW": 1028}
 JSON_BYTES = b'{\n  "key": 1\n}\n'
-REFERENCE = Path(__file__).with_name("content_detection_reference.tsv")
+REFERENCE = Path(__file__).parent / "data/content_detection_reference.tsv"
 
 
 def write_config(path, body="", language="en", save=False):

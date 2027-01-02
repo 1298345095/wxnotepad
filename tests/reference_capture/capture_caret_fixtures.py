@@ -257,7 +257,7 @@ def capture(executable, output):
             ]
             result["settings"].append(row)
     output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    fixture = Path(__file__).resolve().parents[1] / "caret_reference.tsv"
+    fixture = Path(__file__).resolve().parents[1] / "data/caret_reference.tsv"
     with fixture.open("w", encoding="utf-8", newline="") as target:
         target.write("# Original Notepad4 89b8b36, captured by tests/reference_capture/capture_caret_fixtures.py\n")
         target.write("# input packed style, input blink period, queried core style, canonical packed style\n")

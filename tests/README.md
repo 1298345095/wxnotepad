@@ -14,7 +14,7 @@ Top-level files under `tests/` follow four naming conventions:
 | `test_*.py` | Standard-library `unittest` suites covering CI scripts, build/localization tooling, scheme generators, and runtime helpers. | `python -m unittest discover -s tests -p "test_*.py" -v` |
 | `*_import_cli.py` | Offline reproducibility checks running `tools/schemes/update_schemes.py` against the pinned upstream Notepad4 Git repo. | Run in CI against `.ci/build/upstream` (`--source <notepad4>`). |
 
-Top-level `.tsv` and `.json` files are frozen Notepad4 reference tables used by earlier tests; place newly added reference tables in `tests/data/` and binary/byte fixtures in `tests/fixtures/`.
+Frozen Notepad4 TSV/JSON reference tables live in `tests/data/`, and binary/byte fixtures live in `tests/fixtures/`.
 
 ## Subdirectories
 

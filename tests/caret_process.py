@@ -56,7 +56,7 @@ def main():
             app.stop()
         saved = config.read_bytes().decode("utf-16")
         assert "CaretStyle=" not in saved and "CaretBlinkPeriod=" not in saved, saved
-        fixtures = Path(__file__).with_name("caret_reference.tsv").read_text(encoding="utf-8")
+        fixtures = (Path(__file__).parent / "data/caret_reference.tsv").read_text(encoding="utf-8")
         for line in fixtures.splitlines():
             if not line or line.startswith("#"):
                 continue

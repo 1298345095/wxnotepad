@@ -25,9 +25,9 @@ Replacing a document disables tracking before text replacement, then restores
 the chosen options after emptying the replacement's undo buffer and establishing
 its save point. Ordinary Save establishes the real save point and retains undo.
 
-`tests/bookmark_history_reference.tsv` contains native original observations for
+`tests/data/bookmark_history_reference.tsv` contains native original observations for
 insert/delete, save points, Undo/Redo, the blocked enable transition, redo-only
-enable, read-only insertion and toggling, and New. `tests/bookmark_history_files.tsv`
+enable, read-only insertion and toggling, and New. `tests/data/bookmark_history_files.tsv`
 contains independently read UTF-16LE BOM bytes and marker positions from original
 Open, native Save, Undo/Redo, native Reload and New. The test replays those
 observations through the editor's public commands and application file operations;

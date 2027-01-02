@@ -72,7 +72,7 @@ if(WIN32)
         ENVIRONMENT "WXNOTEPAD_SELECTION_DPI96=1")
 endif()
 target_compile_definitions(selection_preferences PRIVATE
-    "SELECTION_PREFERENCES_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/selection_preferences_reference.tsv\"")
+    "SELECTION_PREFERENCES_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/selection_preferences_reference.tsv\"")
 add_editor_test(editing_keys original_editing_keys 30)
 add_editor_test(zoom original_zoom_commands 30)
 if(WIN32)
@@ -82,8 +82,8 @@ endif()
 add_editor_test(current_line original_current_line_highlight 60)
 add_editor_test(bookmark_history original_bookmark_history 90)
 target_compile_definitions(bookmark_history PRIVATE
-    "BOOKMARK_HISTORY_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/bookmark_history_reference.tsv\""
-    "BOOKMARK_HISTORY_FILES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/bookmark_history_files.tsv\"")
+    "BOOKMARK_HISTORY_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bookmark_history_reference.tsv\""
+    "BOOKMARK_HISTORY_FILES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bookmark_history_files.tsv\"")
 add_test(NAME original_bookmark_history_preference COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/bookmark_history_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_bookmark_history_preference PROPERTIES TIMEOUT 90)
@@ -113,8 +113,8 @@ add_editor_test(block_comments original_toggle_block_comment 60)
 add_editor_test(enclose_selection original_enclose_selection 60)
 add_editor_test(insert_tag original_insert_tag 90)
 target_compile_definitions(insert_tag PRIVATE
-    "TAG_REFERENCE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/tag_reference.tsv\""
-    "TAG_STATE_REFERENCE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/tag_state_reference.tsv\"")
+    "TAG_REFERENCE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/tag_reference.tsv\""
+    "TAG_STATE_REFERENCE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/tag_state_reference.tsv\"")
 add_editor_test(strip_blanks original_strip_blanks 60)
 add_editor_test(compress_whitespace original_compress_whitespace 60)
 add_editor_test(blank_lines original_blank_lines 60)

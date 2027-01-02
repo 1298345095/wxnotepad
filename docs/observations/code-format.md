@@ -67,7 +67,7 @@ document's encoding, BOM and file identity and do not add configuration keys.
 copy of the original binary on a private Windows desktop using public native
 scheme/command and Scintilla messages. Its executable SHA-256 is
 `1425c9a4b5ab2ea1fa3ba088f38dd987b763b7b8feff23dde6243f7855e86a78`.
-`tests/code_format_reference.tsv` freezes 2,604 after/Undo/Redo observations,
+`tests/data/code_format_reference.tsv` freezes 2,604 after/Undo/Redo observations,
 covering all seven capable schemes plus disabled TypeScript/TSX, CRLF/CR/LF,
 Unicode, escapes, templates, regexes, CSS selectors/colors, JSON nesting,
 long comments/lines, empty and equal-length

@@ -444,7 +444,7 @@ def configure_routing(fixture, reuse, single):
 
 
 def matrix(fixture):
-    reference = json.loads(Path(__file__).with_name("window_routing_reference.json").read_text(encoding="utf-8"))
+    reference = json.loads((Path(__file__).parent / "data/window_routing_reference.json").read_text(encoding="utf-8"))
     a, b = fixture.working / "A.txt", fixture.working / "B.txt"
     a.write_bytes(b"first\r\nsecond\r\n")
     b.write_bytes(b"other\r\nfile\r\n")

@@ -106,7 +106,7 @@ endforeach()
 add_editor_test(line_symbols original_line_symbols 60)
 add_test(NAME original_line_symbol_settings COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/line_symbols_process.py" "$<TARGET_FILE:line_symbols>"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/wrap_symbol_reference.tsv")
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/wrap_symbol_reference.tsv")
 set_tests_properties(original_line_symbol_settings PROPERTIES TIMEOUT 180)
 add_editor_test(indentation_options indentation_options 60)
 add_editor_test(automatic_completion original_automatic_completion 120)

@@ -138,31 +138,11 @@ jobs:
         shell: bash
         run: .ci/coverage-venv/bin/python -m coverage run .github/scripts/ci.py coverage-build
       - name: Measure pinned scheme importer CLIs
-        shell: bash
-        run: |
-          set -euo pipefail
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/scheme_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-rust-go-lua.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/java_scheme_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-java-csharp-kotlin.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/script_scheme_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-batch-powershell-autohotkey.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/dynamic_scheme_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/scheme-import-ruby-perl-tcl.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/swift_zig_scheme_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-swift-zig.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/build_patch_scheme_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-ini-make-diff.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/config_scheme_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-config.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/css_sql_scheme_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-css-sql.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/csv_scheme_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-csv.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/markdown_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-markdown.log
-          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/all_schemes_import_cli.py --source .ci/build/upstream \
-            2>&1 | tee .ci/reports/coverage/scheme-import-all-schemes.log
+        uses: ./.github/actions/scheme-import-checks
+        with:
+          python: .ci/coverage-venv/bin/python
+          coverage: 'true'
+          log-dir: .ci/reports/coverage
       - name: Enable Linux native core dumps
         shell: bash
         run: |

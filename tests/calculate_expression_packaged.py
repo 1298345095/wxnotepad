@@ -26,8 +26,11 @@ def main():
     args.evidence.mkdir(parents=True, exist_ok=False)
     samples = [
         tuple(map(json.loads, row.split("\t")))
-        for row in Path(__file__)
-        .with_name("evaluate_expression_reference.tsv" if args.evaluate else "calculate_expression_reference.tsv")
+        for row in (
+            Path(__file__).parent
+            / "data"
+            / ("evaluate_expression_reference.tsv" if args.evaluate else "calculate_expression_reference.tsv")
+        )
         .read_text(encoding="utf-8")
         .splitlines()
     ]

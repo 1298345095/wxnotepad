@@ -43,7 +43,7 @@ def main():
     # Exact bytes frozen from the independent original, not from the runtime
     # table or a Unicode normalization implementation.
     fixtures = {}
-    for line in Path(__file__).with_name("width_kana_reference.tsv").read_text().splitlines():
+    for line in (Path(__file__).parent / "data/width_kana_reference.tsv").read_text().splitlines():
         if line.startswith("#"):
             continue
         command, name, before, after = line.split("\t")

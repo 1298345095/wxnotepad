@@ -7,7 +7,7 @@ and `EditReplaceMainSelection`. The editor buffer remains UTF-8.
 `tests/reference_capture/capture_url_fixtures.py` drives an owned original Windows editor process
 through its actual Scintilla messages and original command IDs. It reads raw
 document bytes and selection/history state, and checks that one Undo restores
-the exact input before generating `tests/url_reference_fixtures.tsv`. This
+the exact input before generating `tests/data/url_reference_fixtures.tsv`. This
 readable table groups byte/state-identical captured outcomes with explicit command
 bits; the test still invokes and counts every captured command/input case. The
 fixtures were captured on Windows 11 build 26200 using the retained baseline

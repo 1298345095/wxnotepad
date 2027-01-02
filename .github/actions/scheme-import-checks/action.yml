@@ -1,27 +1,52 @@
 name: Scheme importer checks
 description: Verify pinned-source scheme importer CLIs and retain their logs
+inputs:
+  python:
+    description: Python executable to run the importer checks.
+    required: false
+    default: python
+  coverage:
+    description: Run each importer CLI through coverage.py ('true' or 'false').
+    required: false
+    default: 'false'
+  log-dir:
+    description: Directory for retained scheme importer logs.
+    required: false
+    default: .ci/reports
 runs:
   using: composite
   steps:
     - name: Verify all scheme importer CLIs
       shell: bash
+      env:
+        PYTHON_BIN: ${{ inputs.python }}
+        USE_COVERAGE: ${{ inputs.coverage }}
+        LOG_DIR: ${{ inputs.log-dir }}
       run: |
         set -euo pipefail
-        python -X utf8 tests/scheme_import_cli.py --source .ci/build/upstream \
-          2>&1 | tee .ci/reports/scheme-import-rust-go-lua.log
-        python -X utf8 tests/java_scheme_import_cli.py --source .ci/build/upstream \
-          2>&1 | tee .ci/reports/scheme-import-java-csharp-kotlin.log
-        python -X utf8 tests/script_scheme_import_cli.py --source .ci/build/upstream \
-          2>&1 | tee .ci/reports/scheme-import-batch-powershell-autohotkey.log
-        python -X utf8 tests/dynamic_scheme_import_cli.py --source .ci/build/upstream \
-          2>&1 | tee .ci/reports/scheme-import-ruby-perl-tcl.log
-        python -X utf8 tests/swift_zig_scheme_import_cli.py --source .ci/build/upstream \
-          2>&1 | tee .ci/reports/scheme-import-swift-zig.log
-        python -X utf8 tests/build_patch_scheme_import_cli.py --source .ci/build/upstream \
-          2>&1 | tee .ci/reports/scheme-import-ini-make-diff.log
-        python -X utf8 tests/config_scheme_import_cli.py --source .ci/build/upstream \
-          2>&1 | tee .ci/reports/scheme-import-config.log
-        python -X utf8 tests/markdown_import_cli.py --source .ci/build/upstream \
-          2>&1 | tee .ci/reports/scheme-import-markdown.log
-        python -X utf8 tests/all_schemes_import_cli.py --source .ci/build/upstream \
-          2>&1 | tee .ci/reports/scheme-import-all-schemes.log
+        mkdir -p "$LOG_DIR"
+        runner=("$PYTHON_BIN" -X utf8)
+        case "$USE_COVERAGE" in
+          true) runner+=(-m coverage run) ;;
+          false) ;;
+          *) printf 'Invalid coverage setting: %s\n' "$USE_COVERAGE" >&2; exit 2 ;;
+        esac
+        checks=(
+          "tests/scheme_import_cli.py:scheme-import-rust-go-lua.log"
+          "tests/java_scheme_import_cli.py:scheme-import-java-csharp-kotlin.log"
+          "tests/script_scheme_import_cli.py:scheme-import-batch-powershell-autohotkey.log"
+          "tests/dynamic_scheme_import_cli.py:scheme-import-ruby-perl-tcl.log"
+          "tests/swift_zig_scheme_import_cli.py:scheme-import-swift-zig.log"
+          "tests/build_patch_scheme_import_cli.py:scheme-import-ini-make-diff.log"
+          "tests/config_scheme_import_cli.py:scheme-import-config.log"
+          "tests/css_sql_scheme_import_cli.py:scheme-import-css-sql.log"
+          "tests/csv_scheme_import_cli.py:scheme-import-csv.log"
+          "tests/markdown_import_cli.py:scheme-import-markdown.log"
+          "tests/all_schemes_import_cli.py:scheme-import-all-schemes.log"
+        )
+        for entry in "${checks[@]}"; do
+          script="${entry%%:*}"
+          log="${entry#*:}"
+          "${runner[@]}" "$script" --source .ci/build/upstream \
+            2>&1 | tee "$LOG_DIR/$log"
+        done

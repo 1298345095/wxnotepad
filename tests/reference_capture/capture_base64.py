@@ -260,7 +260,7 @@ record = dict(
     states=states,
 )
 (output / "original.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-target = Path(__file__).resolve().parents[1] / "base64_reference.tsv"
+target = Path(__file__).resolve().parents[1] / "data/base64_reference.tsv"
 fields = ["hex", "anchor", "caret", "modified", "undo", "redo"]
 with target.open("w", encoding="utf-8", newline="") as stream:
     stream.write("# Notepad4 89b8b36, owned private Windows desktop; capture_base64.py\n")
@@ -276,7 +276,7 @@ with target.open("w", encoding="utf-8", newline="") as stream:
         for phase in ["after", "undo", "redo"]:
             values.extend(row[phase][field] for field in fields)
         stream.write("\t".join(map(str, values)) + "\n")
-target = Path(__file__).resolve().parents[1] / "base64_state_reference.tsv"
+target = Path(__file__).resolve().parents[1] / "data/base64_state_reference.tsv"
 with target.open("w", encoding="utf-8", newline="") as stream:
     stream.write("# Notepad4 89b8b36; application encoding choices and selection states\n")
     for row in states:

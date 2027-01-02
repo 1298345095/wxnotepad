@@ -197,7 +197,7 @@ def capture(executable: Path, output: Path) -> None:
         kernel.VirtualFreeEx(handle, memory, 0, 0x8000)
         kernel.CloseHandle(handle)
     output.write_text(json.dumps(result, indent=2), encoding="utf-8")
-    fixture_path = Path(__file__).resolve().parents[2] / "tests/url_reference_fixtures.tsv"
+    fixture_path = Path(__file__).resolve().parents[2] / "tests/data/url_reference_fixtures.tsv"
     grouped = {}
     for row in result["fixtures"]:
         command = {"encode": 0, "component": 1, "decode": 2}[row["command"]]

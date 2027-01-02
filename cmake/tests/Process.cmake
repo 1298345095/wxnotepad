@@ -178,6 +178,6 @@ if(UNIX)
 endif()
 add_gui_program(content_detection_lifecycle tests/content_detection_lifecycle.cpp app_shell)
 target_compile_definitions(content_detection_lifecycle PRIVATE
-    "CONTENT_DETECTION_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_reference.tsv\"")
+    "CONTENT_DETECTION_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/content_detection_reference.tsv\"")
 add_test(NAME original_content_detection_native_lifecycle COMMAND content_detection_lifecycle)
 set_tests_properties(original_content_detection_native_lifecycle PROPERTIES TIMEOUT 90)

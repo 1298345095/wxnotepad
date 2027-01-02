@@ -62,14 +62,14 @@ fallback experiment forces `MappingGetServices` to fail only inside the owned
 process and restores its code page before cleanup. The original executable on
 disk, host DLL and other processes are unchanged.
 
-`tests/chinese_reference.tsv` freezes the resulting body bytes, primary and
+`tests/data/chinese_reference.tsv` freezes the resulting body bytes, primary and
 additional selection endpoints, modified flag, Undo/Redo, selection mode,
 code page, EOL and read-only state for forward, reverse, empty, read-only,
 multiple and rectangular selections. Both Windows capability paths remain
 separate; Linux checks the original fallback rows under the approved policy.
 
 `tests/reference_capture/capture_chinese_files.py` captures the original mapped
-bodies used by `tests/chinese_files_reference.tsv`. Standard Python codecs
+bodies used by `tests/data/chinese_files_reference.tsv`. Standard Python codecs
 independently encode the expected UTF-8, UTF-16LE/BE, GBK, GB18030 and Big5 file
 bytes, including explicit Big5 loss replacements. The application fixture checks
 actual disk bytes, BOM/EOL and encoding identity, loss cancellation/replacement,
