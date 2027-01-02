@@ -105,7 +105,7 @@ Most tests launch real GUI windows and require an active desktop session.
 - `po/` — Gettext localization catalogs (`languages.json`, `wxnotepad.pot`, `zh_CN.po`, `zh_TW.po`, and `wxstd/`).
 - `patches/` — Pinned upstream Notepad4 core patch and SHA-256 verification metadata.
 - `tools/` — Build, localization, scheme-import, and GUI test-runtime tooling (see [`tools/README.md`](tools/README.md)).
-- `tests/` — Native GUI, encoding, search, syntax, and headless fuzz tests.
+- `tests/` — Native GUI, encoding, search, syntax, and headless fuzz tests (see [`tests/README.md`](tests/README.md)).
 
 ## Documentation
 

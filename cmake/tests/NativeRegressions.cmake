@@ -1,5 +1,4 @@
 # CI partitions depend on CTest order. Keep these contiguous groups in order.
-# Later tests are registered in Tests.cmake after this file.
 include("${CMAKE_CURRENT_LIST_DIR}/native/PlatformAndRendering.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/native/FailuresAndReadiness.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/native/LayoutAndWindowCommands.cmake")
@@ -14,3 +13,6 @@ include("${CMAKE_CURRENT_LIST_DIR}/native/AdaptersAndMultibyteEncodings.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/native/MinimizeToTray.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/native/StartupSearchAndFormat.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/native/StartupFilesClipboardAndTray.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/native/SearchDialogsAndRegressions.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/native/ObserverSettingsAndPlatform.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/native/RtlDialogsAndBoundary.cmake")
