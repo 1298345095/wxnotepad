@@ -1,8 +1,8 @@
 function(add_search_feedback_test target test_name timeout)
     add_gui_program(${target} tests/${target}.cpp app_shell)
     if(UNIX)
-        add_test(NAME ${test_name} COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tests/search_navigation_process.py" "$<TARGET_FILE:${target}>")
+        add_test(NAME ${test_name} COMMAND "${Python3_EXECUTABLE}" -X utf8
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_navigation_process.py" "$<TARGET_FILE:${target}>")
     else()
         add_test(NAME ${test_name} COMMAND ${target})
     endif()
@@ -65,26 +65,26 @@ if(WIN32)
     set_tests_properties(original_folding_view_dpi96 PROPERTIES TIMEOUT 60
         ENVIRONMENT "WXNOTEPAD_FOLDING_DPI96=1")
 endif()
-add_test(NAME original_folding_settings COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_folding_settings COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/folding_view_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_folding_settings PROPERTIES TIMEOUT 90)
 add_editor_test(line_numbers line_number_view 60)
 add_editor_test(whitespace_view visible_whitespace 30)
 add_editor_test(guides original_guides_and_long_lines 90)
-add_test(NAME original_guides_settings_lifecycle COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_guides_settings_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/guides_process.py" "$<TARGET_FILE:guides>")
 set_tests_properties(original_guides_settings_lifecycle PROPERTIES TIMEOUT 90)
-add_test(NAME original_clear_document_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_clear_document_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/clear_document_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_clear_document_process PROPERTIES TIMEOUT 60)
 foreach(language zh_CN zh_TW)
-    add_test(NAME original_clear_document_process_${language} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_clear_document_process_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/clear_document_process.py" "$<TARGET_FILE:wxnotepad>"
         --language "${language}")
     set_tests_properties(original_clear_document_process_${language} PROPERTIES TIMEOUT 60)
 endforeach()
 add_editor_test(document_controls original_document_controls 90)
-add_test(NAME original_boundary_settings_lifecycle COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_boundary_settings_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/boundary_settings_process.py" "$<TARGET_FILE:document_controls>")
 set_tests_properties(original_boundary_settings_lifecycle PROPERTIES TIMEOUT 120)
 add_editor_test(unicode_controls original_unicode_controls 60)
@@ -104,7 +104,7 @@ foreach(language en zh_CN zh_TW)
     set_tests_properties(original_unicode_controls_process_${language} PROPERTIES TIMEOUT 90)
 endforeach()
 add_editor_test(line_symbols original_line_symbols 60)
-add_test(NAME original_line_symbol_settings COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_line_symbol_settings COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/line_symbols_process.py" "$<TARGET_FILE:line_symbols>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/wrap_symbol_reference.tsv")
 set_tests_properties(original_line_symbol_settings PROPERTIES TIMEOUT 180)
@@ -112,7 +112,7 @@ add_editor_test(indentation_options indentation_options 60)
 add_editor_test(automatic_completion original_automatic_completion 120)
 add_editor_test(word_completion original_complete_word 60)
 add_gui_program(completion_settings tests/completion_settings.cpp app_shell)
-add_test(NAME original_completion_settings COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/completion_settings_process.py" "$<TARGET_FILE:completion_settings>")
+add_test(NAME original_completion_settings COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tests/completion_settings_process.py" "$<TARGET_FILE:completion_settings>")
 add_editor_test(completion_popup original_completion_popup 60)
 add_editor_test(color_calltip original_color_calltip 90)
 if(NOT WIN32)
@@ -123,8 +123,8 @@ endif()
 add_gui_program(auto_close_tags tests/auto_close_tags.cpp app_shell)
 add_test(NAME original_auto_close_tags COMMAND auto_close_tags)
 add_gui_program(auto_completion_settings tests/auto_completion_settings.cpp app_shell)
-add_test(NAME original_auto_completion_settings COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_SOURCE_DIR}/tests/auto_completion_settings_process.py" "$<TARGET_FILE:auto_completion_settings>")
+add_test(NAME original_auto_completion_settings COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/auto_completion_settings_process.py" "$<TARGET_FILE:auto_completion_settings>")
 set_tests_properties(original_auto_completion_settings PROPERTIES TIMEOUT 120)
 add_editor_test(auto_insertion original_auto_insertion 90)
 add_editor_test(autoindent original_newline_autoindent 60)
@@ -156,20 +156,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQUAL "3
 endif()
 if(WIN32)
     add_dependencies(search_seeding clipboard_peer)
-    add_test(NAME native_test_failure_logging COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME native_test_failure_logging COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_test_logging_process.py"
         "$<TARGET_FILE:search_seeding>" "$<TARGET_FILE:clipboard_peer>"
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/native-test-logging")
     set_tests_properties(native_test_failure_logging PROPERTIES TIMEOUT 30)
 endif()
 add_gui_program(search_settings tests/search_settings.cpp app_shell)
-add_test(NAME original_search_settings COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_search_settings COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_settings_process.py" "$<TARGET_FILE:search_settings>")
 set_tests_properties(original_search_settings PROPERTIES TIMEOUT 90)
 add_editor_test(find_all original_find_all 30)
 add_editor_test(occurrence_marking original_occurrence_marking 30)
-add_test(NAME original_occurrence_settings COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_SOURCE_DIR}/tests/occurrence_settings_process.py" "$<TARGET_FILE:wxnotepad>")
+add_test(NAME original_occurrence_settings COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/occurrence_settings_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_occurrence_settings PROPERTIES TIMEOUT 60)
 add_editor_test(bookmarks original_bookmark_commands 30)
 add_editor_test(search_options_smoke find_literal_options 30)
@@ -178,10 +178,10 @@ add_editor_test(replace_all_smoke replace_literal_all 30)
 add_search_feedback_test(search_navigation find_literal_navigation 30)
 
 add_gui_program(search_wrap tests/search_wrap.cpp app_shell)
-add_test(NAME original_search_wrap_feedback COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_search_wrap_feedback COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_wrap_process.py" "$<TARGET_FILE:search_wrap>" --feedback)
 set_tests_properties(original_search_wrap_feedback PROPERTIES TIMEOUT 60)
-add_test(NAME original_search_message_settings COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_search_message_settings COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_wrap_process.py" "$<TARGET_FILE:search_wrap>")
 set_tests_properties(original_search_message_settings PROPERTIES TIMEOUT 60)
 add_editor_test(goto_line go_to_logical_line 30)

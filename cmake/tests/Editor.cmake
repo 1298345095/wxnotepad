@@ -40,7 +40,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQUAL "3
     set_tests_properties(western_encoding western_encoding_native_keys PROPERTIES
         TIMEOUT_SIGNAL_NAME SIGQUIT TIMEOUT_SIGNAL_GRACE_PERIOD 5)
 endif()
-add_test(NAME western_encoding_suppression COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME western_encoding_suppression COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/western_encoding_process.py" "$<TARGET_FILE:western_encoding>")
 set_tests_properties(western_encoding_suppression PROPERTIES TIMEOUT 90)
 add_editor_test(chinese_encoding original_chinese_encoding 90)
@@ -84,7 +84,7 @@ add_editor_test(bookmark_history original_bookmark_history 90)
 target_compile_definitions(bookmark_history PRIVATE
     "BOOKMARK_HISTORY_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/bookmark_history_reference.tsv\""
     "BOOKMARK_HISTORY_FILES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/bookmark_history_files.tsv\"")
-add_test(NAME original_bookmark_history_preference COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_bookmark_history_preference COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/bookmark_history_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_bookmark_history_preference PROPERTIES TIMEOUT 90)
 if(WIN32)
@@ -105,7 +105,7 @@ add_editor_test(tab_conversion original_tab_conversion 60)
 add_editor_test(escape_text original_escape_text 90)
 add_editor_test(number_radix original_number_radix 60)
 add_gui_program(line_comments tests/line_comments.cpp app_shell)
-add_test(NAME original_toggle_line_comment COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_toggle_line_comment COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/line_comments_process.py" "$<TARGET_FILE:line_comments>")
 set_tests_properties(original_toggle_line_comment PROPERTIES TIMEOUT 90)
 add_editor_test(move_lines original_move_lines 60)
@@ -170,19 +170,19 @@ add_editor_test(surface_images native_surface_images 20)
 target_include_directories(surface_images PRIVATE src/editor/platform
     "${NOTEPAD4_SOURCE}/scintilla/src" "${NOTEPAD4_SOURCE}/scintilla/lexlib")
 add_gui_program(word_wrap_settings tests/word_wrap_settings.cpp app_shell)
-add_test(NAME original_word_wrap_settings COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_word_wrap_settings COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/word_wrap_settings_process.py" "$<TARGET_FILE:word_wrap_settings>")
 set_tests_properties(original_word_wrap_settings PROPERTIES TIMEOUT 180)
 if(WIN32)
-    add_test(NAME original_word_wrap_settings_dpi96 COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_word_wrap_settings_dpi96 COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/word_wrap_settings_process.py" "$<TARGET_FILE:word_wrap_settings>")
     set_tests_properties(original_word_wrap_settings_dpi96 PROPERTIES TIMEOUT 180
         ENVIRONMENT "WXNOTEPAD_WRAP_DPI96=1")
-    add_test(NAME original_word_wrap_reference COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_word_wrap_reference COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/word_wrap_reference_process.py" "$<TARGET_FILE:word_wrap_settings>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     set_tests_properties(original_word_wrap_reference PROPERTIES TIMEOUT 120)
-    add_test(NAME original_word_wrap_reference_dpi96 COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_word_wrap_reference_dpi96 COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/word_wrap_reference_process.py" "$<TARGET_FILE:word_wrap_settings>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     set_tests_properties(original_word_wrap_reference_dpi96 PROPERTIES TIMEOUT 120
@@ -224,13 +224,13 @@ if(WIN32)
     add_editor_test(ime_input windows_inline_ime_input 45)
     target_link_libraries(ime_input PRIVATE imm32 comctl32)
     set_tests_properties(windows_inline_ime_input PROPERTIES SKIP_RETURN_CODE 77)
-    add_test(NAME windows_dpi_awareness COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME windows_dpi_awareness COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_dpi.py" "$<TARGET_FILE:wxnotepad>")
     set_tests_properties(windows_dpi_awareness PROPERTIES TIMEOUT 20)
 endif()
 add_editor_test(file_smoke first_utf8_save 30)
 add_editor_test(close_smoke close_unsaved 30)
-add_test(NAME native_diagnostic_delivery COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME native_diagnostic_delivery COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics_native_process.py"
     "$<TARGET_FILE:editing_keys>" "$<TARGET_FILE:close_smoke>" ${diagnostic_mode}
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/diagnostics/native")

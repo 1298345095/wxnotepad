@@ -14,12 +14,12 @@ foreach(language 2052 1028)
     set_tests_properties(original_remaining_windows_localized_${language} PROPERTIES TIMEOUT 90
         ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
 endforeach()
-add_test(NAME original_remaining_windows_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_remaining_windows_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/remaining_windows_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/remaining-windows-process")
 set_tests_properties(original_remaining_windows_process PROPERTIES TIMEOUT 90)
-add_test(NAME original_remaining_windows_current_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_remaining_windows_current_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/remaining_windows_current_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/remaining-windows-current-process")
@@ -43,12 +43,12 @@ foreach(language 2052 1028)
 endforeach()
 # Four pages per packaged scene retain the existing 90-second process budget.
 foreach(group RANGE 0 3)
-    add_test(NAME original_iso_koi8_process_${group} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_iso_koi8_process_${group} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/iso_koi8_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --group ${group}
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso-koi8-process-${group}")
     set_tests_properties(original_iso_koi8_process_${group} PROPERTIES TIMEOUT 90)
-    add_test(NAME original_iso_koi8_current_process_${group} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_iso_koi8_current_process_${group} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/iso_koi8_current_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --group ${group}
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso-koi8-current-process-${group}")
@@ -91,12 +91,12 @@ endforeach()
 
 # Four pages per process case retain the original 90-second lifecycle guard.
 foreach(group RANGE 0 3)
-    add_test(NAME original_oem_dos_process_${group} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_oem_dos_process_${group} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/oem_dos_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}"
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/oem-dos-process-${group}")
     set_tests_properties(original_oem_dos_process_${group} PROPERTIES TIMEOUT 90)
-    add_test(NAME original_oem_dos_current_process_${group} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_oem_dos_current_process_${group} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/oem_dos_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}" --current
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/oem-dos-current-process-${group}")
@@ -131,12 +131,12 @@ endforeach()
 
 # Four pages per process case retain the existing 90-second lifecycle guard.
 foreach(group RANGE 0 2)
-    add_test(NAME original_mac_single_byte_process_${group} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_mac_single_byte_process_${group} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_single_byte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}"
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-single-byte-process-${group}")
     set_tests_properties(original_mac_single_byte_process_${group} PROPERTIES TIMEOUT 90)
-    add_test(NAME original_mac_single_byte_current_process_${group} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_mac_single_byte_current_process_${group} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_single_byte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}" --current
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-single-byte-current-process-${group}")
@@ -170,12 +170,12 @@ endforeach()
 
 # Three EBCDIC pages per process case retain the original 90-second lifecycle guard.
 foreach(group RANGE 0 1)
-    add_test(NAME original_ebcdic_process_${group} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_ebcdic_process_${group} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ebcdic_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}"
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/ebcdic-process-${group}")
     set_tests_properties(original_ebcdic_process_${group} PROPERTIES TIMEOUT 90)
-    add_test(NAME original_ebcdic_current_process_${group} COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_ebcdic_current_process_${group} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ebcdic_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}" --current
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/ebcdic-current-process-${group}")

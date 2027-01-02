@@ -58,7 +58,7 @@ foreach(subject codecs detection file_variables syntax_detection window_request 
         target_compile_options(fuzz_${subject}_replay PRIVATE /utf-8)
     endif()
     if(BUILD_TESTING)
-        add_test(NAME fuzz_${subject}_corpus COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+        add_test(NAME fuzz_${subject}_corpus COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
             replay --target ${subject} --binary "$<TARGET_FILE:fuzz_${subject}_replay>"
             --output "${CMAKE_BINARY_DIR}/Testing/Temporary/fuzz/${subject}")
         set_tests_properties(fuzz_${subject}_corpus PROPERTIES TIMEOUT 30)

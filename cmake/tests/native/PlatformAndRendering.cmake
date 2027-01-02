@@ -95,13 +95,13 @@ if(WIN32)
     add_test(NAME original_default_fonts_gdi COMMAND default_fonts)
     set_tests_properties(original_default_fonts_gdi PROPERTIES TIMEOUT 60 ENVIRONMENT "WXNOTEPAD_DEFAULT_FONTS_GDI=1")
 endif()
-add_test(NAME original_default_fonts_lifecycle COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_default_fonts_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/default_fonts_process.py" "$<TARGET_FILE:default_fonts>")
 set_tests_properties(original_default_fonts_lifecycle PROPERTIES TIMEOUT 180)
 add_editor_test(rendering_settings original_rendering_settings_menu 60)
 if(WIN32)
     target_link_libraries(rendering_settings PRIVATE imm32)
 endif()
-add_test(NAME original_rendering_settings_lifecycle COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_rendering_settings_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/rendering_settings_process.py" "$<TARGET_FILE:rendering_settings>")
 set_tests_properties(original_rendering_settings_lifecycle PROPERTIES TIMEOUT 120)

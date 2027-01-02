@@ -12,7 +12,7 @@ foreach(language 2052 1028)
 endforeach()
 add_dependencies(japanese_korean_encoding wxnotepad_catalogs)
 
-add_test(NAME original_japanese_korean_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_japanese_korean_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/japanese_korean_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/japanese-korean-process")
@@ -39,12 +39,12 @@ else()
     set_tests_properties(original_ruby_perl_tcl_scale2 PROPERTIES TIMEOUT 90
         ENVIRONMENT "GDK_SCALE=2;GDK_DPI_SCALE=1")
 endif()
-add_test(NAME original_ruby_perl_tcl_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_ruby_perl_tcl_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/dynamic_languages_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/dynamic-languages-process")
 set_tests_properties(original_ruby_perl_tcl_process PROPERTIES TIMEOUT 180)
 if(WIN32)
-    add_test(NAME original_ruby_perl_tcl_process_gdi COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_ruby_perl_tcl_process_gdi COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/dynamic_languages_process.py" "$<TARGET_FILE:wxnotepad>" --gdi
         --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/dynamic-languages-process-gdi")
     set_tests_properties(original_ruby_perl_tcl_process_gdi PROPERTIES TIMEOUT 180)
@@ -58,7 +58,7 @@ if(WIN32)
     target_compile_definitions(font_quality PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     target_link_libraries(font_quality PRIVATE imm32)
 endif()
-add_test(NAME original_font_quality_lifecycle COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_font_quality_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/font_quality_process.py" "$<TARGET_FILE:font_quality>")
 set_tests_properties(original_font_quality_lifecycle PROPERTIES TIMEOUT 120)
 if(WIN32)
@@ -95,13 +95,13 @@ foreach(language IN ITEMS 1033 2052 1028)
             ENVIRONMENT "WXNOTEPAD_CSV_LANGUAGE=${language};WXNOTEPAD_CSV_DPI96=1")
     endif()
 endforeach()
-add_test(NAME original_csv_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_csv_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/csv_process.py" "$<TARGET_FILE:wxnotepad>"
-    --cmake-dir "${CMAKE_CURRENT_BINARY_DIR}")
+    --cmake-dir "${CMAKE_BINARY_DIR}")
 set_tests_properties(original_csv_process PROPERTIES TIMEOUT 120)
 if(WIN32)
-    add_test(NAME original_csv_process_gdi COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_csv_process_gdi COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/csv_process.py" "$<TARGET_FILE:wxnotepad>"
-        --cmake-dir "${CMAKE_CURRENT_BINARY_DIR}" --gdi)
+        --cmake-dir "${CMAKE_BINARY_DIR}" --gdi)
     set_tests_properties(original_csv_process_gdi PROPERTIES TIMEOUT 120)
 endif()

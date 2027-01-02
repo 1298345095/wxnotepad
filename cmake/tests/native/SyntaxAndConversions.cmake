@@ -20,12 +20,12 @@ else()
     set_tests_properties(original_swift_zig_scale2 PROPERTIES TIMEOUT 90
         ENVIRONMENT "GDK_SCALE=2;GDK_DPI_SCALE=1")
 endif()
-add_test(NAME original_swift_zig_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_swift_zig_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/swift_zig_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/swift-zig-process")
 set_tests_properties(original_swift_zig_process PROPERTIES TIMEOUT 180)
 if(WIN32)
-    add_test(NAME original_swift_zig_process_gdi COMMAND "${Python3_EXECUTABLE}"
+    add_test(NAME original_swift_zig_process_gdi COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/swift_zig_process.py" "$<TARGET_FILE:wxnotepad>" --gdi
         --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/swift-zig-process-gdi")
     set_tests_properties(original_swift_zig_process_gdi PROPERTIES TIMEOUT 180)
@@ -43,7 +43,7 @@ foreach(language 2052 1028)
         ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
 endforeach()
 add_dependencies(single_byte_encoding wxnotepad_catalogs)
-add_test(NAME original_single_byte_process COMMAND "${Python3_EXECUTABLE}"
+add_test(NAME original_single_byte_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/single_byte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/single-byte-process")

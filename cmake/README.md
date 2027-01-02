@@ -26,19 +26,19 @@ order:
 
 | Group | Tests |
 | --- | --- |
-| `tests/Process.cmake` | Deps probes, process runners, settings lifecycle, diagnostics and localization. |
+| `tests/Process.cmake` | Deps probes, fuzz corpus replay (`tests/fuzz`), process runners, settings lifecycle, diagnostics and localization. |
 | `tests/Application.cmake` | Application commands, document tools, window/menu behavior and file operations. |
 | `tests/Editor.cmake` | Clipboard, encoding, input, text transformations, measurement and rendering. |
 | `tests/SyntaxAndSearch.cmake` | Syntax, folding, completion, file workflows and search. |
-| `tests/NativeRegressions.cmake` | Ordered includes for the native regression groups in `tests/native/`, from rendering and editing through codecs and packaged startup. |
-| Remainder of `Tests.cmake` | Later registrations, including search, settings, platform integration and editor test subdirectories. |
+| `tests/NativeRegressions.cmake` | Ordered includes for the native regression groups in `tests/native/`, from rendering and editing through codecs, search dialogs, platform integration, RTL and boundary checks. |
 
 The CI runner assigns tests to runner partitions using the CTest listing order.
 Private-display sessions use the same order without timing history, or balance
 recorded durations while retaining registration order inside each session.
 Keep the include and registration order stable when moving existing tests.
-The files in `tests/native/` each cover a contiguous part of the original list.
 When splitting a group, keep target setup and test properties together and
 include the pieces in place. Later groups may reuse targets from earlier ones.
-Append new groups at the end of `Tests.cmake` so they follow all existing
-registrations.
+Append new tests at the end of the final group in `tests/NativeRegressions.cmake`
+(or a new `.cmake` file included at its end) rather than creating per-feature
+`add_subdirectory()` stubs under `tests/`. Only `tests/fuzz` stays a subdirectory
+because it also serves as the standalone `WXNOTEPAD_FUZZ_ONLY` entry point.

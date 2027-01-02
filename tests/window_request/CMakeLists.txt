@@ -1,1 +1,0 @@
-add_test(NAME window_request_wire_format COMMAND window_request_test)
