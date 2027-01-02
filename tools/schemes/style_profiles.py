@@ -2,7 +2,6 @@
 
 import argparse
 import codecs
-import hashlib
 import json
 import re
 import sys
@@ -12,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.schemes import update_schemes  # noqa: E402 -- Initialize repo root first.
-from tools.schemes.scheme_data import REVISION, original_scheme, provenance, read_pinned  # noqa: E402 -- Initialize repo root first.
+from tools.schemes.scheme_data import original_scheme, provenance, read_pinned  # noqa: E402 -- Initialize repo root first.
 
 GENERATOR_NAME = "style_profiles.py"
 
@@ -90,17 +89,6 @@ def main():
     (output_root / "src/syntax/generated/style_profiles.h").write_text(header, encoding="utf-8", newline="\n")
     (output_root / "resources").mkdir(exist_ok=True)
     (output_root / "resources/wxnotepad DarkTheme.ini-default").write_bytes(dark)
-    (output_root / "resources/wxnotepad DarkTheme.NOTICE.txt").write_text(
-        "Notepad4 dark style profile\n"
-        "Source: https://github.com/zufuliu/notepad4\n"
-        f"Revision: {REVISION}\n"
-        "Original path: doc/Notepad4 DarkTheme.ini\n"
-        f"Original SHA-256: {hashlib.sha256(dark).hexdigest()}\n"
-        "The original UTF-16LE file is distributed without modification.\n"
-        "Copyright and BSD 3-Clause license: licenses/Notepad4.txt.\n",
-        encoding="utf-8",
-        newline="\n",
-    )
 
 
 if __name__ == "__main__":

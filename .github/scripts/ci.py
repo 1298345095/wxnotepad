@@ -727,9 +727,6 @@ def bundle(cmake_dir, executable, output_root, *, report_dir=None):
     shutil.copy2(
         source_root / "resources/wxnotepad DarkTheme.ini-default", destination / "wxnotepad DarkTheme.ini-default"
     )
-    shutil.copy2(
-        source_root / "resources/wxnotepad DarkTheme.NOTICE.txt", destination / "wxnotepad DarkTheme.NOTICE.txt"
-    )
     symbols = output_root / "symbols"
     if windows:
         for library in directory.glob("*.dll"):

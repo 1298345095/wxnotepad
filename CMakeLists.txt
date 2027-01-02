@@ -44,13 +44,9 @@ add_custom_command(TARGET wxnotepad POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/resources/wxnotepad DarkTheme.ini-default"
         "$<TARGET_FILE_DIR:wxnotepad>/wxnotepad DarkTheme.ini-default"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/resources/wxnotepad DarkTheme.NOTICE.txt"
-        "$<TARGET_FILE_DIR:wxnotepad>/wxnotepad DarkTheme.NOTICE.txt"
     VERBATIM)
 include(cmake/Localization.cmake)
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/resources/wxnotepad DarkTheme.ini-default"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/wxnotepad DarkTheme.NOTICE.txt"
     DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 include(CTest)

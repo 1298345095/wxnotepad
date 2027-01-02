@@ -8,7 +8,6 @@ src/syntax/generated/*_scheme_data.h text eol=lf
 src/document/encoding/mac_cjk_mappings.h text eol=lf
 src/document/encoding/korean_multibyte_mappings.h text eol=lf
 src/document/encoding/chinese_cns_mappings.h text eol=lf
-"resources/wxnotepad DarkTheme.NOTICE.txt" text eol=lf
 "resources/wxnotepad DarkTheme.ini-default" binary
 tests/cjk_codecs/fixtures/cp932_cp949/*.bin binary
 tests/cjk_codecs/fixtures/cp932_cp949/*.utf8 binary
