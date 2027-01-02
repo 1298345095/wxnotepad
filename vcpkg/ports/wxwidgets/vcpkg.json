@@ -17,12 +17,6 @@
       "platform": "!windows & !osx & !ios"
     },
     {
-      "name": "curl",
-      "default-features": false,
-      "platform": "!windows & !osx"
-    },
-    "expat",
-    {
       "name": "gtk3",
       "platform": "!windows & !osx & !ios"
     },
@@ -30,31 +24,8 @@
       "name": "libiconv",
       "platform": "!windows"
     },
-    {
-      "name": "libjpeg-turbo",
-      "platform": "!windows"
-    },
     "libpng",
-    {
-      "name": "libsm",
-      "platform": "!windows & !osx & !ios"
-    },
-    {
-      "name": "libwebp",
-      "platform": "!windows"
-    },
     "nanosvg",
-    "opengl",
-    {
-      "name": "pcre2",
-      "default-features": false,
-      "platform": "!windows"
-    },
-    {
-      "name": "tiff",
-      "default-features": false,
-      "platform": "!windows"
-    },
     {
       "name": "vcpkg-cmake",
       "host": true

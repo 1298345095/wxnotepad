@@ -31,10 +31,14 @@ if(VCPKG_TARGET_IS_WINDOWS AND "webview" IN_LIST FEATURES)
     list(APPEND FEATURE_OPTIONS "-DwxUSE_WEBVIEW_EDGE=ON")
 endif()
 
-# Disable AppIndicator support on Linux for now (remove when we get
-# libayatana-appindicator)
+# Disable unused Linux tray/session-management integrations. The editor uses
+# GIO StatusNotifierItem directly on Linux and does not probe X11 libSM.
 if(VCPKG_TARGET_IS_LINUX)
-    list(APPEND FEATURE_OPTIONS "-DwxUSE_APPINDICATOR=OFF")
+    list(APPEND FEATURE_OPTIONS
+        "-DwxUSE_APPINDICATOR=OFF"
+        "-DwxUSE_TASKBARICON=OFF"
+        "-DwxUSE_DETECT_SM=OFF"
+    )
 endif()
 
 set(OPTIONS_RELEASE "")
@@ -49,11 +53,16 @@ if(VCPKG_TARGET_IS_WINDOWS AND (VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64" OR VC
     )
 endif()
 
-if(VCPKG_TARGET_IS_WINDOWS OR VCPKG_TARGET_IS_OSX)
-    list(APPEND OPTIONS -DwxUSE_WEBREQUEST_CURL=OFF)
-else()
-    list(APPEND OPTIONS -DwxUSE_WEBREQUEST_CURL=ON)
-endif()
+list(APPEND OPTIONS
+    -DwxUSE_WEBREQUEST=OFF
+    -DwxUSE_WEBREQUEST_CURL=OFF
+    -DwxUSE_PROTOCOL=OFF
+    -DwxUSE_PROTOCOL_HTTP=OFF
+    -DwxUSE_PROTOCOL_FTP=OFF
+    -DwxUSE_PROTOCOL_FILE=OFF
+    -DwxUSE_URL=OFF
+    -DwxUSE_FS_INET=OFF
+)
 
 # Prefer copies over symlinks for the wx-config / wxrc install artifacts.
 # On Windows symlinks require admin; on any platform vcpkg expects real files
@@ -89,50 +98,63 @@ if(NOT DEFINED WXWIDGETS_USE_STD_CONTAINERS)
 endif()
 
 # The editor uses its own document model and the original core's regex engine.
-# Retain native printing, lists/trees, standard dialogs and all application art.
+# Retain native printing, lists/trees, standard dialogs, sockets/IPC and all
+# application art while disabling unused codecs, controls and sub-libraries on
+# both Windows and Linux.
+list(APPEND OPTIONS
+    -DwxUSE_GRID=OFF
+    -DwxUSE_DATAVIEWCTRL=OFF
+    -DwxUSE_TREELISTCTRL=OFF
+    -DwxUSE_DOC_VIEW_ARCHITECTURE=OFF
+    -DwxUSE_MDI=OFF
+    -DwxUSE_MDI_ARCHITECTURE=OFF
+    -DwxUSE_GIF=OFF
+    -DwxUSE_PCX=OFF
+    -DwxUSE_TGA=OFF
+    -DwxUSE_IFF=OFF
+    -DwxUSE_PNM=OFF
+    -DwxUSE_ANIMATIONCTRL=OFF
+    -DwxUSE_CALENDARCTRL=OFF
+    -DwxUSE_DATEPICKCTRL=OFF
+    -DwxUSE_TIMEPICKCTRL=OFF
+    -DwxUSE_FINDREPLDLG=OFF
+    -DwxUSE_WIZARDDLG=OFF
+    -DwxUSE_SPLASH=OFF
+    -DwxUSE_JOYSTICK=OFF
+    -DwxUSE_SEARCHCTRL=OFF
+    -DwxUSE_RICHTOOLTIP=OFF
+    # SVG file export is separate from NanoSVG artwork rasterization; AFM font
+    # metrics are unused on both platforms.
+    -DwxUSE_SVG=OFF
+    -DwxUSE_AFM_FOR_POSTSCRIPT=OFF
+    # The editor opens ordinary files. Keep streams and zlib for PNG artwork
+    # and the compressed compatibility tables.
+    -DwxUSE_ZIPSTREAM=OFF
+    -DwxUSE_TARSTREAM=OFF
+    -DwxUSE_ARCHIVE_STREAMS=OFF
+    -DwxUSE_FS_ARCHIVE=OFF
+    -DwxUSE_FS_ZIP=OFF
+    # Disable unused independent wxWidgets sub-libraries on all platforms.
+    -DwxUSE_OPENGL=OFF
+    -DwxUSE_AUI=OFF
+    -DwxUSE_HTML=OFF
+    -DwxUSE_WXHTML_HELP=OFF
+    -DwxUSE_PROPGRID=OFF
+    -DwxUSE_RIBBON=OFF
+    -DwxUSE_RICHTEXT=OFF
+    -DwxUSE_XRC=OFF
+    -DwxUSE_XML=OFF
+    -DwxUSE_DEBUGREPORT=OFF
+)
+
+# wxGTK's wxNativePrintFactory still references wxPostScript* classes before
+# wxGtkPrintFactory registers itself, so keep wxUSE_POSTSCRIPT enabled on Linux.
 if(VCPKG_TARGET_IS_WINDOWS)
-    set(image_codecs OFF)
-    set(regex_library OFF)
     list(APPEND OPTIONS
-        -DwxUSE_GRID=OFF
-        -DwxUSE_DATAVIEWCTRL=OFF
-        -DwxUSE_TREELISTCTRL=OFF
-        -DwxUSE_DOC_VIEW_ARCHITECTURE=OFF
-        -DwxUSE_MDI=OFF
-        -DwxUSE_MDI_ARCHITECTURE=OFF
-        -DwxUSE_GIF=OFF
-        -DwxUSE_PCX=OFF
-        -DwxUSE_TGA=OFF
-        -DwxUSE_IFF=OFF
-        -DwxUSE_PNM=OFF
-        -DwxUSE_ANIMATIONCTRL=OFF
-        -DwxUSE_CALENDARCTRL=OFF
-        -DwxUSE_DATEPICKCTRL=OFF
-        -DwxUSE_TIMEPICKCTRL=OFF
-        -DwxUSE_FINDREPLDLG=OFF
-        -DwxUSE_WIZARDDLG=OFF
-        -DwxUSE_SPLASH=OFF
         -DwxUSE_ACTIVEX=OFF
-        -DwxUSE_JOYSTICK=OFF
-        -DwxUSE_SEARCHCTRL=OFF
-        -DwxUSE_RICHTOOLTIP=OFF
-        # SVG file export and PostScript are separate from SVG artwork and
-        # the Windows native printer path used by the application.
-        -DwxUSE_SVG=OFF
         -DwxUSE_POSTSCRIPT=OFF
-        -DwxUSE_AFM_FOR_POSTSCRIPT=OFF
         -DwxUSE_POSTSCRIPT_ARCHITECTURE_IN_MSW=OFF
-        # The editor opens ordinary files. Keep streams and zlib for PNG
-        # artwork and the compressed compatibility tables.
-        -DwxUSE_ZIPSTREAM=OFF
-        -DwxUSE_TARSTREAM=OFF
-        -DwxUSE_ARCHIVE_STREAMS=OFF
-        -DwxUSE_FS_ARCHIVE=OFF
-        -DwxUSE_FS_ZIP=OFF
     )
-else()
-    set(image_codecs sys)
-    set(regex_library sys)
 endif()
 
 vcpkg_cmake_configure(
@@ -140,15 +162,14 @@ vcpkg_cmake_configure(
     OPTIONS
         ${FEATURE_OPTIONS}
         -DwxUSE_STC=OFF
-        -DwxUSE_REGEX=${regex_library}
+        -DwxUSE_REGEX=OFF
         -DwxUSE_ZLIB=sys
-        -DwxUSE_EXPAT=sys
-        -DwxUSE_LIBJPEG=${image_codecs}
+        -DwxUSE_EXPAT=OFF
+        -DwxUSE_LIBJPEG=OFF
         -DwxUSE_LIBPNG=sys
-        -DwxUSE_LIBTIFF=${image_codecs}
+        -DwxUSE_LIBTIFF=OFF
         -DwxUSE_NANOSVG=sys
-        -DwxUSE_LIBWEBP=${image_codecs}
-        -DwxUSE_GLCANVAS=ON
+        -DwxUSE_LIBWEBP=OFF
         -DwxUSE_LIBGNOMEVFS=OFF
         -DwxUSE_LIBNOTIFY=OFF
         -DwxUSE_STD_STRING_CONV_IN_WXSTRING=${WXWIDGETS_USE_STL}
@@ -167,6 +188,8 @@ vcpkg_cmake_configure(
     MAYBE_UNUSED_VARIABLES
         CMAKE_DISABLE_FIND_PACKAGE_GSPELL
         CMAKE_DISABLE_FIND_PACKAGE_MSPACK
+        PKG_CONFIG_EXECUTABLE
+        PKG_CONFIG_USE_CMAKE_PREFIX_PATH
 )
 
 vcpkg_cmake_install()
@@ -178,9 +201,7 @@ file(REMOVE_RECURSE
     ${CURRENT_PACKAGES_DIR}/debug/lib/cmake
 )
 
-set(tools wxrc)
 if(NOT VCPKG_TARGET_IS_WINDOWS)
-    list(APPEND tools wxrc-3.4)
     file(MAKE_DIRECTORY "${CURRENT_PACKAGES_DIR}/tools/${PORT}")
     file(RENAME "${CURRENT_PACKAGES_DIR}/bin/wx-config" "${CURRENT_PACKAGES_DIR}/tools/${PORT}/wx-config")
     if(NOT VCPKG_BUILD_TYPE)
@@ -188,7 +209,17 @@ if(NOT VCPKG_TARGET_IS_WINDOWS)
         file(RENAME "${CURRENT_PACKAGES_DIR}/debug/bin/wx-config" "${CURRENT_PACKAGES_DIR}/tools/${PORT}/debug/wx-config")
     endif()
 endif()
-vcpkg_copy_tools(TOOL_NAMES ${tools} AUTO_CLEAN)
+set(tools "")
+foreach(tool IN ITEMS wxrc wxrc-3.4)
+    if(EXISTS "${CURRENT_PACKAGES_DIR}/bin/${tool}${VCPKG_TARGET_EXECUTABLE_SUFFIX}")
+        list(APPEND tools "${tool}")
+    endif()
+endforeach()
+if(tools)
+    vcpkg_copy_tools(TOOL_NAMES ${tools} AUTO_CLEAN)
+elseif(VCPKG_LIBRARY_LINKAGE STREQUAL "static" OR NOT VCPKG_TARGET_IS_WINDOWS)
+    file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/bin" "${CURRENT_PACKAGES_DIR}/debug/bin")
+endif()
 
 # do the copy pdbs now after the dlls got moved to the expected /bin folder above
 vcpkg_copy_pdbs()

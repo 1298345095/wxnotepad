@@ -1,32 +1,43 @@
 # Editor dependency profile
 
 This overlay uses the fixed wxWidgets 3.4.0 release, port version 1. It builds on the port from
-vcpkg baseline `55836dcbce712804e23e1dc60eb53d19aee69668` and retains the
-earlier Windows profile, which disables
-JPEG, TIFF, WebP and wxRegEx on Windows and removes their package dependencies.
-The application's regular-expression commands use the pinned Notepad4 core,
-including its standalone Boost.Regex engine, rather than wxRegEx.
+vcpkg baseline `55836dcbce712804e23e1dc60eb53d19aee69668` and applies the
+trimmed editor dependency profile across both Windows and Linux:
 
-Windows also disables the unused wxGrid, wxDataViewCtrl/wxTreeListCtrl and
-Doc/View/MDI frameworks. The application owns its document model, uses one
-document per top-level window, and does not use those controls. wxGridSizer is
-a layout class, independent of the disabled wxGrid table control.
-
-The Windows profile also removes these unused implementations from core/base:
-
-- GIF, PCX, TGA, IFF and PNM image codecs and animation controls.
-- Calendar/date/time pickers, wxFindReplaceDialog, wizards, splash screens,
-  ActiveX containers, joysticks, wxSearchCtrl and rich tooltips.
-- SVG file-export drawing and PostScript/AFM printing. SVG artwork still uses
-  NanoSVG; printing and page setup still use the Windows native printer path.
-- ZIP/TAR streams and archive virtual filesystems. Ordinary file streams and
-  zlib remain available for PNG artwork and compressed compatibility tables.
+- Disables JPEG, TIFF, WebP, wxRegEx, Expat, OpenGL (`wxGLCanvas`),
+  `wxWebRequest` (curl/OpenSSL), `wxProtocol`/`wxURL`/`wxFS_INET`, and removes
+  their package dependencies (`curl`, `expat`, `libjpeg-turbo`, `libsm`,
+  `libwebp`, `opengl`, `pcre2`, `tiff`). The application's regular-expression
+  commands use the pinned Notepad4 core, including its standalone Boost.Regex
+  engine, rather than wxRegEx, and Linux window routing uses `wx::net` sockets
+  and IPC (`wxUSE_SOCKETS`/`wxUSE_IPC`) without `wxWebRequest`.
+- Disables unused independent wxWidgets sub-libraries on all platforms:
+  `wxAUI`, `wxHTML`, `wxPropertyGrid`, `wxRibbon`, `wxRichText`, `wxXRC` (and
+  `wxrc`), `wxXML`, `wxQA` (`wxUSE_DEBUGREPORT`), and `wxGL`.
+- Disables the unused wxGrid, wxDataViewCtrl/wxTreeListCtrl and Doc/View/MDI
+  frameworks. The application owns its document model, uses one document per
+  top-level window, and does not use those controls. wxGridSizer is a layout
+  class, independent of the disabled wxGrid table control.
+- Removes unused core/base implementations:
+  - GIF, PCX, TGA, IFF and PNM image codecs and animation controls.
+  - Calendar/date/time pickers, wxFindReplaceDialog, wizards, splash screens,
+    joysticks, wxSearchCtrl, rich tooltips, and (on Windows) ActiveX containers.
+  - SVG file-export drawing and AFM PostScript font metrics. SVG artwork still
+    uses NanoSVG. Windows also disables PostScript printing; Linux keeps
+    `wxUSE_POSTSCRIPT` enabled because wxGTK's fallback `wxNativePrintFactory`
+    references `wxPostScript*` classes before `wxGtkPrintFactory` registers.
+  - ZIP/TAR streams and archive virtual filesystems. Ordinary file streams and
+    zlib remain available for PNG artwork and compressed compatibility tables.
+  - On Linux, disables `wxUSE_APPINDICATOR`, `wxUSE_TASKBARICON` (the editor
+    uses GIO StatusNotifierItem directly on Linux), and `wxUSE_DETECT_SM`
+    (removes the `libsm`/`libice` X11 session-manager probe dependency).
 
 Native ListCtrl/TreeCtrl, book controls, standard dialogs, PNG/ICO/XPM/SVG art,
-accessibility, IME, clipboard, drag/drop, file watching and both rendering
-technologies remain available. All toolbar images and application icon sizes
-remain available, including artwork reserved for future commands. The wxWidgets
-archive reference, integrity value and upstream patches are preserved.
+accessibility, IME, clipboard, drag/drop, file watching, sockets/IPC and both
+rendering technologies remain available. All toolbar images and application
+icon sizes remain available, including artwork reserved for future commands.
+The wxWidgets archive reference, integrity value and upstream patches are
+preserved.
 
 `deps_retained_capabilities` verifies the disabled options against the selected
 deps' actual headers when `WXNOTEPAD_VERIFY_TRIMMED_DEPS=ON`. It also creates native
@@ -41,10 +52,9 @@ Notepad4 core and retains its Scintilla/Notepad4 notices in `licenses/`.
 wxSTC was not linked into the application or included in its distribution;
 this change reduces deps downloads, compilation and installed deps size.
 
-Linux keeps the upstream options and dependency declarations, including
-`-DwxUSE_APPINDICATOR=OFF` and upstream `wayland-static-xdg-shell.patch`, which
-gives wxWidgets' private xdg-shell protocol objects distinct C symbols so they
-can link with static GDK. The wire protocol names and dynamic Wayland
+Linux retains upstream `wayland-static-xdg-shell.patch`, which gives
+wxWidgets' private xdg-shell protocol objects distinct C symbols so they can
+link with static GDK. The wire protocol names and dynamic Wayland
 system-library boundary are unchanged.
 
 The 3.4.0 release retains the upstream MSW file-watcher fixes

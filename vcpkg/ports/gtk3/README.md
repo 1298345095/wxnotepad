@@ -13,6 +13,12 @@ same registry and no longer depend on a deps module path. Shared GTK builds keep
 upstream module loading and the configured backends and their dependencies are
 unchanged.
 
+Local port version 5 narrows GTK3's `gdk-pixbuf` dependency (host and target) to
+`png` only (`default-features: false`), paired with the matching root `vcpkg.json`
+declaration so vcpkg omits the built-in JPEG and TIFF loaders and their
+`libjpeg-turbo` / `tiff` dependencies. Application artwork and GTK resources use
+PNG and SVG.
+
 An asynchronous symbolic-icon query can outlive an individual pathbar button in
 the native file chooser. The patch cancels that request at button destruction,
 before child images are destroyed, and retains the cancellation token until its
