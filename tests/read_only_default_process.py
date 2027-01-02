@@ -23,23 +23,23 @@ def check(source, installed_directory=None):
                 native = ctypes.create_unicode_buffer(32768)
                 local_app_data = 0x1C
                 assert ctypes.windll.shell32.SHGetFolderPathW(None, local_app_data, None, 0, native) == 0
-                config_folder = Path(native.value) / "Notepad4"
-                assert not (config_folder / "Notepad4.ini").exists(), (
+                config_folder = Path(native.value) / "wxnotepad"
+                assert not (config_folder / "wxnotepad.ini").exists(), (
                     "installed Windows tests require an isolated profile"
                 )
                 if not config_folder.exists():
                     config_folder.mkdir(parents=True)
                     stack.callback(config_folder.rmdir)
-                stack.callback((config_folder / "Notepad4.ini").unlink, missing_ok=True)
+                stack.callback((config_folder / "wxnotepad.ini").unlink, missing_ok=True)
             else:
                 environment["XDG_CONFIG_HOME"] = str(root / "config")
-                config_folder = root / "config" / "Notepad4"
+                config_folder = root / "config" / "wxnotepad"
                 config_folder.mkdir(parents=True)
         executable = binary_folder / source.name
         shutil.copy2(source, executable)
         if (source.parent / "locale").is_dir():
             shutil.copytree(source.parent / "locale", binary_folder / "locale")
-        config = config_folder / "Notepad4.ini"
+        config = config_folder / "wxnotepad.ini"
         cases = [
             (raw, expected, 1033, "exit")
             for raw, expected in [

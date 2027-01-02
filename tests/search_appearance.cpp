@@ -161,7 +161,7 @@ public:
             EditorFrame* frame = nullptr;
             try {
                 TestFiles::TemporaryRoot cleanup;
-                const auto path = TestFiles::Filename(cleanup.Path() / "Notepad4.ini");
+                const auto path = TestFiles::Filename(cleanup.Path() / "wxnotepad.ini");
                 WriteSettings(path);
                 SettingsStore settings(path);
                 frame = new EditorFrame(&settings);

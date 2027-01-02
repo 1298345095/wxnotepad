@@ -616,7 +616,7 @@ public:
 #ifdef WXNOTEPAD_TEST_DIRECTORY_LOAD_ORDER
         directoryLoadOrder_ = std::make_unique<NativeDialogs::DirectoryLoadOrder>();
 #endif
-        settings_ = std::make_unique<SettingsStore>(Name(Root() / "Notepad4.ini"));
+        settings_ = std::make_unique<SettingsStore>(Name(Root() / "wxnotepad.ini"));
         std::println(stderr, "phase: constructing frame");
         std::fflush(stderr);
         auto* frame = new EditorFrame(settings_.get());

@@ -349,7 +349,8 @@ class CssSqlApp final : public wxApp {
 public:
     bool OnInit() override {
         wxInitAllImageHandlers();
-        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory("Notepad4.ini")));
+        settings_ =
+            std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory("wxnotepad.ini")));
         settings_->values = OriginalSettings{};
         settings_->values.wordWrap = false;
         settings_->values.warnLineEndings = false;

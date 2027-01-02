@@ -611,7 +611,7 @@ void CheckSharedStyleDestination() {
     namespace fs = std::filesystem;
     const auto folder = TestFiles::TemporaryDirectory("shared-theme");
     fs::create_directory(folder);
-    const auto profile = folder / "Notepad4 DarkTheme.ini";
+    const auto profile = folder / "wxnotepad DarkTheme.ini";
     const auto check = [&](const fs::path& main, bool switchTheme) {
         const auto path = TestFiles::Filename(main);
         WriteSettings(path, "[Styles]\nStyleTheme=1\n[Unrelated]\nKeep=original\n");

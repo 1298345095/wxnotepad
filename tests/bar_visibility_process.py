@@ -16,14 +16,14 @@ with ExitStack() as stack:
     installed = os.environ.get("WXNOTEPAD_TEST_INSTALLED_DIRECTORY")
     if installed:
         executable_folder = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=installed)))
-        config_folder = folder / "native-config" / "Notepad4"
+        config_folder = folder / "native-config" / "wxnotepad"
         config_folder.mkdir(parents=True)
     executable = executable_folder / source.name
     shutil.copy2(source, executable)
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
     if installed:
         environment["XDG_CONFIG_HOME"] = str(folder / "native-config")
-    ini = config_folder / "Notepad4.ini"
+    ini = config_folder / "wxnotepad.ini"
 
     def run(menu, status, toolbar=True, action="keep", policy="exit"):
         result = subprocess.run(

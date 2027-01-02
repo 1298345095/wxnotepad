@@ -16,7 +16,7 @@ public:
         const int language = argc > 4 ? wxAtoi(argv[4]) : 1033;
         AppLocalization::Initialize(static_cast<uint16_t>(language));
         settings_ =
-            std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory() / "Notepad4.ini"));
+            std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory() / "wxnotepad.ini"));
         auto* frame = new EditorFrame(settings_.get());
         frame->ShowWithoutActivating();
         NativeKeys::AfterPresentation(frame, [this, frame, language](bool ready) {

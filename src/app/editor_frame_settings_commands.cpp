@@ -500,7 +500,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
 #ifdef __WXMSW__
     advanced->AppendSeparator();
     const int systemIntegration = wxWindow::NewControlId();
-    // TRANSLATORS: Original System Integration entry precedes Open Notepad4.ini.
+    // TRANSLATORS: Original System Integration entry precedes Open wxnotepad.ini.
     advanced->Append(systemIntegration, _("&System Integration..."));
     Bind(
         wxEVT_MENU,
@@ -514,8 +514,8 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
         if (advanced->GetMenuItemCount()) advanced->AppendSeparator();
 #endif
         const int openConfiguration = wxWindow::NewControlId();
-        // TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep Notepad4.ini literal.
-        advanced->Append(openConfiguration, _("&Open Notepad4.ini") + "\tCtrl+F7");
+        // TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep wxnotepad.ini literal.
+        advanced->Append(openConfiguration, _("&Open wxnotepad.ini") + "\tCtrl+F7");
         Bind(
             wxEVT_MENU,
             [this](wxCommandEvent&) {

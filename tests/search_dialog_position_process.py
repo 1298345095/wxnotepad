@@ -8,7 +8,7 @@ from pathlib import Path
 
 executable = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(prefix="wxnotepad-search-position-") as name:
-    config = Path(name) / "Notepad4.ini"
+    config = Path(name) / "wxnotepad.ini"
     config.write_text(
         "[Settings]\nSelectOption=0\nSaveSettings=0\n"
         "[Window Position 1x1]\nFindReplaceDlgPosX=10000\nFindReplaceDlgPosY=-10000\n"

@@ -26,7 +26,7 @@ def defaults_and_source(args):
         executable = bundle_application(
             args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
         )
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         records = []
         for language, preference, restart, new_window in LANGUAGES:
             for page, setting, alias, source, _ in CODECS:
@@ -122,7 +122,7 @@ def inverse_current(args):
         executable = bundle_application(
             args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
         )
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         records = []
         for page, _, alias, source, _ in CODECS:
             for transition, caption in (("new-window", "Open in New Window"), ("restart", "Restart")):

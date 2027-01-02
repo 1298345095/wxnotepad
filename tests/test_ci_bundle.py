@@ -56,8 +56,8 @@ class DistributionBundle(unittest.TestCase):
     def check_contents(self, executable, triplet):
         destination = self.work / "artifact"
         self.assertEqual(
-            (destination / "Notepad4 DarkTheme.ini-default").read_bytes(),
-            (ROOT / "resources/Notepad4 DarkTheme.ini-default").read_bytes(),
+            (destination / "wxnotepad DarkTheme.ini-default").read_bytes(),
+            (ROOT / "resources/wxnotepad DarkTheme.ini-default").read_bytes(),
         )
         for relative, content in self.catalogs.items():
             self.assertEqual((destination / "locale" / relative).read_bytes(), content)

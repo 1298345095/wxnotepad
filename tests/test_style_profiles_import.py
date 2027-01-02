@@ -135,7 +135,7 @@ constexpr const char DarkProfile[] = R"NP4({self.dark_text})NP4";
                 self.assertEqual(header, self.expected_header())
                 self.assertEqual(dark, expected_dark)
 
-    def test_cli_writes_generated_files_and_notice_hash_for_distributed_bytes(self):
+    def test_cli_writes_generated_files_for_distributed_bytes(self):
         with tempfile.TemporaryDirectory(prefix="style profile output ") as temporary:
             root = Path(temporary)
             (root / "src/syntax/generated").mkdir(parents=True)
@@ -147,22 +147,9 @@ constexpr const char DarkProfile[] = R"NP4({self.dark_text})NP4";
             self.assertEqual(
                 (root / "src/syntax/generated/style_profiles.h").read_bytes(), self.expected_header().encode("utf-8")
             )
-            distributed = (root / "resources/Notepad4 DarkTheme.ini-default").read_bytes()
+            distributed = (root / "resources/wxnotepad DarkTheme.ini-default").read_bytes()
             self.assertEqual(distributed[:2], codecs.BOM_UTF16_LE)
             self.assertEqual(distributed[2:].decode("utf-16le"), self.dark_text.replace("\n", "\r\n"))
-            notice = (root / "resources/Notepad4 DarkTheme.NOTICE.txt").read_bytes()
-            self.assertEqual(
-                notice,
-                (
-                    "Notepad4 dark style profile\n"
-                    "Source: https://github.com/zufuliu/notepad4\n"
-                    "Revision: 35f165be2a32f5942772b088b9b991f633bfd676\n"
-                    "Original path: doc/Notepad4 DarkTheme.ini\n"
-                    f"Original SHA-256: {hashlib.sha256(distributed).hexdigest()}\n"
-                    "The original UTF-16LE file is distributed without modification.\n"
-                    "Copyright and BSD 3-Clause license: licenses/Notepad4.txt.\n"
-                ).encode("utf-8"),
-            )
 
 
 if __name__ == "__main__":

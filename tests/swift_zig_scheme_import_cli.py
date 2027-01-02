@@ -45,8 +45,7 @@ with tempfile.TemporaryDirectory() as directory:
     )
     for relative in [
         "src/syntax/generated/style_profiles.h",
-        "resources/Notepad4 DarkTheme.ini-default",
-        "resources/Notepad4 DarkTheme.NOTICE.txt",
+        "resources/wxnotepad DarkTheme.ini-default",
     ]:
         assert (Path(directory) / relative).read_bytes() == (ROOT / relative).read_bytes(), relative
     profiles = (Path(directory) / "src/syntax/generated/style_profiles.h").read_text(encoding="utf-8")

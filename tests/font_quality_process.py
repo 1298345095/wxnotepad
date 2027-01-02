@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-font-quality-") as directory:
     executable = folder / source.name
     shutil.copy2(source, executable)
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-    ini = folder / "Notepad4.ini"
+    ini = folder / "wxnotepad.ini"
 
     def run(expected, action="keep", explicit=False):
         result = subprocess.run(

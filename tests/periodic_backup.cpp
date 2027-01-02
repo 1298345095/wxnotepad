@@ -377,7 +377,7 @@ void RetentionAndBoundaries(EditorFrame& frame, SettingsStore& store, const fs::
                                                                                            {"0.125", 125}}}) {
         SetOptions(frame, true, false, seconds);
         Require(store.Save(true), "boundary settings save normally");
-        const auto data = TestFiles::Bytes(root / "Notepad4.ini");
+        const auto data = TestFiles::Bytes(root / "wxnotepad.ini");
         const wxString saved(data.data(), wxMBConvUTF16LE(), data.size());
         Require(saved.Contains(wxString::Format("AutoSavePeriod=%d", milliseconds)),
                 "defined float-second boundary preserves original truncation and signed INI bits");
@@ -523,7 +523,7 @@ fs::path Fallback(const fs::path& root) {
 #else
     const auto directory = root / "xdg";
 #endif
-    return directory / "Notepad4" / "AutoSave";
+    return directory / "wxnotepad" / "AutoSave";
 }
 void UntitledAndFallback(EditorFrame& frame, const fs::path& root) {
     Require(frame.NewDocument(), "creates clean untitled fixture");
@@ -642,7 +642,7 @@ public:
     bool OnInit() override {
         static const PeriodicFixtureRoot fixture;
         const auto& root = fixture.Path();
-        const auto ini = root / "Notepad4.ini";
+        const auto ini = root / "wxnotepad.ini";
 #ifndef __WXMSW__
         wxSetEnv("XDG_DATA_HOME", TestFiles::Filename(root / "xdg"));
 #endif

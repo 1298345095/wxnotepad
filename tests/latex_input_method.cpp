@@ -357,7 +357,7 @@ void Toggle(EditorFrame* frame, int id, bool enabled) {
 class LatexApp final : public wxApp {
 public:
     bool OnInit() override {
-        const auto config = TestFiles::TemporaryDirectory("Notepad4.ini");
+        const auto config = TestFiles::TemporaryDirectory("wxnotepad.ini");
         constexpr auto OriginalSettings = "[Settings]\nSaveSettings=0\nLaTeXInputMethod=0\nAutoCFillUpMask=13\n";
         TestFiles::WriteBytes(config, OriginalSettings);
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(config));

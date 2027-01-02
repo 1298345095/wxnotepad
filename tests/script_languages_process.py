@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix="script-languages-") as name:
     executable = bundle_application(
         args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
     )
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     restart = automatic = None
     captions = {
         "en": ["Batch File", "PowerShell Script", "AutoHotkey Script"],

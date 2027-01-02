@@ -24,7 +24,7 @@ class TrayFailureEvidence(unittest.TestCase):
             executable = directory / "bundle/artifact/wxnotepad"
             executable.parent.mkdir(parents=True)
             shutil.copy2(sys.executable, executable)
-            (executable.parent / "Notepad4.ini").write_bytes(b"[Settings]\nMinimizeToTray=1\n")
+            (executable.parent / "wxnotepad.ini").write_bytes(b"[Settings]\nMinimizeToTray=1\n")
             original.append(executable)
             raise error
 
@@ -45,7 +45,7 @@ class TrayFailureEvidence(unittest.TestCase):
             original = self.run_failed_fixture(report, AssertionError("tray child exit must be zero"))
             retained = COLLECTOR.crash_executable(original, report)
             self.assertEqual(retained.read_bytes(), Path(sys.executable).read_bytes())
-            self.assertEqual((retained.parent / "Notepad4.ini").read_bytes(), b"[Settings]\nMinimizeToTray=1\n")
+            self.assertEqual((retained.parent / "wxnotepad.ini").read_bytes(), b"[Settings]\nMinimizeToTray=1\n")
 
     def test_capture_failure_keeps_the_original_assertion(self):
         with tempfile.TemporaryDirectory() as name:

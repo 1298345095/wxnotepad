@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-selection-options-") as name:
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
     for option in (None, 0, 1, 8, 2, 4, 15, 31, -1):
         setting = "" if option is None else f"SelectOption={option}\n"
-        (folder / "Notepad4.ini").write_text("[Settings]\nWordWrap=0\n" + setting, encoding="utf-16")
+        (folder / "wxnotepad.ini").write_text("[Settings]\nWordWrap=0\n" + setting, encoding="utf-16")
         result = subprocess.run(
             [str(executable), str(15 if option is None else option)],
             env=environment,

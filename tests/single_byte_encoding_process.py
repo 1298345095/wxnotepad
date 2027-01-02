@@ -71,7 +71,7 @@ def run(args, *, source_current_child_eol=None):
         executable = bundle_application(
             args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
         )
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         records = []
         for code, preference, restart, new_window in LANGUAGES:
             for page, _, source, text, _ in CODECS:

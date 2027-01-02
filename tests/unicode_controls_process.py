@@ -30,7 +30,7 @@ def main():
         if (source.parent / "locale").exists():
             shutil.copytree(source.parent / "locale", folder / "locale")
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         source_file = folder / "controls.txt"
         original = ("A\u2060B\u200eC " + "a\u2060b " * 120).encode()
         source_file.write_bytes(original)

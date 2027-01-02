@@ -26,7 +26,7 @@ class ShebangFailureEvidence(unittest.TestCase):
         expected = {
             "state": b"sequence\t4\nbackend\tGdkWaylandDisplay\n",
             "command": b"5\nmenu\n20001\n",
-            "Notepad4.ini": b"[Styles]\nAutoSelect=1suffix\n",
+            "wxnotepad.ini": b"[Styles]\nAutoSelect=1suffix\n",
             "script": b"#!/usr/bin/env python3\r\nreturn 42\n",
             "native-wait-123-1.json": b'{"expected":"Select Scheme","windows":[]}',
             "native-wait-123-1.scene.txt": b"Owned failing Weston scene\n",

@@ -22,7 +22,7 @@ def main():
         probe = folder / probe_source.name
         shutil.copy2(probe_source, probe)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        seed = folder / "Notepad4.ini-default"
+        seed = folder / "wxnotepad.ini-default"
         seed.write_text(
             english_settings(
                 "[Settings]\nSaveRecentFiles=65\nSaveSettings=0\nUnrelatedSetting=keep\n[Styles]\nUnrelatedStyle=keep\n"
@@ -34,7 +34,7 @@ def main():
         app = Application(executable, folder, environment, first)
         try:
             app.close()
-            saved = (folder / "Notepad4.ini").read_text(encoding="utf-16")
+            saved = (folder / "wxnotepad.ini").read_text(encoding="utf-16")
             assert "[Recent Files]" in saved and "first.txt" in saved, saved
             assert (
                 "SaveRecentFiles=65" in saved and "UnrelatedSetting=keep" in saved and "UnrelatedStyle=keep" in saved
@@ -46,7 +46,7 @@ def main():
 
         def history():
             document = configparser.ConfigParser(interpolation=None)
-            document.read(folder / "Notepad4.ini", encoding="utf-16")
+            document.read(folder / "wxnotepad.ini", encoding="utf-16")
             return [
                 Path(value.removeprefix('"').removesuffix('"').replace("\\", os.sep)).name
                 for value in document["Recent Files"].values()
@@ -84,7 +84,7 @@ def main():
             spaced = folder / "report "
             spaced.write_bytes(b"trailing-space document")
             (folder / "report").write_bytes(b"different unspaced document")
-            ini = folder / "Notepad4.ini"
+            ini = folder / "wxnotepad.ini"
             ini.write_text(
                 english_settings("[Settings]\nSaveSettings=0\nSaveRecentFiles=65\n[Recent Files]\n01=report \n"),
                 encoding="utf-16",
@@ -133,7 +133,7 @@ def main():
             first_process.stop()
             second_process.stop()
         print("PASS: restart and sequential closes preserve each process's additions with original MergeSave order")
-        ini = folder / "Notepad4.ini"
+        ini = folder / "wxnotepad.ini"
         ini.write_text(
             english_settings(f"[Settings]\nSaveSettings=0\nUnrelatedSetting=keep\n[Recent Files]\n01={first}\n"),
             encoding="utf-16",

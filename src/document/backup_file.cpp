@@ -50,7 +50,7 @@ wxString DefaultBackupDirectory() {
         directory.AppendDir("share");
     }
 #endif
-    directory.AppendDir("Notepad4");
+    directory.AppendDir("wxnotepad");
     directory.AppendDir("AutoSave");
     return directory.GetPath();
 }

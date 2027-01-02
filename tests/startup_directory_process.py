@@ -53,7 +53,7 @@ def choose_file(dialogs, app, window, target):
 
 
 def routed_directory(executable, root):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     env = environment(executable, root / "children")
     dialogs = Dialogs(root / "dialogs")
     directory = root / "directory 中文😀"

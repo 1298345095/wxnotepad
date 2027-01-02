@@ -34,12 +34,12 @@ def main():
             executable_folder = Path(
                 stack.enter_context(tempfile.TemporaryDirectory(prefix="新窗口 ", dir=args.installed_directory))
             )
-            config_folder = folder / "user config 中文" / "Notepad4"
+            config_folder = folder / "user config 中文" / "wxnotepad"
             config_folder.mkdir(parents=True)
             environment["XDG_CONFIG_HOME"] = str(config_folder.parent)
         executable = executable_folder / source.name
         shutil.copy2(source, executable)
-        (config_folder / "Notepad4.ini").write_text(
+        (config_folder / "wxnotepad.ini").write_text(
             english_settings("[Settings]\nSaveSettings=0\nWordWrap=0\nWarnLineEndings=0\n"), encoding="utf-16"
         )
         (folder / "parent.txt").write_text("parent document", encoding="utf-16")

@@ -29,7 +29,7 @@ public:
         initiallyInline_ = argc > 2 ? wxAtoi(argv[2]) != 0 : true;
         language_ = argc > 3 ? wxAtoi(argv[3]) : 1033;
         AppLocalization::Initialize(static_cast<uint16_t>(language_));
-        const auto configuration = TestFiles::TemporaryDirectory() / "Notepad4.ini";
+        const auto configuration = TestFiles::TemporaryDirectory() / "wxnotepad.ini";
         std::ofstream(configuration) << "[Settings]" << std::endl
                                      << "SaveSettings=0" << std::endl
                                      << "UseInlineIME=" << initiallyInline_ << std::endl

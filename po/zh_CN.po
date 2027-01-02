@@ -675,15 +675,15 @@ msgstr "打开收藏夹(&O)...\tAlt+I"
 msgid "&Open File, Folder, Link, etc."
 msgstr "打开文件、文件夹、链接等(&O)"
 
-#. TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep Notepad4.ini literal.
-#: src/app/editor_frame_settings_commands.cpp
-msgid "&Open Notepad4.ini"
-msgstr "打开 Notepad4.ini(&O)"
-
 #. TRANSLATORS: Original IDM_TRAY_RESTORE; the tray's first action.
 #: src/app/tray_icon.cpp
 msgid "&Open wxnotepad"
 msgstr "打开 wxnotepad(&O)"
+
+#. TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep wxnotepad.ini literal.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Open wxnotepad.ini"
+msgstr "打开 wxnotepad.ini(&O)"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDM_FILE_OPEN.
 #: src/app/editor_frame_commands.cpp
@@ -929,7 +929,7 @@ msgstr "选择语法高亮(&S)...\tF12"
 msgid "&System"
 msgstr "跟随系统(&S)"
 
-#. TRANSLATORS: Original System Integration entry precedes Open Notepad4.ini.
+#. TRANSLATORS: Original System Integration entry precedes Open wxnotepad.ini.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&System Integration..."
 msgstr "系统集成(&S)..."
@@ -2155,7 +2155,8 @@ msgid "Could not apply system integration settings: %s"
 msgstr "无法应用系统集成设置：%s"
 
 #. TRANSLATORS: The file or clipboard text was loaded but the requested output encoding could not be applied.
-#: src/app/new_window.cpp
+#: src/app/editor_frame.cpp src/app/new_window.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "Could not apply the requested document encoding."
 msgstr "无法应用指定的文档编码。"
 
@@ -2285,7 +2286,7 @@ msgstr "无法打开目标"
 msgid "Could not open the containing folder."
 msgstr "无法打开所在文件夹。"
 
-#: src/document/document_file.cpp
+#: src/document/document_file.cpp src/document/document_session.cpp
 msgid "Could not open the destination for writing."
 msgstr "无法打开目标文件以写入。"
 
@@ -2972,7 +2973,17 @@ msgid ""
 "Style properties can be copied using copy and paste or drag and drop.\n"
 "\n"
 "Preview applies the settings to the document. Cancel restores the original styles."
-msgstr "文件扩展名必须由分号 (;) 分隔\n\n样式格式：\n    font:Name; size:[+|-]nn.mm; weight:nnn; bold; italic;\n    underline; strike; overline; charset:dd; locale:Name;\n    fore:#RRGGBB; back:#RRGGBB; alpha:aa; outline:aa; eolfilled;\n\n样式属性可以用复制粘贴或拖放来复制。\n\n预览将设置应用到文档。取消将恢复原来的样式。"
+msgstr ""
+"文件扩展名必须由分号 (;) 分隔\n"
+"\n"
+"样式格式：\n"
+"    font:Name; size:[+|-]nn.mm; weight:nnn; bold; italic;\n"
+"    underline; strike; overline; charset:dd; locale:Name;\n"
+"    fore:#RRGGBB; back:#RRGGBB; alpha:aa; outline:aa; eolfilled;\n"
+"\n"
+"样式属性可以用复制粘贴或拖放来复制。\n"
+"\n"
+"预览将设置应用到文档。取消将恢复原来的样式。"
 
 #. TRANSLATORS: IDS_PRINT_HEADER choice: show the filename and current date without the time.
 #: src/app/dialogs/print_page_setup_dialog.cpp

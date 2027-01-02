@@ -37,7 +37,7 @@ def run(args):
     committed.write_bytes(COMMIT_BYTES[args.inline_mode])
     document = args.evidence / "mixed.txt"
     document.write_bytes(ORIGINAL_BYTES)
-    config = args.evidence / "Notepad4.ini"
+    config = args.evidence / "wxnotepad.ini"
     config.write_text(
         "[Settings]\nSaveSettings=0\nWarnLineEndings=0\nFileWatchingMode=0\nWordWrap=0\nEscFunction=0\n"
         f"RenderingTechnology={args.technology}\nBidirectional=1\nEditLayoutRTL=0\nUseInlineIME={args.inline_mode}\n"

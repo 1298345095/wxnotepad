@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-engine-settings-") as name:
     executable = folder / source.name
     shutil.copy2(source, executable)
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-    config = folder / "Notepad4.ini"
+    config = folder / "wxnotepad.ini"
     # 512 is an unrelated retained bit in each packed field; 880 adds the
     # original WordStart16, DotAll256 and submitted POSIX96 identities.
     seed = (

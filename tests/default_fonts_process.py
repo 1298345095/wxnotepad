@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-fonts-") as temporary:
     executable = folder / source.name
     shutil.copy2(source, executable)
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-    ini = folder / "Notepad4.ini"
+    ini = folder / "wxnotepad.ini"
     sample = folder / "font.py"
     sample.write_text("print('字体')\n", encoding="utf-8")
     code = "font:$(Code); size:14; weight:600; italic; overline; locale:zh-CN; fore:#123456; back:#EEEEDD; alpha:77; outline:99; case:U; custom:保留"

@@ -28,7 +28,7 @@ def run(args):
         executable = bundle_application(
             args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
         )
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         records = []
         for language, preference, restart, new_window in LANGUAGES:
             for case in (row for row in OBSERVATIONS if row["kind"] == "unicode-current"):

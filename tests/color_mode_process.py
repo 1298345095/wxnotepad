@@ -60,7 +60,7 @@ def basic(fixture):
             assert document.read_bytes() == original, "Color modes preserve actual saved document bytes"
             record(fixture, name, app)
             capture(fixture, app, name)
-        assert not fixture.config.with_name("Notepad4 DarkTheme.ini").exists(), "Selection needs no user Dark file"
+        assert not fixture.config.with_name("wxnotepad DarkTheme.ini").exists(), "Selection needs no user Dark file"
         previous = {path.name for path in fixture.observation.iterdir()}
         before = fixture.config.read_bytes()
         app.choose(menu_id(app.state, "New Window"))
@@ -139,7 +139,7 @@ def startup_refusal(fixture):
         encoding="utf-16",
         newline="\r\n",
     )
-    dark = fixture.config.with_name("Notepad4 DarkTheme.ini")
+    dark = fixture.config.with_name("wxnotepad DarkTheme.ini")
     dark.write_text(
         "[Global Styles]\nDefault Code Style=font:$(Code); size:14; fore:#D4D4D4; back:#1E1E1E\n",
         encoding="utf-16",

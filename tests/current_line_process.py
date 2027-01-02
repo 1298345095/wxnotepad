@@ -27,9 +27,9 @@ def main():
         config_folder = folder
         if args.installed_directory:
             environment["XDG_CONFIG_HOME"] = str(folder / "config")
-            config_folder = folder / "config" / "Notepad4"
-        config = config_folder / "Notepad4.ini"
-        seed = binary_folder / "Notepad4.ini-default"
+            config_folder = folder / "config" / "wxnotepad"
+        config = config_folder / "wxnotepad.ini"
+        seed = binary_folder / "wxnotepad.ini-default"
         seed.write_text(
             english_settings(
                 "; keep comment\n[Settings]\nSaveSettings=0\nHighlightCurrentLine=11suffix\n"

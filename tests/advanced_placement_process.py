@@ -139,7 +139,7 @@ class Fixture:
         shutil.copy2(executable, self.executable)
         if (executable.parent / "locale").exists():
             shutil.copytree(executable.parent / "locale", root / "locale")
-        self.config = root / "Notepad4.ini"
+        self.config = root / "wxnotepad.ini"
         self.configuration()
         self.sample = root / "document.txt"
         self.original = "placement preserves 文档😀\r\nsecond line\n".encode()

@@ -19,7 +19,7 @@ def main():
         folder = Path(name)
         executable = folder / source.name
         shutil.copy2(source, executable)
-        (folder / "Notepad4.ini").write_text(
+        (folder / "wxnotepad.ini").write_text(
             "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n", encoding="utf-16"
         )
         document = folder / "numeric-menu.txt"

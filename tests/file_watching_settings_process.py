@@ -47,7 +47,7 @@ def main():
             folder = Path(name)
             executable = folder / source.name
             shutil.copy2(source, executable)
-            configuration = folder / "Notepad4.ini"
+            configuration = folder / "wxnotepad.ini"
             text = "[Settings]\nUnrelatedSetting=keep\n[Settings2]\nUnrelatedTimer=keep\n"
             if (interval, delay) != (1000, 1000):
                 text = (
@@ -81,7 +81,7 @@ def main():
         folder = Path(name)
         executable = folder / source.name
         shutil.copy2(source, executable)
-        (folder / "Notepad4.ini").write_text(
+        (folder / "wxnotepad.ini").write_text(
             english_settings("[Settings2]\nFileCheckInterval=20\nAutoReloadTimeout=50\n"), encoding="utf-16"
         )
         fixture = folder / "startup.txt"

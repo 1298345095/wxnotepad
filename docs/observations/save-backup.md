@@ -9,10 +9,10 @@ name, encoding, save point, selection, history, Recent Files or file watching.
 The command adapts the manual `FileSaveFlag_SaveAlways` branch of
 `AutoSave_DoWork` and `AutoSave_GetDefaultFolder` from Notepad4 at
 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`. See `licenses/Notepad4.txt`.
-The default directory is `Notepad4/AutoSave` under Windows LocalAppData; if
+The default directory is `wxnotepad/AutoSave` under Windows LocalAppData; if
 Windows cannot resolve LocalAppData, use the executable's `AutoSave` child.
-Linux maps that directory to `$XDG_DATA_HOME/Notepad4/AutoSave`, or
-`$HOME/.local/share/Notepad4/AutoSave`. Portable INI placement is independent.
+Linux maps that directory to `$XDG_DATA_HOME/wxnotepad/AutoSave`, or
+`$HOME/.local/share/wxnotepad/AutoSave`. Portable INI placement is independent.
 On Linux, manual and automatic backups request mode `0600` at creation.
 Writing a backup and using **Open Folder** both request mode `0700` for a
 new recovery directory. Existing directories keep their permissions.

@@ -75,7 +75,7 @@ def publisher(executable, folder):
 
 
 def startup(executable, peer, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
     with publisher(peer, root / "publisher") as offer:
         offer("utility-offer", "中文😀\nsecond")
         app = Process(executable, root / "empty", environment(executable, root / "children"), arguments=("-c",))
@@ -167,7 +167,7 @@ def saved_history(app, destination, original, expected, caret=None):
 
 
 def files(executable, peer, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
     prefixes = ("/", "-", "--") if sys.platform == "win32" else ("-", "--")
     # Literal UTF-8 results from the pinned original native observations.
     samples = (
@@ -244,7 +244,7 @@ def files(executable, peer, root):
 
 
 def ordering(executable, peer, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
     target = root / "target.txt"
     target.write_bytes(b"alpha")
     with publisher(peer, root / "publisher") as offer:
@@ -290,7 +290,7 @@ def ordering(executable, peer, root):
 
 
 def routing(executable, peer, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
     target = root / "target.txt"
     target.write_bytes(b"alpha")
     env = environment(executable, root / "children")
@@ -341,7 +341,7 @@ def dispatch(executable, peer, root):
     backend = ""
     with publisher(peer, root / "publisher") as offer:
         for code, language in (("en", 1033), ("zh_CN", 2052), ("zh_TW", 1028)):
-            before = settings(executable.parent / "Notepad4.ini", language, "AutoIndent=1\nDefaultEncoding=3\n")
+            before = settings(executable.parent / "wxnotepad.ini", language, "AutoIndent=1\nDefaultEncoding=3\n")
             targets = [root / f"{code}-{index}.txt" for index in range(2)]
             targets[0].write_bytes(b"first")
             targets[1].write_bytes(b"second")
@@ -366,7 +366,7 @@ def dispatch(executable, peer, root):
                         b"first\r\nonce\r\n" if target == targets[0] else b"second\r\nonce\r\n",
                     )
             assert [target.read_bytes() for target in targets] == [b"first", b"second"]
-            assert (executable.parent / "Notepad4.ini").read_bytes() == before
+            assert (executable.parent / "wxnotepad.ini").read_bytes() == before
             title, fragment = {
                 "en": (
                     "Command Line Help",
@@ -409,7 +409,7 @@ def dispatch(executable, peer, root):
                     original = b"first" if target == targets[0] else b"second"
                     saved_history(app, root / (target.stem + "-empty-saved.txt"), original, original + b"\r\n\r\n")
             assert [target.read_bytes() for target in targets] == [b"first", b"second"]
-            assert (executable.parent / "Notepad4.ini").read_bytes() == before
+            assert (executable.parent / "wxnotepad.ini").read_bytes() == before
     print(
         "PASS: two-file parent exits, independent children import exactly once and preserve history/config in three locales"
     )
@@ -420,7 +420,7 @@ def dispatch(executable, peer, root):
 
 def maximum_dispatch(executable, peer, root):
     root.mkdir()
-    settings(executable.parent / "Notepad4.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
     targets = [root / f"source-{index}.txt" for index in range(MAXIMUM_STARTUP_FILES)]
     for target in targets:
         target.write_bytes(b"second")
@@ -439,7 +439,7 @@ def maximum_dispatch(executable, peer, root):
 
 def deferred_dispatch(executable, peer, root):
     root.mkdir()
-    settings(executable.parent / "Notepad4.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
     missing = root / "missing.txt"
     target = root / "second.txt"
     target.write_bytes(b"second")
@@ -494,7 +494,7 @@ def loads(executable, peer, root):
             ("zh_CN", 2052, "创建文件？", "无法打开文件", "无法打开文件以读取。"),
             ("zh_TW", 1028, "建立檔案？", "無法開啟檔案", "無法開啟檔案進行讀取。"),
         ):
-            settings(executable.parent / "Notepad4.ini", language, "DefaultEncoding=3\n")
+            settings(executable.parent / "wxnotepad.ini", language, "DefaultEncoding=3\n")
             offer("utility-offer", "once")
             for choice in ("yes", "no", "cancel"):
                 target = root / f"{code}-{choice}.txt"
@@ -562,7 +562,7 @@ def busy(executable, peer, root):
             ("zh_CN", 2052, "剪贴板错误", "无法读取剪贴板文字。文档未更改。"),
             ("zh_TW", 1028, "剪貼簿錯誤", "無法讀取剪貼簿文字。文件未變更。"),
         ):
-            settings(executable.parent / "Notepad4.ini", language)
+            settings(executable.parent / "wxnotepad.ini", language)
             offer("utility-offer", "once")
             offer("hold")
             app = pending_start(
@@ -586,7 +586,7 @@ def tray(executable, peer, root):
     from minimize_to_tray_process import native_publication
     from start_in_tray_process import native_hidden
 
-    before = settings(executable.parent / "Notepad4.ini", 1033, "MinimizeToTray=0\nDefaultEncoding=3\n")
+    before = settings(executable.parent / "wxnotepad.ini", 1033, "MinimizeToTray=0\nDefaultEncoding=3\n")
     target = root / "target.txt"
     original = b"alpha\r\nsecond"
     target.write_bytes(original)
@@ -633,7 +633,7 @@ def tray(executable, peer, root):
                 app.stop()
                 if requester:
                     requester.stop()
-    assert (executable.parent / "Notepad4.ini").read_bytes() == before
+    assert (executable.parent / "wxnotepad.ini").read_bytes() == before
     print("PASS: /c+i in both orders imports, jumps, converts and searches before native tray hide/restoration")
 
 
@@ -665,7 +665,7 @@ def main():
             }[args.scenario](executable, args.peer.resolve(), root)
         finally:
             shutil.copytree(root, evidence, ignore=shutil.ignore_patterns("bundle"))
-            shutil.copy2(executable.parent / "Notepad4.ini", evidence / "Notepad4.ini")
+            shutil.copy2(executable.parent / "wxnotepad.ini", evidence / "wxnotepad.ini")
             print(f"Retained owned clipboard startup evidence: {evidence}", flush=True)
 
 

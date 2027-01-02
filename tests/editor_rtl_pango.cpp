@@ -1172,7 +1172,7 @@ public:
                                    : argc == 2 && argv[1] == "--arabic" ? "abc سلام 123"
                                                                         : "abc אבג 123";
         const auto ini = settingsScenario ? TestFiles::Utf8Path(argv[2].utf8_string())
-                                          : TestFiles::TemporaryDirectory() / "Notepad4.ini";
+                                          : TestFiles::TemporaryDirectory() / "wxnotepad.ini";
         if (!settingsScenario)
             TestFiles::WriteBytes(
                 ini, compatibility

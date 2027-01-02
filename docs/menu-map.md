@@ -128,7 +128,7 @@ Settings
     Bidirectional > None; Left to Right; Right to Left (Linux)
     Use Inline IME (Windows)
     System Integration (Windows)
-    Open Notepad4.ini
+    Open wxnotepad.ini
   Save Settings On Exit; Save Settings Now
 Tools
   Save Before Running Tools

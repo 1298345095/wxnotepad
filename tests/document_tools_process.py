@@ -38,7 +38,7 @@ def main():
         if sys.platform != "win32":
             (root / "home" / "Desktop").mkdir(parents=True)
             environment["HOME"] = str(root / "home")
-        (root / "Notepad4.ini").write_text(
+        (root / "wxnotepad.ini").write_text(
             "[Settings]\nSaveBeforeRunningTools=0\nWarnLineEndings=0\n[Settings2]\nUILanguage=1033\nPortableMyDocs=1\n",
             encoding="utf-16",
         )

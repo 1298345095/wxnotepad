@@ -70,7 +70,7 @@ def main():
         source = Path(sys.argv[1]).resolve()
         executable = folder / source.name
         shutil.copy2(source, executable)
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         config.write_text("[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n", encoding="utf-16")
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
         # Xvfb retains its physical output. The added RandR logical monitors

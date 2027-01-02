@@ -27,7 +27,7 @@ public:
         previousLayout_ = ActivateKeyboardLayout(chinese, 0);
         requestedTechnology_ = argc > 1 ? wxAtoi(argv[1]) : 0;
         inlineMode_ = argc > 2 ? wxAtoi(argv[2]) != 0 : true;
-        const auto configuration = TestFiles::TemporaryDirectory() / "Notepad4.ini";
+        const auto configuration = TestFiles::TemporaryDirectory() / "wxnotepad.ini";
         std::ofstream(configuration) << "[Settings]" << std::endl
                                      << "SaveSettings=0" << std::endl
                                      << "UseInlineIME=" << inlineMode_ << std::endl

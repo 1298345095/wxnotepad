@@ -5,7 +5,7 @@ if ($env:COMPUTERNAME -ne 'VIRTUAL') { throw 'This entry point is only for the i
 if ($Run -notmatch '^installed-[0-9]+$') { throw 'Use a fresh installed-NN evidence name.' }
 $root = Join-Path $env:LOCALAPPDATA 'WxNotepadWindowTools288-20261127'
 $python = Join-Path $env:LOCALAPPDATA 'Programs/Python/Python314/python.exe'
-$config = Join-Path $env:LOCALAPPDATA 'Notepad4/Notepad4.ini'
+$config = Join-Path $env:LOCALAPPDATA 'wxnotepad/wxnotepad.ini'
 if (Test-Path -LiteralPath $config) { throw 'Refusing to replace preexisting installed configuration.' }
 $arguments = @('-X', 'utf8', "$root/inputs/.github/scripts/ci.py", 'probe', '--report-dir',
     "$root/$Run-probe", '--timeout', '120', '--', $python, '-X', 'utf8',

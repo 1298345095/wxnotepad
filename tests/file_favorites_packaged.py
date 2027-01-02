@@ -482,7 +482,7 @@ def linux_configuration_modes(executable, package, root, dialogs, target):
     xdg.mkdir()
     (xdg / "user-dirs.dirs").write_text(f'XDG_DOCUMENTS_DIR="{documents}"\n', encoding="utf-8")
     (documents / "documents marker").symlink_to(target)
-    settings(package / "Notepad4.ini", 1033, save=True)
+    settings(package / "wxnotepad.ini", 1033, save=True)
     env = dict(environment(executable, root / "children", "en"), HOME=str(home), XDG_CONFIG_HOME=str(xdg))
     app = Process(executable, root / "documents-default", env)
     try:
@@ -504,11 +504,11 @@ def linux_configuration_modes(executable, package, root, dialogs, target):
     with tempfile.TemporaryDirectory(prefix="favorites-", dir=parent) as name:
         prefix = Path(name)
         binary_directory = prefix / "bin"
-        shutil.copytree(package, binary_directory, ignore=shutil.ignore_patterns("locale", "Notepad4.ini"))
+        shutil.copytree(package, binary_directory, ignore=shutil.ignore_patterns("locale", "wxnotepad.ini"))
         shutil.copytree(package / "locale", prefix / "share" / "locale")
         installed = binary_directory / executable.name
         (binary_directory / "favorites" / "installed marker").symlink_to(target)
-        config = root / "installed-config" / "Notepad4" / "Notepad4.ini"
+        config = root / "installed-config" / "wxnotepad" / "wxnotepad.ini"
         config.parent.mkdir(parents=True)
         settings(config, 1033, "Favorites=favorites\n", save=True)
         env = dict(environment(installed, root / "children", "en"), XDG_CONFIG_HOME=str(config.parent.parent))
@@ -524,7 +524,7 @@ def linux_configuration_modes(executable, package, root, dialogs, target):
                 cancel_dialog(dialogs, window)
                 app.finish()
                 app.close()
-                assert not (binary_directory / "Notepad4.ini").exists()
+                assert not (binary_directory / "wxnotepad.ini").exists()
                 saved = config.read_text(encoding="utf-16")
                 assert "Favorites=" in saved and "UnrelatedSetting=keep" in saved, saved
             finally:
@@ -769,7 +769,7 @@ def main():
         other.write_bytes(b"secondary document\n")
         for preference, captions in CAPTIONS.items():
             code, open_label, add_label, manage_label, picker_title, add_title, name_label = captions
-            settings(package / "Notepad4.ini", preference, "Favorites=favorites\nSaveRecentFiles=65\n", save=True)
+            settings(package / "wxnotepad.ini", preference, "Favorites=favorites\nSaveRecentFiles=65\n", save=True)
             application_environment = environment(executable, root / "children", code)
             if application_environment.get("GDK_BACKEND") == "wayland":
                 application_environment["WAYLAND_DEBUG"] = "client"
@@ -833,7 +833,7 @@ def main():
                     for entry in favorite_directory.iterdir():
                         entry.unlink()
                 app.close()
-                saved = (package / "Notepad4.ini").read_text(encoding="utf-16")
+                saved = (package / "wxnotepad.ini").read_text(encoding="utf-16")
                 assert "Favorites=" in saved and "UnrelatedSetting=keep" in saved, saved
             finally:
                 app.stop()
@@ -860,7 +860,7 @@ def main():
                 marker.unlink()
         marker = favorite_directory / ("environment marker.lnk" if sys.platform == "win32" else "environment marker")
         shortcut(marker, target)
-        settings(package / "Notepad4.ini", 1033, "Favorites=%WXNOTEPAD_FAVORITES_TEST%\n", save=True)
+        settings(package / "wxnotepad.ini", 1033, "Favorites=%WXNOTEPAD_FAVORITES_TEST%\n", save=True)
         app = Process(
             executable,
             root / "environment",
@@ -876,7 +876,7 @@ def main():
             cancel_dialog(dialogs, window)
             app.finish()
             app.close()
-            saved = (package / "Notepad4.ini").read_text(encoding="utf-16")
+            saved = (package / "wxnotepad.ini").read_text(encoding="utf-16")
             assert "UnrelatedSetting=keep" in saved
         finally:
             app.stop()

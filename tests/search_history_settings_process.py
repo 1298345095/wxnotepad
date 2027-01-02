@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-history-settings-") as name:
     folder = Path(name)
     portable = folder / "portable"
     portable.mkdir()
-    exercise(source, portable, portable / "Notepad4.ini", environment)
+    exercise(source, portable, portable / "wxnotepad.ini", environment)
     installed_root = os.environ.get("WXNOTEPAD_INSTALLED_TEST_DIR")
     if installed_root and sys.platform != "win32":
         with tempfile.TemporaryDirectory(prefix="history-", dir=installed_root) as installed:
@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-history-settings-") as name:
             exercise(
                 source,
                 Path(installed),
-                config_home / "Notepad4" / "Notepad4.ini",
+                config_home / "wxnotepad" / "wxnotepad.ini",
                 dict(environment, XDG_CONFIG_HOME=str(config_home)),
             )
 print("PASS: portable/system-user configuration, immediate isolated clear, independent close bits and restart")

@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-find-settings-") as name:
     executable = folder / source.name
     shutil.copy2(source, executable)
     environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-    config = folder / "Notepad4.ini"
+    config = folder / "wxnotepad.ini"
     seed = (
         "[Settings]\nSaveFindReplace=1\nSelectOption=1\nFindReplaceOption=66\n"
         "FindReplaceFlag=8198\nUnrelatedSetting=keep\n"

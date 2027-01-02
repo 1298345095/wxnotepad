@@ -156,7 +156,7 @@ class Acceptance:
         self.executable = bundle_localized_application(
             args.executable.resolve(), args.cmake_dir.resolve(), directory / "bundle", self.logs / "bundle"
         )
-        self.config = self.executable.parent / "Notepad4.ini"
+        self.config = self.executable.parent / "wxnotepad.ini"
         self.observation = directory / "children"
         self.observation.mkdir()
         self.working = directory / "unrelated working 中文"
@@ -995,13 +995,13 @@ class Acceptance:
         with tempfile.TemporaryDirectory(prefix="localization-", dir=parent) as name:
             prefix = Path(name)
             executable = prefix / "bin" / self.executable.name
-            shutil.copytree(self.executable.parent, executable.parent, ignore=shutil.ignore_patterns("Notepad4.ini"))
+            shutil.copytree(self.executable.parent, executable.parent, ignore=shutil.ignore_patterns("wxnotepad.ini"))
             (prefix / "share").mkdir()
             (executable.parent / "locale").rename(prefix / "share/locale")
             assert not (executable.parent / "locale").exists()
             for code in ("en", "zh_CN", "zh_TW"):
                 config_home = self.directory / ("user-config-" + code)
-                config = config_home / "Notepad4/Notepad4.ini"
+                config = config_home / "wxnotepad/wxnotepad.ini"
                 config.parent.mkdir(parents=True)
                 original = settings(config, PREFERENCE[code])
                 process_environment = environment(executable, self.observation)
@@ -1020,7 +1020,7 @@ class Acceptance:
                 finally:
                     app.stop()
                 assert config.read_bytes() == original
-                assert not (executable.parent / "Notepad4.ini").exists()
+                assert not (executable.parent / "wxnotepad.ini").exists()
                 print(
                     f"PASS: installed {code} loads actual share/locale package from /opt/bin with separate XDG original-format settings and unrelated cwd",
                     flush=True,

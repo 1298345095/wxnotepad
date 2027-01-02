@@ -22,12 +22,12 @@ def main():
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
         if args.installed_directory:
             binary_folder = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.installed_directory)))
-            config_folder = folder / "native-config" / "Notepad4"
+            config_folder = folder / "native-config" / "wxnotepad"
             environment["XDG_CONFIG_HOME"] = str(folder / "native-config")
             config_folder.mkdir(parents=True)
         executable = binary_folder / source.name
         shutil.copy2(source, executable)
-        ini = config_folder / "Notepad4.ini"
+        ini = config_folder / "wxnotepad.ini"
 
         def run(expected, action="keep", explicit=False):
             result = subprocess.run(

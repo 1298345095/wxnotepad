@@ -213,13 +213,13 @@ void CheckMenu(EditorFrame* frame) {
     // Pinned Notepad4.rc: Font Quality follows Rendering Technology and has
     // its own Default command, separate from Scheme / Style Theme / Default.
     Order(advanced, {"Rendering Technology", "Font Quality", "RTL Layout (GDI)", "Bidirectional (Direct2D)",
-                     "Use Inline Mode IME", "System Integration...", "Open Notepad4.ini"});
+                     "Use Inline Mode IME", "System Integration...", "Open wxnotepad.ini"});
     Order(Submenu(advanced, "RTL Layout (GDI)"), {"Edit Window", "Other Window"});
     Order(Submenu(advanced, "Bidirectional (Direct2D)"), {"None", "Left to Right", "Right to Left"});
     Order(Submenu(advanced, "Rendering Technology"), {"Legacy GDI", "Direct2D"});
     Order(Submenu(advanced, "Font Quality"), {"Default", "None", "Standard", "ClearType"});
 #else
-    Order(advanced, {"RTL Layout", "Bidirectional", "Open Notepad4.ini"});
+    Order(advanced, {"RTL Layout", "Bidirectional", "Open wxnotepad.ini"});
     Order(Submenu(advanced, "RTL Layout"), {"Other Window"});
     Order(Submenu(advanced, "Bidirectional"), {"None", "Left to Right", "Right to Left"});
 #endif

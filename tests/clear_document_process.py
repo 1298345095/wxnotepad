@@ -34,7 +34,7 @@ def main():
         shutil.copy2(source, executable)
         if (source.parent / "locale").exists():
             shutil.copytree(source.parent / "locale", folder / "locale")
-        (folder / "Notepad4.ini").write_text(
+        (folder / "wxnotepad.ini").write_text(
             f"[Settings]\nSaveSettings=0\nWarnLineEndings=0\nFileWatchingMode=0\n[Settings2]\nUILanguage={language}\n",
             encoding="utf-16",
         )

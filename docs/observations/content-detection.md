@@ -54,7 +54,7 @@ LocalAppData behavior and isolated-user/VM validation policy. The process
 fixture's `--scenario installed --windows-installed --prebuilt-package` route
 consumes a frozen artifact in that disposable Windows user, verifies its
 initially absent user INI, and launches an owned WinGet path to exercise actual
-installed discovery. It checks the real Open Notepad4.ini menu path, import,
+installed discovery. It checks the real Open wxnotepad.ini menu path, import,
 save/relaunch and the adjacent decoy, retains a copy of its created INI as
 evidence, then removes that owned INI. A prebuilt package needs Python 3.14,
 the repository's tests/tools Python modules and the artifact's ordinary native

@@ -21,7 +21,7 @@ def main():
         f"[Settings]\nSaveSettings=0\nBidirectional=1\n{foreign}\n{unknown}\n[Settings2]\nUILanguage=1033\n"
     ).encode("utf-8")
     with tempfile.TemporaryDirectory(prefix="wxnotepad-pango-settings-") as directory:
-        ini = Path(directory) / "Notepad4.ini"
+        ini = Path(directory) / "wxnotepad.ini"
         ini.write_bytes(initial)
         result = subprocess.run([sys.argv[1], "--settings", str(ini)], check=False, timeout=45)
         saved = ini.read_bytes()

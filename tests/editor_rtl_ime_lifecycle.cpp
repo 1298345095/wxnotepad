@@ -48,7 +48,7 @@ public:
         technology_ = wxAtoi(argv[1]);
         inline_ = wxAtoi(argv[2]) != 0;
         directory_ = std::filesystem::path(argv[3].ToStdWstring());
-        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(directory_ / "Notepad4.ini"));
+        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(directory_ / "wxnotepad.ini"));
         frame_ = new EditorFrame(settings_.get());
         frame_->SetTitle("wxnotepad real Pinyin editor direction lifecycle");
         frame_->SetSize(900, 480);

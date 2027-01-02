@@ -50,7 +50,7 @@ def main():
         folder = Path(name)
         executable = folder / source.name
         shutil.copy2(source, executable)
-        (folder / "Notepad4.ini").write_text(
+        (folder / "wxnotepad.ini").write_text(
             english_settings("[Settings]\nSaveSettings=0\nWarnLineEndings=0\n"), encoding="utf-16"
         )
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])

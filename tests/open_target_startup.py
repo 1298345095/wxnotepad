@@ -30,7 +30,7 @@ def main():
         source_bytes = (str(target) + ":2:6").encode("utf-8")
         source.write_bytes(source_bytes)
         for language, (code, selection, opening, folder) in CAPTIONS.items():
-            settings(executable.parent / "Notepad4.ini", language)
+            settings(executable.parent / "wxnotepad.ini", language)
             children = root / code / "children"
             children.mkdir(parents=True)
             app = Process(executable, root / code / "parent", environment(executable, children, code), source, cwd=root)

@@ -45,7 +45,7 @@ def main():
             args.executable.resolve(), args.cmake.resolve(), root / "bundle", args.evidence / "bundle"
         )
         for language, caption in (EVALUATE_CAPTIONS if args.evaluate else CAPTIONS).items():
-            config = executable.parent / "Notepad4.ini"
+            config = executable.parent / "wxnotepad.ini"
             config_bytes = settings(config, language)
             document = root / "expression.txt"
             document.write_bytes(b"")

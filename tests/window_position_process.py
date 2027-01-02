@@ -339,18 +339,18 @@ def main():
         shutil.copy2(source, executable)
         if (source.parent / "locale").exists():
             shutil.copytree(source.parent / "locale", executable_folder / "locale")
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
         if installed:
             if sys.platform == "win32":
                 native = c.create_unicode_buffer(32768)
                 assert c.windll.shell32.SHGetFolderPathW(None, CSIDL_LOCAL_APPDATA, None, 0, native) == 0
-                config = Path(native.value) / "Notepad4" / "Notepad4.ini"
+                config = Path(native.value) / "wxnotepad" / "wxnotepad.ini"
                 assert not config.exists(), "Windows installed tests use the approved isolated VM with no user INI"
                 fixtures.callback(config.unlink, missing_ok=True)
             else:
                 environment["XDG_CONFIG_HOME"] = str(folder / "user-config")
-                config = folder / "user-config" / "Notepad4" / "Notepad4.ini"
+                config = folder / "user-config" / "wxnotepad" / "wxnotepad.ini"
             config.parent.mkdir(parents=True, exist_ok=True)
         run = 0
         tested_dpi = set()

@@ -35,7 +35,7 @@ def main():
             PATH=str(source.parent) + os.pathsep + os.environ["PATH"],
             WXNOTEPAD_OBSERVE_ROOT=str(children),
         )
-        config = folder / "Notepad4.ini"
+        config = folder / "wxnotepad.ini"
         sequence = 0
 
         def seed(save, enabled):

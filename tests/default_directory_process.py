@@ -71,7 +71,7 @@ def main():
         caller.mkdir()
         relative = "资料 目錄"
         (portable / relative).mkdir()
-        config = portable / "Notepad4.ini"
+        config = portable / "wxnotepad.ini"
         configuration(config, f'"{relative}"')
         environment = dict(os.environ, WXLANGUAGE="en", PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
         observe(executable, caller, portable / relative, config, f'"{relative}"', environment)
@@ -79,7 +79,7 @@ def main():
         assert portable.resolve().parent == root and moved.resolve().parent == root
         relocate_portable(portable, moved)
         executable = moved / source.name
-        config = moved / "Notepad4.ini"
+        config = moved / "wxnotepad.ini"
         observe(executable, caller, moved / relative, config, f'"{relative}"', environment)
         print("PASS: quoted relative DefaultDirectory follows the moved portable executable, independent of cwd")
 
@@ -104,9 +104,9 @@ def main():
                 if (source.parent / "locale").is_dir():
                     shutil.copytree(source.parent / "locale", installed / "locale")
                 (installed / relative).mkdir()
-                user_config = root / "xdg" / "Notepad4" / "Notepad4.ini"
+                user_config = root / "xdg" / "wxnotepad" / "wxnotepad.ini"
                 configuration(user_config, relative, 1028)
-                decoy = installed / "Notepad4.ini"
+                decoy = installed / "wxnotepad.ini"
                 configuration(decoy, str(caller))
                 decoy_before = decoy.read_bytes()
                 environment["XDG_CONFIG_HOME"] = str(user_config.parent.parent)

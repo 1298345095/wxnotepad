@@ -102,7 +102,7 @@ def restore(app):
 
 
 def capture(executable, peer, root, language, focused):
-    before_config = settings(executable.parent / "Notepad4.ini", language, "AutoIndent=1\nDefaultEncoding=3\n")
+    before_config = settings(executable.parent / "wxnotepad.ini", language, "AutoIndent=1\nDefaultEncoding=3\n")
     with publisher(peer, root / "publisher") as offer:
         offer("utility-offer", "initial must not be imported")
         prefix = "/" if sys.platform == "win32" and language == 1033 else "--" if language == 2052 else "-"
@@ -211,11 +211,11 @@ def capture(executable, peer, root, language, focused):
             assert app.process.poll() == 0 and opened.read_bytes() == expected
         finally:
             app.stop()
-    assert (executable.parent / "Notepad4.ini").read_bytes() == before_config
+    assert (executable.parent / "wxnotepad.ini").read_bytes() == before_config
 
 
 def routing(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033)
+    settings(executable.parent / "wxnotepad.ini", 1033)
     board = Process(executable, root / "board", environment(executable, root / "children"), arguments=("-b", "-rs"))
     try:
         ordinary = Process(executable, root / "ordinary", environment(executable, root / "children"), arguments=("-r",))

@@ -66,7 +66,7 @@ def main():
         executable = bundle_application(args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle")
         environment = dict(os.environ, PATH=str(executable.parent) + os.pathsep + os.environ["PATH"])
         dialogs = Dialogs(root / "native-scenes")
-        configuration = executable.parent / "Notepad4.ini"
+        configuration = executable.parent / "wxnotepad.ini"
         for code, language, scheme, title, comma, tab, qualifier, other, custom in LANGUAGES:
             configuration.write_text(
                 "[Settings]\nSaveSettings=0\nWordWrap=0\nWarnLineEndings=0\n"

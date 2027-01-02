@@ -733,15 +733,15 @@ msgstr "開啟我的最愛(&O)...\tAlt+I"
 msgid "&Open File, Folder, Link, etc."
 msgstr "開啟檔案、資料夾、連結等(&O)"
 
-#. TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep Notepad4.ini literal.
-#: src/app/editor_frame_settings_commands.cpp
-msgid "&Open Notepad4.ini"
-msgstr "開啟 Notepad4.ini(&O)"
-
 #. TRANSLATORS: Original IDM_TRAY_RESTORE; the tray's first action.
 #: src/app/tray_icon.cpp
 msgid "&Open wxnotepad"
 msgstr "開啟 wxnotepad(&O)"
+
+#. TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep wxnotepad.ini literal.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Open wxnotepad.ini"
+msgstr "開啟 wxnotepad.ini(&O)"
 
 # Original Notepad4 zh-Hant: IDM_FILE_OPEN; adapted where needed.
 #: src/app/editor_frame_commands.cpp
@@ -992,7 +992,7 @@ msgstr "選擇語法高亮(&S)...\tF12"
 msgid "&System"
 msgstr "跟隨系統(&S)"
 
-#. TRANSLATORS: Original System Integration entry precedes Open Notepad4.ini.
+#. TRANSLATORS: Original System Integration entry precedes Open wxnotepad.ini.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&System Integration..."
 msgstr "系統整合(&S)..."
@@ -2248,7 +2248,8 @@ msgid "Could not apply system integration settings: %s"
 msgstr "無法套用系統整合設定：%s"
 
 #. TRANSLATORS: The file or clipboard text was loaded but the requested output encoding could not be applied.
-#: src/app/new_window.cpp
+#: src/app/editor_frame.cpp src/app/new_window.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "Could not apply the requested document encoding."
 msgstr "無法套用指定的文件編碼。"
 
@@ -2378,7 +2379,7 @@ msgstr "無法開啟目標"
 msgid "Could not open the containing folder."
 msgstr "無法開啟所在資料夾。"
 
-#: src/document/document_file.cpp
+#: src/document/document_file.cpp src/document/document_session.cpp
 msgid "Could not open the destination for writing."
 msgstr "無法開啟目的檔案進行寫入。"
 
@@ -3076,7 +3077,17 @@ msgid ""
 "Style properties can be copied using copy and paste or drag and drop.\n"
 "\n"
 "Preview applies the settings to the document. Cancel restores the original styles."
-msgstr "副檔名必須以分號 (;) 分隔\n\n樣式格式：\n    font:Name; size:[+|-]nn.mm; weight:nnn; bold; italic;\n    underline; strike; overline; charset:dd; locale:Name;\n    fore:#RRGGBB; back:#RRGGBB; alpha:aa; outline:aa; eolfilled;\n\n樣式屬性可以透過複製貼上或拖放來複製。\n\n預覽會將設定套用至文件。取消會還原原本的樣式。"
+msgstr ""
+"副檔名必須以分號 (;) 分隔\n"
+"\n"
+"樣式格式：\n"
+"    font:Name; size:[+|-]nn.mm; weight:nnn; bold; italic;\n"
+"    underline; strike; overline; charset:dd; locale:Name;\n"
+"    fore:#RRGGBB; back:#RRGGBB; alpha:aa; outline:aa; eolfilled;\n"
+"\n"
+"樣式屬性可以透過複製貼上或拖放來複製。\n"
+"\n"
+"預覽會將設定套用至文件。取消會還原原本的樣式。"
 
 #. TRANSLATORS: IDS_PRINT_HEADER choice: show the filename and current date without the time.
 #: src/app/dialogs/print_page_setup_dialog.cpp

@@ -39,7 +39,7 @@ public:
     bool OnInit() override {
         SetAppearance(Appearance::System);
         cleanup_ = std::make_unique<TestFiles::TemporaryRoot>();
-        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(cleanup_->Path() / "Notepad4.ini"));
+        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(cleanup_->Path() / "wxnotepad.ini"));
         settings_->values.selectOption = 0;
         settings_->values.colorMode = ColorMode::Dark;
         settings_->values.recentFind = {"committed"};

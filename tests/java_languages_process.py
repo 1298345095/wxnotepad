@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix="java-languages-") as name:
     executable = bundle_application(
         args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
     )
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     children = root / "children"
     children.mkdir()
     restart = automatic = None

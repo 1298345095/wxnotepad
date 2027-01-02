@@ -12,7 +12,7 @@ from support.app_package import bundle_application, environment, menu_id, settin
 
 
 def current(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\n")
     source = root / "source 中文.txt"
     disk = b"caf\xe9\r\nsecond\n"
     source.write_bytes(disk)
@@ -78,7 +78,7 @@ def current(executable, root):
 
 
 def aliases(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\n")
     source = root / "aliases.txt"
     disk = b"caf\xe9\r\nsecond\n"
     source.write_bytes(disk)
@@ -139,7 +139,7 @@ def aliases(executable, root):
 
 
 def ansi(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\n")
     source = root / "ansi.txt"
     text = "中文😀café\r\n"
     disk = text.encode("utf-8")
@@ -197,7 +197,7 @@ def ansi(executable, root):
 
 
 def empty(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\n")
     source = root / "empty.txt"
     source.write_bytes(b"")
     for index, arguments in enumerate((("-e", "windows-1252", "-w"), ("-w", str(source)))):
@@ -224,7 +224,7 @@ def empty(executable, root):
 
 
 def eol(executable, root):
-    settings(executable.parent / "Notepad4.ini", 1033, "WordWrap=0\n")
+    settings(executable.parent / "wxnotepad.ini", 1033, "WordWrap=0\n")
     source = root / "eol.txt"
     disk = b"caf\xe9\r\nnext\r\n"
     source.write_bytes(disk)
@@ -309,7 +309,7 @@ def help_formats(executable, root):
         ("zh_CN", 2052, "命令行帮助", "用法：wxnotepad [选项] [文件]"),
         ("zh_TW", 1028, "命令列說明", "用法：wxnotepad [選項] [檔案]"),
     ):
-        settings(executable.parent / "Notepad4.ini", preference)
+        settings(executable.parent / "wxnotepad.ini", preference)
         with (root / f"help-{code}.log").open("wb") as log:
             process = subprocess.Popen(
                 [str(executable), "-?"],

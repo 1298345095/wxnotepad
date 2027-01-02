@@ -207,7 +207,7 @@ void TabPrecedence(EditorFrame* frame, SettingsStore& settings, const std::files
 class JavaScriptApp final : public wxApp {
 public:
     bool OnInit() override {
-        const auto ini = TestFiles::TemporaryDirectory("Notepad4.ini");
+        const auto ini = TestFiles::TemporaryDirectory("wxnotepad.ini");
         TestFiles::WriteBytes(ini, "[Notepad4]\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         settings_->values = OriginalSettings{};

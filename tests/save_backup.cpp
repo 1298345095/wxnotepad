@@ -87,7 +87,7 @@ fs::path FallbackDirectory() {
 #else
     const auto directory = BackupFixtureDirectory("xdg");
 #endif
-    return directory / "Notepad4" / "AutoSave";
+    return directory / "wxnotepad" / "AutoSave";
 }
 
 std::vector<fs::path> MatchingNames(const fs::path& directory, const fs::path& prefix) {
@@ -910,7 +910,7 @@ public:
 #ifndef __WXMSW__
         wxSetEnv("XDG_DATA_HOME", TestFiles::Filename(BackupFixtureDirectory("xdg")));
 #endif
-        const auto ini = BackupFixtureDirectory("Notepad4.ini");
+        const auto ini = BackupFixtureDirectory("wxnotepad.ini");
         constexpr auto autosaveSettings = "[Settings]\nAutoSaveOption=15\nAutoSavePeriod=120000\n";
         TestFiles::WriteBytes(ini, autosaveSettings);
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));

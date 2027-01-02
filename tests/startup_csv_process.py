@@ -43,7 +43,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="wxnotepad-startup-csv-") as name:
         root = Path(name).resolve()
         executable = bundle_application(args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle")
-        config = executable.parent / "Notepad4.ini"
+        config = executable.parent / "wxnotepad.ini"
         config_bytes = settings(config, 1033, "WordWrap=0\n")
         (root / "children").mkdir()
         env = environment(executable, root / "children")

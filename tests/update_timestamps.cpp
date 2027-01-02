@@ -374,7 +374,7 @@ public:
         AppLocalization::Initialize(static_cast<uint16_t>(language));
         directory_ = TestFiles::TemporaryDirectory("update-timestamps");
         std::filesystem::create_directories(directory_);
-        const auto path = directory_ / "Notepad4.ini";
+        const auto path = directory_ / "wxnotepad.ini";
         Configuration(TestFiles::Filename(path), "OLD | NEW");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(path));
         // wx owns this top-level window; completion keeps the native Destroy path.

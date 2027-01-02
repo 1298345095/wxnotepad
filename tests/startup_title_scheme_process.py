@@ -38,7 +38,7 @@ def startup(executable, root):
     original = b'<html><body id="sample">text</body></html>\r\n'
     target = root / "markup 中文.html"
     target.write_bytes(original)
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     for code, preference, quote in (("en", 1033, '"%s"'), ("zh_CN", 2052, "“%s”"), ("zh_TW", 1028, "「%s」")):
         before = settings(config, preference)
         app = Process(
@@ -62,7 +62,7 @@ def startup(executable, root):
 
 
 def routing(executable, root):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     before_config = settings(config, 1033)
     previous = root / "previous.txt"
     previous.write_bytes(b"previous document\r\n")
@@ -143,7 +143,7 @@ def routing(executable, root):
 
 
 def parsing(executable, root):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     before_config = settings(config, 1033, "PathNameFormat=0\n")
     target = root / "fixture.html"
     original = b"<html><body>alpha</body></html>\r\n"
@@ -231,7 +231,7 @@ def parsing(executable, root):
 
 
 def lifecycle(executable, root):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     before_config = settings(config, 1033, "PathNameFormat=0\n")
     target = root / "current.txt"
     other = root / "other.html"
@@ -338,7 +338,7 @@ def lifecycle(executable, root):
 
 
 def dispatch(executable, root):
-    config = executable.parent / "Notepad4.ini"
+    config = executable.parent / "wxnotepad.ini"
     dialogs = Dialogs(root / "dialogs")
     for code, preference, quote, error, message in (
         ("en", 1033, '"%s"', "Command Line Error", 'Option "-t" requires a parameter.'),
@@ -402,7 +402,7 @@ def main():
             raise
         finally:
             shutil.copytree(root, evidence, ignore=shutil.ignore_patterns("bundle"))
-            shutil.copy2(executable.parent / "Notepad4.ini", evidence / "Notepad4.ini")
+            shutil.copy2(executable.parent / "wxnotepad.ini", evidence / "wxnotepad.ini")
             print(f"Retained owned process evidence: {evidence}", flush=True)
 
 
