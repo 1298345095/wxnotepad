@@ -20,7 +20,7 @@ deliberately changes wxGTK's default accelerator priority. In the pinned 3.3.4
 accelerator, and sends `KEY_DOWN` only if the key was not handled.
 
 Tagged observation of the same real Alt+F12 recorded `CHAR_HOOK` with `wxMOD_ALT`
-on both SDKs. Only 3.3.3 also emitted `KEY_DOWN`. On 3.3.4 the correct native font
+on both deps builds. Only 3.3.3 also emitted `KEY_DOWN`. On 3.3.4 the correct native font
 chooser had already appeared and its initial values were correct when the
 old `KEY_DOWN`-specific observer failed.
 
@@ -39,7 +39,7 @@ destroyed after the executing callback returns. Changes include
 [1f3403d587](https://github.com/wxWidgets/wxWidgets/commit/1f3403d5872559a9ed4c2d468896a7ea0e534db1)
 and [c25ca728cc](https://github.com/wxWidgets/wxWidgets/commit/c25ca728cc3ce457cc82f1a8cf81a4a7a94ab14a).
 
-For the literal `$HOME` executable sample, both SDKs reported a hidden dialog,
+For the literal `$HOME` executable sample, both deps builds reported a hidden dialog,
 `wxID_OK` and no launch feedback after clicking Run. At that callback boundary,
 `IsModal()` was false on 3.3.3 and true on 3.3.4. The latter was incorrectly
 interpreted as a failed launch.

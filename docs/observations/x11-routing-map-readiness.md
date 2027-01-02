@@ -16,7 +16,7 @@ is outside this fix.
 The unchanged main fixture also failed locally on the second four-session
 attempt, in the traditional Chinese activation case, with the same query error.
 The application sources and executable were kept at main; the existing Linux
-3.3.3 SDK was reused.
+3.3.3 deps were reused.
 
 A controlled reproduction paused only the test's own private Openbox while the
 real packaged application started. The application published `shown=1`,

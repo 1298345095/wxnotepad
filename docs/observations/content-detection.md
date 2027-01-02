@@ -58,7 +58,7 @@ installed discovery. It checks the real Open Notepad4.ini menu path, import,
 save/relaunch and the adjacent decoy, retains a copy of its created INI as
 evidence, then removes that owned INI. A prebuilt package needs Python 3.14,
 the repository's tests/tools Python modules and the artifact's ordinary native
-runtime dependencies; no SDK or synthetic CMake cache is used.
+runtime dependencies; no deps or synthetic CMake cache is used.
 This ticket adds no host account override or platform exception. Private X11 and Wayland use the
 existing CI session entry points; no test assertions, deadlines, concurrency
 settings or quality gates are relaxed.

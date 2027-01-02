@@ -40,7 +40,7 @@ class DependencyTools(unittest.TestCase):
         self.assertIn(f"--overlay-ports={ROOT / 'vcpkg/ports'}", command)
         return environment_file
 
-    @unittest.skipUnless(GETTEXT, "Requires the selected SDK host gettext tools")
+    @unittest.skipUnless(GETTEXT, "Requires the selected deps host gettext tools")
     def test_selected_host_tools_publish_and_validate_real_catalogs(self):
         tools = Path(GETTEXT).resolve()
         with tempfile.TemporaryDirectory(prefix="wxnotepad host tools ") as folder:

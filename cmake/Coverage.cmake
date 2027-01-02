@@ -1,5 +1,5 @@
 # Measure maintained targets, including inline adapters exercised by tests.
-# The frozen upstream core, imported SDK and ordinary builds keep their normal flags.
+# The frozen upstream core, imported deps and ordinary builds keep their normal flags.
 if(WXNOTEPAD_ENABLE_COVERAGE)
     get_property(coverage_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS coverage_targets)

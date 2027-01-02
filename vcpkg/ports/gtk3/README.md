@@ -9,7 +9,7 @@ Local port version 4 compiles the configured GTK print backends into the static
 Linux GTK library. Building separate modules against static GTK and GLib gives the
 print dialog and the modules independent GType registries. The printer list then
 stays empty even with the packaged File module present. Built-in backends reuse the
-same registry and no longer depend on an SDK module path. Shared GTK builds keep
+same registry and no longer depend on a deps module path. Shared GTK builds keep
 upstream module loading and the configured backends and their dependencies are
 unchanged.
 
@@ -21,7 +21,7 @@ parent cancellation order and lifetime semantics are preserved.
 
 `vcpkg-configuration.json` selects `vcpkg/ports` for local and CI dependency
 installs, and CI also passes `--overlay-ports` explicitly and includes the
-overlay in its binary-cache inputs. Existing installed SDKs remain unchanged
+overlay in its binary-cache inputs. Existing installed deps remain unchanged
 until rebuilt with `vcpkg/ports`.
 
 The captured failure is the GTK `set_button_image_get_info_cb` path. Related

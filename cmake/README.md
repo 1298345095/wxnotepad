@@ -5,7 +5,7 @@ fuzz-only entry point, and includes the build modules in dependency order.
 
 | Module | Responsibility |
 | --- | --- |
-| `Dependencies.cmake` | Find the exact wxWidgets SDK and validate the prepared Notepad4 source revision. |
+| `Dependencies.cmake` | Find the exact wxWidgets deps and validate the prepared Notepad4 source revision. |
 | `Targets.cmake` | Define `notepad4_core`, `editor_runtime`, `editor_features` and `app_shell`, including their sources, dependencies, diagnostics and generated icon. |
 | `Platform.cmake` | Configure Windows/GTK sources and libraries, compiler compatibility flags and the shared `add_gui_program` helper. |
 | `Localization.cmake` | Generate language data, build catalogs and define installation rules. |
@@ -26,7 +26,7 @@ order:
 
 | Group | Tests |
 | --- | --- |
-| `tests/Process.cmake` | SDK probes, process runners, settings lifecycle, diagnostics and localization. |
+| `tests/Process.cmake` | Deps probes, process runners, settings lifecycle, diagnostics and localization. |
 | `tests/Application.cmake` | Application commands, document tools, window/menu behavior and file operations. |
 | `tests/Editor.cmake` | Clipboard, encoding, input, text transformations, measurement and rendering. |
 | `tests/SyntaxAndSearch.cmake` | Syntax, folding, completion, file workflows and search. |

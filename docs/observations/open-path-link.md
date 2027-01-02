@@ -88,7 +88,7 @@ to strip a directory or leading words and open a different file.
 Windows checks raw candidates with `GetFileAttributesW`, as the original does,
 and uses native `GetFullPathNameW` only after finding an existing target.
 wxWidgets 3.3.3 `GetFullPath` normalizes DOS volumes: passing an unclassified relative `filename:line:column`
-can interpret `filename` as a volume and stall. A standalone native SDK probe
+can interpret `filename` as a volume and stall. A standalone native deps probe
 reproduced this ordering problem. Document-relative combinations and native
 variable expansion therefore stay as strings until existence is established.
 

@@ -1,6 +1,6 @@
 # Building, testing, and quality checks
 
-This guide covers SDK provisioning, linking boundaries, upstream core preparation, native GUI test runners, and code-quality checks for `wxnotepad`.
+This guide covers deps provisioning, linking boundaries, upstream core preparation, native GUI test runners, and code-quality checks for `wxnotepad`.
 
 ## Prerequisites
 
@@ -8,11 +8,11 @@ This guide covers SDK provisioning, linking boundaries, upstream core preparatio
 - **Windows:** Windows 10/11 x64, Visual Studio / MSVC (x64), PowerShell 7
 - **Linux:** Ubuntu 26.04+ x64, GCC 15, Ninja, GTK3 and Wayland development packages (`gtk+-3.0`, `wayland-egl`, `wayland-cursor`), and a working desktop environment. When using WSL, keep both the checkout and build tree on the Linux filesystem.
 
-## vcpkg SDK and linking model
+## vcpkg deps and linking model
 
 [`vcpkg.json`](../vcpkg.json) pins the registry baseline and wxWidgets port revision (**3.4.0#1**), and [`vcpkg-configuration.json`](../vcpkg-configuration.json) selects [`vcpkg/ports`](../vcpkg/ports) as the overlay-ports directory. The overlays provide GNU gettext 0.23.2 (host tools only), QuickJS-ng on Linux, and the project's trimmed wxWidgets/GTK recipes (with `wxSTC` disabled).
 
-Provision dependencies from the repository root with a matching `--host-triplet` so host-only gettext tools match the native platform. Use the same command when updating an existing SDK installation:
+Provision dependencies from the repository root with a matching `--host-triplet` so host-only gettext tools match the native platform. Use the same command when updating an existing deps installation:
 
 ```powershell
 # Windows
@@ -31,9 +31,9 @@ Adapt the installation path to `<vcpkg-root>/installed` on your machine. `tools/
 - **Windows (`x64-windows-static-md`):** Third-party libraries are linked statically against the dynamic Microsoft C/C++ runtime (`/MD` for Release, `/MDd` for Debug). `tools/build.py` selects this triplet automatically.
 - **Linux (`x64-linux`):** wxWidgets, GTK, QuickJS-ng, and other application dependencies are linked statically, while `glibc`, `libstdc++`, `libgcc`, and native X11/Wayland/D-Bus system interfaces remain dynamic. The D-Bus port requires a shared library, which is bundled with Linux development build outputs; other native interfaces resolve from the system. Static linking does not remove the system runtime requirement.
 
-### SDK capability verification
+### Deps capability verification
 
-`.github/scripts/check_sdk.py` verifies the configured compiler and SDK by compiling and running a C++23 `std::print` and `std::println` probe, including exact formatted UTF-8 output. Linux GCC coverage uses the matching `gcov-15` executable.
+`.github/scripts/check_deps.py` verifies the configured compiler and deps by compiling and running a C++23 `std::print` and `std::println` probe, including exact formatted UTF-8 output. Linux GCC coverage uses the matching `gcov-15` executable.
 
 ## Preparing the upstream Notepad4 core
 
@@ -63,7 +63,7 @@ GDK_BACKEND=wayland ./build/cmake/wxnotepad
 GDK_BACKEND=x11 ./build/cmake/wxnotepad
 ```
 
-**About `GIO_LAUNCH_DESKTOP`:** GLib desktop launches require this helper executable after vcpkg removes its package staging tree. Adjust the path if your SDK root or triplet differs. The canonical `.github/scripts/ci.py test` runner resolves it automatically from the build's `CMakeCache.txt`. Development build outputs bundle their own copy of `libexec/gio-launch-desktop` and document the required `GIO_LAUNCH_DESKTOP` and library-path launch command in their `README.txt`; invoking the bare ELF directly does not configure these runtime paths.
+**About `GIO_LAUNCH_DESKTOP`:** GLib desktop launches require this helper executable after vcpkg removes its package staging tree. Adjust the path if your deps root or triplet differs. The canonical `.github/scripts/ci.py test` runner resolves it automatically from the build's `CMakeCache.txt`. Development build outputs bundle their own copy of `libexec/gio-launch-desktop` and document the required `GIO_LAUNCH_DESKTOP` and library-path launch command in their `README.txt`; invoking the bare ELF directly does not configure these runtime paths.
 
 For opt-in native input, clipboard, and shutdown tracing, see [`docs/diagnostics.md`](diagnostics.md) (disabled in ordinary builds).
 
@@ -110,7 +110,7 @@ GitHub Actions (`.github/workflows/`) build and test Windows and isolated Linux 
 Pass `--help` to any local helper for full flags:
 - `.github/scripts/ci.py`
 - `.github/scripts/checks.py`
-- `.github/scripts/check_sdk.py`
+- `.github/scripts/check_deps.py`
 - `.github/scripts/binary_size.py`
 
 ### Formatting, linting, and structural rules

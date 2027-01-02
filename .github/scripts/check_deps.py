@@ -1,4 +1,4 @@
-"""Verify the configured wx SDK and distributed dependency footprint."""
+"""Verify the configured wx deps and distributed dependency footprint."""
 
 import argparse
 import json
@@ -50,12 +50,12 @@ def inspect_runtime(artifact_directory, windows, report):
 def inspect(cmake_directory, artifact_directory=None):
     report = {
         "success": False,
-        "sdk_root": None,
+        "deps_root": None,
         "triplet": None,
-        "sdk_library_count": 0,
+        "deps_library_count": 0,
         "runtime_file_count": 0,
         "runtime_checked": artifact_directory is not None,
-        "forbidden_sdk_artifacts": [],
+        "forbidden_deps_artifacts": [],
         "forbidden_runtime_artifacts": [],
         "errors": [],
     }
@@ -64,12 +64,12 @@ def inspect(cmake_directory, artifact_directory=None):
         triplet = cache["VCPKG_TARGET_TRIPLET"]
         prefix = (Path(cache["VCPKG_INSTALLED_DIR"]) / triplet).resolve()
         configuration = Path(cache["wxWidgets_DIR"]).resolve()
-        report.update(sdk_root=str(prefix), triplet=triplet)
+        report.update(deps_root=str(prefix), triplet=triplet)
         if configuration != prefix / "share/wxwidgets" or not configuration.is_dir():
             report["errors"].append("Configured wxWidgets must come from the selected vcpkg installation")
         headers = [prefix / "include/wx/version.h", *(prefix / "include").glob("wx-*/wx/version.h")]
         if not any(header.is_file() for header in headers):
-            report["errors"].append("Selected SDK has no wxWidgets version header")
+            report["errors"].append("Selected deps have no wxWidgets version header")
         files = sorted(
             path
             for directory in ("lib", "bin", "debug/lib", "debug/bin")
@@ -77,18 +77,18 @@ def inspect(cmake_directory, artifact_directory=None):
             if path.is_file()
         )
         libraries = [path for path in files if path.suffix.lower() in (".lib", ".dll", ".a") or ".so" in path.suffixes]
-        report["sdk_library_count"] = len(libraries)
+        report["deps_library_count"] = len(libraries)
         if not any(
             path.name.lower().startswith(("wx", "libwx")) and "_core" in path.name.lower() for path in libraries
         ) or not any(path.name.lower().startswith(("wxbase", "libwx_base")) for path in libraries):
-            report["errors"].append("Selected SDK must contain actual wx core and base libraries")
-        report["forbidden_sdk_artifacts"] = [str(path) for path in files if stc_artifact(path)]
+            report["errors"].append("Selected deps must contain actual wx core and base libraries")
+        report["forbidden_deps_artifacts"] = [str(path) for path in files if stc_artifact(path)]
         if artifact_directory is not None:
             inspect_runtime(artifact_directory, "windows" in triplet, report)
     except (OSError, KeyError) as error:
-        report["errors"].append(f"Cannot inspect configured SDK: {error}")
+        report["errors"].append(f"Cannot inspect configured deps: {error}")
     report["success"] = not (
-        report["errors"] or report["forbidden_sdk_artifacts"] or report["forbidden_runtime_artifacts"]
+        report["errors"] or report["forbidden_deps_artifacts"] or report["forbidden_runtime_artifacts"]
     )
     return report
 

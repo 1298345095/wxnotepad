@@ -28,18 +28,18 @@ technologies remain available. All toolbar images and application icon sizes
 remain available, including artwork reserved for future commands. The wxWidgets
 archive reference, integrity value and upstream patches are preserved.
 
-`sdk_retained_capabilities` verifies the disabled options against the selected
-SDK's actual headers when `WXNOTEPAD_VERIFY_TRIMMED_SDK=ON`. It also creates native
+`deps_retained_capabilities` verifies the disabled options against the selected
+deps' actual headers when `WXNOTEPAD_VERIFY_TRIMMED_DEPS=ON`. It also creates native
 controls and printing/page-setup objects, round-trips zlib and PNG, rasterizes
 SVG/XPM artwork and loads the application's Windows icon resource. The ordinary
 native suites continue to exercise the editor's dialogs, printing and input.
 
 Both Windows and Linux disable wxSTC. The overlay no longer fetches or copies
-wxWidgets' Scintilla/Lexilla submodules, and its SDK license collection covers
+wxWidgets' Scintilla/Lexilla submodules, and its deps license collection covers
 wxWidgets itself. The application continues to build the separately pinned
 Notepad4 core and retains its Scintilla/Notepad4 notices in `licenses/`.
 wxSTC was not linked into the application or included in its distribution;
-this change reduces SDK downloads, compilation and installed SDK size.
+this change reduces deps downloads, compilation and installed deps size.
 
 Linux keeps the upstream options and dependency declarations, including
 `-DwxUSE_APPINDICATOR=OFF` and upstream `wayland-static-xdg-shell.patch`, which
@@ -60,4 +60,4 @@ sound and webview feature metadata follow upstream `3.4.0#1` (`sdl3`,
 dependency builds from the repository root (or pass
 `--overlay-ports=<repository>/vcpkg/ports` explicitly). CI already selects
 that directory and includes it in the dependency cache key. Existing installed
-SDKs change only when rebuilt with the overlay.
+deps change only when rebuilt with the overlay.

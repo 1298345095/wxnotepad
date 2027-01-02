@@ -14,7 +14,7 @@ endif()
 option(WXNOTEPAD_ENABLE_DIAGNOSTICS "Include opt-in native diagnostic tracing" OFF)
 option(WXNOTEPAD_ENABLE_COVERAGE "Collect Linux GCC test coverage" OFF)
 option(WXNOTEPAD_FUZZ_ONLY "Build only headless Clang/libFuzzer tests" OFF)
-option(WXNOTEPAD_VERIFY_TRIMMED_SDK "Verify the trimmed CI SDK build profile" OFF)
+option(WXNOTEPAD_VERIFY_TRIMMED_DEPS "Verify the trimmed CI deps build profile" OFF)
 if(WXNOTEPAD_ENABLE_COVERAGE AND NOT
    (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))
     message(FATAL_ERROR "Coverage requires Linux and GCC")

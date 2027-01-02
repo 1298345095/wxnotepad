@@ -47,7 +47,7 @@ vcpkg install --triplet x64-windows-static-md --host-triplet x64-windows-static-
 vcpkg install --triplet x64-linux --host-triplet x64-linux --x-install-root="$HOME/vcpkg/installed"
 ```
 
-`tools/build.py` reuses an existing vcpkg installation (it does not install packages). Pass `--vcpkg-root <path>` or set `VCPKG_ROOT` if vcpkg is not at `~/vcpkg`. See [`docs/building.md`](docs/building.md) for linking details, SDK verification, and development-output runtime paths.
+`tools/build.py` reuses an existing vcpkg installation (it does not install packages). Pass `--vcpkg-root <path>` or set `VCPKG_ROOT` if vcpkg is not at `~/vcpkg`. See [`docs/building.md`](docs/building.md) for linking details, deps verification, and development-output runtime paths.
 
 ### 2. Configure, build, and run
 
@@ -97,7 +97,7 @@ Most tests launch real GUI windows and require an active desktop session.
   ruff format --check .github/scripts tools tests
   python -X utf8 .github/scripts/checks.py rules
   ```
-- **CLI helpers:** pass `--help` to `.github/scripts/ci.py`, `.github/scripts/checks.py`, `.github/scripts/check_sdk.py`, or `.github/scripts/binary_size.py` for full options. See [`docs/building.md`](docs/building.md) for test-runner notes and coverage setup.
+- **CLI helpers:** pass `--help` to `.github/scripts/ci.py`, `.github/scripts/checks.py`, `.github/scripts/check_deps.py`, or `.github/scripts/binary_size.py` for full options. See [`docs/building.md`](docs/building.md) for test-runner notes and coverage setup.
 
 ## Project Layout
 
@@ -111,7 +111,7 @@ Most tests launch real GUI windows and require an active desktop session.
 
 | Document | Topic |
 | --- | --- |
-| [`docs/building.md`](docs/building.md) | SDK setup, linking model, test runners, and quality checks |
+| [`docs/building.md`](docs/building.md) | Deps setup, linking model, test runners, and quality checks |
 | [`docs/menu-map.md`](docs/menu-map.md) | Delivered menus, submenus, and shortcuts |
 | [`docs/command-line.md`](docs/command-line.md) | Command-line options, startup search, and window routing |
 | [`docs/encoding.md`](docs/encoding.md) | Encoding detection, conversion rules, and codec catalog |

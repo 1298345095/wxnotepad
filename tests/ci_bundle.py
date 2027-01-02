@@ -29,7 +29,7 @@ class LinuxBundle(unittest.TestCase):
             cmake.mkdir(parents=True)
             runtime = root / "runtime output/Release"
             runtime.mkdir(parents=True)
-            installed = root / "sdk packages"
+            installed = root / "deps packages"
             libraries = installed / "x64-linux-ci/lib"
             libraries.mkdir(parents=True)
             original_core = root / "prepared original"

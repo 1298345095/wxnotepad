@@ -47,7 +47,7 @@ its BSD-3-Clause license; see `licenses/Notepad4.txt`. There is no added
 third-party conversion engine or conversion-data package to license or bundle.
 
 OpenCC 1.1.9 (Apache-2.0, source commit
-`556ed22496d650bd0b13b6c163be9814637970ae`) was evaluated outside the SDK and
+`556ed22496d650bd0b13b6c163be9814637970ae`) was evaluated outside the deps and
 application. Its Taiwan phrase profiles matched common ELS words but also
 changed already-Traditional `鼠標` to `滑鼠` and already-Simplified `程序` to
 `进程` in measured mixed-script samples where ELS retained them. The selected
